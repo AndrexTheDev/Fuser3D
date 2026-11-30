@@ -36,7 +36,7 @@ Perf-Kurzlauf. Nächtlich: Soak, Fuzzing, vollständige Perf-Matrix, Vulkan-Vali
 
 | Job | Prüft | Werkzeug |
 | --- | --- | --- |
-| Tool self-tests | 163 Python-Tests der Werkzeuge | `unittest discover` |
+| Tool self-tests | 170 Python-Tests der Werkzeuge | `unittest discover` |
 | Brand consistency | kein Altname in Text/Binärdateien | `rebrand.py --check --strict-binary` |
 | Theme artifacts | Header/JSON == Tokens | `gen_theme.py --check` |
 | Presets | `CMakePresets.json` == Brand + Lock | `bootstrap.py --write-presets` + `diff` |
