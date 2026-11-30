@@ -155,6 +155,20 @@ class GateTest(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("unknown target", output)
 
+    def test_a_misspelled_target_is_not_blamed_on_the_toolchain(self) -> None:
+        # Regression: without zig installed, the script used to return 1 ("install the toolchain")
+        # for a target that does not exist. A fresh checkout, which is exactly where the gates run,
+        # never had zig - so this failed on CI and nowhere else.
+        saved = cc.find_zig
+        cc.find_zig = lambda: None
+        try:
+            code, output = self.run_quiet(["--target", "sparc-unknown-linux"])
+        finally:
+            cc.find_zig = saved
+        self.assertEqual(code, 2)
+        self.assertIn("unknown target", output)
+        self.assertNotIn("bootstrap.sh", output)
+
     def test_target_selection(self) -> None:
         zig = cc.find_zig()
         if zig is None:

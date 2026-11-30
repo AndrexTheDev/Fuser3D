@@ -184,14 +184,10 @@ def main(argv: list[str] | None = None) -> int:
                         help="output directory (default: out/cross, or a temporary directory)")
     args = parser.parse_args(argv)
 
-    zig = find_zig()
-    if zig is None:
-        print(
-            "error: no zig found. Run tools/toolchain/bootstrap.sh (ziglang is pinned there).",
-            file=sys.stderr,
-        )
-        return 1
-
+    # Arguments are validated before the environment is probed: "there is no zig here" and "that
+    # target does not exist" are different answers, and a caller that asked for a typo should not
+    # be told to install a compiler. (A fresh checkout without the toolchain returned 1 for a
+    # misspelled target for exactly that reason.)
     selected = [t for t in TARGETS if not args.target or t.triple in args.target]
     unknown = set(args.target or []) - {t.triple for t in TARGETS}
     if unknown:
@@ -200,6 +196,14 @@ def main(argv: list[str] | None = None) -> int:
     if not selected:
         print("error: no targets selected", file=sys.stderr)
         return 2
+
+    zig = find_zig()
+    if zig is None:
+        print(
+            "error: no zig found. Run tools/toolchain/bootstrap.sh (ziglang is pinned there).",
+            file=sys.stderr,
+        )
+        return 1
 
     temporary = args.output is None and not args.check
     out_dir = args.output or (Path(tempfile.mkdtemp()) if temporary else OUT)
