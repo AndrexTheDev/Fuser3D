@@ -167,7 +167,7 @@ class ValidateTest(unittest.TestCase):
 class EmitTest(unittest.TestCase):
     def test_header_is_sorted_and_counted(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
-            fixture = Fixture(Path(tmpdir), GOOD_ENTRIES)
+            Fixture(Path(tmpdir), GOOD_ENTRIES)  # writes the inputs the loader reads
             tokens, mapping, _ = mb.load_inputs(Path(tmpdir))
             header = mb.render_header(tokens, mapping)
             rows = [line for line in header.splitlines() if line.strip().startswith('{"')]
@@ -182,7 +182,7 @@ class EmitTest(unittest.TestCase):
     def test_rgba_token_is_emitted_with_alpha(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             entries = [{"path": "space_view3d.back", "token": "viewport.overlay-scrim"}]
-            fixture = Fixture(Path(tmpdir), entries)
+            Fixture(Path(tmpdir), entries)  # writes the inputs the loader reads
             tokens, mapping, _ = mb.load_inputs(Path(tmpdir))
             header = mb.render_header(tokens, mapping)
             self.assertIn('{"space_view3d.back", 11, 15, 14, 204}', header)

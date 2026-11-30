@@ -11,8 +11,8 @@
 > Forschungs-, Architektur- und Umsetzungsplan (Dokumente 00–11) sowie die Werkzeuge, die
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
 > SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files und Blenders eigene
-> Python-Testsuite als gepinnte Teilmenge — zusammen ein Performance-Vertrag mit 769 Python-Tests,
-> 4.023 C++-Checks und CI-Gates in `.github/workflows/quality.yml`.
+> Python-Testsuite als gepinnte Teilmenge — zusammen ein Performance-Vertrag mit 793 Python-Tests,
+> 4.065 C++-Checks und CI-Gates in `.github/workflows/quality.yml`.
 > Der erste Produktionscode steht: der **Adaptive Quality Governor** in [`sculper/core/`](sculper/)
 > (baut und testet ohne den Upstream-Baum). Die Anwendung selbst entsteht ab M1 auf Basis von
 > Blender 5.2 LTS. Die Paritätsprüfung hat ihre Referenzen: [`sdna/ref-5.2.blend`](sdna/) wurde von

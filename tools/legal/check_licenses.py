@@ -16,6 +16,7 @@ Checks:
      ("PENDING" markers are a release blocker, not a note).
   3. First-party source files carry SPDX headers (license + copyright).
   4. The GPL text referenced by LICENSE is present for GPL-3.0-or-later.
+  5. Every file a manifest pins (licenses, DNA header, font) is named in provenance/third-party.md.
 
 Usage:
   python tools/legal/check_licenses.py [--root .]        # check (exit 1 on problems)
@@ -34,9 +35,12 @@ from pathlib import Path
 
 MANIFEST = Path("licenses/licenses.lock.json")
 
-# Directories whose contents are first-party and therefore must carry SPDX headers.
-FIRST_PARTY = ("tools", "sculper", "include", "bench")
-FIRST_PARTY_SUFFIXES = {".py", ".cc", ".h", ".hpp", ".cpp"}
+# Directories whose contents are first-party and therefore must carry SPDX headers. `tests/` was
+# missing while its files all carried headers anyway - a rule that only holds by habit is a rule
+# that stops holding on the next file. The workflows are build code too, and a YAML file has a
+# comment syntax.
+FIRST_PARTY = ("tools", "sculper", "include", "bench", "tests", ".github")
+FIRST_PARTY_SUFFIXES = {".py", ".cc", ".h", ".hpp", ".cpp", ".sh", ".yml", ".yaml"}
 
 # Files that are vendored or generated and must not be judged as first-party sources.
 SKIP_DIRS = {".git", ".arena", "build", "dist", "node_modules", "licenses", "vendor", "__pycache__"}
@@ -173,11 +177,54 @@ def check_spdx(root: Path) -> list[Problem]:
     return problems
 
 
+# Manifests that pin a file somewhere in this tree, and the register that has to name each of
+# them. `CONTRIBUTING` and document 07 both require an entry for every foreign file; the register
+# existed only as a promise until this check was written.
+PIN_MANIFESTS = (
+    "licenses/licenses.lock.json",
+    "sdna/upstream/manifest.json",
+    "branding/wordmark/fonts/FONT.json",
+)
+REGISTER = "provenance/third-party.md"
+
+
+def pinned_paths(root: Path) -> list[str]:
+    """Every path a manifest pins, tolerant of manifests that are absent or shaped differently."""
+    found: list[str] = []
+    for relative in PIN_MANIFESTS:
+        path = root / relative
+        if not path.is_file():
+            continue
+        try:
+            document = json.loads(path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            continue
+        if isinstance(document.get("files"), list):
+            found.extend(entry["path"] for entry in document["files"]
+                         if isinstance(entry, dict) and "path" in entry)
+        if isinstance(document.get("file"), str):
+            found.append(f"branding/wordmark/fonts/{document['file']}")
+    return found
+
+
+def check_provenance(root: Path) -> list[Problem]:
+    problems: list[Problem] = []
+    register = root / REGISTER
+    if not register.is_file():
+        return [Problem(REGISTER, "missing - CONTRIBUTING requires a register of foreign files")]
+    text = register.read_text(encoding="utf-8", errors="replace")
+    for pinned in pinned_paths(root):
+        if pinned not in text:
+            problems.append(Problem(REGISTER, f"does not name the pinned file {pinned}"))
+    return problems
+
+
 def check(root: Path) -> tuple[list[Problem], list[dict]]:
     problems, entries = check_manifest(root)
     license_problems, _ = check_root_license(root)
     problems.extend(license_problems)
     problems.extend(check_spdx(root))
+    problems.extend(check_provenance(root))
     return problems, entries
 
 
@@ -216,7 +263,8 @@ def main(argv: list[str] | None = None) -> int:
     total = sum(entry["bytes"] for entry in entries)
     print(
         f"OK: {len(entries)} license text(s) verified byte-exact ({total} bytes), "
-        f"LICENSE complete, SPDX headers present on {len(iter_first_party(root))} first-party files"
+        f"LICENSE complete, SPDX headers present on {len(iter_first_party(root))} first-party "
+        f"files, {len(pinned_paths(root))} foreign file(s) in the provenance register"
     )
     return 0
 

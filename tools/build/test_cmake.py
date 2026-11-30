@@ -47,6 +47,22 @@ class CmakeFileTest(unittest.TestCase):
         registered |= set(re.findall(r"sculper_test\((\w+)\)", self.text))
         self.assertEqual(set(sources), registered, "a test exists that CMake never builds")
 
+    def test_the_offline_makefile_builds_the_same_tests(self) -> None:
+        # Two build paths, one set of tests. A suite that only CMake builds is invisible to the
+        # documented offline path (`make -C sculper/tests test`), and a suite that only make
+        # builds never runs on Windows or macOS - both are silent holes, so both are checked.
+        makefile = (TESTS_DIR / "Makefile").read_text(encoding="utf-8")
+        built = set(re.findall(r"\$\(BUILD\)/(test_\w+):", makefile))
+        run = set(re.findall(r"^	\./\$\(BUILD\)/(test_\w+)$", makefile, re.MULTILINE))
+        # The offsets test is registered by hand (it includes a vendored header), so both forms
+        # count - the question is whether the suite exists in the CTest run, not how.
+        registered = set(re.findall(r"sculper_test\((\w+)\)", self.text))
+        registered |= set(re.findall(r"add_executable\((test_\w+) ", self.text))
+        sources = {path.stem for path in TESTS_DIR.glob("test_*.cc")}
+        self.assertEqual(built, sources, "a test source has no make rule")
+        self.assertEqual(run, sources, "a test is built but never run by `make test`")
+        self.assertEqual(registered, sources, "a test is not registered with CTest")
+
     def test_offsets_test_sees_the_vendored_dna(self) -> None:
         self.assertIn("sdna/upstream", self.text)
 

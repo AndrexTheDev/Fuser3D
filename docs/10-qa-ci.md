@@ -49,7 +49,7 @@ einen Skip verwandeln.
 
 | Job | Prüft | Werkzeug |
 | --- | --- | --- |
-| Tool self-tests | 647 Python-Tests der Werkzeuge (zehn Verzeichnisse, als CI-Matrix je Verzeichnis) | `unittest discover` |
+| Tool self-tests | 671 Python-Tests der Werkzeuge (zehn Verzeichnisse, als CI-Matrix je Verzeichnis) | `unittest discover` |
 | Add-on-Korpus | 13 mitgelieferte Add-ons laden in `bpy==5.2.5` (nachts: 40, davon 27 gepinnte Dritt-Add-ons mit Tarball-sha256) | `tests/addons/run.py` |
 | Blenders Python-Testsuite | 18 Dateien aus `blender/blender@v5.2.5`, jede auf ihren Git-Blob gepinnt: 9 grün, 1 mit fester Baseline (285 RNA-Default-Abweichungen), 1 dokumentiert rot, 6 `needs-harness`, 1 lokal übergangen und im CI gemessen | `tests/python/run.py` |
 | Szenen-Korpus | 8 Szenen aus `bench/budgets.yaml` werden gebaut und gegen Plan + `reference.json` geprüft (Dreiecke, Objekte, Materialien, Lichter, Knochen, Keyframes, Bilddaten, Dateigröße); 2 davon mit Grund bei 1 % (3 GB RAM hier) | `bench/scenes/run.py` |
@@ -64,8 +64,13 @@ einen Skip verwandeln.
 | Theme artifacts | Header/JSON == Tokens | `gen_theme.py --check` |
 | Presets | `CMakePresets.json` == Brand + Lock | `bootstrap.py --write-presets` + `diff` |
 | Doku-Links | relative Links auflösbar | `check_links.py` |
-| SPDX | Header in allen Tool-Dateien | `git ls-files` + `grep` |
-| C++-Kern | 4.023 Checks (Governor 99, Geräteklassifikation 43, Residency 60, PSO-Cache 76, Headless-Gerät 78, Frame-Graph 62, Barrieren 113, Transienten 151, Submission 114, Scheduling 88, Frame-Pipeline 126, Overlay 83, GPU-Timing 99, Draw-Layer 154, Text 137, Theme-Zuordnung 1.168, Theme-Writer 1.372), `-Werror` | `make -C sculper/tests test` |
+| SPDX | Header in allen Quelldateien (`.py`, `.cc`, `.h`, `.sh`, `.yml`/`.yaml`, inkl. `tests/` und `.github/workflows/`), 143 Dateien | `tools/legal/check_licenses.py` |
+| Herkunft | jede in einem Manifest gepinnte fremde Datei steht mit Pin + Hash im Register | `check_licenses.py` (`check_provenance`) |
+| Zahlen | die dokumentierten Check-Zahlen == das, was die Binaries ausgeben | `tools/docs/check_counts.py --check` |
+| Python-Richtigkeit | Pyflakes-Klasse (unbenutzte Namen, Neudefinitionen, Tippfehler in Namen) analog `-Werror` | `ruff check --select F,E9` |
+| Sanitizer | die C++-Suite unter ASan+UBSan+LSan, keine UB, kein Leck | `make -C sculper/tests test` mit `-fsanitize=address,undefined` |
+| Zweiter Compiler | dieselbe Suite mit `clang++` statt `g++`, dieselben Zahlen | `make -C sculper/tests test CXX=clang++` |
+| C++-Kern | 4.065 Checks (Governor 99, Geräteklassifikation 43, Residency 60, PSO-Cache 76, Headless-Gerät 78, Frame-Graph 62, Barrieren 113, Transienten 151, Submission 114, Scheduling 88, Frame-Pipeline 126, Overlay 83, GPU-Timing 99, Draw-Layer 186, Text 146, Theme-Zuordnung 1.168, Theme-Writer 1.373) | `make -C sculper/tests test` |
 | Barrieren | Read-after-read kostenlos, Write-after-write synchronisiert, erster Gebrauch ohne Barriere, Zustand pro Ressource | `test_barriers` |
 | Frame-Graph | Abhängigkeitsreihenfolge unabhängig von der Deklaration, transitives Culling, Zyklus/Doppelschreiber/fehlende Ausgabe abgelehnt | `test_frame_graph` |
 | Headless-Gerät | Handles werden bei Eviction tot statt baumelnd, Pinning führt zur Ablehnung mit Grund, Budget aus der Geräteklasse, deterministische Statistik | `test_null_device` |

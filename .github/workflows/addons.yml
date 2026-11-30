@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 the Sculper contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
 # The full add-on corpus: forty add-ons, twenty-seven of them downloaded at pinned commits.
 #
 # Not on every push. The tarballs are 250 MB, the run needs the `bpy` wheel for cp313, and a gate

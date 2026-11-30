@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 the Sculper contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Sculper release and signing
 #
 # Signing is not part of `quality.yml` on purpose: a signature is a statement about a specific

@@ -477,7 +477,6 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 return 1
 
-            frames = sorted(tmp.glob("icon-*.png"))
             worst = 0.0
             for size in (16, 48, 256):
                 frame = tmp / f"icon-{size}.png"

@@ -186,7 +186,7 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    stabilen Ids (eine entfernte Id bleibt tot, auch wenn ihr Slot wiederverwendet wird), eine
    **disjunkte** Damage-Region (Rechtecke werden voneinander subtrahiert, die Fläche ist exakt;
    oberhalb von 8 Stücken kollabiert sie zur Bounding-Box und zählt das), ein stabiler
-   Layer-Auftrag und Batches über Farbe/Radius/Layer mit Scissor. 154 Checks, keine Allokation im
+   Layer-Auftrag und Batches über Farbe/Radius/Layer mit Scissor. 186 Checks, keine Allokation im
    Frame-Pfad: Speicher für Items, Quads und Batches kommt vom Aufrufer, ein voller Plan
    *verweigert* und zählt (`refused`), statt still ein Rechteck zu verlieren.
 2. Draw-Layer: die Editor-Codes (Outliner, Properties, 3D-Viewport-Overlays, Node-Editoren,

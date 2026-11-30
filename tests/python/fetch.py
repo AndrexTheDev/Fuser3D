@@ -18,6 +18,8 @@ import argparse
 import base64
 import json
 import os
+import shutil
+import subprocess
 import sys
 import urllib.error
 import urllib.request
@@ -33,22 +35,64 @@ def api_url(manifest: upstream.Manifest, entry: upstream.Entry) -> str:
             f"{entry.path}?ref={manifest.upstream['commit']}")
 
 
+def token() -> str | None:
+    return os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+
+
+def download_via_urllib(manifest: upstream.Manifest, entry: upstream.Entry,
+                        timeout: float) -> dict:
+    request = urllib.request.Request(api_url(manifest, entry),
+                                     headers={"Accept": "application/vnd.github+json"})
+    bearer = token()
+    if bearer:
+        request.add_header("Authorization", f"Bearer {bearer}")
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return json.loads(response.read())
+
+
+def download_via_curl(manifest: upstream.Manifest, entry: upstream.Entry,
+                      timeout: float) -> dict:
+    """The fallback for an interpreter built without `_ssl`.
+
+    `tools/compat/headless/build_python.py` builds CPython from source and adds zlib, because the
+    image has libz.so.1 and no header. OpenSSL is the same story one level up: no libssl headers
+    means no `_ssl`, and `urllib` then answers "unknown url type: https" - so the project's own
+    recommended interpreter cannot fetch the files its own gate needs. Building OpenSSL from
+    source to fix that would add ten minutes to every restore; asking curl, which links the
+    system library, costs nothing. The blob hash below is what makes this safe: the transport
+    may differ, the identity of the file may not."""
+    curl = shutil.which("curl")
+    if curl is None:
+        raise RuntimeError("no TLS in this interpreter and no curl on PATH")
+    command = [curl, "--silent", "--show-error", "--fail", "--max-time", str(int(timeout)),
+               "--header", "Accept: application/vnd.github+json"]
+    bearer = token()
+    if bearer:
+        command += ["--header", f"Authorization: Bearer {bearer}"]
+    command.append(api_url(manifest, entry))
+    completed = subprocess.run(command, capture_output=True)
+    if completed.returncode != 0:
+        message = completed.stderr.decode("utf-8", "replace").strip() or "curl failed"
+        raise RuntimeError(f"network error for {entry.path}: {message}")
+    return json.loads(completed.stdout)
+
+
 def download(manifest: upstream.Manifest, entry: upstream.Entry, timeout: float = 60.0) -> bytes:
     """Plain HTTPS, not `gh`: a CI runner has no authenticated CLI unless it is given one, and
     the public API needs none for a public repository (60 requests an hour, 23 files). A token
     in `GITHUB_TOKEN`/`GH_TOKEN` raises that limit and is used when present."""
-    request = urllib.request.Request(api_url(manifest, entry),
-                                     headers={"Accept": "application/vnd.github+json"})
-    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
-    if token:
-        request.add_header("Authorization", f"Bearer {token}")
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            document = json.loads(response.read())
+        document = download_via_urllib(manifest, entry, timeout)
     except urllib.error.HTTPError as error:
         raise RuntimeError(f"HTTP {error.code} for {entry.path}") from error
-    except urllib.error.URLError as error:
-        raise RuntimeError(f"network error for {entry.path}: {error.reason}") from error
+    except (urllib.error.URLError, ValueError) as error:
+        # ValueError covers "unknown url type: https", which is what urllib raises when the
+        # interpreter has no SSL module at all - not a network problem, so it is retried once
+        # over curl instead of being reported as a flaky fetch.
+        reason = getattr(error, "reason", error)
+        if "unknown url type" not in str(reason):
+            raise RuntimeError(f"network error for {entry.path}: {reason}") from error
+        document = download_via_curl(manifest, entry, timeout)
     if document.get("encoding") != "base64" or "content" not in document:
         raise RuntimeError(f"unexpected payload for {entry.path}")
     return base64.b64decode(document["content"])

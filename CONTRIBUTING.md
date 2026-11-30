@@ -62,10 +62,14 @@ Ein PR, der einen Hot Path berührt, enthält:
 
 ## Lizenz und Herkunft
 
-- Jede Datei beginnt mit `SPDX-License-Identifier: GPL-3.0-or-later`
-  (Ausnahme: unveränderte Apache-2.0-Teile aus Cycles).
+- Jede **Quelldatei** beginnt mit `SPDX-License-Identifier: GPL-3.0-or-later`
+  (`.py`, `.cc`, `.h`, `.sh`, `.yml`, `.yaml`; Ausnahme: unveränderte Apache-2.0-Teile aus
+  Cycles). Reine Datenformate (JSON) können keinen Kommentar tragen — für sie ist
+  [`provenance/third-party.md`](provenance/third-party.md) die Angabe. Erzwungen wird beides von
+  `tools/legal/check_licenses.py`, nicht von gutem Willen.
 - Commits werden mit `git commit -s` signiert (DCO, `Signed-off-by`). Kein CLA nötig.
-- Fremder Code nur mit Lizenznachweis + Eintrag in `provenance/third-party.md`.
+- Fremder Code nur mit Lizenznachweis + Eintrag in
+  [`provenance/third-party.md`](provenance/third-party.md) (Pin + Hash, nicht nur ein Name).
 - KI-generierter Code wird im PR als solcher gekennzeichnet (Herkunftsklarheit, nicht Misstrauen).
 - Kein Code aus Quellen, die nicht GPL-kompatibel sind (auch keine kopierten Snippets aus
   Foren/Blogs ohne Lizenz).

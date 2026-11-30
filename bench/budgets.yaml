@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 the Sculper contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Sculper Performance-SLOs — maschinenlesbarer CI-Vertrag
 #
 # Zweck: Jede Zeile ist ein automatischer Test. Der nächtliche Lauf auf dem T0-Runner

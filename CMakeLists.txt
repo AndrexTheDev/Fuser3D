@@ -36,7 +36,10 @@ if(MSVC)
     target_compile_options(sculper_warnings INTERFACE /WX)
   endif()
 else()
-  target_compile_options(sculper_warnings INTERFACE -Wall -Wextra -Wpedantic -Wshadow)
+  # -Wconversion is in the set on purpose: the Makefile in sculper/tests has always built with it,
+  # so a CMake build without it was a second, weaker contract under the same name. Clang's version
+  # of the flag also implies -Wsign-conversion, which is where the first real finding came from.
+  target_compile_options(sculper_warnings INTERFACE -Wall -Wextra -Wpedantic -Wshadow -Wconversion)
   if(SCULPER_WARNINGS_AS_ERRORS)
     target_compile_options(sculper_warnings INTERFACE -Werror)
   endif()

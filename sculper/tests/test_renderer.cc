@@ -17,6 +17,7 @@ using sculper::shell::Damage;
 using sculper::shell::DisplayList;
 using sculper::shell::Item;
 using sculper::shell::ItemId;
+using sculper::shell::kNoItem;
 using sculper::shell::Plan;
 using sculper::shell::Quad;
 using sculper::shell::Rect;
@@ -169,6 +170,33 @@ void test_removed_ids_stay_dead() {
   CHECK(fixture.list.removed() == 1);
 }
 
+void test_the_id_generation_wraps_after_65536_additions() {
+  // The header states this limit instead of leaving it to be discovered: the generation is 16
+  // bits, so an id is unique within a window of 65 536 additions. This test pins the boundary -
+  // if somebody widens the id or changes the wrap, the documentation has to change with it.
+  Item items[1]{};
+  ItemId ids[1]{};
+  DisplayList list(items, ids, 1);
+  const ItemId first = list.add(rect_item(box(0, 0, 1, 1), kRed));
+  CHECK(first != kNoItem);
+  CHECK(list.remove(first));
+  ItemId last = kNoItem;
+  ItemId sample = kNoItem;
+  bool every_remove_worked = true;
+  // No CHECK inside the loop: the counter is meant to measure coverage, and 65 536 copies of the
+  // same assertion would drown every other number in this file.
+  for (std::uint32_t i = 0; i < 65536; ++i) {
+    const ItemId id = list.add(rect_item(box(0, 0, 1, 1), kBlue));
+    if (i == 1000) sample = id;
+    last = id;
+    every_remove_worked = list.remove(id) && every_remove_worked;
+  }
+  CHECK(every_remove_worked);
+  CHECK(sample != first);  // inside the window every id is new
+  CHECK(last == first);    // after it, the first id can come back - documented, not a surprise
+  CHECK(list.size() == 0);
+}
+
 void test_full_list_refuses_and_counts() {
   ListFixture fixture;
   for (int i = 0; i < 8; ++i) {
@@ -218,6 +246,40 @@ void test_damage_collapses_above_the_limit() {
   CHECK(damage.count() == 1);
   CHECK(damage.collapsed() == 1);
   CHECK(damage.area() == sculper::shell::area(box(0, 0, 110, 60)));
+}
+
+void test_damage_never_under_reports() {
+  // Eight disjoint rectangles fill the region's budget; a ninth that overlaps them has to go
+  // somewhere. The rule is "over-cover, never drop a piece": a repaint too many is a wasted frame,
+  // a piece silently dropped is a hole that never repaints. This test pins that direction.
+  Damage damage;
+  std::int64_t true_union = 0;
+  for (int i = 0; i < 8; ++i) {
+    damage.add(box(i * 10, 0, 5, 5));
+    true_union += 25;
+  }
+  CHECK(damage.count() == 8);
+  CHECK(damage.area() == true_union);   // disjoint, so the area is the sum - exact while it fits
+  damage.add(box(-5, -5, 100, 15));      // covers all eight and sticks out on every side
+  CHECK(damage.collapsed() >= 1);
+  CHECK(damage.count() == 1);
+  CHECK(damage.area() == sculper::shell::area(box(-5, -5, 100, 15)));  // the bounding box
+  CHECK(damage.area() >= true_union);    // over-covered, never under
+}
+
+void test_damage_is_exact_while_it_fits() {
+  // The other side of the same contract: below the limit the area must be the true union, not the
+  // bounding box. Three rectangles arranged so the new one leaves five pieces.
+  Damage damage;
+  damage.add(box(0, 0, 100, 10));
+  damage.add(box(0, 30, 100, 10));
+  CHECK(damage.area() == 2000);
+  damage.add(box(20, 5, 10, 30));  // reaches into both bands and fills the gap between them
+  // Only the gap is new: y in [10, 30) times x in [20, 30) - the parts inside the bands are
+  // already damaged and must not be counted twice.
+  CHECK(damage.count() <= 5);
+  CHECK(damage.collapsed() == 0);
+  CHECK(damage.area() == 2000 + 10 * 20);
 }
 
 void test_damage_full_and_clear() {
@@ -548,10 +610,13 @@ void run_all() {
   test_list_adds_and_finds();
   test_list_updates_by_id();
   test_removed_ids_stay_dead();
+  test_the_id_generation_wraps_after_65536_additions();
   test_full_list_refuses_and_counts();
   test_bounds_ignores_hidden_and_empty();
   test_damage_is_disjoint_and_exact();
   test_damage_collapses_above_the_limit();
+  test_damage_never_under_reports();
+  test_damage_is_exact_while_it_fits();
   test_damage_full_and_clear();
   test_damage_coverage();
   test_nothing_to_draw_on_clean_frame();

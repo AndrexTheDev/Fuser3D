@@ -7,6 +7,7 @@
 #include "../core/quality_governor.h"
 
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -67,7 +68,10 @@ QualityGovernor run(QualityGovernor governor, int frames, double ms, double vram
 
 void test_ladder_is_monotonic() {
   std::printf("ladder is monotonic and sane\n");
-  for (int i = 1; i < kQualityStepCount; ++i) {
+  // `std::size_t`, not `int`: clang's -Wconversion (which -Wconversion enables for the ladder
+  // index) treats an `int` subscript on an array as a signedness change, and this file is built
+  // with -Werror on three platforms.
+  for (std::size_t i = 1; i < static_cast<std::size_t>(kQualityStepCount); ++i) {
     const auto& prev = kQualityLadder[i - 1];
     const auto& cur = kQualityLadder[i];
     CHECK(cur.render_scale < prev.render_scale);

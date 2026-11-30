@@ -12,9 +12,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
-import os
 import shutil
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -103,8 +101,12 @@ class ProbeTest(unittest.TestCase):
             layout.parse_structs(source)
 
     def test_unknown_types_are_refused(self) -> None:
+        # Two halves, on purpose: parsing accepts the declaration (an unknown type is not a
+        # syntax error), and the validator is what refuses it, because only the validator has
+        # to compute a size. Asserting both keeps the split honest.
         source = "typedef struct Bad { Mystery x; } Bad;"
-        structs = layout.parse_structs(source)
+        parsed = layout.parse_structs(source)
+        self.assertEqual(parsed["Bad"].members[0].type, "Mystery")
         with self.assertRaises(layout.LayoutError):
             layout._validate({"Bad": {"size": 4, "fields": [
                 {"name": "x", "type": "Mystery", "offset": 0, "size": 4}]}}, 8)

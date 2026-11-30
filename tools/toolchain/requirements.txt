@@ -35,6 +35,12 @@ ziglang==0.14.1
 # --- configuration ---------------------------------------------------------
 pyyaml==6.0.4
 
+# --- python correctness ----------------------------------------------------
+# ruff's F rules are pyflakes: undefined names, unused imports, a function defined twice. The gate
+# is `ruff check --select F,E9` - not the formatter and not the style rules, because a style rule
+# that fails the build teaches people to add `noqa` instead of reading the diff.
+ruff==0.17.6
+
 # --- .blend files ----------------------------------------------------------
 # Blender's default save is zstd-compressed, in several concatenated frames. The SDNA reader
 # (tools/compat/sdna_hash.py) needs this to open an ordinary file from the pinned version at all;

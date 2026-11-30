@@ -68,6 +68,10 @@ class RepoFixture:
             ],
         }
         write(root / "licenses" / "licenses.lock.json", json.dumps(self.manifest, indent=2))
+        # The register has to name every pinned file; the fixture names the one it pins.
+        write(root / "provenance" / "third-party.md",
+              "# Fremde Bytes\n\n| Datei | Lizenz |\n| --- | --- |\n"
+              "| `licenses/GPL-3.0.txt` | GPL-3.0-or-later |\n")
 
     def problems(self) -> list[str]:
         found, _ = cl.check(self.root)
@@ -182,6 +186,48 @@ class SpdxTest(unittest.TestCase):
             write(Path(tmp) / "tools" / "far_header.py", padding + SOURCE_WITH_SPDX)
             problems = fixture.problems()
             self.assertTrue(any("far_header.py" in p for p in problems), problems)
+
+
+class ProvenanceTest(unittest.TestCase):
+    """The register is a promise until something reads it. These tests read it."""
+
+    def test_a_missing_register_is_a_problem(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = RepoFixture(Path(tmp))
+            (Path(tmp) / "provenance" / "third-party.md").unlink()
+            problems = fixture.problems()
+            self.assertTrue(any("third-party.md" in p for p in problems), problems)
+
+    def test_a_pinned_file_missing_from_the_register_is_a_problem(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = RepoFixture(Path(tmp))
+            write(Path(tmp) / "provenance" / "third-party.md", "# Fremde Bytes\n")
+            problems = fixture.problems()
+            self.assertTrue(
+                any("licenses/GPL-3.0.txt" in p for p in problems), problems
+            )
+
+    def test_the_upstream_manifest_is_read_too(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = RepoFixture(Path(tmp))
+            write(Path(tmp) / "sdna" / "upstream" / "manifest.json", json.dumps(
+                {"files": [{"path": "sdna/upstream/DNA_theme_types.h"}]}))
+            problems = fixture.problems()
+            self.assertTrue(any("DNA_theme_types.h" in p for p in problems), problems)
+
+    def test_the_font_manifest_is_read_too(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = RepoFixture(Path(tmp))
+            write(Path(tmp) / "branding" / "wordmark" / "fonts" / "FONT.json",
+                  json.dumps({"file": "inter.woff2"}))
+            problems = fixture.problems()
+            self.assertTrue(any("inter.woff2" in p for p in problems), problems)
+
+    def test_the_real_repository_names_every_pinned_file(self) -> None:
+        # The gate against the checkout itself: if a new vendored file is pinned and not
+        # registered, this is the test that says so on the next CI run.
+        root = Path(__file__).resolve().parents[2]
+        self.assertEqual(cl.check_provenance(root), [])
 
 
 class CliTest(unittest.TestCase):

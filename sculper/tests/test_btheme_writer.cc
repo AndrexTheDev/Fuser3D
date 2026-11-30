@@ -44,18 +44,43 @@ void check(bool condition, const char* what, int line) {
 
 /// Read the reference bytes with streams, not stdio: MSVC deprecates fopen (C4996) and this file
 /// builds with warnings as errors on Windows, where the deprecation is a hard error.
-std::vector<std::uint8_t> read_reference(const char* path, bool& found) {
+bool read_into(const char* path, std::vector<std::uint8_t>& data) {
   std::ifstream file(path, std::ios::binary);
-  found = file.is_open();
-  std::vector<std::uint8_t> data;
-  if (!found) {
-    return data;
+  if (!file.is_open()) {
+    return false;
   }
   data.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
   if (!file.eof() && file.fail()) {
     data.clear();
+    return false;
   }
-  return data;
+  return true;
+}
+
+/// The reference image, wherever the test was started from.
+///
+/// It used to be one relative path and a `note: skipping` when the file was not there - which made
+/// a run from the repository root report two fewer checks and *still exit 0*. A test that passes
+/// because it could not find its input is worse than a failing test: CI would have gone green if
+/// `ctest` ever stopped setting the working directory. Now the paths are tried in order and a
+/// missing reference is a failure, because the file is committed and its absence means the
+/// checkout is broken, not that the comparison is optional.
+std::vector<std::uint8_t> read_reference(bool& found) {
+  const char* candidates[] = {
+      "../../branding/theme/dist/btheme.bin",     // CMake and make run from sculper/tests
+      "branding/theme/dist/btheme.bin",           // from the repository root
+      "../branding/theme/dist/btheme.bin",        // from a build directory next to sculper/
+      "../../../branding/theme/dist/btheme.bin",  // from build/sculper/tests
+  };
+  for (const char* path : candidates) {
+    std::vector<std::uint8_t> data;
+    if (read_into(path, data)) {
+      found = true;
+      return data;
+    }
+  }
+  found = false;
+  return {};
 }
 
 }  // namespace
@@ -120,12 +145,9 @@ int main() {
 
   // The real comparison: byte for byte against the Python artefact.
   bool found = false;
-  const std::vector<std::uint8_t> reference =
-      read_reference("../../branding/theme/dist/btheme.bin", found);
-  if (!found) {
-    std::printf("  note: reference image not found, skipping the byte comparison\n");
-  }
-  else {
+  const std::vector<std::uint8_t> reference = read_reference(found);
+  CHECK(found);  // a committed artefact that cannot be found is a broken checkout
+  if (found) {
     CHECK(reference.size() == kBThemeSize);
     std::size_t first_difference = kBThemeSize;
     for (std::size_t i = 0; i < std::min(reference.size(), image.size()); ++i) {

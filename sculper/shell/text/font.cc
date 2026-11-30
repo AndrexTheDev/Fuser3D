@@ -215,7 +215,14 @@ LayoutResult layout(const Font& font, const char* text, std::size_t length, cons
   std::int32_t space_pen = 0;
   bool has_space = false;
 
+  // Where the pen stood before the last thing placed was a space, or -1. `pen` keeps advancing
+  // over a space (the next glyph must start after it), but the *line* does not get wider: a
+  // trailing space is invisible, so a right-aligned label ending in one would otherwise sit a
+  // space's width off the edge it was aligned to.
+  std::int32_t trailing_space_pen = -1;
+
   const auto end_line = [&]() {
+    if (trailing_space_pen >= 0 && trailing_space_pen < line_width) line_width = trailing_space_pen;
     align_line(out, line_first, result.glyphs, line_width, box, style.align);
     result.width = std::max(result.width, line_width);
     ++line_index;
@@ -224,6 +231,7 @@ LayoutResult layout(const Font& font, const char* text, std::size_t length, cons
     line_width = 0;
     has_previous = false;
     has_space = false;
+    trailing_space_pen = -1;
   };
 
   std::size_t offset = 0;
@@ -243,6 +251,9 @@ LayoutResult layout(const Font& font, const char* text, std::size_t length, cons
       space_offset = next_offset;
       space_cursor = result.glyphs;
       space_pen = pen;
+      // Only the *first* space of a run matters: the width of the line is where the last visible
+      // glyph ended, not where the pen stood before the last of three spaces.
+      if (trailing_space_pen < 0) trailing_space_pen = pen;
       has_space = space_cursor > line_first;
       const std::uint16_t space_glyph = font.glyph(point.value);
       const GlyphMetrics space_metrics = font.glyph_metrics(space_glyph);
@@ -311,6 +322,7 @@ LayoutResult layout(const Font& font, const char* text, std::size_t length, cons
     }
     pen = pen_start + glyph_metrics.advance;
     line_width = std::max(line_width, pen);
+    trailing_space_pen = -1;
     previous = glyph;
     has_previous = true;
     offset = next_offset;

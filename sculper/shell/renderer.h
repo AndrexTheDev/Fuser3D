@@ -111,6 +111,12 @@ inline constexpr ItemId kNoItem = 0;
 /// Identifies a display-list slot across frames: index in the low 16 bits, generation above it.
 /// A stale id (the slot was removed and reused) names nothing, which is exactly what a widget
 /// that was destroyed between two frames deserves.
+///
+/// The limit, stated instead of discovered: the generation is 16 bits, so an id is unique among
+/// the items added in any window of 65 536 additions. An id held longer than that can, in the
+/// one case where the same slot comes back with the same generation, answer to a different item.
+/// At a thousand items per frame that is a minute of frames; no widget keeps an id that long, and
+/// the alternative - a 64-bit id - doubles the storage of the only array the caller owns.
 constexpr std::uint32_t kIndexMask = 0xFFFFu;
 
 class DisplayList {

@@ -234,8 +234,15 @@ void Damage::add(const Rect& rect) {
   }
 
   // Subtract every existing rectangle from the new one: the pieces left over are the part of
-  // `rect` that is not drawn yet. Four pieces per existing rectangle is the worst case, so the
-  // buffer is sized for a full region being subtracted.
+  // `rect` that is not drawn yet.
+  //
+  // The buffer is sized at `kMaxRects * 4` = 32 pieces, and that is not a guess: with at most 8
+  // disjoint rectangles there are at most 8 horizontal and vertical cut lines, so the new
+  // rectangle can be divided into at most (h+1)(v+1) cells with h+v <= 8 - and the largest such
+  // product is 25, at h = v = 4. The two `kMaxRects * 4` guards below therefore cannot truncate a
+  // real arrangement; they exist so that a future increase of kMaxRects without redoing this
+  // arithmetic fails towards `collapse()` (over-coverage, a repaint too many) instead of towards
+  // dropping a piece (a hole nobody repaints).
   Rect pieces[kMaxRects * 4];
   std::uint32_t piece_count = 0;
   pieces[piece_count++] = rect;

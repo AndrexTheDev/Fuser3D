@@ -39,7 +39,6 @@ from harness import MARKER, classify  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import bpy_env  # noqa: E402
 from bpy_env import blender_environment, choose_python, parse_print_env  # noqa: E402,F401
 
 REPO_ROOT = Path(__file__).resolve().parents[2]

@@ -121,13 +121,6 @@ def build(source: Path, target: Path, jobs: int) -> Path:
     return interpreter(target)
 
 
-def has_zlib(python: Path) -> bool:
-    completed = subprocess.run(
-        [str(python), "-c", "import zlib"], capture_output=True, text=True
-    )
-    return completed.returncode == 0
-
-
 def ensure_zlib(python: Path, target: Path) -> bool:
     """Build CPython's zlib extension against a zlib we compile ourselves.
 

@@ -283,6 +283,34 @@ void test_layout_wraps_at_a_space() {
   CHECK(result.width == 21);
 }
 
+void test_layout_ignores_a_trailing_space_in_the_width() {
+  PlacedGlyph glyphs[8]{};
+  const LayoutResult plain = run_layout("AB", Rect{0, 0, 100, 40}, glyphs, 8);
+  PlacedGlyph spaced[8]{};
+  const LayoutResult padded = run_layout("AB  ", Rect{0, 0, 100, 40}, spaced, 8);
+  CHECK(padded.glyphs == plain.glyphs);   // a space draws nothing
+  CHECK(padded.width == plain.width);     // and it does not widen the line
+  CHECK(spaced[1].dst == glyphs[1].dst);
+
+  // Right alignment is the case that shows it: without the rule the label would sit two spaces
+  // off the edge it was aligned to.
+  TextStyle right;
+  right.align = Align::Right;
+  PlacedGlyph aligned[8]{};
+  const LayoutResult right_result = run_layout("AB  ", Rect{0, 0, 100, 40}, aligned, 8, right);
+  CHECK(right_result.width == 14);
+  CHECK(aligned[0].dst.x == 100 - 14 + 1);
+}
+
+void test_layout_of_only_spaces_is_an_empty_line() {
+  PlacedGlyph glyphs[4]{};
+  const LayoutResult result = run_layout("   ", Rect{0, 0, 100, 40}, glyphs, 4);
+  CHECK(result.glyphs == 0);
+  CHECK(result.lines == 1);
+  CHECK(result.width == 0);
+  CHECK(!result.overflow);
+}
+
 void test_layout_breaks_a_word_that_cannot_fit() {
   PlacedGlyph glyphs[16]{};
   const LayoutResult result = run_layout("AAAAA", Rect{0, 0, 24, 60}, glyphs, 16);
@@ -438,6 +466,8 @@ void run_all() {
   test_layout_places_two_glyphs_on_the_baseline();
   test_layout_applies_kerning();
   test_layout_wraps_at_a_space();
+  test_layout_ignores_a_trailing_space_in_the_width();
+  test_layout_of_only_spaces_is_an_empty_line();
   test_layout_breaks_a_word_that_cannot_fit();
   test_layout_keeps_a_single_wide_character();
   test_layout_honours_newlines();

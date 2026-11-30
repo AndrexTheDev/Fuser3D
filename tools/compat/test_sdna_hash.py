@@ -92,15 +92,13 @@ def make_blend(sdna_blob: bytes, *, endian: str = "little", pointer_size: int = 
     """
     if format_version == 1:
         header = b"BLENDER" + b"17" + b"-" + b"01" + b"v" + version
-        layout = struct.Struct("<4siQqq")
-        endian = "little"  # the v1 header has no endianness marker: it is little-endian
+        # The v1 header has no endianness marker: it is little-endian by definition, and
+        # `block()` below packs with the same format, so no struct object is needed here.
     else:
         endian_char = b"v" if endian == "little" else b"V"
         pointer_char = b"-" if pointer_size == 8 else b"_"
         header = b"BLENDER" + pointer_char + endian_char + version
-        layout = struct.Struct(
-            _pfx(endian) + ("4siQii" if pointer_size == 8 else "4siIii")
-        )
+        # `block()` packs with the same format below; the header alone needs no struct object.
 
     out = bytearray(header)
 
@@ -221,7 +219,7 @@ class TestParsing(unittest.TestCase):
     def test_missing_dna_block_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "nodna.blend"
-            endian, pointer_size = "little", 8
+            pointer_size = 8
             out = bytearray(b"BLENDER-" + b"v" + b"502")
             out += b"DATA" + struct.pack("<I", 3) + b"\0" * pointer_size
             out += struct.pack("<i", 0) + struct.pack("<i", 0) + b"abc"

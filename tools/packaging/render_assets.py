@@ -80,7 +80,7 @@ def render_asset(name: str, path: Path) -> tuple[int, int]:
         # The mark renderer already keeps its own 6 % margin, so the fraction above is the
         # visual weight on the tile, not the raw extent.
         rl.render_png(layer, mark, background=False)
-        args = [_convert(), "-size", f"{width}x{height}", f"xc:none" if name in TRANSPARENT
+        args = [_convert(), "-size", f"{width}x{height}", "xc:none" if name in TRANSPARENT
                 else f"xc:{background}"]
         args += [str(layer), "-gravity", "center", "-composite", str(path)]
         subprocess.run(args, check=True)

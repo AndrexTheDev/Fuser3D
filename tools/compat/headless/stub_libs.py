@@ -209,7 +209,6 @@ def loadable_objects(target: Path) -> list[Path]:
 def ensure_stubs(target: Path = TARGET) -> tuple[Path, int]:
     """Iterate scan -> stub -> rescan until the loader stops complaining."""
     stubs = target / "stubs"
-    module = target / "bpy" / "__init__.so"
     vendor_lib = target / "bpy" / "lib"
     symbols: set[str] = set()
     rounds = 0

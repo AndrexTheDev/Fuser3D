@@ -32,7 +32,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import struct
 import sys
 from pathlib import Path
 
@@ -96,11 +95,11 @@ def build_image(layout: dict | None = None) -> tuple[bytes, dict]:
     """Return the bTheme image and a description of what was written where."""
     layout = layout or load_layout()
     _, mapping, colours = load_inputs()
-    struct = layout["structs"]["bTheme"]
-    image = bytearray(struct["size"])
+    btheme = layout["structs"]["bTheme"]
+    image = bytearray(btheme["size"])
 
     name_field = next(
-        (f for f in struct["fields"] if f["name"] == NAME_FIELD), None
+        (f for f in btheme["fields"] if f["name"] == NAME_FIELD), None
     )
     if name_field is None:
         raise WriteError("bTheme has no name field; the layout reference is not what was measured")
@@ -145,7 +144,7 @@ def build_image(layout: dict | None = None) -> tuple[bytes, dict]:
         "schema": 1,
         "theme_name": THEME_NAME,
         "struct": "bTheme",
-        "size": struct["size"],
+        "size": btheme["size"],
         "layout": {
             "file": str(LAYOUT.relative_to(ROOT)),
             "sha256": hashlib.sha256(LAYOUT.read_bytes()).hexdigest(),
@@ -175,12 +174,12 @@ def _assert_no_overlap(fields: list[dict]) -> None:
 def decode(image: bytes, layout: dict, description: dict) -> list[str]:
     """Read the image back the way a reader would: by offset, not by trusting the writer."""
     problems: list[str] = []
-    struct = layout["structs"]["bTheme"]
-    if len(image) != struct["size"]:
-        problems.append(f"image is {len(image)} bytes, sizeof(bTheme) is {struct['size']}")
+    btheme = layout["structs"]["bTheme"]
+    if len(image) != btheme["size"]:
+        problems.append(f"image is {len(image)} bytes, sizeof(bTheme) is {btheme['size']}")
         return problems
 
-    name_field = next(f for f in struct["fields"] if f["name"] == NAME_FIELD)
+    name_field = next(f for f in btheme["fields"] if f["name"] == NAME_FIELD)
     raw = image[name_field["offset"]:name_field["offset"] + name_field["size"]]
     decoded = raw.split(b"\0", 1)[0].decode("utf-8", "replace")
     if decoded != THEME_NAME:

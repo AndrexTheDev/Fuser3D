@@ -27,7 +27,6 @@ import hashlib
 import json
 import shutil
 import sys
-import tempfile
 import urllib.error
 import urllib.request
 from pathlib import Path

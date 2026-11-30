@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 the Sculper contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Sculper quality gates (Phase 0/1)
 #
 # These jobs are cheap and run on every push. They encode the rules that are easy to
@@ -39,6 +41,14 @@ jobs:
 
       - name: Report the runner's capabilities
         run: python3 tools/toolchain/doctor.py
+
+      # The Python half of the warning contract. `-Werror` on the C++ side was never matched by
+      # anything on the Python side: an unused name, a function defined twice (which the
+      # interpreter silently resolves to the last one - that had already happened once) or a
+      # typo inside a name are invisible until somebody runs the line. Ruff's F rules are
+      # pyflakes, which is exactly that class of defect and nothing about style.
+      - name: Python correctness (pyflakes rules)
+        run: .toolchain/venv/bin/ruff check --select F,E9 tools tests bench
 
       - name: Committed outlines match the vendored font
         run: .toolchain/venv/bin/python tools/branding/extract_wordmark_glyphs.py --check
@@ -164,6 +174,14 @@ jobs:
             done
           fi
           exit $status
+
+      # The parity gates that need the reference build itself. They were written months ago and
+      # were run by hand; a gate nobody runs is a paragraph in a document.
+      - name: SDNA parity against the reference file
+        run: python tools/compat/sdna_hash.py sdna/ref-5.2.blend --expect sdna/ref-5.2.json
+
+      - name: bpy API surface matches the pinned reference
+        run: python tools/compat/bpy_surface.py --check
 
       # The scenes the performance contract is measured on. Built here, from code, and compared
       # with the recorded numbers: a budget that says "5 M triangles" is worth nothing if the
@@ -378,6 +396,39 @@ jobs:
           done
           exit $missing
 
+  # The suite under sanitizers. Everything in this repository is arithmetic over caller-owned
+  # arrays, so the interesting bugs are one-past-the-end and signed overflow - both of which a
+  # release build is happy to compile and hide. ASan/UBSan turn them into a stack trace.
+  cpp-sanitizers:
+    name: C++ core under ASan + UBSan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build and run with sanitizers
+        run: >-
+          make -C sculper/tests test
+          CXXFLAGS="-std=c++20 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer
+          -Wall -Wextra -Wpedantic -Werror -Wshadow -Wconversion"
+
+  # The second compiler. GCC's -Wconversion and clang's are not the same flag: clang also enables
+  # -Wsign-conversion, and that found the first real warning in this tree. macOS ships AppleClang,
+  # so "it builds with GCC" was never the whole claim.
+  cpp-clang:
+    name: C++ core with clang
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: clang version
+        run: clang++ --version
+
+      - name: Build and run with clang
+        run: make -C sculper/tests test CXX=clang++
+
+      - name: Documented check counts match the clang binaries
+        run: python tools/docs/check_counts.py --check
+
   # The documented offline path: no CMake, no network, just a compiler and make.
   cpp-core-make:
     name: C++ core via make (no CMake)
@@ -390,6 +441,12 @@ jobs:
 
       - name: Unit tests
         run: make -C sculper/tests test
+
+      # The numbers in docs/10 and the README are claims about this build. Comparing them with
+      # what the binaries printed is the only way a stale count can be caught by CI instead of by
+      # a reader who happens to add up a list.
+      - name: Documented check counts match the binaries
+        run: python tools/docs/check_counts.py --check
 
       - name: Simulation gate (must not pump)
         run: make -C sculper/tests sim

@@ -12,7 +12,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -63,7 +62,7 @@ class RequirementsTest(unittest.TestCase):
         self.assertEqual(
             set(pins()),
             {"fonttools", "brotli", "skia-pathops", "cmake", "ninja", "pyyaml", "ziglang",
-             "zstandard", "numpy", "pillow"},
+             "zstandard", "numpy", "pillow", "ruff"},
         )
 
     def test_cmake_stays_on_the_3_x_line(self) -> None:
