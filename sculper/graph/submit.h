@@ -117,6 +117,14 @@ class FrameSubmitter {
   /// Bind what the pass does. Without a body the pass still runs (see the header comment).
   bool bind(PassIndex pass, PassBody body, void* user = nullptr);
 
+  /// Restrict submission to these passes (a `ScheduleResult::passes`, typically). Everything else
+  /// the graph ordered is counted as skipped, gets no barriers and acquires no textures - which is
+  /// the point of dropping it. `select_all()` goes back to the full order.
+  void select(const std::vector<PassIndex>& selection);
+  void select_all();
+  bool filtered() const { return filtered_; }
+  bool selected(PassIndex pass) const;
+
   /// Run the frame. `graph` must have been built; a graph that failed to build has an empty order
   /// and therefore submits nothing. `pool` is optional: without it, transient declarations are
   /// ignored rather than counted as denials.
@@ -158,6 +166,8 @@ class FrameSubmitter {
   std::vector<Declaration> declarations_;
   std::vector<Binding> bindings_;
   std::vector<TransientRequest> transients_;
+  std::vector<PassIndex> selection_;
+  bool filtered_ = false;
   BarrierPlanner planner_;
   SubmitStats stats_{};
 

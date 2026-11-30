@@ -76,6 +76,23 @@ bool FrameSubmitter::bind(PassIndex pass, PassBody body, void* user) {
   return true;
 }
 
+void FrameSubmitter::select(const std::vector<PassIndex>& selection) {
+  selection_ = selection;
+  filtered_ = true;
+}
+
+void FrameSubmitter::select_all() {
+  selection_.clear();
+  filtered_ = false;
+}
+
+bool FrameSubmitter::selected(PassIndex pass) const {
+  if (!filtered_) {
+    return true;
+  }
+  return std::find(selection_.begin(), selection_.end(), pass) != selection_.end();
+}
+
 const FrameSubmitter::Binding* FrameSubmitter::find_binding(PassIndex pass) const {
   for (const Binding& binding : bindings_) {
     if (binding.pass == pass) {
@@ -113,6 +130,8 @@ void FrameSubmitter::reset() {
   declarations_.clear();
   bindings_.clear();
   transients_.clear();
+  selection_.clear();
+  filtered_ = false;
   planner_.reset();
   stats_ = SubmitStats{};
   barriers_.clear();
@@ -136,6 +155,9 @@ const SubmitStats& FrameSubmitter::submit(const FrameGraph& graph, PassSink& sin
   transient_first_.assign(transients_.size(), kNever);
   transient_last_.assign(transients_.size(), kNever);
   for (std::size_t position = 0; position < order.size(); ++position) {
+    if (!selected(order[position])) {
+      continue;
+    }
     for (std::size_t t = 0; t < transients_.size(); ++t) {
       for (const Declaration& declaration : declarations_) {
         if (declaration.pass == order[position] &&
@@ -156,6 +178,11 @@ const SubmitStats& FrameSubmitter::submit(const FrameGraph& graph, PassSink& sin
 
   for (std::size_t position = 0; position < order.size(); ++position) {
     const PassIndex pass = order[position];
+    if (!selected(pass)) {
+      // Dropped by the budget: no barriers, no textures, no body.
+      stats_.skipped = stats_.skipped + 1u;
+      continue;
+    }
 
     // 1. Acquire the transient textures this pass is the first to use. A refusal means the pass
     //    cannot run at all: rendering into a texture that does not exist is not a degraded frame,

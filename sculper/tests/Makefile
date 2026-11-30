@@ -80,10 +80,15 @@ $(BUILD)/test_transients: test_transients.cc $(GRAPH)/transient.cc $(GRAPH)/tran
 $(BUILD)/test_submit: test_submit.cc $(GRAPH)/submit.cc $(GRAPH)/submit.h $(GRAPH)/transient.cc $(GRAPH)/execute.cc $(GRAPH)/graph.cc $(RHI)/null_device.cc $(RHI)/device.cc $(RHI)/pso_cache.cc $(CORE)/residency.cc $(CORE)/device_profile.cc | $(BUILD)
 	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_submit.cc $(GRAPH)/submit.cc $(GRAPH)/transient.cc $(GRAPH)/execute.cc $(GRAPH)/graph.cc $(RHI)/null_device.cc $(RHI)/device.cc $(RHI)/pso_cache.cc $(CORE)/residency.cc $(CORE)/device_profile.cc
 
+# Budget-aware scheduling: which optional passes fit, that a consumer is never admitted without its
+# producer, and that a budget too small for the image is reported instead of hidden.
+$(BUILD)/test_schedule: test_schedule.cc $(GRAPH)/schedule.cc $(GRAPH)/schedule.h $(GRAPH)/submit.cc $(GRAPH)/transient.cc $(GRAPH)/execute.cc $(GRAPH)/graph.cc $(RHI)/null_device.cc $(RHI)/device.cc $(RHI)/pso_cache.cc $(CORE)/residency.cc $(CORE)/device_profile.cc | $(BUILD)
+	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_schedule.cc $(GRAPH)/schedule.cc $(GRAPH)/submit.cc $(GRAPH)/transient.cc $(GRAPH)/execute.cc $(GRAPH)/graph.cc $(RHI)/null_device.cc $(RHI)/device.cc $(RHI)/pso_cache.cc $(CORE)/residency.cc $(CORE)/device_profile.cc
+
 $(BUILD)/governor_sim: governor_sim.cc $(CORE)/quality_governor.cc | $(BUILD)
 	$(CXX) $(CXXFLAGS) -o $@ governor_sim.cc $(CORE)/quality_governor.cc
 
-test: $(BUILD)/test_quality_governor $(BUILD)/test_device_profile $(BUILD)/test_residency $(BUILD)/test_pso_cache $(BUILD)/test_null_device $(BUILD)/test_frame_graph $(BUILD)/test_barriers $(BUILD)/test_transients $(BUILD)/test_submit $(BUILD)/test_btheme_assignments $(BUILD)/test_btheme_offsets $(BUILD)/test_btheme_writer
+test: $(BUILD)/test_quality_governor $(BUILD)/test_device_profile $(BUILD)/test_residency $(BUILD)/test_pso_cache $(BUILD)/test_null_device $(BUILD)/test_frame_graph $(BUILD)/test_barriers $(BUILD)/test_transients $(BUILD)/test_submit $(BUILD)/test_schedule $(BUILD)/test_btheme_assignments $(BUILD)/test_btheme_offsets $(BUILD)/test_btheme_writer
 	./$(BUILD)/test_quality_governor
 	./$(BUILD)/test_device_profile
 	./$(BUILD)/test_residency
@@ -93,6 +98,7 @@ test: $(BUILD)/test_quality_governor $(BUILD)/test_device_profile $(BUILD)/test_
 	./$(BUILD)/test_barriers
 	./$(BUILD)/test_transients
 	./$(BUILD)/test_submit
+	./$(BUILD)/test_schedule
 	./$(BUILD)/test_btheme_assignments
 	./$(BUILD)/test_btheme_offsets
 	./$(BUILD)/test_btheme_writer
