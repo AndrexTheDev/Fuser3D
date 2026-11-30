@@ -53,17 +53,22 @@ Zwei Details, die beim Bauen aufgefallen sind und die man sonst für einen Testf
   Add-on, das Animationsdaten anfasst, läuft da hinein — Grund genug, die Szene im Korpus zu
   haben.
 
-## Warum glTF hier „pending" sein darf
+## Warum der glTF-Export einen `ctypes`-Shim braucht
 
-Der glTF-Exporter importiert beim Start `ctypes` (für Draco, das keine dieser Szenen nutzt).
-Das CPython, das dieses Repository in `.toolchain/` selbst baut, entsteht ohne libffi-Header
-und hat deshalb kein `_ctypes`. Das ist eine Eigenschaft des Interpreters, nicht des Formats.
+Der glTF-Exporter macht beim Import `from ctypes import *` — für Draco und meshopt, und benutzt
+es ausschließlich in diesen Codepfaden. Das CPython, das dieses Repository in `.toolchain/`
+selbst baut, entsteht ohne libffi-Header und hat deshalb kein `_ctypes`; der Import scheitert,
+bevor ein einziges Byte geschrieben ist — für eine Kompression, die keine dieser Szenen
+einschaltet.
 
-`run.py` überspringt glTF/GLB dort **mit Grund** und schreibt beim `--write` die vorher
-bekannten Hashes weiter — es löscht sie nicht. Der CI-Job hat ein vollständiges CPython und
-erzeugt sie; ein lokales `--write` würde sie sonst entfernen, und der nächste CI-Lauf würde das
-als „nicht in der Golden-Datei" melden. Die Golden-Datei würde in Richtung „was die zuletzt
-gelaufene Maschine konnte" verrotten.
+`export_scene.py` legt deshalb ein Ersatzmodul mit leerem `__all__` in `sys.modules`. Nichts
+wird emuliert: würde Draco oder meshopt aktiviert, schlüge der Aufruf laut fehl statt still
+Unsinn zu schreiben. Die Herkunft steht in `golden.json` pro Szene unter `environment` — ein
+Hash, dessen Herkunft unsichtbar ist, ist ein Hash, über den später jemand streitet.
+
+Und der Shim wird geprüft, nicht geglaubt: der CI-Läufer hat ein vollständiges CPython, exportiert
+dieselben Szenen ohne Shim und vergleicht gegen genau diese Hashes. Stimmen sie nicht überein,
+ist der Job rot — dann war der Shim nicht harmlos.
 
 ## Eine Abweichung lesen
 
