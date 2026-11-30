@@ -37,12 +37,26 @@ class PlanTest(unittest.TestCase):
                          ["venv", "python313", "bpy"])
 
     def test_satisfied_steps_are_skipped(self) -> None:
+        root = tree(restore.VENV_PYTHON, restore.PYTHON313, ".toolchain/bpy/bpy")
+        # The fake interpreters cannot run `import zlib`, so verification is answered by a runner
+        # that says "yes". What is tested here is the plan, not the interpreter.
+        self.assertEqual(restore.missing(root, lambda *_: (0, "")), [])
+
+    def test_the_bpy_step_asks_for_more_than_an_importable_name(self) -> None:
+        # An empty directory called `bpy` imports as a namespace package, so a verify of
+        # `import bpy` would report a half-unpacked wheel as ready.
+        verify = next(step.verify for step in restore.STEPS if step.name == "bpy")
+        self.assertIn("numpy", verify[-1])
+        self.assertIn("bpy.app", verify[-1])
+
+    def test_an_interpreter_that_exists_but_fails_verification_is_not_done(self) -> None:
         root = tree(restore.VENV_PYTHON, restore.PYTHON313)
-        self.assertEqual([step.name for step in restore.missing(root)], ["bpy"])
+        missing = restore.missing(root, lambda *_: (1, "No module named 'zlib'"))
+        self.assertIn("python313", [step.name for step in missing])
 
     def test_a_complete_tree_has_nothing_left_to_do(self) -> None:
         root = tree(restore.VENV_PYTHON, restore.PYTHON313, ".toolchain/bpy/bpy")
-        self.assertEqual(restore.missing(root), [])
+        self.assertEqual(restore.missing(root, lambda *_: (0, "")), [])
 
     def test_dependencies_come_before_their_dependants(self) -> None:
         # bpy needs the 3.13 interpreter, which needs the venv that supplies its tooling.
@@ -90,7 +104,12 @@ class DescribeTest(unittest.TestCase):
 
     def test_describe_is_empty_when_nothing_is_missing(self) -> None:
         root = tree(restore.VENV_PYTHON, restore.PYTHON313, ".toolchain/bpy/bpy")
-        self.assertEqual(restore.describe(root), [])
+        original = restore.satisfied
+        restore.satisfied = lambda step, root_, runner=None: (root_ / step.probe).exists()
+        try:
+            self.assertEqual(restore.describe(root), [])
+        finally:
+            restore.satisfied = original
 
 
 class EnvironmentTest(unittest.TestCase):

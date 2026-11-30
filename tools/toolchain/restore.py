@@ -40,6 +40,8 @@ class Step:
     probe: str
     command: tuple[str, ...]
     note: str
+    verify: tuple[str, ...] | None = None
+    environment: str | None = None
 
 
 @dataclass(frozen=True)
@@ -66,12 +68,22 @@ STEPS = (
         PYTHON313,
         ("{system_python}", "tools/compat/headless/build_python.py"),
         "CPython 3.13 for the bpy wheel, with the zlib extension the image does not have",
+        # A directory that exists is not an interpreter that works: the interrupted build in this
+        # session left a python3.13 that fails on `import zlib`, and the next step then died
+        # unpacking a wheel instead of saying why.
+        verify=("{python313}", "-c", "import zlib, zipfile"),
     ),
     Step(
         "bpy",
         ".toolchain/bpy/bpy",
         ("{python313}", "tools/compat/headless/stub_libs.py", "--prepare"),
         "bpy 5.2.5 wheel, stub libraries and its own dependencies",
+        # Unpacking a wheel is not the same as importing it, and `import bpy` alone is not enough:
+        # an *empty* directory named `bpy` imports as a namespace package and reports success
+        # while nothing is there. Touching `bpy.app` and numpy (installed from the wheel's
+        # metadata, and skipped when a wheel is unpacked by hand) is what proves it works.
+        verify=("{python313}", "-c", "import bpy, numpy; print(bpy.app.version_string)"),
+        environment="bpy",
     ),
 )
 
@@ -110,13 +122,23 @@ def command_for(step: Step, root: Path = ROOT) -> list[str]:
     return resolved
 
 
-def missing(root: Path = ROOT) -> list[Step]:
-    """The steps whose probe path is absent, in the order they have to run.
+def satisfied(step: Step, root: Path = ROOT, runner=None) -> bool:
+    """A step is done when its probe exists and its `verify` command accepts the result."""
+    if not (root / step.probe).exists():
+        return False
+    if step.verify is None:
+        return True
+    command = [resolve(token) for token in step.verify]
+    command[0] = str(root / command[0]) if not command[0].startswith("/") else command[0]
+    runner = runner or _run
+    environment = bpy_environment(root) if step.environment == "bpy" else {}
+    code, _ = runner(command, environment, root)
+    return code == 0
 
-    The probe is a directory or file that only exists once the step succeeded; whether the
-    result also *works* is what `failing_checks()` is for.
-    """
-    return [step for step in STEPS if not (root / step.probe).exists()]
+
+def missing(root: Path = ROOT, runner=None) -> list[Step]:
+    """The steps that are not done yet, in the order they have to run."""
+    return [step for step in STEPS if not satisfied(step, root, runner)]
 
 
 def parse_environment(text: str) -> dict[str, str]:
@@ -237,7 +259,8 @@ def describe(root: Path = ROOT) -> list[str]:
     """Human-readable version of `missing()`, one line per step."""
     lines: list[str] = []
     for step in missing(root):
-        lines.append(f"{step.name:10s} {step.probe} is missing - {step.note}")
+        state = "is missing or does not work" if (root / step.probe).exists() else "is missing"
+        lines.append(f"{step.name:10s} {step.probe} {state} - {step.note}")
         lines.append(f"           {' '.join(command_for(step, root))}")
     return lines
 

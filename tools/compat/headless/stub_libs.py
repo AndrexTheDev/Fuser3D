@@ -35,7 +35,6 @@ import re
 import shutil
 import subprocess
 import sys
-import urllib.request
 import zipfile
 from pathlib import Path
 
@@ -98,9 +97,26 @@ def download(target: Path = TARGET) -> Path:
     if path.is_file() and sha256(path) == BPY_SHA256:
         print(f"{display(path)} already present and verified")
         return path
-    print(f"downloading {BPY_WHEEL} (~{403} MB)")
-    with urllib.request.urlopen(BPY_URL, timeout=600) as response, path.open("wb") as handle:
-        shutil.copyfileobj(response, handle, length=1 << 20)
+    print(f"downloading {BPY_WHEEL} (~403 MB)")
+    # pip, not urllib: the interpreter this recipe builds can legitimately have no ssl (the
+    # container ships OpenSSL headers only sometimes), and a download that depends on the
+    # interpreter we are about to test is a bootstrap paradox. pip runs under whatever Python
+    # invoked this script, which is the one with working TLS.
+    staging = target / "wheels"
+    staging.mkdir(parents=True, exist_ok=True)
+    command = [*pip_command(), "download", "--no-deps", "--only-binary", ":all:",
+               "--python-version", "3.13", "--implementation", "cp", "--abi", "cp313",
+               "-d", str(staging), f"bpy=={BPY_VERSION}"]
+    for platform in WHEEL_PLATFORMS:
+        command.extend(["--platform", platform])
+    completed = subprocess.run(command, capture_output=True, text=True)
+    if completed.returncode != 0:
+        raise PrepareError(f"pip download failed: {completed.stderr.strip()[-400:]}")
+    downloaded = sorted(staging.glob("bpy-*.whl"))
+    if not downloaded:
+        raise PrepareError("pip reported success but produced no wheel")
+    shutil.copyfile(moved := downloaded[0], path)
+    moved.unlink()
     if sha256(path) != BPY_SHA256:
         path.unlink(missing_ok=True)
         raise PrepareError("downloaded wheel does not match the pinned sha256")
@@ -287,7 +303,7 @@ def main(argv: list[str] | None = None) -> int:
         unpack(wheel, args.target)
         ensure_stubs(args.target)
         install_dependencies(args.target)
-    except (PrepareError, OSError, urllib.error.URLError) as error:
+    except (PrepareError, OSError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
     print("\nnext: tools/compat/headless/README.md, then run make_reference.py with python 3.13")

@@ -105,6 +105,27 @@ def fingerprint(blend: Path) -> tuple[dict, dict]:
     return sdna.to_json(meta), meta
 
 
+def compare_variants(result: dict, meta: dict, other: dict, other_meta: dict) -> list[str]:
+    """Compare the two containers Blender writes: same SDNA, same format, or say why not.
+
+    The format version lives in `meta`, not in the fingerprint JSON, so this takes both halves of
+    each measurement. Comparing `other` (the JSON) against `meta` reported "variants disagree on
+    the format" on a perfectly good pair, because one side simply did not have the key - found only
+    on the first run with a working `bpy`.
+    """
+    problems: list[str] = []
+    if other.get("structure_hash") != result.get("structure_hash"):
+        problems.append("compressed and uncompressed variants disagree on structure_hash")
+    if other.get("layout_hash") != result.get("layout_hash"):
+        problems.append("compressed and uncompressed variants disagree on layout_hash")
+    if other_meta.get("file_format_version", 0) != meta.get("file_format_version", 0):
+        problems.append(
+            "compressed and uncompressed variants disagree on the format "
+            f"({meta.get('file_format_version')} vs {other_meta.get('file_format_version')})"
+        )
+    return problems
+
+
 def verify_layout(sizes: dict[str, int]) -> list[str]:
     if not LAYOUT.is_file():
         return [f"{LAYOUT.name} missing - cannot cross-check the measured layout"]
@@ -155,11 +176,13 @@ def main(argv: list[str] | None = None) -> int:
         except sdna_hash.SdnaError as error:
             print(f"  note: compressed variant not readable yet: {error}", file=sys.stderr)
         else:
-            if other["structure_hash"] != result["structure_hash"]:
-                problems.append("compressed and uncompressed variants disagree on structure_hash")
-            if other.get("file_format_version", 0) != meta.get("file_format_version", 0):
-                problems.append("compressed and uncompressed variants disagree on the format")
-            print(f"  compressed variant: same structure_hash ({other['structure_hash'][:16]}...)")
+            differences = compare_variants(result, meta, other, other_meta)
+            problems.extend(differences)
+            if not differences:
+                print(
+                    f"  compressed variant: same structure and layout hash "
+                    f"({other['structure_hash'][:16]}...), format {other_meta.get('file_format_version')}"
+                )
 
     result["meta"] = {
         **{k: v for k, v in result["meta"].items() if k != "source"},

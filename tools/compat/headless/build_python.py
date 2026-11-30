@@ -68,6 +68,20 @@ def download(destination: Path) -> Path:
     return destination
 
 
+def has_zlib(python: Path) -> bool:
+    """An interpreter without zlib cannot read the .zip an extension ships in.
+
+    The directory check alone is not enough: a build interrupted before the extension was linked
+    leaves exactly that - a working `python3.13` that fails on `import zlib` three steps later.
+    """
+    try:
+        completed = subprocess.run([str(python), "-c", "import zlib, zipfile"],
+                                   capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return completed.returncode == 0
+
+
 def extract(archive: Path, target: Path) -> Path:
     source = target / "src"
     if (source / "configure").is_file():
@@ -88,7 +102,7 @@ def extract(archive: Path, target: Path) -> Path:
 
 
 def build(source: Path, target: Path, jobs: int) -> Path:
-    if interpreter(target).is_file():
+    if interpreter(target).is_file() and has_zlib(interpreter(target)):
         print(f"{display(interpreter(target))} already built")
         return interpreter(target)
     configure = source / "configure"
@@ -139,7 +153,10 @@ def ensure_zlib(python: Path, target: Path) -> bool:
             with urllib.request.urlopen(ZLIB_URL, timeout=300) as response, archive.open("wb") as fh:
                 shutil.copyfileobj(response, fh)
         with tarfile.open(archive) as tar:
-            tar.extractall(workdir, filter="tar")
+            try:
+                tar.extractall(workdir, filter="tar")
+            except TypeError:  # Python < 3.11.4 has no extraction filter
+                tar.extractall(workdir)
         environment = dict(os.environ, CFLAGS="-O2 -fPIC")
         subprocess.run(["./configure", "--static", f"--prefix={prefix}"], cwd=source,
                        check=True, capture_output=True, env=environment)
@@ -197,6 +214,10 @@ def main(argv: list[str] | None = None) -> int:
                 [str(interpreter(args.target)), "--version"],
                 capture_output=True, text=True, check=True,
             ).stdout.strip()
+            if not args.no_zlib and not has_zlib(interpreter(args.target)):
+                print(f"broken: {display(interpreter(args.target))} ({version}) - no zlib; "
+                      f"run build_python.py to repair")
+                return 1
             print(f"ok: {display(interpreter(args.target))} ({version})")
             return 0
         print(f"missing: {display(interpreter(args.target))} - run build_python.py")
