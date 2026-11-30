@@ -25,6 +25,8 @@ in dem `import bpy` lief und Blenders Add-on-Verwaltung später an `cattrs` star
 Zwei Dinge verschwinden, obwohl ihre Rezepte bleiben:
 
 1. **`.toolchain/`** — venv, Interpreter, Wheel. Wiederherstellung: `restore.py` (oben).
+   `restore.py --check` meldet zusätzlich, wenn `HEAD` nicht mehr der Remote-Branch ist — genau der
+   Zustand, der wie ein normaler Arbeitsbaum aussieht, bis ein Skript aus `tools/build/` fehlt.
 2. **Der gesamte Git-Zustand**, wenn die Umgebung den Checkout auf den Basis-Commit
    zurückgesetzt hat. Symptom: `git log` zeigt einen Commit („Initial commit"), und `git status`
    führt sämtliche Projektdateien als untracked. Die Arbeit ist dann **nicht** verloren — sie

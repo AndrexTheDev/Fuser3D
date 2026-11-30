@@ -176,6 +176,63 @@ def _last_line(text: str) -> str:
     return lines[-1].strip() if lines else "no output"
 
 
+@dataclass(frozen=True)
+class GitState:
+    """Where the checkout stands relative to its remote branch."""
+
+    branch: str
+    head: str
+    remote: str | None
+
+    @property
+    def behind(self) -> bool:
+        return self.remote is not None and self.head != self.remote
+
+
+def git_state(root: Path = ROOT, run=None) -> GitState | None:
+    """The checkout's HEAD and the remote branch it should match, or None outside a repository.
+
+    This exists because the environment has twice restored a checkout to its base commit while
+    keeping the files, which looks like a normal working tree until a script that lives in a
+    directory the snapshot skips (`tools/build/`) turns out to be missing.
+    """
+    run = run or _git
+
+    def read(*arguments: str) -> str | None:
+        code, output = run(list(arguments), root)
+        return output.strip() if code == 0 and output.strip() else None
+
+    branch = read("rev-parse", "--abbrev-ref", "HEAD")
+    head = read("rev-parse", "HEAD")
+    if branch is None or head is None or branch == "HEAD":
+        return None
+    remote = read("rev-parse", "--verify", f"origin/{branch}")
+    return GitState(branch=branch, head=head, remote=remote)
+
+
+def _git(arguments: list[str], root: Path) -> tuple[int, str]:
+    try:
+        completed = subprocess.run(
+            ["git", *arguments], capture_output=True, text=True, cwd=str(root)
+        )
+    except OSError as error:
+        return 127, str(error)
+    return completed.returncode, completed.stdout
+
+
+def history_warning(state: GitState | None) -> str | None:
+    """One line when the checkout is behind its remote branch, otherwise None."""
+    if state is None:
+        return None
+    if not state.behind:
+        return None
+    return (
+        f"HEAD {state.head[:8]} is not origin/{state.branch} {state.remote[:8]} - the checkout "
+        "was reset. Fetch, back up uncommitted work, then `git reset --hard` "
+        "(see tools/toolchain/README.md, 'Nach einem Reset')"
+    )
+
+
 def describe(root: Path = ROOT) -> list[str]:
     """Human-readable version of `missing()`, one line per step."""
     lines: list[str] = []
@@ -194,15 +251,21 @@ def main(argv: list[str] | None = None) -> int:
     root = arguments.root.resolve()
 
     pending = missing(root)
+    warning = history_warning(git_state(root))
     if arguments.check:
         lines = describe(root)
         for line in lines:
             print(line)
+        if warning:
+            print(f"git      {warning}")
         problems = failing_checks(root) if not pending else []
         for problem in problems:
             print(f"check  {problem}")
-        if pending or problems:
-            print(f"\n{len(pending)} step(s) missing, {len(problems)} check(s) failing")
+        if pending or problems or warning:
+            print(
+                f"\n{len(pending)} step(s) missing, {len(problems)} check(s) failing, "
+                f"{1 if warning else 0} git warning(s)"
+            )
             return 1
         print(f"environment complete ({len(CHECKS)} checks passed)")
         return 0

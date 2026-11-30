@@ -4,12 +4,12 @@
 
 **Eine performante, iGPU-first 3D-Suite für Windows — funktional deckungsgleich mit Blender, architektonisch neu gebaut.**
 
-> Status: **M0 abgeschlossen, M1-Werkzeuge laufen an — belegter Stand: 15,0 % des
+> Status: **M0 abgeschlossen, M1-Werkzeuge laufen an — belegter Stand: 15,8 % des
 > Aufwands** (Herleitung in [Dokument 08, §1.1](docs/08-roadmap.md), berechnet von
 > `tools/docs/progress.py`). Das Repository enthält den vollständigen
 > Forschungs-, Architektur- und Umsetzungsplan (Dokumente 00–11) sowie die ersten Werkzeuge, die
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
-> SDNA-Konformanz, Performance-Vertrag (573 Python-Tests, 2.948 C++-Checks, CI-Gates in
+> SDNA-Konformanz, Performance-Vertrag (580 Python-Tests, 3.061 C++-Checks, CI-Gates in
 > `.github/workflows/quality.yml`).
 > Der erste Produktionscode steht: der **Adaptive Quality Governor** in [`sculper/core/`](sculper/)
 > (baut und testet ohne den Upstream-Baum). Die Anwendung selbst entsteht ab M1 auf Basis von
@@ -68,6 +68,7 @@ Maschinenlesbare Artefakte:
 - [`sculper/core/device_profile.h`](sculper/core/device_profile.h) — Geräteklassifikation T0/T1/T2, Safe Mode, Feature-Freigaben
 - [`sculper/core/residency.h`](sculper/core/residency.h) — VRAM-Budget, Eviction-Rangfolge, „nie OOM" als Ablehnung mit Grund
 - [`sculper/graph/graph.h`](sculper/graph/graph.h) — Frame-Graph: deklarierte Kanten, transitives Culling, deterministische Reihenfolge
+- [`sculper/graph/execute.h`](sculper/graph/execute.h) — Barrieren-Planung: Zustand pro Ressource, Read-after-read kostenlos
 - [`sculper/rhi/device.h`](sculper/rhi/device.h) — RHI-Vertrag (Handles, Deskriptoren, Caps) mit [`null_device`](sculper/rhi/null_device.cc) als headless Referenz
 - [`sculper/rhi/pso_cache.h`](sculper/rhi/pso_cache.h) — Pipeline-Cache: Zustandsmaschine, LRU ohne laufende Kompilierung, deterministischer Blob
 - [`licenses/licenses.lock.json`](licenses/licenses.lock.json) — GPL-3.0- und Apache-2.0-Volltext, byte-exakt mit Herkunft und SHA-256

@@ -146,6 +146,64 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(by_name["bpy"].environment, "bpy")
 
 
+class GitStateTest(unittest.TestCase):
+    """The reset that keeps the files is the one that wastes an afternoon."""
+
+    def state(self, head: str, remote: str | None, branch: str = "arena/x") -> restore.GitState:
+        return restore.GitState(branch=branch, head=head, remote=remote)
+
+    def test_a_checkout_level_with_its_remote_is_silent(self) -> None:
+        self.assertIsNone(restore.history_warning(self.state("abc1234", "abc1234")))
+
+    def test_a_checkout_behind_its_remote_produces_a_warning_with_both_shas(self) -> None:
+        warning = restore.history_warning(self.state("0715b010", "e1939287"))
+        self.assertIsNotNone(warning)
+        self.assertIn("0715b010", warning)
+        self.assertIn("e1939287", warning)
+        self.assertIn("reset --hard", warning)
+
+    def test_no_remote_branch_means_nothing_to_compare(self) -> None:
+        self.assertIsNone(restore.history_warning(self.state("abc1234", None)))
+
+    def test_not_a_repository_is_not_a_warning(self) -> None:
+        self.assertIsNone(restore.history_warning(None))
+
+    def test_git_state_parses_the_three_revisions(self) -> None:
+        answers = {
+            ("rev-parse", "--abbrev-ref", "HEAD"): (0, "main\n"),
+            ("rev-parse", "HEAD"): (0, "1111111\n"),
+            ("rev-parse", "--verify", "origin/main"): (0, "2222222\n"),
+        }
+
+        def run(arguments, root):
+            return answers.get(tuple(arguments), (1, ""))
+
+        state = restore.git_state(tree(), run)
+        self.assertIsNotNone(state)
+        self.assertEqual(state.branch, "main")
+        self.assertEqual(state.head, "1111111")
+        self.assertEqual(state.remote, "2222222")
+        self.assertTrue(state.behind)
+
+    def test_a_detached_head_is_reported_as_unknown(self) -> None:
+        def run(arguments, root):
+            return (0, "HEAD\n") if arguments[:2] == ["rev-parse", "--abbrev-ref"] else (0, "abc\n")
+
+        self.assertIsNone(restore.git_state(tree(), run))
+
+    def test_a_missing_remote_ref_is_tolerated(self) -> None:
+        def run(arguments, root):
+            if arguments[:2] == ["rev-parse", "--abbrev-ref"]:
+                return (0, "main\n")
+            if arguments == ["rev-parse", "HEAD"]:
+                return (0, "1111111\n")
+            return (128, "")
+
+        state = restore.git_state(tree(), run)
+        self.assertIsNotNone(state)
+        self.assertIsNone(state.remote)
+
+
 class CommandLineTest(unittest.TestCase):
     def _run(self, arguments: list[str]) -> tuple[int, str]:
         buffer = io.StringIO()

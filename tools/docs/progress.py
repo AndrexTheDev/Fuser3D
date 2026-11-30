@@ -130,7 +130,8 @@ PLAN: tuple[Milestone, ...] = (
     Milestone("M4", "Sculper Graph + Quality-Governor", 12, 5, [
         Deliverable("Quality-Governor", 8.0, ("sculper/core/quality_governor.h",)),
         Deliverable("Frame-Graph: Reihenfolge, Culling, Zyklen", 8.0, ("sculper/graph/graph.h",)),
-        Deliverable("Pass-Ausführung + Barrieren", 12.0, ("sculper/graph/execute.h",)),
+        Deliverable("Barrieren-Planung", 5.0, ("sculper/graph/execute.h",)),
+        Deliverable("Pass-Ausführung über die RHI", 7.0, ("sculper/graph/submit.h",)),
         Deliverable("Transiente Ressourcen + Aliasing", 5.0, ("sculper/graph/transient.h",)),
         Deliverable("Budgetbewusste Einplanung", 12.0, ("sculper/graph/schedule.h",)),
         Deliverable("Entkopplung vom UI-Thread", 10.0, ("sculper/graph/async_frame.h",)),

@@ -47,6 +47,7 @@ add_library(sculper_core STATIC
   sculper/core/device_profile.cc
   sculper/core/residency.cc
   sculper/graph/graph.cc
+  sculper/graph/execute.cc
   sculper/rhi/device.cc
   sculper/rhi/pso_cache.cc
   sculper/rhi/null_device.cc
@@ -74,6 +75,7 @@ sculper_test(test_residency)
 sculper_test(test_pso_cache)
 sculper_test(test_null_device)
 sculper_test(test_frame_graph)
+sculper_test(test_barriers)
 sculper_test(test_btheme_assignments)
 sculper_test(test_btheme_writer)
 
