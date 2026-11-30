@@ -53,8 +53,17 @@ def png_size(path: Path) -> tuple[int, int] | None:
     return msix.png_size(path)
 
 
+def renderer() -> str | None:
+    """The ImageMagick executable, or None when it is not installed here.
+
+    Module-level and injectable so the "cannot re-render here" path can be tested without
+    uninstalling anything.
+    """
+    return shutil.which("convert") or shutil.which("magick")
+
+
 def _convert() -> str:
-    exe = shutil.which("convert") or shutil.which("magick")
+    exe = renderer()
     if not exe:
         raise RuntimeError("ImageMagick (convert) not found; cannot render MSIX assets")
     return exe
@@ -89,8 +98,40 @@ def build() -> list[Path]:
     return written
 
 
+def check_sizes(config: dict) -> list[str]:
+    """What can be verified without rendering: every asset is a real PNG of the required size."""
+    problems: list[str] = []
+    for name, filename in config["assets"]["files"].items():
+        path = ASSETS_DIR / filename
+        expected = ASSET_SIZES[name]
+        if not path.is_file():
+            problems.append(f"missing: {path.relative_to(msix.ROOT)}")
+            continue
+        size = png_size(path)
+        if size is None:
+            problems.append(f"unreadable: {filename}")
+        elif size != expected:
+            problems.append(f"{filename} is {size[0]}x{size[1]}, expected {expected[0]}x{expected[1]}")
+    return problems
+
+
 def check() -> int:
     config = json.loads(IDENTITY_JSON.read_text(encoding="utf-8"))
+    if renderer() is None:
+        # Without ImageMagick the drift cannot be measured - and a gate that crashes because a
+        # runner lacks a tool teaches people to ignore it. Say what was verified and what was not,
+        # and verify the part that needs nothing: the images are real PNGs at the required sizes.
+        problems = check_sizes(config)
+        for problem in problems:
+            print(f"error: {problem}")
+        if problems:
+            return 1
+        print(
+            "warning: ImageMagick not found, asset re-render not verified "
+            f"({len(config['assets']['files'])} images are real PNGs at the required sizes)"
+        )
+        return 0
+
     problems: list[str] = []
     worst = 0.0
     with tempfile.TemporaryDirectory() as tmp:

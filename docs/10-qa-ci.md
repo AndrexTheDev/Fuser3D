@@ -37,7 +37,7 @@ Perf-Kurzlauf. Nächtlich: Soak, Fuzzing, vollständige Perf-Matrix, Vulkan-Vali
 
 | Job | Prüft | Werkzeug |
 | --- | --- | --- |
-| Tool self-tests | 595 Python-Tests der Werkzeuge (zehn Verzeichnisse, als CI-Matrix je Verzeichnis) | `unittest discover` |
+| Tool self-tests | 598 Python-Tests der Werkzeuge (zehn Verzeichnisse, als CI-Matrix je Verzeichnis) | `unittest discover` |
 | Umgebungsrezept | venv, CPython 3.13 (mit zlib), `bpy`-Wheel + Abhängigkeiten vorhanden und importierbar | `restore.py --check` |
 | Fortschrittsschätzung | Gewichte == Wochen × Team der Roadmap, jede Zeile an vorhandene Artefakte gebunden | `progress.py --check` |
 | Namensverfügbarkeit | PyPI/npm/GitHub: frei/vergeben/unbekannt je Kandidat (Netz, nicht im CI-Gate) | `check_names.py` |
