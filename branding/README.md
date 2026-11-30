@@ -6,6 +6,8 @@
 | `logo/sculper-mark.svg` | **Finales Zeichen**, generiert aus `tools/branding/render_logo.py` |
 | `logo/sculper-mark.png` | 512 × 512, transparenter Grund — aus derselben Geometrie gerendert |
 | `logo/sculper-mark-mono.svg`, `.png` | Ein-Tinten-Fassung für Druck, Stempel, Gravur |
+| `wordmark/sculper-wordmark.svg`, `.png` | Wortmarke „Sculp" + „er" als Inter-Umrisse |
+| `wordmark/glyphs.json` | gepinnte Glyphendaten (Herkunft, SHA-256, OFL) |
 | `logo/sculper-appicon.ico` | App-Icon-Satz 16–256 px, inkl. vereinfachter Kleinformat-Fassung |
 | [`logo-spezifikation.md`](logo-spezifikation.md) | Geometrie, Farben, Schutzraum, Varianten, Verbote, Rechtliches |
 | [`theme/tokens.json`](theme/tokens.json) | Design-Tokens (single source of truth) |
@@ -30,7 +32,8 @@ Meißel den Block trifft.*
 - [x] Kontrast-, Determinismus- und Drift-Gate (`render_logo.py --check`, 20 Tests)
 - [x] Monochrom-Fassung (eine Tinte, geprüft)
 - [ ] Hell-Variante in Vollfarbe
-- [ ] Wortmarke
+- [x] Wortmarke (Inter-Umrisse, 23 Tests)
+- [ ] Bildmarke + Wortmarke in einer Sperrzone getestet (Lockup)
 - [ ] Markenrecherche + anwaltliche Freigabe (Gate G1)
 
 **Warum generiert statt gezeichnet:** Drei Ausgabeformate × sieben Icon-Größen von Hand zu
@@ -39,8 +42,10 @@ pflegen heißt, sie auseinanderlaufen zu lassen. Die Geometrie steht in
 Artefakt vom Generator abweicht. Details und Begründungen: [Logo-Spezifikation](logo-spezifikation.md).
 
 ```bash
-python tools/branding/render_logo.py          # SVG, PNG, ICO neu erzeugen
-python tools/branding/render_logo.py --check  # CI-Gate: Artefakte == Generator?
+python tools/branding/render_logo.py            # Bildzeichen: SVG, PNG, ICO neu erzeugen
+python tools/branding/render_logo.py --check    # CI-Gate: Artefakte == Generator?
+python tools/branding/render_wordmark.py        # Wortmarke neu erzeugen
+python tools/branding/render_wordmark.py --check # CI-Gate: Wortmarke == Generator?
 ```
 
 ## Farben in einem Blick

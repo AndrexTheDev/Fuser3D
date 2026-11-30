@@ -37,8 +37,10 @@ jobs:
       - name: Theme artifacts match tokens
         run: python tools/theme/gen_theme.py --check
 
-      - name: Logo artifacts match generator (vector text + raster drift)
-        run: python tools/branding/render_logo.py --check
+      - name: Logo and wordmark match their generators
+        run: |
+          python tools/branding/render_logo.py --check
+          python tools/branding/render_wordmark.py --check
 
       - name: bTheme field catalogue matches pinned DNA
         run: python tools/theme/extract_btheme.py --check

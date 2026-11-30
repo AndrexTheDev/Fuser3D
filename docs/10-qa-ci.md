@@ -36,7 +36,7 @@ Perf-Kurzlauf. Nächtlich: Soak, Fuzzing, vollständige Perf-Matrix, Vulkan-Vali
 
 | Job | Prüft | Werkzeug |
 | --- | --- | --- |
-| Tool self-tests | 170 Python-Tests der Werkzeuge | `unittest discover` |
+| Tool self-tests | 193 Python-Tests der Werkzeuge | `unittest discover` |
 | Brand consistency | kein Altname in Text/Binärdateien | `rebrand.py --check --strict-binary` |
 | Theme artifacts | Header/JSON == Tokens | `gen_theme.py --check` |
 | Presets | `CMakePresets.json` == Brand + Lock | `bootstrap.py --write-presets` + `diff` |
@@ -47,7 +47,8 @@ Perf-Kurzlauf. Nächtlich: Soak, Fuzzing, vollständige Perf-Matrix, Vulkan-Vali
 | Standalone-Build | `sculper/` baut ohne Upstream-Baum | `cmake -S sculper` + `ctest` |
 | Lizenztexte | GPL/Apache byte-exakt, Hashes + Marker, kein „später" | `check_licenses.py` |
 | SPDX-Header | First-Party-Quellen deklarieren Lizenz + Copyright | `check_licenses.py` |
-| Logo-Artefakte | SVG-Text == Generator (Farbe + Mono), Raster-Abweichung ≤ 2 % | `render_logo.py --check` |
+| Logo-Artefakte | SVG-Text == Generator (Farbe + Mono), Raster-Abweichung ≤ 1 % | `render_logo.py --check` |
+| Wortmarke | SVG == Generator, Glyphen-Herkunft gepinnt, Abweichung ≤ 1 % | `render_wordmark.py --check` |
 | bTheme-Katalog | Felder == gepinnte Upstream-DNA | `extract_btheme.py --check` |
 | Theme-Mapping | jeder Pfad existiert, `required` vollständig, Header aktuell | `map_btheme.py --check` |
 

@@ -47,6 +47,26 @@
         "END OF TERMS AND CONDITIONS"
       ],
       "note": "Cycles is Apache-2.0. Blender ships this text for exactly that reason."
+    },
+    {
+      "path": "licenses/OFL-1.1-Inter.txt",
+      "spdx": "OFL-1.1",
+      "title": "SIL Open Font License, version 1.1 (Inter)",
+      "bytes": 4477,
+      "sha256": "3b0a5fca3d17942cde889069889dedbbbd075e9b599968c82a95f4d944e9b345",
+      "canonical_sha256": null,
+      "canonical_url": "https://openfontlicense.org/open-font-license-official-text/",
+      "source": {
+        "repo": "rsms/inter",
+        "ref": "npm @fontsource/inter@5.3.0",
+        "path": "package/LICENSE",
+        "note": "ships with the Inter build used for the wordmark outlines"
+      },
+      "markers": [
+        "SIL OPEN FONT LICENSE Version 1.1",
+        "PERMISSION & CONDITIONS",
+        "Inter Project Authors"
+      ]
     }
   ]
 }

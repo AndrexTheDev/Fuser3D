@@ -94,11 +94,40 @@ weil sie bei 16 px zu einer Fläche verschmelzen.
 **Schutzraum:** 12,5 % der Breite rundum. **Mindestgröße:** 16 px; darunter nur die
 Silhouette ohne Punkt.
 
-## 5. Wortmarke (geplant)
+## 5. Wortmarke
 
-„Sculper" in **Inter SemiBold**, Laufweite −0,02 em. Wortstamm **„Sculp"** in `text/primary`
-(`#E8F2EC`), Werkzeug-Suffix **„er"** in `accent/green` (`#8FE04C`) — die Betonung liegt auf dem
-Werkzeug, nicht auf einer Versionsnummer. Auf hellem Grund: `#0B0F0E` und `#4E7C33`.
+```
+Sculper      "Sculp" in text/primary (#E8F2EC), "er" in accent/green (#8FE04C)
+```
+
+| Parameter | Wert |
+| --- | --- |
+| Schrift | Inter SemiBold (SIL OFL 1.1), Umrisslinien einmalig extrahiert |
+| Dateien | `wordmark/sculper-wordmark.svg`, `.png` (1600 px breit) |
+| Glyphendaten | `wordmark/glyphs.json` — 7 Glyphen, Fortschritte, Bounding-Boxen, Herkunft + SHA-256 |
+| Laufweite | −0,02 em |
+| Split | nach 5 Zeichen: „Sculp" / „er" |
+| Rand | 40 Einheiten (4 % einer Em) optischer Abstand, im Asset enthalten |
+
+**Warum Umrisse und kein `<text>`:** Ein Logo muss auf einem Rechner identisch aussehen, der die
+Schrift nie hatte. Live-Text im Logo ist ein Versprechen, das eine Archivdatei nicht halten kann —
+und ein Font-Fehlen sieht aus wie ein Layout-Fehler, nicht wie ein fehlender Font.
+
+**Warum eine separate Extraktion:** Schriften zu lesen braucht `fontTools` + `skia-pathops`;
+das SVG zu bauen braucht nichts. `tools/branding/extract_wordmark_glyphs.py` läuft einmal (und
+wieder nur bei Schriftwechsel); sein Ergebnis wird mit Herkunft (Paket, Version, Datei, SHA-256,
+Lizenz) eingecheckt. `render_wordmark.py` und damit das CI-Gate bleiben abhängigkeitsfrei.
+
+**Ein Fehler, den die Normalisierung behoben hat:** Inter speichert die Innenräume („Gegenzüge")
+als Teil einer einzigen, sich selbst berührenden Kontur — das „e" ist ein 40-Punkte-Pfad mit einer
+Nullbreite-Brücke. Vektor-Renderer mit Nonzero-Winding zeigen das Loch, ein Rasterizer mit
+Even-Odd füllt den Innenraum und malt einen Balken quer durch den Buchstaben. `pathops.simplify`
+trennt die Konturen mit korrekter Wicklung, seither sind Vektor und Raster deckungsgleich
+(Test `GlyphDataTest.test_counters_are_separate_subpaths`).
+
+**Lizenz:** Inter steht unter SIL OFL 1.1; das Einbetten von Umrissen in ein Logo ist erlaubt.
+Der Lizenztext liegt als `licenses/OFL-1.1-Inter.txt` bei und wird von
+`tools/legal/check_licenses.py` byte-genau geprüft.
 
 ## 6. Verbote
 

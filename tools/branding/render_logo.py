@@ -364,9 +364,9 @@ def render_png(path: Path, size: int, *, background: bool, variant: str = "color
 ICO_SIZES = (16, 24, 32, 48, 64, 128, 256)
 
 # Raster comparison is not byte-exact on purpose: antialiasing differs between ImageMagick
-# builds and platforms. A mean channel difference of a few percent is invisible; a stale or
-# hand-edited bitmap is far above it.
-RASTER_DRIFT_LIMIT = 0.02
+# builds and platforms. After flattening alpha the same generator run scores 0.00 %, a
+# changed design scores ~5 %, so 1 % separates renderer noise from a real edit.
+RASTER_DRIFT_LIMIT = 0.01
 
 
 def raster_drift(committed: Path, fresh: Path) -> float:
@@ -379,6 +379,11 @@ def raster_drift(committed: Path, fresh: Path) -> float:
             convert,
             str(committed),
             str(fresh),
+            # Flatten alpha first: a difference composite over two transparent images
+            # counts the transparent area and reports drift for byte-identical files.
+            "-background", "black",
+            "-alpha", "remove",
+            "-alpha", "off",
             "-compose", "difference",
             "-composite",
             "-colorspace", "gray",
