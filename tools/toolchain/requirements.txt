@@ -1,0 +1,29 @@
+# Toolchain for the Sculper build and asset pipeline.
+#
+# This is not a runtime dependency list. Sculper itself ships as a C++ application; these
+# packages exist so that the *tooling* in tools/ works on any machine, freshly cloned, without
+# anyone remembering a pip command from three weeks ago that has since been deleted with /tmp.
+#
+# Install:  tools/toolchain/bootstrap.sh
+# Update:   change a pin here, run bootstrap.sh, run the gates, commit both.
+#
+# Rule: pinned exactly. An unpinned toolchain means "the asset gate passed on my machine in
+# March", which is not a gate.
+
+# --- wordmark outlines -----------------------------------------------------
+# fontTools reads the WOFF2, brotli decompresses it, skia-pathops normalises the outlines.
+# Only needed by tools/branding/extract_wordmark_glyphs.py; the renderer and its CI gate
+# stay dependency-free on purpose.
+fonttools==4.69.1
+brotli==1.2.1
+skia-pathops==0.9.2
+
+# --- native build ----------------------------------------------------------
+# CMake is pinned to 3.31 on purpose: CMake 4 removed compatibility with projects that declare
+# cmake_minimum_required below 3.5, and Blender's tree is full of those. A toolchain that
+# breaks the upstream build is not a newer toolchain, it is a broken one.
+cmake==3.31.6
+ninja==1.13.2
+
+# --- configuration ---------------------------------------------------------
+pyyaml==6.0.4

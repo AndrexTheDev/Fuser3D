@@ -13,6 +13,26 @@ on:
   pull_request:
 
 jobs:
+  # Separate job on purpose: this one installs packages from PyPI, and a mirror hiccup must
+  # not paint the other gates red. Everything else in "gates" runs offline.
+  provenance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install the pinned toolchain
+        run: tools/toolchain/bootstrap.sh
+
+      - name: Report the runner's capabilities
+        run: python3 tools/toolchain/doctor.py
+
+      - name: Committed outlines match the vendored font
+        run: .toolchain/venv/bin/python tools/branding/extract_wordmark_glyphs.py --check
+
   gates:
     runs-on: ubuntu-latest
     steps:
@@ -25,7 +45,7 @@ jobs:
       - name: Tool self-tests
         run: |
           set -e
-          for dir in tools/rebrand tools/theme tools/build tools/compat tools/legal tools/branding; do
+          for dir in tools/rebrand tools/theme tools/build tools/compat tools/legal tools/branding tools/packaging tools/toolchain; do
             echo "::group::$dir"
             python -m unittest discover -s "$dir" -v
             echo "::endgroup::"

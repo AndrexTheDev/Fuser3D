@@ -7,7 +7,7 @@
 > Status: **M0 abgeschlossen, M1-Werkzeuge laufen an.** Das Repository enthält den vollständigen
 > Forschungs-, Architektur- und Umsetzungsplan (Dokumente 00–11) sowie die ersten Werkzeuge, die
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
-> SDNA-Konformanz (212 Python-Tests, 1.267 C++-Checks, CI-Gates in `.github/workflows/quality.yml`).
+> SDNA-Konformanz (231 Python-Tests, 1.267 C++-Checks, CI-Gates in `.github/workflows/quality.yml`).
 > Der erste Produktionscode steht: der **Adaptive Quality Governor** in [`sculper/core/`](sculper/)
 > (baut und testet ohne den Upstream-Baum). Die Anwendung selbst entsteht ab M1 auf Basis von
 > Blender 5.2 LTS.
@@ -49,6 +49,7 @@ geht deshalb den Weg: **Kompatibilitätskern erben, Perfomance-Substrat ersetzen
 | [11 — Rebranding](docs/11-rebranding.md) | Runbook: wie die gesamte Anwendung systematisch auf „Sculper" umgestellt wird |
 | [12 — Signierung](docs/12-signierung.md) | Runbook: Zertifikat, MSIX-Identity, Package Family Name, SmartScreen |
 | [Branding](branding/README.md) | Logo, Logo-Spezifikation, Theme-Tokens |
+| [Toolchain](tools/toolchain/README.md) | Gepinnte Werkzeugumgebung — was die Runner können, was nicht |
 
 Maschinenlesbare Artefakte:
 
@@ -63,6 +64,22 @@ Maschinenlesbare Artefakte:
 - [`branding/theme/btheme-map.json`](branding/theme/btheme-map.json) — Token → `bTheme`-Feld (194 Felder, geprüft)
 - [`branding/wordmark/glyphs.json`](branding/wordmark/glyphs.json) — gepinnte Inter-Umrisse für die Wortmarke (OFL 1.1)
 - [`packaging/msix/AppxManifest.xml`](packaging/msix/AppxManifest.xml) — MSIX-Identität, geprüft gegen `identity.json`
+- [`tools/toolchain/requirements.txt`](tools/toolchain/requirements.txt) — exakt gepinnte Werkzeugumgebung (`fonttools`, `cmake`, `ninja`, …)
+- [`branding/wordmark/fonts/FONT.json`](branding/wordmark/fonts/FONT.json) — die vendorte Inter-Datei, aus der die Wortmarke stammt
+
+## Werkzeuge benutzen
+
+```bash
+tools/toolchain/bootstrap.sh      # gepinnte Umgebung in .toolchain/venv (fonttools, cmake, ninja …)
+eval "$(tools/toolchain/bootstrap.sh --env)"
+python3 tools/toolchain/doctor.py # was diese Maschine kann: Compiler, ImageMagick, Chromium …
+
+for d in tools/*/; do python3 -m unittest discover -s "$d" || break; done
+```
+
+Die Umgebung selbst ist flüchtig, das Rezept ist es nicht: `tools/toolchain/requirements.txt`
+ist exakt gepinnt, `bootstrap.sh` baut daraus in Sekunden eine lauffähige Umgebung — auch
+`cmake` und `ninja`, die vorher als „fehlt in der Sandbox" galten.
 
 ## Die vier Leitentscheidungen
 

@@ -1,3 +1,7 @@
+# Local toolchain (created by tools/toolchain/bootstrap.sh; the recipe is committed, the venv is not)
+.toolchain/
+.venv/
+
 # Build outputs
 build/
 build_*/

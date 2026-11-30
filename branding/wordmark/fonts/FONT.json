@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "comment": "The exact font file the wordmark outlines were extracted from. Vendored so the extraction can be repeated offline and so the pin in glyphs.json refers to a file that exists in this repository, not to a registry that may have moved.",
+  "file": "inter-latin-600-normal.woff2",
+  "sha256": "f9a06e79cd3a2a20951c0f0e28f66dd0e6d3fda73911d640a2125c8fcb78f21a",
+  "bytes": 24452,
+  "family": "Inter SemiBold",
+  "weight": 600,
+  "package": "@fontsource/inter",
+  "version": "5.3.0",
+  "subset": "latin",
+  "upm": 2048,
+  "cap_height": 1490,
+  "licence": {
+    "spdx": "OFL-1.1",
+    "text": "licenses/OFL-1.1-Inter.txt",
+    "holder": "The Inter Project Authors (https://github.com/rsms/inter)"
+  },
+  "source": {
+    "registry": "https://registry.npmjs.org/@fontsource/inter",
+    "package": "@fontsource/inter",
+    "tarball": "https://registry.npmjs.org/@fontsource/inter/-/inter-5.3.0.tgz",
+    "path_in_package": "files/inter-latin-600-normal.woff2"
+  },
+  "used_by": [
+    "tools/branding/extract_wordmark_glyphs.py (default --font)"
+  ]
+}

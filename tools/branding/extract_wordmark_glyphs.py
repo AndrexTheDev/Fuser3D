@@ -29,6 +29,10 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+
+# The font is part of the repository: the outlines in glyphs.json must be reproducible without
+# a network round-trip to a package registry that may have moved or changed.
+VENDORED_FONT = ROOT / "branding" / "wordmark" / "fonts" / "inter-latin-600-normal.woff2"
 OUTPUT = ROOT / "branding" / "wordmark" / "glyphs.json"
 
 
@@ -111,12 +115,34 @@ def extract(font_path: Path, text: str) -> dict:
     }
 
 
+def manifest_for(font_path: Path) -> dict:
+    """Provenance recorded next to the font, if the font is vendored.
+
+    Keeping the version out of the command line is what makes re-extraction reproducible: a
+    forgotten flag silently rewrites the pin, and the diff looks like a font change.
+    """
+    sibling = font_path.with_name("FONT.json")
+    if not sibling.is_file():
+        return {}
+    return json.loads(sibling.read_text(encoding="utf-8"))
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="extract_wordmark_glyphs", description=__doc__.splitlines()[0])
-    parser.add_argument("--font", type=Path, required=True, help="TTF/WOFF/WOFF2 file")
+    parser.add_argument(
+        "--font",
+        type=Path,
+        default=VENDORED_FONT,
+        help=f"TTF/WOFF/WOFF2 file (default: the vendored {VENDORED_FONT.relative_to(ROOT)})",
+    )
     parser.add_argument("--text", default="Sculper")
     parser.add_argument("--package-version", default="")
     parser.add_argument("--output", type=Path, default=OUTPUT)
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="fail if the committed glyphs.json differs from what this font produces",
+    )
     args = parser.parse_args(argv)
 
     if not args.font.is_file():
@@ -125,11 +151,38 @@ def main(argv: list[str] | None = None) -> int:
 
     payload = extract(args.font, args.text)
     payload["schema"] = 1
-    if args.package_version:
-        payload["font"]["source"]["version"] = args.package_version
+    manifest = manifest_for(args.font)
+    source = payload["font"]["source"]
+    if manifest:
+        source["package"] = manifest.get("package", source["package"])
+        source["version"] = manifest["version"]
+        if source["sha256"] != manifest["sha256"]:
+            print(
+                f"error: {args.font.name} hashes to {source['sha256'][:12]}… but "
+                f"{args.font.with_name('FONT.json').name} pins {manifest['sha256'][:12]}…",
+                file=sys.stderr,
+            )
+            return 3
+    elif args.package_version:
+        source["version"] = args.package_version
+
+    rendered = json.dumps(payload, indent=2) + "\n"
+    if args.check:
+        if not args.output.is_file():
+            print(f"error: {args.output} does not exist", file=sys.stderr)
+            return 1
+        if args.output.read_text(encoding="utf-8") != rendered:
+            print(
+                f"error: {args.output} is stale; rerun without --check to regenerate",
+                file=sys.stderr,
+            )
+            return 1
+        total = sum(len(g["path"]) for g in payload["glyphs"])
+        print(f"OK: {args.output} matches {args.font.name} ({total} path characters)")
+        return 0
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    args.output.write_text(rendered, encoding="utf-8")
 
     total = sum(len(g["path"]) for g in payload["glyphs"])
     print(

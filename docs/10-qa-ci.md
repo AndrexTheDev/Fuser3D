@@ -51,6 +51,8 @@ Perf-Kurzlauf. Nächtlich: Soak, Fuzzing, vollständige Perf-Matrix, Vulkan-Vali
 | Wortmarke | SVG == Generator, Glyphen-Herkunft gepinnt, Abweichung ≤ 1 % | `render_wordmark.py --check` |
 | MSIX-Identität | Manifest == `identity.json`, `runFullTrust`, `.blend`, 7 Kacheln in Sollmaßen | `msix.py --check` |
 | MSIX-Kacheln | Maße exakt, Raster-Abweichung ≤ 1 % | `render_assets.py --check` |
+| Wortmarken-Herkunft | `glyphs.json` == Neu-Extraktion aus der vendorten Inter-Datei | `extract_wordmark_glyphs.py --check` |
+| Toolchain | Pins == installierte Versionen, `cmake` bleibt 3.x | Job `provenance` + `test_toolchain.py` |
 | bTheme-Katalog | Felder == gepinnte Upstream-DNA | `extract_btheme.py --check` |
 | Theme-Mapping | jeder Pfad existiert, `required` vollständig, Header aktuell | `map_btheme.py --check` |
 
