@@ -1,0 +1,189 @@
+{
+  "brand": "Sculper",
+  "slug": "sculper",
+  "files_changed": 20,
+  "replacements": 168,
+  "per_rule": {
+    "Fuser3D -> Sculper": 57,
+    "Fuse- -> Sculper-": 4,
+    "fuser/ -> sculper/": 13,
+    "fuser -> sculper": 4,
+    "fuser3d -> sculper": 20,
+    "Fuser  -> Sculper ": 9,
+    "Fuse  -> Sculper ": 37,
+    "fuser_ -> sculper_": 4,
+    "Fuser -> Sculper": 5,
+    "Fuser- -> Sculper-": 6,
+    "fuser. -> sculper.": 7,
+    "fuse_ -> sculper_": 1,
+    "FUSER_ -> SCULPER_": 1
+  },
+  "details": [
+    {
+      "file": "CONTRIBUTING.md",
+      "replacements": {
+        "Fuser3D -> Sculper": 1,
+        "Fuse- -> Sculper-": 1,
+        "fuser/ -> sculper/": 1,
+        "fuser -> sculper": 1
+      }
+    },
+    {
+      "file": "README.md",
+      "replacements": {
+        "Fuser3D -> Sculper": 5,
+        "fuser3d -> sculper": 1,
+        "Fuser  -> Sculper ": 1,
+        "Fuse  -> Sculper ": 3
+      }
+    },
+    {
+      "file": "bench/README.md",
+      "replacements": {
+        "fuser3d -> sculper": 1
+      }
+    },
+    {
+      "file": "bench/budgets.yaml",
+      "replacements": {
+        "Fuser3D -> Sculper": 1,
+        "fuser3d -> sculper": 1,
+        "fuser_ -> sculper_": 1
+      }
+    },
+    {
+      "file": "branding/README.md",
+      "replacements": {
+        "Fuser3D -> Sculper": 1,
+        "fuser3d -> sculper": 2
+      }
+    },
+    {
+      "file": "branding/logo-spezifikation.md",
+      "replacements": {
+        "Fuser3D -> Sculper": 2,
+        "fuser3d -> sculper": 7,
+        "Fuser -> Sculper": 1
+      }
+    },
+    {
+      "file": "branding/theme/tokens.json",
+      "replacements": {
+        "fuser3d -> sculper": 1,
+        "Fuser  -> Sculper ": 1,
+        "fuser/ -> sculper/": 1
+      }
+    },
+    {
+      "file": "docs/00-executive-summary.md",
+      "replacements": {
+        "Fuser3D -> Sculper": 6,
+        "Fuser  -> Sculper ": 1,
+        "Fuse  -> Sculper ": 5
+      }
+    },
+    {
+      "file": "docs/01-recherche-blender-baseline.md",
+      "replacements": {
+        "Fuser3D -> Sculper": 7,
+        "Fuse  -> Sculper ": 4
+      }
+    },
+    {
+      "file": "docs/02-strategie-optionen.md",
+      "replacements": {
+        "Fuser3D -> Sculper": 3,
+        "Fuser- -> Sculper-": 2,
+        "fuser/ -> sculper/": 6,
+        "fuser. -> sculper.": 1
+      }
+    },
+    {
+      "file": "docs/03-architektur.md",
+      "replacements": {
+        "Fuser3D -> Sculper": 1,
+        "Fuser  -> Sculper ": 2,
+        "Fuse- -> Sculper-": 2,
+        "Fuse  -> Sculper ": 17,
+        "fuse_ -> sculper_": 1,
+        "fuser/ -> sculper/": 3,
+        "fuser -> sculper": 2
+      }
+    },
+    {
+      "file": "docs/04-performance-playbook.md",
+      "replacements": {
+        "fuser3d -> sculper": 1
+      }
+    },
+    {
+      "file": "docs/05-ui-design-system.md",
+      "replacements": {
+        "Fuser3D -> Sculper": 2,
+        "fuser3d -> sculper": 1,
+        "Fuser- -> Sculper-": 1,
+        "Fuser  -> Sculper ": 1,
+        "fuser/ -> sculper/": 2,
+        "Fuser -> Sculper": 1
+      }
+    },
+    {
+      "file": "docs/06-kompatibilitaetskontrakt.md",
+      "replacements": {
+        "Fuser3D -> Sculper": 6,
+        "fuser3d -> sculper": 1,
+        "Fuser- -> Sculper-": 2,
+        "Fuse  -> Sculper ": 1,
+        "FUSER_ -> SCULPER_": 1,
+        "fuser_ -> sculper_": 3,
+        "fuser. -> sculper.": 4,
+        "fuser -> sculper": 1
+      }
+    },
+    {
+      "file": "docs/07-recht-lizenz-marke.md",
+      "replacements": {
+        "Fuser3D -> Sculper": 10,
+        "Fuser -> Sculper": 2
+      }
+    },
+    {
+      "file": "docs/08-roadmap.md",
+      "replacements": {
+        "Fuser3D -> Sculper": 7,
+        "fuser3d -> sculper": 3,
+        "Fuser- -> Sculper-": 1,
+        "Fuser  -> Sculper ": 3,
+        "Fuse  -> Sculper ": 7
+      }
+    },
+    {
+      "file": "docs/09-risiken.md",
+      "replacements": {
+        "fuser. -> sculper.": 1,
+        "Fuser -> Sculper": 1
+      }
+    },
+    {
+      "file": "docs/10-qa-ci.md",
+      "replacements": {
+        "Fuser3D -> Sculper": 1,
+        "Fuse- -> Sculper-": 1,
+        "fuser. -> sculper.": 1
+      }
+    },
+    {
+      "file": "sdna/README.md",
+      "replacements": {
+        "Fuser3D -> Sculper": 1,
+        "fuser3d -> sculper": 1
+      }
+    },
+    {
+      "file": "tools/compat/sdna_hash.py",
+      "replacements": {
+        "Fuser3D -> Sculper": 3
+      }
+    }
+  ]
+}
