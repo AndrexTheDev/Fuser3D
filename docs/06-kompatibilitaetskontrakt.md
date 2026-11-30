@@ -13,6 +13,7 @@ wichtigste Dokument des Projekts: Es verwandelt ein Versprechen in ausführbare 
 | **`.blend` schreiben** | Blender 5.2 LTS öffnet Sculper-Dateien ohne Warnung/Verlust | Roundtrip: Blender → Sculper → Blender, Deep-Compare | jeder Commit |
 | **SDNA-Layout** | identisch zur Referenzversion | `sdna_hash`-Vergleich (siehe §2) | jeder Commit |
 | **`bpy`-API** | identische Signaturen, Semantik, Fehler | Blenders `tests/python`-Suite + eigene Erweiterungen | jeder Commit |
+| **`bpy`-Oberfläche** | keine Klasse, Property oder Operator verschwindet | API-Dump gegen `sdna/bpy-api-5.2.json` (`bpy_surface.py --check`) | jeder Commit |
 | **Add-ons** | unverändert installierbar und lauffähig | Korpus: 40 populäre Add-ons, Smoke-Tests | wöchentlich |
 | **Extensions** | `blender_manifest.toml` akzeptiert, Repo-Protokoll kompatibel | End-to-End gegen lokalen Testserver | wöchentlich |
 | **RenderEngines** | `bpy.types.RenderEngine` unverändert (Sync/Draw/Pass) | Dummy-Engine + echte Engine (LuxCore-Blender) | pro Release |
@@ -27,16 +28,21 @@ im Kontrakt — und wird auch nicht beworben.
 
 ## 2. SDNA-Konformanz: der billigste, härteste Test
 
+Der Upstream-Weg (`cmake --build … --target makesdna`) ist eine Sackgasse: `makesdna` ist ein
+eigenes Executable, das gegen `guardedalloc` und `memutil` linkt, also den halben Blender-Baum
+braucht. Die Referenz entsteht stattdessen aus dem **ausgelieferten `bpy`-Wheel** derselben
+Version — derselbe Code, Minuten statt eines Blender-Builds (Rezept:
+[`tools/compat/headless/`](../tools/compat/headless/README.md)).
+
 ```bash
-# Referenz bauen (einmalig, im CI-Image gecacht)
-git clone --branch v5.2.x https://projects.blender.org/blender/blender.git /ref/blender
-cmake -S /ref/blender -B /ref/build -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build /ref/build --target makesdna datatoc   # nur die Generatoren
-# SDNA-Hash der Referenz erzeugen
-python tools/compat/sdna_hash.py /ref/build/bin/blender  # bzw. dna.blend aus dem Build
+# Referenz erzeugen (einmalig, aus dem gepinnten bpy-Wheel 5.2.5)
+python3 tools/compat/headless/build_python.py            # CPython 3.13 + zlib nach .toolchain/
+python3 tools/compat/headless/stub_libs.py --prepare     # Wheel, Stubs, Abhängigkeiten
+eval "$(python3 tools/compat/headless/stub_libs.py --print-env)"
+.toolchain/python313/bin/python3.13 tools/compat/make_reference.py   # schreibt sdna/ref-5.2*
 
 # Sculper prüfen
-python tools/compat/sdna_hash.py build/bin/sculper      --expect sdna/ref-5.2.json
+python3 tools/compat/sdna_hash.py build/bin/sculper --expect sdna/ref-5.2.json
 ```
 
 Der Hash wird **strukturell** gebildet (Typnamen, Feldreihenfolge, Feldtypen, Array-Größen,
@@ -55,7 +61,10 @@ Begleitende Regeln:
    der Standard, damit Dateien austauschbar bleiben.
 
 Der Prüfer liegt im Repo: [`tools/compat/sdna_hash.py`](../tools/compat/sdna_hash.py) inkl.
-Unit-Test gegen ein synthetisches DNA-Blob.
+Unit-Test gegen ein synthetisches DNA-Blob. Die Referenz selbst ist eingecheckt
+(`sdna/ref-5.2.json`, `sdna/ref-5.2.blend`, `sdna/ref-5.2-compressed.blend`) — 5.271 Namen,
+1.137 Typen, 993 Structs, `structure_hash b6a57c27…`, `layout_hash 5dae3051…`. Ein
+Upstream-Update heißt: Version im Rezept erhöhen, Referenz neu erzeugen, Diff ansehen, committen.
 
 ## 3. `bpy`-Parität in der Praxis
 
@@ -64,9 +73,15 @@ Unit-Test gegen ein synthetisches DNA-Blob.
 2. **Blenders eigene Python-Testsuite** wird unverändert ausgeführt (`tests/python/**`), plus
    `--python-exit-code 1`. Ziel: 100 % Pass-Rate. Abweichungen sind Bugreports, keine
    „Akzeptanz".
-3. **API-Diff als Test:** `bpy`-Introspektion (Module, Klassen, Properties, Signaturen, Defaults,
-   Enums) wird in JSON gedumpt und gegen die Referenz diffed. Jede Differenz ist ein Fehler —
-   außer in `sculper.*` (neuer Namensraum).
+3. **API-Diff als Test:** `bpy`-Introspektion wird in JSON gedumpt und gegen die Referenz diffed.
+   Genau das ist umgesetzt: [`tools/compat/bpy_surface.py`](../tools/compat/bpy_surface.py)
+   erzeugt `sdna/bpy-api-5.2.json` — 46 Module, 4.171 Klassen, 18.601 Properties, 1.344 Enums,
+   2.837 Funktionen/Operatoren, aufgezeichnet als *Form* (Namen, Property-Typen, Signaturen,
+   Enum-Einträge, Typ von Konstanten; keine Docstrings, keine Werte). Zwei Feinheiten: RNA vererbt
+   Properties auf jede Klasse — aufgezeichnet wird nur, was eine Klasse selbst deklariert, sonst
+   wächst der Dump um ein Vielfaches; und `bpy.ops` wird separat gelaufen, weil `dir(bpy.ops)`
+   nur Kategorien zeigt. `--check` schlägt fehl, sobald außerhalb von `sculper.*` etwas
+   verschwindet oder seinen Typ ändert.
 4. **Fehlerverhalten:** Exceptions, Meldungstexte und `bpy.ops`-Rückgaben werden mitgetestet;
    Add-ons verlassen sich darauf.
 5. **Kontextsystem:** `bpy.context` (Area/Region/Edit-Objekt) muss sich identisch verhalten,

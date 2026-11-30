@@ -37,7 +37,7 @@ Perf-Kurzlauf. Nächtlich: Soak, Fuzzing, vollständige Perf-Matrix, Vulkan-Vali
 
 | Job | Prüft | Werkzeug |
 | --- | --- | --- |
-| Tool self-tests | 193 Python-Tests der Werkzeuge | `unittest discover` |
+| Tool self-tests | 475 Python-Tests der Werkzeuge | `unittest discover` |
 | Brand consistency | kein Altname in Text/Binärdateien | `rebrand.py --check --strict-binary` |
 | Theme artifacts | Header/JSON == Tokens | `gen_theme.py --check` |
 | Presets | `CMakePresets.json` == Brand + Lock | `bootstrap.py --write-presets` + `diff` |
@@ -57,6 +57,8 @@ Perf-Kurzlauf. Nächtlich: Soak, Fuzzing, vollständige Perf-Matrix, Vulkan-Vali
 | zstd-Container | komprimierte und nackte Datei ergeben denselben Fingerprint; mehrere Frames werden vollständig entpackt | `test_reference_blend.CompressedReferenceTest` |
 | Layout vs. Blender | alle 18 serialisierten Theme-Structs haben in Blenders SDNA exakt die gcc-gemessene Größe (`bTheme` 15.576) | `test_reference_blend.ReferenceFileTest` |
 | Headless-Referenz | Wheel-Pin (`bpy` 5.2.5, sha256), Symbol-Auswahl der Stubs, Shell-Umgebung | `test_stub_libs` |
+| bpy-API-Oberfläche | Dump aus dem gepinnten `bpy` == `sdna/bpy-api-5.2.json` (4.171 Klassen, 18.601 Properties, 2.837 Operatoren) | `bpy_surface.py --check` |
+| API-Diff-Regel | Zuwachs nur unter `sculper.*`; verschwundene Properties/Operatoren werden benannt | `test_bpy_surface` |
 | Wortmarken-Herkunft | `glyphs.json` == Neu-Extraktion aus der vendorten Inter-Datei | `extract_wordmark_glyphs.py --check` |
 | Toolchain | Pins == installierte Versionen, `cmake` bleibt 3.x | Job `provenance` + `test_toolchain.py` |
 | Theme-Layout | `layout-theme-…json` == frischer gcc-Probe (`sizeof`/`offsetof`), 19 Strukturen, 405 Felder | `sdna_layout.py --check` |

@@ -81,8 +81,12 @@ Prüfung.
 
 ### M2 — Kompatibilitäts- & Perf-Harness (8 Wochen, 4 Personen)
 **Arbeit:**
-1. SDNA-Konformanzprüfer (Repo: `tools/compat/sdna_hash.py`) + CI-Job gegen Referenzbuild.
+1. SDNA-Konformanzprüfer (Repo: `tools/compat/sdna_hash.py`) + CI-Job gegen den Referenzdump.
+   *Vorhanden:* die Referenz selbst (`sdna/ref-5.2{,-compressed}.blend`, `ref-5.2.json`), erzeugt
+   von Blender 5.2.5 aus dem `bpy`-Wheel — siehe `tools/compat/headless/`.
 2. `bpy`-API-Diff, Blender-Python-Testsuite, Add-on-Korpus (40 Add-ons), RenderEngine-Dummy.
+   *Vorhanden:* der API-Dump (`sdna/bpy-api-5.2.json` + `tools/compat/bpy_surface.py --check`);
+   Testsuite und Add-on-Korpus brauchen den Blender-Baum und folgen in M2.
 3. Exporter-Golden-Files mit Normalisierung (§6 in Dokument 06).
 4. Hardware-Lab (T0-a, T0-b, T1, T2) + `sculper --bench` + Tracy-Integration.
 5. Szenen-Korpus (8 Szenen) inkl. Referenzwerte von Blender 5.2 LTS.
