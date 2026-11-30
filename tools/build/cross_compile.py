@@ -49,6 +49,7 @@ SOURCES = [
     "sculper/graph/schedule.cc",
     "sculper/graph/async_frame.cc",
     "sculper/app/overlay.cc",
+    "sculper/rhi/gpu_timing.cc",
     "sculper/rhi/device.cc",
     "sculper/rhi/pso_cache.cc",
     "sculper/rhi/null_device.cc",

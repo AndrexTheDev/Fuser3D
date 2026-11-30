@@ -97,10 +97,15 @@ $(BUILD)/test_async_frame: test_async_frame.cc $(GRAPH)/async_frame.cc $(GRAPH)/
 $(BUILD)/test_overlay: test_overlay.cc ../app/overlay.cc ../app/overlay.h $(CORE)/device_profile.cc $(RHI)/device.cc | $(BUILD)
 	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_overlay.cc ../app/overlay.cc $(CORE)/device_profile.cc $(RHI)/device.cc
 
+# GPU timing: results arrive late, sometimes never, and a stamp that runs backwards must not become
+# a fast frame. All of it is arithmetic over a slot ring, so it runs on a machine with no GPU.
+$(BUILD)/test_gpu_timing: test_gpu_timing.cc $(RHI)/gpu_timing.cc $(RHI)/gpu_timing.h | $(BUILD)
+	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_gpu_timing.cc $(RHI)/gpu_timing.cc
+
 $(BUILD)/governor_sim: governor_sim.cc $(CORE)/quality_governor.cc | $(BUILD)
 	$(CXX) $(CXXFLAGS) -o $@ governor_sim.cc $(CORE)/quality_governor.cc
 
-test: $(BUILD)/test_quality_governor $(BUILD)/test_device_profile $(BUILD)/test_residency $(BUILD)/test_pso_cache $(BUILD)/test_null_device $(BUILD)/test_frame_graph $(BUILD)/test_barriers $(BUILD)/test_transients $(BUILD)/test_submit $(BUILD)/test_schedule $(BUILD)/test_async_frame $(BUILD)/test_overlay $(BUILD)/test_btheme_assignments $(BUILD)/test_btheme_offsets $(BUILD)/test_btheme_writer
+test: $(BUILD)/test_quality_governor $(BUILD)/test_device_profile $(BUILD)/test_residency $(BUILD)/test_pso_cache $(BUILD)/test_null_device $(BUILD)/test_frame_graph $(BUILD)/test_barriers $(BUILD)/test_transients $(BUILD)/test_submit $(BUILD)/test_schedule $(BUILD)/test_async_frame $(BUILD)/test_overlay $(BUILD)/test_gpu_timing $(BUILD)/test_btheme_assignments $(BUILD)/test_btheme_offsets $(BUILD)/test_btheme_writer
 	./$(BUILD)/test_quality_governor
 	./$(BUILD)/test_device_profile
 	./$(BUILD)/test_residency
@@ -113,6 +118,7 @@ test: $(BUILD)/test_quality_governor $(BUILD)/test_device_profile $(BUILD)/test_
 	./$(BUILD)/test_schedule
 	./$(BUILD)/test_async_frame
 	./$(BUILD)/test_overlay
+	./$(BUILD)/test_gpu_timing
 	./$(BUILD)/test_btheme_assignments
 	./$(BUILD)/test_btheme_offsets
 	./$(BUILD)/test_btheme_writer
