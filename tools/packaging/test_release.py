@@ -165,7 +165,8 @@ class WorkflowTest(unittest.TestCase):
 
     def test_every_referenced_script_exists(self) -> None:
         # Applies to every workflow, not just this one: a renamed tool that nobody updated in the
-        # YAML is a gate that silently stopped gating.
+        # YAML is a gate that silently stopped gating. `tests/` counts too - the add-on corpus is
+        # a script under `tests/`, and "only tools/ is checked" would make that a loophole.
         for workflow in sorted((ROOT / ".github/workflows").glob("*.yml")):
             document = yaml.safe_load(workflow.read_text(encoding="utf-8")) or {}
             for name, job in (document.get("jobs") or {}).items():
@@ -173,7 +174,7 @@ class WorkflowTest(unittest.TestCase):
                     command = str(step.get("run", ""))
                     for token in command.split():
                         cleaned = token.strip("\"'")
-                        if cleaned.startswith("tools/") and cleaned.endswith(".py"):
+                        if cleaned.startswith(("tools/", "tests/")) and cleaned.endswith(".py"):
                             self.assertTrue(
                                 (ROOT / cleaned).is_file(), f"{workflow.name}: {name}: {cleaned}"
                             )

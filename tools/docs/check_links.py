@@ -18,9 +18,12 @@ import sys
 from pathlib import Path
 
 LINK_RE = re.compile(r"\[([^\]]*)\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
-# Local toolchains (`.toolchain/`, `.venv/`) are full of vendored READMEs whose links point at
-# files that only exist inside a wheel or a site-package. They are not our documentation.
-SKIP_DIRS = {".git", ".arena", "node_modules", "dist", "build", ".toolchain", ".venv", "out"}
+# Local toolchains (`.toolchain/`, `.venv/`) and the add-on cache (`.cache/`) are full of vendored
+# READMEs whose links point at files that only exist inside a wheel, a site-package or a repository
+# we downloaded. They are not our documentation, and a gate that fails because a stranger's README
+# links to a screenshot it did not ship is a gate nobody keeps.
+SKIP_DIRS = {".git", ".arena", "node_modules", "dist", "build", ".toolchain", ".venv", "out",
+             ".cache"}
 
 
 def collect_markdown(root: Path) -> list[Path]:

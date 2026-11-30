@@ -35,26 +35,26 @@ genannten Dateien existieren. Kein Selbsteinschätzen, kein „fast fertig".
 | --- | --- | --- | --- | --- |
 | M0 | Research & Architektur | 6 | 6,0 | **100,0 %** |
 | M1 | Fork-Bootstrap & Rebrand | 18 | 5,0 | **27,8 %** |
-| M2 | Kompatibilitäts- & Perf-Harness | 32 | 12,0 | **37,5 %** |
+| M2 | Kompatibilitäts- & Perf-Harness | 32 | 18,0 | **56,2 %** |
 | M3 | Sculper RHI + Residency | 80 | 34,0 | **42,5 %** |
 | M4 | Sculper Graph + Quality-Governor | 60 | 60,0 | **100,0 %** |
 | M5 | Sculper Geometry + Shading v1 | 140 | 0,0 | **0,0 %** |
 | M6 | Sculper Shell (UI-Draw) | 120 | 8,0 | **6,7 %** |
 | M7 | Plugin-Host, Installer, Signierung | 70 | 18,0 | **25,7 %** |
 | M8 | Parity-Hardening & 1.0 LTS | 96 | 0,0 | **0,0 %** |
-| | **gesamt** | **622** | **143,0** | **23,0 %** |
+| | **gesamt** | **622** | **149,0** | **24,0 %** |
 
 Aktualisieren: `python3 tools/docs/progress.py` (Tabelle) bzw. `--json`. `--check` schlägt fehl,
 sobald die Gewichte eines Meilensteins nicht mehr zu Wochen × Team passen — dann ist entweder die
 Roadmap oder die Schätzung falsch, und beides muss entschieden werden.
 
-**Was die Zahl bedeutet:** etwa 23 % des beschriebenen Aufwands sind durch
+**Was die Zahl bedeutet:** etwa 24 % des beschriebenen Aufwands sind durch
 Artefakte belegt. M0 und M4 sind vollständig (Dokumente, Werkzeuge, Graph, Governor, Overlay),
-M2 zur Hälfte über die Paritätstore; **was fehlt, sind die echten Backends** (Vulkan, D3D12, GL —
-M3 zu 35 %), der Fork-Build (M1), Geometrie/Shading (M5) und die Shell (M6). **Was sie nicht
-bedeutet:** nichts über Codequalität, nichts über die Rechtsprüfung G1, nichts über die
-Richtigkeit des Plans. Ein Projekt in dieser Phase ist zu 23 % fertig und zu 100 % spezifiziert;
-das ist der ehrliche Satz.
+M2 zu gut der Hälfte über Paritätstore und Add-on-Korpus; **was fehlt, sind die echten Backends**
+(Vulkan, D3D12, GL — M3 zu 42,5 %), der Fork-Build (M1), Geometrie/Shading (M5) und die Shell
+(M6). **Was sie nicht bedeutet:** nichts über Codequalität, nichts über die Rechtsprüfung G1,
+nichts über die Richtigkeit des Plans. Ein Projekt in dieser Phase ist zu 24 % fertig und zu
+100 % spezifiziert; das ist der ehrliche Satz.
 
 Die drei größten offenen Blöcke sind auch die drei größten Risiken: der **Fork-Build** (M1, 13
 Personenwochen unbelegt), die **RHI mit zwei Backends** (M3, 46 Personenwochen) und die
@@ -121,8 +121,10 @@ Prüfung.
    *Vorhanden:* die Referenz selbst (`sdna/ref-5.2{,-compressed}.blend`, `ref-5.2.json`), erzeugt
    von Blender 5.2.5 aus dem `bpy`-Wheel — siehe `tools/compat/headless/`.
 2. `bpy`-API-Diff, Blender-Python-Testsuite, Add-on-Korpus (40 Add-ons), RenderEngine-Dummy.
-   *Vorhanden:* der API-Dump (`sdna/bpy-api-5.2.json` + `tools/compat/bpy_surface.py --check`);
-   Testsuite und Add-on-Korpus brauchen den Blender-Baum und folgen in M2.
+   *Vorhanden:* der API-Dump (`sdna/bpy-api-5.2.json` + `tools/compat/bpy_surface.py --check`) und
+   der Add-on-Korpus (`tests/addons/`, 40 Add-ons in vier Klassen, 27 Dritt-Add-ons auf Commit und
+   Tarball-sha256 gepinnt, ein Prozess pro Add-on). Die Blender-Python-Testsuite braucht den
+   Blender-Baum aus M1.
 3. Exporter-Golden-Files mit Normalisierung (§6 in Dokument 06).
 4. Hardware-Lab (T0-a, T0-b, T1, T2) + `sculper --bench` + Tracy-Integration.
 5. Szenen-Korpus (8 Szenen) inkl. Referenzwerte von Blender 5.2 LTS.

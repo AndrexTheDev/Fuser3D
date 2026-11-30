@@ -37,6 +37,10 @@ bench/results/
 *.csv
 !bench/expected/*.csv
 
+# Downloaded add-on tarballs and unpacked packages (tests/addons/fetch.py); pinned by hash in
+# tests/addons/corpus.json, so the bytes themselves are reproducible input, not an artifact
+.cache/
+
 # Shader / pipeline caches (never commit, they are machine-specific)
 *.pso_cache
 *.spv.cache/

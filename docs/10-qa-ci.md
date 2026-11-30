@@ -33,11 +33,24 @@ automatisch geprüft wird, auf welcher Hardware, und was als Release gilt.
 Jeder Commit läuft durch: Build (MSVC, Ninja, sccache) → Unit → Python → Parität → Golden Images →
 Perf-Kurzlauf. Nächtlich: Soak, Fuzzing, vollständige Perf-Matrix, Vulkan-Validierungsschicht.
 
+**Add-on-Korpus** (`tests/addons/`): Die Behauptung „bestehende Add-ons laufen weiter" ist
+entweder gemessen oder Marketing. Vierzig echte Add-ons, jeder auf einen Commit *und* die
+sha256 seines Tarballs gepinnt, werden einzeln — ein Prozess pro Add-on, damit das zweite nicht
+im veränderten Blender des ersten gemessen wird — über `addon_utils.enable()` geladen und wieder
+abgeschaltet. `expect` in `tests/addons/corpus.json` ist die Behauptung; `run.py` ist das Einzige,
+was ihr widersprechen darf. Rot ist erlaubt, aber nur deklariert und begründet: `bgl` (seit 4.0
+entfernt), fehlende Pakete (`rhino3dm`, `psk_psa_py`), `distutils` (in Python 3.12 entfernt),
+`pip install` beim Import. Was als „environment" übersprungen wird, ist eng definiert — ein
+`ModuleNotFoundError` für ein Modul, von dem das Projekt weiß, dass es es nicht ausliefert; ein
+pauschales „jeder ImportError ist die Umgebung" würde die wichtigste Inkompatibilitätsklasse in
+einen Skip verwandeln.
+
 **Bereits aktiv in Phase 0** (`.github/workflows/quality.yml`, ohne Build-Abhängigkeit):
 
 | Job | Prüft | Werkzeug |
 | --- | --- | --- |
 | Tool self-tests | 599 Python-Tests der Werkzeuge (zehn Verzeichnisse, als CI-Matrix je Verzeichnis) | `unittest discover` |
+| Add-on-Korpus | 13 mitgelieferte Add-ons laden in `bpy==5.2.5` (nachts: 40, davon 27 gepinnte Dritt-Add-ons mit Tarball-sha256) | `tests/addons/run.py` |
 | Umgebungsrezept | venv, CPython 3.13 (mit zlib), `bpy`-Wheel + Abhängigkeiten vorhanden und importierbar | `restore.py --check` |
 | Fortschrittsschätzung | Gewichte == Wochen × Team der Roadmap, jede Zeile an vorhandene Artefakte gebunden | `progress.py --check` |
 | Namensverfügbarkeit | PyPI/npm/GitHub: frei/vergeben/unbekannt je Kandidat (Netz, nicht im CI-Gate) | `check_names.py` |

@@ -34,7 +34,9 @@ from pathlib import Path
 # Nested directories with these names are part of the source tree: `tools/build/` holds the build
 # tooling itself. Only the top-level build/output directories are generated.
 GENERATED = {"build", "out", ".venv"}
-NEVER = {".git", ".arena", "node_modules", ".toolchain"}
+# `.cache` holds downloaded third-party add-ons (tests/addons/fetch.py). Their READMEs name files
+# from their own repositories; checking those paths would be checking somebody else's tree.
+NEVER = {".git", ".arena", "node_modules", ".toolchain", ".cache"}
 
 # Extensions that make a token a program in this repository rather than an argument.
 SCRIPT_SUFFIXES = {".py", ".sh", ".ps1", ".cmd", ".bat", ".exe", ".js", ".mjs"}
