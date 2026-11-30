@@ -24,8 +24,18 @@ jobs:
         with:
           python-version: "3.13"
 
+      - name: System libraries the wheel links against
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            libx11-6 libxi6 libxxf86vm1 libxfixes3 libxrender1 libxkbcommon0 \
+            libgl1 libegl1 libsm6 libice6 libpulse0 libasound2t64 || true
+
       - name: Install the reference Blender as a Python module
         run: python -m pip install --quiet bpy==5.2.5
+
+      - name: Prove the reference build imports
+        run: python -c "import bpy; print(bpy.app.version_string, bpy.utils.system_resource('SCRIPTS'))"
 
       - name: Fetch the pinned tarballs
         run: python tests/addons/fetch.py
@@ -43,8 +53,11 @@ jobs:
           status=$?
           cat /tmp/addons.log
           if [ $status -ne 0 ]; then
-            grep -E "^(FAIL|skip)" /tmp/addons.log | head -30 | sed -e 's/%/%25/g' | while IFS= read -r line; do
+            grep -E "^(FAIL|skip|addons:)" /tmp/addons.log | head -30 | sed -e 's/%/%25/g' | while IFS= read -r line; do
               echo "::error title=add-on corpus::$line"
+            done
+            tail -15 /tmp/addons.log | sed -e 's/%/%25/g' | while IFS= read -r line; do
+              echo "::error title=add-on corpus (tail)::$line"
             done
           fi
           exit $status

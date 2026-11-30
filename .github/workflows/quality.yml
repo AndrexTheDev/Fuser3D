@@ -60,10 +60,25 @@ jobs:
         with:
           python-version: "3.13"
 
+      # The manylinux wheel links against X11, GL and audio even in background mode: without them
+      # `import bpy` dies in the dynamic loader before any Python runs. The toolchain builds stubs
+      # for this container; on a runner the honest fix is to install the real thing.
+      - name: System libraries the wheel links against
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            libx11-6 libxi6 libxxf86vm1 libxfixes3 libxrender1 libxkbcommon0 \
+            libgl1 libegl1 libsm6 libice6 libpulse0 libasound2t64 || true
+
       # Same pin as tools/compat/headless/stub_libs.py. A version range here would mean the corpus
       # quietly starts measuring a different Blender than the SDNA reference.
       - name: Install the reference Blender as a Python module
         run: python -m pip install --quiet bpy==5.2.5
+
+      # Its own step so that a broken wheel/loader combination fails here, with its own message,
+      # instead of as "the corpus gate exited 1" three steps later.
+      - name: Prove the reference build imports
+        run: python -c "import bpy; print(bpy.app.version_string, bpy.utils.system_resource('SCRIPTS'))"
 
       - name: Enable every bundled add-on
         shell: bash
@@ -73,8 +88,11 @@ jobs:
           status=$?
           cat /tmp/addons.log
           if [ $status -ne 0 ]; then
-            grep -E "^(FAIL|skip)" /tmp/addons.log | head -20 | sed -e 's/%/%25/g' | while IFS= read -r line; do
+            grep -E "^(FAIL|skip|addons:)" /tmp/addons.log | head -20 | sed -e 's/%/%25/g' | while IFS= read -r line; do
               echo "::error title=add-on corpus::$line"
+            done
+            tail -15 /tmp/addons.log | sed -e 's/%/%25/g' | while IFS= read -r line; do
+              echo "::error title=add-on corpus (tail)::$line"
             done
           fi
           exit $status
