@@ -163,6 +163,10 @@ jobs:
       - name: Commands in the documentation point at programs that exist
         run: python tools/docs/check_paths.py
 
+      # The progress estimate is only worth something while its weights still match the roadmap.
+      - name: Progress estimate matches the roadmap
+        run: python tools/docs/progress.py --check
+
       - name: SPDX headers in tooling
         run: |
           set -e

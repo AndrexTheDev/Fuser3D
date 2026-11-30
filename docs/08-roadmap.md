@@ -24,6 +24,41 @@ Kritischer Pfad: **M1 → M2 → M3 → M5 → M8**. M4 und M6 können teilweise
 verschiedene Codepfade berühren (Graph vs. Draw-Layer) — aber nur mit getrennten Teams und
 gemeinsamer CI-Disziplin.
 
+### 1.1 Stand: wie viel der Anwendung existiert (2026-11-30)
+
+Eine Prozentzahl ist nur so viel wert wie ihre Herleitung. Deshalb ist sie ein Werkzeug:
+[`tools/docs/progress.py`](../tools/docs/progress.py) rechnet sie aus zwei Größen, die beide
+nachprüfbar sind — **Gewicht** = Wochen × Team aus der Tabelle oben, **Fertigstellung** = die
+genannten Dateien existieren. Kein Selbsteinschätzen, kein „fast fertig".
+
+| ID | Meilenstein | Gewicht (Personenwochen) | davon belegt | Anteil |
+| --- | --- | --- | --- | --- |
+| M0 | Research & Architektur | 6 | 6.0 | **100.0 %** |
+| M1 | Fork-Bootstrap & Rebrand | 18 | 5.0 | **27.8 %** |
+| M2 | Kompatibilitäts- & Perf-Harness | 32 | 12.0 | **37.5 %** |
+| M3 | Sculper RHI + Residency | 80 | 8.0 | **10.0 %** |
+| M4 | Sculper Graph + Quality-Governor | 60 | 8.0 | **13.3 %** |
+| M5 | Sculper Geometry + Shading v1 | 140 | 0.0 | **0.0 %** |
+| M6 | Sculper Shell (UI-Draw) | 120 | 8.0 | **6.7 %** |
+| M7 | Plugin-Host, Installer, Signierung | 70 | 18.0 | **25.7 %** |
+| M8 | Parity-Hardening & 1.0 LTS | 96 | 0.0 | **0.0 %** |
+| | **gesamt** | **622** | **65.0** | **10.5 %** |
+
+Aktualisieren: `python3 tools/docs/progress.py` (Tabelle) bzw. `--json`. `--check` schlägt fehl,
+sobald die Gewichte eines Meilensteins nicht mehr zu Wochen × Team passen — dann ist entweder die
+Roadmap oder die Schätzung falsch, und beides muss entschieden werden.
+
+**Was die Zahl bedeutet:** etwa 10 % des beschriebenen Aufwands sind durch
+Artefakte belegt. Der Löwenanteil davon ist Werkzeug- und Vertragsarbeit (M0 vollständig, M2 zur
+Hälfte über die Paritätstore); die Anwendung selbst — Fork-Build, RHI, Graph, Geometrie, Shell —
+existiert noch nicht. **Was sie nicht bedeutet:** nichts über Codequalität, nichts über die
+Rechtsprüfung G1, nichts über die Richtigkeit des Plans. Ein Projekt in dieser Phase ist zu
+10 % fertig und zu 100 % spezifiziert; das ist der ehrliche Satz.
+
+Die drei größten offenen Blöcke sind auch die drei größten Risiken: der **Fork-Build** (M1, 13
+Personenwochen unbelegt), die **RHI mit zwei Backends** (M3, 56 Personenwochen) und die
+**Geometrie/Shading-Pipeline** (M5, 140 Personenwochen — der größte Einzelposten der Roadmap).
+
 ## 2. Meilensteine im Detail
 
 ### M0 — Research & Architektur (3 Wochen, 2 Personen)

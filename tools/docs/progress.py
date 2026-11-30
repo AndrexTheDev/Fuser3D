@@ -1,0 +1,286 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 the Sculper contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""How far along is the application? Answer with evidence, not with a feeling.
+
+A percentage is only worth something if somebody can argue with it. This module makes the
+argument explicit:
+
+  * Effort weight comes from the roadmap itself - weeks x team from the overview table in
+    docs/08. A milestone that takes 16 weeks with five people is 80 person-weeks, and
+    "residency bookkeeping exists" is a small slice of that, not a sixth of it.
+  * A deliverable counts as done only when the file that embodies it exists. No self-assessment,
+    no "mostly there": every item names a path, and a path either exists or it does not.
+  * The weights inside a milestone have to add up to the roadmap's weeks x team. If a milestone
+    grows a deliverable, the sum stops matching and `--check` fails, which is the moment to
+    decide whether the roadmap or the estimate is wrong.
+
+What this deliberately does not measure: whether the code is *good*, whether the plan is right,
+or whether G1 (legal review) has happened. It measures how much of the described application
+exists. The number is therefore a floor for effort spent, not a promise of quality.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+ROADMAP = ROOT / "docs" / "08-roadmap.md"
+
+
+@dataclass(frozen=True)
+class Deliverable:
+    """One line of work, with the artifacts that prove it exists."""
+
+    name: str
+    weight: float
+    probes: tuple[str, ...]
+    note: str = ""
+
+    def done(self, root: Path) -> bool:
+        return all((root / probe).exists() for probe in self.probes)
+
+
+@dataclass
+class Milestone:
+    id: str
+    title: str
+    weeks: int
+    team: int
+    deliverables: list[Deliverable] = field(default_factory=list)
+
+    @property
+    def weight(self) -> float:
+        return float(self.weeks * self.team)
+
+    @property
+    def estimated(self) -> float:
+        return float(sum(item.weight for item in self.deliverables))
+
+    def done_weight(self, root: Path) -> float:
+        return float(sum(item.weight for item in self.deliverables if item.done(root)))
+
+    def percent(self, root: Path) -> float:
+        return 100.0 * self.done_weight(root) / self.weight if self.weight else 0.0
+
+
+# The weights below are the estimate. Each one is a guess at how much of a milestone's effort a
+# deliverable represents - the *sum* per milestone is not a guess, it is weeks x team from the
+# roadmap, and `--check` enforces that.
+PLAN: tuple[Milestone, ...] = (
+    Milestone("M0", "Research & Architektur", 3, 2, [
+        Deliverable("Dokumente 00-12", 4.0, (
+            "docs/00-executive-summary.md", "docs/01-recherche-blender-baseline.md",
+            "docs/02-strategie-optionen.md", "docs/03-architektur.md",
+            "docs/04-performance-playbook.md", "docs/05-ui-design-system.md",
+            "docs/06-kompatibilitaetskontrakt.md", "docs/07-recht-lizenz-marke.md",
+            "docs/08-roadmap.md", "docs/09-risiken.md", "docs/10-qa-ci.md",
+            "docs/11-rebranding.md", "docs/12-signierung.md",
+        )),
+        Deliverable("Performance-Budgets", 1.0, ("bench/budgets.yaml",)),
+        Deliverable("Logo-Konzept", 1.0, ("branding/logo-spezifikation.md",)),
+    ]),
+    Milestone("M1", "Fork-Bootstrap & Rebrand", 6, 3, [
+        Deliverable("Upstream gepinnt + Presets", 1.0, (
+            "tools/build/upstream.lock.json", "CMakePresets.json",
+        )),
+        Deliverable("Rebrand-Runbook + Gates", 1.5, (
+            "tools/rebrand/rebrand.py", "docs/11-rebranding.md",
+        )),
+        Deliverable("Theme-Pipeline bis in Bytes", 2.5, (
+            "tools/theme/write_btheme.py", "branding/theme/dist/btheme.bin",
+        )),
+        Deliverable("Fork-Bootstrap: Upstream-Baum baut als Sculper", 9.0,
+                    ("sculper/fork",), "braucht den Blender-Baum"),
+        Deliverable("Erster Start: Theme aktiv, Parität intakt", 4.0,
+                    ("sculper/app",), "braucht den Fork-Build"),
+    ]),
+    Milestone("M2", "Kompatibilitäts- & Perf-Harness", 8, 4, [
+        Deliverable("SDNA-Paritätsgate + Referenz", 4.0, (
+            "tools/compat/sdna_hash.py", "sdna/ref-5.2.json",
+        )),
+        Deliverable("bpy-API-Oberfläche + Diff", 3.0, (
+            "tools/compat/bpy_surface.py", "sdna/bpy-api-5.2.json",
+        )),
+        Deliverable("Performance-Vertrag + Harness", 3.0, (
+            "bench/check_budgets.py", "bench/run_bench.py",
+        )),
+        Deliverable("CI-Gates", 2.0, (".github/workflows/quality.yml",)),
+        Deliverable("Blenders Python-Testsuite im CI", 7.0, ("tests/python",)),
+        Deliverable("Add-on-Korpus (40)", 6.0, ("tests/addons",)),
+        Deliverable("Exporter-Golden-Files", 7.0, ("tests/exporters",)),
+    ]),
+    Milestone("M3", "Sculper RHI + Residency", 16, 5, [
+        Deliverable("Residency-Buchhaltung", 5.0, ("sculper/core/residency.h",)),
+        Deliverable("Geräteklassifikation + Safe Mode", 3.0, ("sculper/core/device_profile.h",)),
+        Deliverable("RHI-Abstraktion", 10.0, ("sculper/rhi",)),
+        Deliverable("Vulkan-Backend", 20.0, ("sculper/rhi/vulkan",)),
+        Deliverable("D3D12-Backend", 20.0, ("sculper/rhi/d3d12",)),
+        Deliverable("GL-Fallback", 6.0, ("sculper/rhi/gl",)),
+        Deliverable("PSO-Cache + Vorwärmen", 10.0, ("sculper/rhi/pso_cache.h",)),
+        Deliverable("GPU-Timing/Instrumentierung", 6.0, ("sculper/rhi/gpu_timing.h",)),
+    ]),
+    Milestone("M4", "Sculper Graph + Quality-Governor", 12, 5, [
+        Deliverable("Quality-Governor", 8.0, ("sculper/core/quality_governor.h",)),
+        Deliverable("Frame-Graph-Evaluator", 25.0, ("sculper/graph",)),
+        Deliverable("Budgetbewusste Einplanung", 12.0, ("sculper/graph/schedule.h",)),
+        Deliverable("Entkopplung vom UI-Thread", 10.0, ("sculper/graph/async",)),
+        Deliverable("Performance-Overlay", 5.0, ("sculper/app/overlay",)),
+    ]),
+    Milestone("M5", "Sculper Geometry + Shading v1", 20, 7, [
+        Deliverable("Geometrie-Pipeline", 40.0, ("sculper/geometry",)),
+        Deliverable("Shading v1", 35.0, ("sculper/shading",)),
+        Deliverable("FSR-Upscaling", 15.0, ("sculper/render/fsr",)),
+        Deliverable("Cluster-LOD", 25.0, ("sculper/geometry/cluster_lod",)),
+        Deliverable("Zielmarke 5 Mio. Tri @30 fps", 25.0, ("bench/results/m5",)),
+    ]),
+    Milestone("M6", "Sculper Shell (UI-Draw)", 20, 6, [
+        Deliverable("Theme-System (Tokens bis Bytes)", 8.0, (
+            "branding/theme/dist/btheme.bin", "include/sculper/btheme_offsets.h",
+        )),
+        Deliverable("Draw-Layer der Shell", 60.0, ("sculper/shell",)),
+        Deliverable("Text/Fonts", 20.0, ("sculper/shell/text",)),
+        Deliverable("Eingabe + Keymaps", 17.0, ("sculper/shell/input",)),
+        Deliverable("DPI-Skalierung", 15.0, ("sculper/shell/scaling",)),
+    ]),
+    Milestone("M7", "Plugin-Host, Installer, Signierung", 14, 5, [
+        Deliverable("MSIX-Identität + Assets", 7.0, (
+            "packaging/msix/AppxManifest.xml", "tools/packaging/msix.py",
+        )),
+        Deliverable("Signierkette (ohne Zertifikat)", 6.0, (
+            "tools/packaging/sign.py", "tools/packaging/release.py",
+        )),
+        Deliverable("Release-Job", 5.0, (".github/workflows/release.yml",)),
+        Deliverable("Plugin-Host (out-of-process)", 30.0, ("sculper/plugins",)),
+        Deliverable("Installer + Updater", 22.0, ("packaging/installer",)),
+    ]),
+    Milestone("M8", "Parity-Hardening & 1.0 LTS", 12, 8, [
+        Deliverable("Parity-Hardening", 40.0, ("bench/results/m8",)),
+        Deliverable("Zwei Upstream-Syncs", 20.0, ("docs/upstream-syncs.md",)),
+        Deliverable("Performance-Hardening", 20.0, ("bench/results/m8/perf",)),
+        Deliverable("LTS-Dokumentation", 16.0, ("docs/lts",)),
+    ]),
+)
+
+
+def roadmap_milestones(path: Path = ROADMAP) -> dict[str, tuple[int, int]]:
+    """Milestone id -> (weeks, team) from the overview table. G1 has no team and is skipped."""
+    found: dict[str, tuple[int, int]] = {}
+    pattern = re.compile(
+        r"^\|\s*\*\*(M\d)\*\*\s*\|[^|]*\|\s*(\d+)\s*(?:Wo|Weeks)\s*\|\s*(\d+)\s*\|"
+    )
+    for line in path.read_text(encoding="utf-8").splitlines():
+        match = pattern.match(line)
+        if match:
+            found[match.group(1)] = (int(match.group(2)), int(match.group(3)))
+    return found
+
+
+def weight_mismatches(path: Path = ROADMAP) -> list[str]:
+    """Milestones whose deliverable weights do not add up to weeks x team."""
+    roadmap = roadmap_milestones(path)
+    problems: list[str] = []
+    for milestone in PLAN:
+        expected = roadmap.get(milestone.id)
+        if expected is None:
+            problems.append(f"{milestone.id}: not in the roadmap table")
+            continue
+        weeks, team = expected
+        if (weeks, team) != (milestone.weeks, milestone.team):
+            problems.append(
+                f"{milestone.id}: roadmap says {weeks} weeks x {team}, estimate says "
+                f"{milestone.weeks} x {milestone.team}"
+            )
+        if abs(milestone.estimated - milestone.weight) > 1e-9:
+            problems.append(
+                f"{milestone.id}: deliverables sum to {milestone.estimated:g}, "
+                f"roadmap says {milestone.weight:g}"
+            )
+    return problems
+
+
+def summarise(root: Path = ROOT) -> dict:
+    milestones = []
+    total_weight = 0.0
+    total_done = 0.0
+    for milestone in PLAN:
+        done = milestone.done_weight(root)
+        total_weight += milestone.weight
+        total_done += done
+        milestones.append({
+            "id": milestone.id,
+            "title": milestone.title,
+            "weight": milestone.weight,
+            "done": round(done, 2),
+            "percent": round(milestone.percent(root), 1),
+            "items": [
+                {
+                    "name": item.name,
+                    "weight": item.weight,
+                    "done": item.done(root),
+                    "probes": list(item.probes),
+                }
+                for item in milestone.deliverables
+            ],
+        })
+    return {
+        "total_weight": total_weight,
+        "done_weight": round(total_done, 2),
+        "percent": round(100.0 * total_done / total_weight, 1) if total_weight else 0.0,
+        "milestones": milestones,
+    }
+
+
+def render(summary: dict) -> str:
+    lines = [f"{'ID':4s} {'Meilenstein':38s} {'Gewicht':>8s} {'fertig':>8s} {'%':>6s}"]
+    for milestone in summary["milestones"]:
+        lines.append(
+            f"{milestone['id']:4s} {milestone['title'][:38]:38s} "
+            f"{milestone['weight']:8.0f} {milestone['done']:8.1f} {milestone['percent']:6.1f}"
+        )
+        for item in milestone["items"]:
+            mark = "x" if item["done"] else " "
+            lines.append(f"     [{mark}] {item['name']} ({item['weight']:g})")
+    lines.append("")
+    lines.append(
+        f"{'':4s} {'gesamt':38s} {summary['total_weight']:8.0f} "
+        f"{summary['done_weight']:8.1f} {summary['percent']:6.1f}"
+    )
+    lines.append("")
+    lines.append("Gewicht = Personenwochen aus docs/08; [x] = die genannten Dateien existieren.")
+    lines.append("Nicht gemessen: Qualität des Codes, G1 (Rechtsprüfung), Richtigkeit des Plans.")
+    return "\n".join(lines)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--json", action="store_true", help="machine-readable output")
+    parser.add_argument("--check", action="store_true",
+                        help="verify that the estimate still matches the roadmap")
+    arguments = parser.parse_args(argv)
+
+    problems = weight_mismatches()
+    if arguments.check:
+        for problem in problems:
+            print(f"MISMATCH {problem}")
+        if problems:
+            return 1
+        print(f"estimate matches the roadmap ({len(PLAN)} milestones)")
+        return 0
+
+    if arguments.json:
+        print(json.dumps(summarise(), indent=1, ensure_ascii=False))
+    else:
+        print(render(summarise()))
+    for problem in problems:
+        print(f"\nMISMATCH {problem}", file=sys.stderr)
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
