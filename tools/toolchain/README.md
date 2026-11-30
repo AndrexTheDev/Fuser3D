@@ -31,11 +31,12 @@ Zwei Dinge verschwinden, obwohl ihre Rezepte bleiben:
    liegt auf dem Remote:
 
    ```bash
+   branch="$(git rev-parse --abbrev-ref HEAD)"
    git fetch origin
-   git log --oneline origin/arena/21318ee4-fuser3d | head -3   # ist der eigene Stand da?
+   git log --oneline "origin/$branch" | head -3      # ist der eigene Stand da?
    tar --exclude=./.git --exclude=./.toolchain -cf /tmp/backup.tar .   # ungepushte Arbeit sichern
-   git reset --hard origin/arena/21318ee4-fuser3d
-   tar -xf /tmp/backup.tar -C .                                # und wieder darüberlegen
+   git reset --hard "origin/$branch"
+   tar -xf /tmp/backup.tar -C .                     # und wieder darüberlegen
    ```
 
    Der Umweg über das Tarball ist Absicht: `reset --hard` überschreibt verfolgte Dateien, und
