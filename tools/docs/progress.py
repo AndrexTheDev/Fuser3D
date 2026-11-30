@@ -148,7 +148,13 @@ PLAN: tuple[Milestone, ...] = (
         Deliverable("Theme-System (Tokens bis Bytes)", 8.0, (
             "branding/theme/dist/btheme.bin", "include/sculper/btheme_offsets.h",
         )),
-        Deliverable("Draw-Layer der Shell", 60.0, ("sculper/shell/renderer.h",)),
+        # Split in two, because the roadmap's "Draw-Layer (60)" is a foundation plus every
+        # editor's draw code, and only the first part can be finished without the editors -
+        # crediting all 60 with one header would be the kind of number this file exists to avoid.
+        Deliverable("Draw-Layer: Befehlsliste, Batching, Damage", 20.0,
+                    ("sculper/shell/renderer.h", "sculper/shell/renderer.cc")),
+        Deliverable("Draw-Layer: Editor-Codes (Outliner, Properties, Viewport, Nodes, Timeline)",
+                    40.0, ("sculper/shell/editors/outliner_draw.cc",)),
         Deliverable("Text/Fonts", 20.0, ("sculper/shell/text/font.h",)),
         Deliverable("Eingabe + Keymaps", 17.0, ("sculper/shell/input/keymap.h",)),
         Deliverable("DPI-Skalierung", 15.0, ("sculper/shell/scaling.h",)),

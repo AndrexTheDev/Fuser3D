@@ -2,15 +2,19 @@
 .toolchain/
 .venv/
 
-# Build outputs
-build/
-build_*/
-out/
-dist/
-install/
+# Build outputs. Anchored on purpose: an unanchored `build/` also matches `tools/build/`, which is
+# source. Git's `!tools/build/` negation rescued that directory for git itself, but every other
+# tool that reads this file - archivers, snapshots, editors that hide ignored paths - took the
+# pattern literally and treated the build tooling as an artifact.
+/build/
+/build_*/
+/out/
+/dist/
+/install/
+# ...and the C++ test binaries, which live next to their Makefile
+/sculper/tests/build/
 
-# ...but our tooling and generated theme artifacts are source, not output
-!tools/build/
+# Generated-but-committed artifacts (theme bytes in the layout Blender reads)
 !branding/theme/dist/
 *.exe
 *.dll

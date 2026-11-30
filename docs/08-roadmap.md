@@ -39,24 +39,25 @@ genannten Dateien existieren. Kein Selbsteinschätzen, kein „fast fertig".
 | M3 | Sculper RHI + Residency | 80 | 34,0 | **42,5 %** |
 | M4 | Sculper Graph + Quality-Governor | 60 | 60,0 | **100,0 %** |
 | M5 | Sculper Geometry + Shading v1 | 140 | 0,0 | **0,0 %** |
-| M6 | Sculper Shell (UI-Draw) | 120 | 8,0 | **6,7 %** |
+| M6 | Sculper Shell (UI-Draw) | 120 | 28,0 | **23,3 %** |
 | M7 | Plugin-Host, Installer, Signierung | 70 | 18,0 | **25,7 %** |
 | M8 | Parity-Hardening & 1.0 LTS | 96 | 0,0 | **0,0 %** |
-| | **gesamt** | **622** | **163,0** | **26,2 %** |
+| | **gesamt** | **622** | **183,0** | **29,4 %** |
 
 Aktualisieren: `python3 tools/docs/progress.py` (Tabelle) bzw. `--json`. `--check` schlägt fehl,
 sobald die Gewichte eines Meilensteins nicht mehr zu Wochen × Team passen — dann ist entweder die
 Roadmap oder die Schätzung falsch, und beides muss entschieden werden.
 
-**Was die Zahl bedeutet:** etwa 26 % des beschriebenen Aufwands sind durch
+**Was die Zahl bedeutet:** etwa 29 % des beschriebenen Aufwands sind durch
 Artefakte belegt. M0, M2 und M4 sind vollständig (Dokumente, Werkzeuge, Paritätstore,
 Add-on-Korpus, Exporter-Golden-Files, Blenders gepinnte Python-Tests, Szenen-Korpus; Graph,
-Governor, Overlay);
+Governor, Overlay); die Shell hat ihren Zeichenkern (Befehlsliste, Batching, Damage — M6 zu
+23,3 %);
 **was fehlt, sind die echten Backends**
-(Vulkan, D3D12, GL — M3 zu 42,5 %), der Fork-Build (M1), Geometrie/Shading (M5) und die Shell
-(M6). **Was sie nicht bedeutet:** nichts über Codequalität, nichts über die Rechtsprüfung G1,
-nichts über die Richtigkeit des Plans. Ein Projekt in dieser Phase ist zu 24 % fertig und zu
-100 % spezifiziert; das ist der ehrliche Satz.
+(Vulkan, D3D12, GL — M3 zu 42,5 %), der Fork-Build (M1), Geometrie/Shading (M5) und die
+Editor-Codes der Shell (M6). **Was sie nicht bedeutet:** nichts über Codequalität, nichts über die
+Rechtsprüfung G1, nichts über die Richtigkeit des Plans. Ein Projekt in dieser Phase ist zu 29 %
+fertig und zu 100 % spezifiziert; das ist der ehrliche Satz.
 
 Die drei größten offenen Blöcke sind auch die drei größten Risiken: der **Fork-Build** (M1, 13
 Personenwochen unbelegt), die **RHI mit zwei Backends** (M3, 46 Personenwochen) und die
@@ -91,6 +92,14 @@ Prüfung.
 | `sculper/core/quality_governor` | **fertig:** 99 Checks + Simulation | Anbindung an echte Frame-Statistik (M4) |
 | `tools/compat/sdna_hash.py` | **fertig:** 27 Tests, Referenz von Blender 5.2.5 selbst geschrieben (`sdna/ref-5.2.blend`), beide Container und zstd gelesen | Gate gegen Sculper-Dateien, sobald die Anwendung speichert |
 | `.github/workflows/quality.yml` | fertig | Windows-Build-Job, sccache, Artefakte |
+
+**Geprüft am 30.11.2026 — was diese Umgebung für M1 leisten kann:** `bootstrap.py --check-env`
+meldet `cmake` und `ninja` als **fehlend** (Exit 1); `/usr/include` hat 139 Einträge, ohne
+X11-, GL- oder OpenImageIO-Header, `pkg-config` fehlt ebenfalls. Ein Konfigurieren des
+Blender-Baums ist damit nicht möglich — nicht „noch nicht versucht", sondern gemessen. Der
+Fork-Build (9 PW) und der erste Start (4 PW) bleiben deshalb offen und brauchen die Maschine mit
+Toolchain (Windows-Runner/VM, `docs/10-qa-ci.md`); alles, was ohne Build entscheidbar ist, ist
+erledigt. Der M2-Track ist davon unabhängig abgeschlossen.
 
 **Arbeit:**
 1. ~~Upstream pinnen~~ **erledigt:** `upstream.lock.json` zeigt auf `v5.2.5`
@@ -170,6 +179,21 @@ Forward+ mit 40 Lichtern @ 1080p im Budget; FSR aktiv, Bildqualität ≥ definie
 Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
 
 ### M6 — Sculper Shell (20 Wochen, 6 Personen)
+
+**Arbeit:**
+1. Draw-Layer: Befehlsliste, Batching, Damage-Rects.
+   *Vorhanden:* `sculper/shell/renderer.{h,cc}` — eine zurückgehaltene Display-Liste mit
+   stabilen Ids (eine entfernte Id bleibt tot, auch wenn ihr Slot wiederverwendet wird), eine
+   **disjunkte** Damage-Region (Rechtecke werden voneinander subtrahiert, die Fläche ist exakt;
+   oberhalb von 8 Stücken kollabiert sie zur Bounding-Box und zählt das), ein stabiler
+   Layer-Auftrag und Batches über Farbe/Radius/Layer mit Scissor. 154 Checks, keine Allokation im
+   Frame-Pfad: Speicher für Items, Quads und Batches kommt vom Aufrufer, ein voller Plan
+   *verweigert* und zählt (`refused`), statt still ein Rechteck zu verlieren.
+2. Draw-Layer: die Editor-Codes (Outliner, Properties, 3D-Viewport-Overlays, Node-Editoren,
+   Timeline) auf dieser Liste — braucht die Editor-Semantik des Compat Cores.
+3. Text/Fonts: SDF-Glyph-Atlas; Glyph-Runs erben den Batch-Schlüssel (`Batch::atlas` reserviert).
+4. Eingabe + Keymaps, DPI-Skalierung 100–250 %.
+
 **Exit:** Idle-CPU ≈ 0 (kein Redraw ohne Ereignis); 120-Hz-Display flüssig; alle Editoren
 migriert (Outliner, Properties, 3D-Viewport-Overlays, Node-Editoren, Timeline) mit
 Golden-Image-Parität; UI-Skalierung 100–250 % ohne Bruch; Lint „keine Literalfarben" grün.

@@ -60,6 +60,9 @@ add_library(sculper_core STATIC
   sculper/rhi/pso_cache.cc
   sculper/rhi/null_device.cc
   sculper/core/btheme_writer.cc
+  # The Shell's draw layer is pure bookkeeping - rectangles, batching, damage - so it builds
+  # everywhere, including the platforms without a GPU that this core build targets.
+  sculper/shell/renderer.cc
 )
 target_include_directories(sculper_core PUBLIC include)
 target_link_libraries(sculper_core PUBLIC sculper_warnings Threads::Threads)
@@ -92,6 +95,7 @@ sculper_test(test_overlay)
 sculper_test(test_gpu_timing)
 sculper_test(test_btheme_assignments)
 sculper_test(test_btheme_writer)
+sculper_test(test_renderer)
 
 # The offsets test compares generated constants with Blender's own DNA header, which is vendored
 # rather than built. Compiling it here means the check runs on every platform, not just Linux.

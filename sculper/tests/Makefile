@@ -11,6 +11,7 @@ THREADS  ?= -pthread
 CORE      = ../core
 RHI       = ../rhi
 GRAPH     = ../graph
+SHELLDIR  = ../shell
 INCLUDE   = ../../include
 BUILD     = build
 
@@ -28,6 +29,11 @@ $(BUILD)/test_quality_governor: test_quality_governor.cc $(CORE)/quality_governo
 # without a GPU is the point - the rules are plain arithmetic, not driver queries.
 $(BUILD)/test_device_profile: test_device_profile.cc $(CORE)/device_profile.cc $(CORE)/device_profile.h | $(BUILD)
 	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_device_profile.cc $(CORE)/device_profile.cc
+
+# The shell's draw layer: quads, batching, damage. Its tests compare command streams rather than
+# pixels, which is the only way to see that a screen costs three draw calls and not three hundred.
+$(BUILD)/test_renderer: test_renderer.cc $(SHELLDIR)/renderer.cc $(SHELLDIR)/renderer.h | $(BUILD)
+	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_renderer.cc $(SHELLDIR)/renderer.cc
 
 # The theme table is generated (tools/theme/map_btheme.py); compiling it here proves the
 # generator emits valid C++, not just valid-looking text.
@@ -105,7 +111,7 @@ $(BUILD)/test_gpu_timing: test_gpu_timing.cc $(RHI)/gpu_timing.cc $(RHI)/gpu_tim
 $(BUILD)/governor_sim: governor_sim.cc $(CORE)/quality_governor.cc | $(BUILD)
 	$(CXX) $(CXXFLAGS) -o $@ governor_sim.cc $(CORE)/quality_governor.cc
 
-test: $(BUILD)/test_quality_governor $(BUILD)/test_device_profile $(BUILD)/test_residency $(BUILD)/test_pso_cache $(BUILD)/test_null_device $(BUILD)/test_frame_graph $(BUILD)/test_barriers $(BUILD)/test_transients $(BUILD)/test_submit $(BUILD)/test_schedule $(BUILD)/test_async_frame $(BUILD)/test_overlay $(BUILD)/test_gpu_timing $(BUILD)/test_btheme_assignments $(BUILD)/test_btheme_offsets $(BUILD)/test_btheme_writer
+test: $(BUILD)/test_quality_governor $(BUILD)/test_device_profile $(BUILD)/test_residency $(BUILD)/test_pso_cache $(BUILD)/test_null_device $(BUILD)/test_frame_graph $(BUILD)/test_barriers $(BUILD)/test_transients $(BUILD)/test_submit $(BUILD)/test_schedule $(BUILD)/test_async_frame $(BUILD)/test_overlay $(BUILD)/test_gpu_timing $(BUILD)/test_renderer $(BUILD)/test_btheme_assignments $(BUILD)/test_btheme_offsets $(BUILD)/test_btheme_writer
 	./$(BUILD)/test_quality_governor
 	./$(BUILD)/test_device_profile
 	./$(BUILD)/test_residency
@@ -119,6 +125,7 @@ test: $(BUILD)/test_quality_governor $(BUILD)/test_device_profile $(BUILD)/test_
 	./$(BUILD)/test_async_frame
 	./$(BUILD)/test_overlay
 	./$(BUILD)/test_gpu_timing
+	./$(BUILD)/test_renderer
 	./$(BUILD)/test_btheme_assignments
 	./$(BUILD)/test_btheme_offsets
 	./$(BUILD)/test_btheme_writer
