@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 the Sculper contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 // GENERATED FILE - do not edit. Source: branding/theme/tokens.json
 // Generator: tools/theme/gen_theme.py --check is a CI gate.

@@ -121,6 +121,16 @@ class TestTreeOperations(unittest.TestCase):
         rb.main(["--apply", "--root", str(self.root)])
         self.assertEqual(rb.main(["--check", "--root", str(self.root)]), 0)
 
+    def test_extensionless_license_is_scanned(self) -> None:
+        # Regression: LICENSE/NOTICE were skipped because they have no suffix, so the gate
+        # stayed green while the repository's most visible file still said the old name.
+        self.write("LICENSE", "Fuser3D\n\nCopyright (C) 2026 the Fuser3D contributors\n")
+        self.assertEqual(rb.main(["--check", "--root", str(self.root)]), 1)
+        self.assertEqual(rb.main(["--apply", "--root", str(self.root)]), 0)
+        text = (self.root / "LICENSE").read_text()
+        self.assertIn("Sculper", text)
+        self.assertNotIn("Fuser3D", text)
+
     def test_excluded_directories_are_untouched(self) -> None:
         self.write("vendor/blender/README.md", "Blender, unverändert. Fuser3D bleibt hier.\n")
         self.assertEqual(rb.main(["--apply", "--root", str(self.root)]), 0)

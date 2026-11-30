@@ -74,6 +74,10 @@
       {
         "glob": "tools/rebrand/rebrand.py",
         "reason": "tool docstring illustrates the rule-order trap using the legacy tokens"
+      },
+      {
+        "glob": "NOTICE",
+        "reason": "name-history section documents the working title for transparency (not branding)"
       }
     ]
   },

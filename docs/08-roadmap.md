@@ -61,8 +61,11 @@ Prüfung.
    Fenstertitel, Datei-Assoziation; `.blend`-Endung bleibt unverändert.
 3. Theme „Sculper Dark" über `bTheme`-Mapping (Dokument 05 §9) — Feldnamen aus einem Export des
    Referenz-Builds extrahieren, nicht raten (`tools/theme/README.md`).
-4. Source-Publikationsprozess: `NOTICE`, SPDX-Header, Quellcode-Paket pro Build, **GPL-Volltext
-   vendoren und hashen** (offener Punkt aus `LICENSE`).
+4. ~~GPL-Volltext vendoren und hashen~~ **erledigt:** `licenses/GPL-3.0.txt` und
+   `licenses/Apache-2.0.txt` sind byte-identisch zur kanonischen Veröffentlichung und in
+   `licenses/licenses.lock.json` mit Herkunft + Hash manifestiert; `tools/legal/check_licenses.py`
+   ist CI-Gate (prüft auch, dass `LICENSE` die Compliance nicht mehr aufschiebt). Offen:
+   Quellcode-Paket pro Build erzeugen und dessen Hash dokumentieren.
 5. Build-Zeit: PCH, `sccache`, split DWARF, inkrementelle Link-Grenzen.
 
 **Exit-Kriterien:**
@@ -70,7 +73,8 @@ Prüfung.
 - `rebrand.py --check --strict-binary` grün **auf dem vollständigen Baum inkl. `sculper.exe`**.
 - `sdna_hash.py --expect sdna/ref-5.2.json` grün (Layout unverändert).
 - Alle Paritäts-Smoke-Tests (manuell): Datei öffnen, rendern, exportieren, Add-on installieren.
-- Quellcode-Paket automatisch erzeugt, mit Hash dokumentiert, GPL-Volltext enthalten.
+- Quellcode-Paket automatisch erzeugt, mit Hash dokumentiert, `licenses/` unverändert enthalten;
+  `tools/legal/check_licenses.py` grün.
 - Build auf einer frischen Windows-VM in < 90 min reproduzierbar.
 
 ### M2 — Kompatibilitäts- & Perf-Harness (8 Wochen, 4 Personen)

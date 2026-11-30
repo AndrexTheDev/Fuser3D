@@ -1,6 +1,6 @@
-Fuser3D
+Sculper
 
-Copyright (C) 2026 the Fuser3D contributors
+Copyright (C) 2026 the Sculper contributors
 
 This program is free software: you can redistribute it and/or modify it under the
 terms of the GNU General Public License as published by the Free Software
@@ -17,35 +17,48 @@ program. If not, see <https://www.gnu.org/licenses/>.
 SPDX-License-Identifier: GPL-3.0-or-later
 
 ---------------------------------------------------------------------------
+LICENSE TEXTS IN THIS REPOSITORY
+---------------------------------------------------------------------------
+
+The complete license texts are vendored, byte-exact, and verified on every push
+by tools/legal/check_licenses.py against licenses/licenses.lock.json:
+
+  licenses/GPL-3.0.txt     GNU GPL version 3 - applies to Sculper as a whole,
+                          to the forked upstream code and to first-party sources.
+  licenses/Apache-2.0.txt  Apache License 2.0 - applies to Cycles, which Sculper
+                          uses unmodified.
+
+Every vendored text carries its origin (upstream repository, tag, commit, blob
+id), its size and its SHA-256 in the manifest. A file whose size, hash or content
+markers drift fails CI; a binary release therefore cannot ship without the
+license text it is required to ship.
+
+---------------------------------------------------------------------------
 PROVENANCE AND SCOPE
 ---------------------------------------------------------------------------
 
-Fuser3D is planned as a fork of Blender (https://www.blender.org), whose source
-code is distributed under the GNU GPL. Blender is "Copyright (C) Blender
-Foundation and individual contributors". Fuser3D retains all upstream copyright
-notices; modified files are marked as modified, with the date and nature of the
-change, in the repository history and in NOTICE.
+Sculper is a fork of Blender (https://www.blender.org), whose source code is
+distributed under the GNU GPL. Blender is "Copyright (C) Blender Foundation and
+individual contributors". Sculper retains all upstream copyright notices;
+modified files are marked as modified, with the date and nature of the change,
+in the repository history and in NOTICE.
 
-Cycles, which Fuser3D uses unmodified, is licensed under the Apache License 2.0
-(GPL-compatible). Its license text will be vendored as LICENSE.cycles in M1.
+The upstream baseline is pinned: Blender v5.2.5
+(commit 5f2fd03c4701bff02694e06c861d9a4658155710, LTS to 2028-07), recorded in
+tools/build/upstream.lock.json. Sources are published for every binary release,
+as GPL-3.0 section 6 requires; the packaging step is described in NOTICE.
+
+Cycles, which Sculper uses unmodified, is licensed under the Apache License 2.0
+(GPL-compatible); its text is vendored as licenses/Apache-2.0.txt.
 
 The names "Blender" and the Blender logo are trademarks of the Blender
-Foundation and are NOT covered by this license. Fuser3D does not use them as
-branding. See docs/07-recht-lizenz-marke.md.
+Foundation and are NOT covered by this license. Sculper does not use them as
+branding, pairing or endorsement. See docs/07-recht-lizenz-marke.md.
 
 ---------------------------------------------------------------------------
-PENDING (M1 release gate, tracked in docs/08-roadmap.md)
+THIRD-PARTY COMPONENTS
 ---------------------------------------------------------------------------
 
-The full, canonical GPL-3.0 text is not yet vendored in this repository because
-this working environment has no outbound access to gnu.org. A binary release
-MUST NOT happen before that is fixed. Required steps, in order:
-
-  1. Vendor the canonical text as LICENSE.GPL-3.0
-     (source: https://www.gnu.org/licenses/gpl-3.0.txt).
-  2. Verify its SHA-256 against the value published by the FSF for that file and
-     record the hash in provenance/license-hashes.md.
-  3. Make release packaging fail if LICENSE, LICENSE.GPL-3.0 and LICENSE.cycles
-     are missing or if the recorded hashes do not match.
-
-Until then, this file is a notice of intent and intent is not compliance.
+The authoritative list of third-party components - versions, URLs, SHA-256 pins
+and licenses - is tools/build/deps.lock.json, verified by
+`python tools/build/pin_deps.py --verify`. Overview and obligations: NOTICE.

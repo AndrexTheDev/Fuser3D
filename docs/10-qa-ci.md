@@ -36,7 +36,7 @@ Perf-Kurzlauf. Nächtlich: Soak, Fuzzing, vollständige Perf-Matrix, Vulkan-Vali
 
 | Job | Prüft | Werkzeug |
 | --- | --- | --- |
-| Tool self-tests | 88 Python-Tests der Werkzeuge | `unittest discover` |
+| Tool self-tests | 104 Python-Tests der Werkzeuge | `unittest discover` |
 | Brand consistency | kein Altname in Text/Binärdateien | `rebrand.py --check --strict-binary` |
 | Theme artifacts | Header/JSON == Tokens | `gen_theme.py --check` |
 | Presets | `CMakePresets.json` == Brand + Lock | `bootstrap.py --write-presets` + `diff` |
@@ -45,6 +45,8 @@ Perf-Kurzlauf. Nächtlich: Soak, Fuzzing, vollständige Perf-Matrix, Vulkan-Vali
 | C++-Kern | 99 Checks des Quality-Governors, `-Werror` | `make -C sculper/tests test` |
 | Regler-Simulation | kein Pumpen in 7 Szenarien + Pendel-Gate | `make -C sculper/tests sim` |
 | Standalone-Build | `sculper/` baut ohne Upstream-Baum | `cmake -S sculper` + `ctest` |
+| Lizenztexte | GPL/Apache byte-exakt, Hashes + Marker, kein „später" | `check_licenses.py` |
+| SPDX-Header | First-Party-Quellen deklarieren Lizenz + Copyright | `check_licenses.py` |
 
 ## 3. Paritätstests im Detail
 

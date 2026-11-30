@@ -36,6 +36,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 DEFAULT_BRAND_FILE = Path("brand/brand.json")
+# Files without a suffix that are documentation by convention. Before this list existed,
+# LICENSE/NOTICE were invisible to the gate: the most visible file in a GPL repository was
+# the one place the old product name could survive indefinitely. Suffix-based discovery is
+# not enough for a repository that ships license texts.
+TEXT_NAMES = ("LICENSE*", "NOTICE*", "COPYING*", "AUTHORS*", "PATENTS*", "Makefile", "Dockerfile")
+
 BINARY_SUFFIXES = {
     ".png", ".jpg", ".jpeg", ".webp", ".gif", ".ico", ".bmp", ".tga", ".exr",
     ".blend", ".blend1", ".dll", ".exe", ".lib", ".obj", ".spv", ".pyc", ".zip",
@@ -132,7 +138,7 @@ def is_text_file(path: Path, globs: list[str]) -> bool:
     if path.suffix.lower() in BINARY_SUFFIXES:
         return False
     name = path.name
-    return any(fnmatch.fnmatch(name, pat) for pat in globs)
+    return any(fnmatch.fnmatch(name, pat) for pat in (*globs, *TEXT_NAMES))
 
 
 def walk(root: Path, brand: Brand, *, include_binary: bool = False) -> list[Path]:

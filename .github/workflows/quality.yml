@@ -25,7 +25,7 @@ jobs:
       - name: Tool self-tests
         run: |
           set -e
-          for dir in tools/rebrand tools/theme tools/build tools/compat; do
+          for dir in tools/rebrand tools/theme tools/build tools/compat tools/legal; do
             echo "::group::$dir"
             python -m unittest discover -s "$dir" -v
             echo "::endgroup::"
@@ -41,6 +41,12 @@ jobs:
         run: |
           python tools/build/bootstrap.py --write-presets --presets-out /tmp/CMakePresets.json
           diff -u CMakePresets.json /tmp/CMakePresets.json
+
+      - name: License texts (byte-exact, hashed, no deferral)
+        run: python tools/legal/check_licenses.py
+
+      - name: Dependency lock is fully pinned
+        run: python tools/build/bootstrap.py --plan-deps
 
       - name: Documentation links
         run: python tools/docs/check_links.py

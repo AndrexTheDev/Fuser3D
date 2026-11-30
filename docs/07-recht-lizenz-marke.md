@@ -43,18 +43,27 @@ Wer Sculper-Binaries verteilt (Download, Store, DVD, Bundle), muss:
 7. **Änderungen kennzeichnen** („modifizierte Version", Datum, Art der Änderung) — praktisch über
    `About`-Dialog, `--version`-Ausgabe und `git`-Historie.
 
-Praktische Umsetzung im Repo:
+Praktische Umsetzung im Repo (vollständig umgesetzt und maschinell geprüft):
 
 ```
-LICENSE            GPL-3.0-or-later (Volltext, geprüft per Hash)
-LICENSE.cycles     Apache-2.0 (unverändert aus Upstream)
-NOTICE             Herkunft, Upstream-Commit, Änderungsliste
-provenance/        DCO-Signatures, Herkunft jeder Datei, KI-Beiträge deklariert
+LICENSE                       GPL-3.0-or-later, verweist auf die vendored Texte
+licenses/GPL-3.0.txt          kanonischer GPL-3.0-Volltext  (35147 B, sha256 8ceb4b9e…)
+licenses/Apache-2.0.txt       kanonischer Apache-2.0-Text   (11358 B, sha256 cfc7749b…)
+licenses/licenses.lock.json   Herkunft (Repo, Tag, Commit, Blob-ID), Größe, Hash, Marker
+NOTICE                        Herkunft, Upstream-Commit, Änderungsliste
+provenance/                   DCO-Signatures, Herkunft jeder Datei, KI-Beiträge deklariert
 ```
 
-> **Offener Punkt (M1-Gate):** Der GPL-Volltext wird derzeit nicht im Repo gehalten (kein
-> Netzwerkzugriff auf gnu.org in dieser Umgebung). Vor dem ersten Binary-Release wird er
-> vendored und per SHA-256 geprüft.
+**Beide vendorten Texte sind byte-identisch mit der kanonischen Veröffentlichung** (ihre
+SHA-256 stimmen mit den von FSF bzw. ASF publizierten Dateien überein). `tools/legal/check_licenses.py`
+prüft bei jedem Push: Datei vorhanden, Größe exakt, SHA-256 exakt, inhaltliche Marker vorhanden
+(„GNU GENERAL PUBLIC LICENSE", „Version 3, 29 June 2007"), `LICENSE` nennt Produkt und
+Lizenzpfad — und **lehnt jede Form von „wird später vendored" ab**. Ein Release-Paket muss
+`licenses/` unverändert enthalten; das ist ein Gate, keine Notiz.
+
+Woher die Texte stammen: `doc/license/GPL3-license.txt` und `doc/license/Apache2-license.txt`
+aus dem gepinnten Upstream-Stand (Blender `v5.2.5`), abgerufen über die GitHub-API. Damit passen
+Lizenztexte und Quellstand garantiert zusammen — kein Download von einer dritten Seite.
 
 ## 3. Was mit der GPL **nicht** geht — und die Umwege
 

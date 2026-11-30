@@ -185,6 +185,7 @@ def build_header(tokens: dict, brand: dict, roles: dict[str, Rgba]) -> str:
     version = meta.get("version", "0.0.0")
 
     lines: list[str] = []
+    lines.append("// SPDX-FileCopyrightText: 2026 the Sculper contributors")
     lines.append("// SPDX-License-Identifier: GPL-3.0-or-later")
     lines.append("// GENERATED FILE - do not edit. Source: branding/theme/tokens.json")
     lines.append("// Generator: tools/theme/gen_theme.py --check is a CI gate.")
