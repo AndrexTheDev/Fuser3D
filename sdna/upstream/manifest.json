@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "comment": "Vendored upstream files that are parsed (not compiled) by our tooling. Each entry is byte-pinned; extract_btheme.py records these values in its output so a generated specification always says which commit it describes.",
+  "retrieved": "2026-11-30",
+  "retrieved_via": "https://api.github.com/repos/blender/blender/contents/<path>?ref=v5.2.5",
+  "files": [
+    {
+      "path": "sdna/upstream/DNA_theme_types.h",
+      "project": "blender/blender",
+      "tag": "v5.2.5",
+      "commit": "5f2fd03c4701bff02694e06c861d9a4658155710",
+      "blob_sha1": "db33b9285eb23f7c00b0ab458dc7bcc85a67f723",
+      "bytes": 16758,
+      "sha256": "91092d705cfa0a00bfcaa2de24e37680ef577235066dc1a880ea33eca868d056",
+      "license": "GPL-2.0-or-later (upstream), see licenses/GPL-3.0.txt",
+      "why": "Authoritative definition of bTheme: every field a Sculper theme can set. Parsed by tools/theme/extract_btheme.py instead of guessing field names."
+    }
+  ]
+}

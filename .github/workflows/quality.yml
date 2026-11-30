@@ -40,6 +40,14 @@ jobs:
       - name: Logo artifacts match generator (vector text + raster drift)
         run: python tools/branding/render_logo.py --check
 
+      - name: bTheme field catalogue matches pinned DNA
+        run: python tools/theme/extract_btheme.py --check
+
+      - name: Theme mapping is valid and current
+        run: |
+          python tools/theme/map_btheme.py --check
+          python tools/theme/map_btheme.py --report
+
       - name: CMake presets match upstream lock
         run: |
           python tools/build/bootstrap.py --write-presets --presets-out /tmp/CMakePresets.json

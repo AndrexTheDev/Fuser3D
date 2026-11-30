@@ -38,6 +38,11 @@ if(BUILD_TESTING)
   target_compile_options(test_quality_governor PRIVATE ${SCULPER_WARNINGS})
   add_test(NAME quality_governor COMMAND test_quality_governor)
 
+  add_executable(test_btheme_assignments tests/test_btheme_assignments.cc)
+  target_include_directories(test_btheme_assignments PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../include)
+  target_compile_options(test_btheme_assignments PRIVATE ${SCULPER_WARNINGS})
+  add_test(NAME btheme_assignments COMMAND test_btheme_assignments)
+
   add_executable(governor_sim tests/governor_sim.cc)
   target_link_libraries(governor_sim PRIVATE sculper_core)
   target_compile_options(governor_sim PRIVATE ${SCULPER_WARNINGS})

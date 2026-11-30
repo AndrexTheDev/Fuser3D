@@ -167,7 +167,8 @@ branding/theme/tokens.json          ← single source of truth (Farben, Raum, Ty
         │
         ├─► tools/theme/gen_theme.py  → include/sculper/theme_tokens.h        (C++-Konstanten)   [fertig]
         │                             → branding/theme/dist/sculper-theme.json (Rollen aufgelöst) [fertig]
-        ├─► (M1) map_btheme.py        → release/datafiles/sculper_theme.xml   (Blender-bTheme)
+        ├─► map_btheme.py             → include/sculper/btheme_assignments.h   (Token → bTheme-Feld)
+        ├─► (M1) btheme → XML         → release/datafiles/sculper_theme.xml   (Loader-Namen prüfen)
         ├─► (M1) gen_icons.py         → Icon-Atlas (SVG-Recolor + datatoc)
         └─► docs/05-ui-design-system.md (diese Doku)
 ```
@@ -176,8 +177,22 @@ Der Generator prüft Vollständigkeit in beide Richtungen: jeder Farb-Token muss
 einer semantischen Rolle konsumiert werden, und jede Rolle muss auf einen existierenden Token
 zeigen. Beides bricht den Build — tote Tokens und Tippfehler sind damit keine Stilfrage.
 
-Die bTheme-Datei wird **bewusst nicht** geraten: Feldnamen werden in M1 aus einem Export des
-Referenz-Builds extrahiert ([tools/theme/README.md](../tools/theme/README.md)).
+Die bTheme-Felder werden **nicht geraten**, sondern geparst: `tools/theme/extract_btheme.py` liest
+die im Repo gepinnte Upstream-Definition `sdna/upstream/DNA_theme_types.h` (Blender `v5.2.5`) und
+erzeugt `sdna/btheme-5.2.json` — 19 Strukturen, 3.564 Blattfelder, davon **3.251 Farbfelder**.
+`tools/theme/map_btheme.py` bildet Tokens auf eine kuratierte Teilmenge dieser Felder ab, prüft
+jeden Pfad gegen diesen Katalog und emittiert `include/sculper/btheme_assignments.h`.
+
+Aktuell abgedeckt: **194 Felder (6,0 %)**, davon `tui` 121 von 194 (62 %), `space_view3d` 17,
+`space_outliner` 10, `space_node` 10. Nicht abgebildete Felder erben Blenders Upstream-Standard —
+bewusst: für Editoren ohne eigenes visuelles Konzept wäre ein „irgendwie passender" Wert schlechter
+als der getestete Standard. Die Abdeckung ist als Bericht abrufbar
+(`python tools/theme/map_btheme.py --report`) und kann nicht unbemerkt sinken: 31 Felder sind als
+`required` markiert.
+
+Was weiterhin offen ist: **wie die Theme-XML die Felder benennt.** Der Parser liefert die
+C-Struktur, nicht das XML-Schema des Loaders; das braucht den Referenz-Build in M1
+([tools/theme/README.md](../tools/theme/README.md)).
 
 Regeln:
 

@@ -36,7 +36,7 @@ Perf-Kurzlauf. Nächtlich: Soak, Fuzzing, vollständige Perf-Matrix, Vulkan-Vali
 
 | Job | Prüft | Werkzeug |
 | --- | --- | --- |
-| Tool self-tests | 126 Python-Tests der Werkzeuge | `unittest discover` |
+| Tool self-tests | 163 Python-Tests der Werkzeuge | `unittest discover` |
 | Brand consistency | kein Altname in Text/Binärdateien | `rebrand.py --check --strict-binary` |
 | Theme artifacts | Header/JSON == Tokens | `gen_theme.py --check` |
 | Presets | `CMakePresets.json` == Brand + Lock | `bootstrap.py --write-presets` + `diff` |
@@ -48,6 +48,8 @@ Perf-Kurzlauf. Nächtlich: Soak, Fuzzing, vollständige Perf-Matrix, Vulkan-Vali
 | Lizenztexte | GPL/Apache byte-exakt, Hashes + Marker, kein „später" | `check_licenses.py` |
 | SPDX-Header | First-Party-Quellen deklarieren Lizenz + Copyright | `check_licenses.py` |
 | Logo-Artefakte | SVG-Text == Generator, Raster-Abweichung ≤ 2 % | `render_logo.py --check` |
+| bTheme-Katalog | Felder == gepinnte Upstream-DNA | `extract_btheme.py --check` |
+| Theme-Mapping | jeder Pfad existiert, `required` vollständig, Header aktuell | `map_btheme.py --check` |
 
 ## 3. Paritätstests im Detail
 

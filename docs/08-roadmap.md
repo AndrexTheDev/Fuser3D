@@ -44,7 +44,9 @@ Prüfung.
 | Werkzeug | Status | Was in M1 noch fehlt |
 | --- | --- | --- |
 | `brand/brand.json` + `tools/rebrand/rebrand.py` | fertig, 18 Tests | auf `vendor/blender` anwenden, `--check --strict-binary` als Gate |
-| `tools/theme/gen_theme.py` → `theme_tokens.h` | fertig, 20 Tests | `map_btheme.py` gegen echten Exporter, Icon-Atlas |
+| `tools/theme/gen_theme.py` → `theme_tokens.h` | fertig, 20 Tests | Icon-Atlas |
+| `tools/theme/extract_btheme.py` → `sdna/btheme-5.2.json` | **fertig:** 19 Strukturen, 3.564 Felder aus gepinnter DNA | XML-Namen des Loaders am Referenz-Build prüfen |
+| `tools/theme/map_btheme.py` → `btheme_assignments.h` | **fertig:** 194 Felder, 31 `required`, Abdeckungsbericht | Rest-Abdeckung nach Design-Entscheidungen |
 | `tools/build/bootstrap.py` + `CMakePresets.json` | fertig, 31 Tests | Windows-Build durchführen |
 | `tools/build/upstream.lock.json` | **aufgelöst:** Blender `v5.2.5` = `5f2fd03c…` | Subtree-Import, Upstream-Sync-Prozess |
 | `tools/build/deps.lock.json` + `pin_deps.py` | **fertig:** 7/7 Pakete mit `sha256` gepinnt, `--verify` grün | Windows-Binär-Deps (SVN-`lib/`) ergänzen |
