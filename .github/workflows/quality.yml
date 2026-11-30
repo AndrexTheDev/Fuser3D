@@ -67,6 +67,11 @@ jobs:
           python tools/packaging/msix.py --check
           python tools/packaging/render_assets.py --check
 
+      - name: Theme bytes match the tokens at the measured offsets
+        run: |
+          python tools/theme/write_btheme.py --check
+          python tools/theme/write_btheme.py --verify
+
       - name: Theme layout reference matches a fresh compiler probe
         run: python tools/compat/sdna_layout.py --check
 

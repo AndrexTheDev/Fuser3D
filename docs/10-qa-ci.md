@@ -55,6 +55,7 @@ Perf-Kurzlauf. Nächtlich: Soak, Fuzzing, vollständige Perf-Matrix, Vulkan-Vali
 | Toolchain | Pins == installierte Versionen, `cmake` bleibt 3.x | Job `provenance` + `test_toolchain.py` |
 | Theme-Layout | `layout-theme-…json` == frischer gcc-Probe (`sizeof`/`offsetof`), 19 Strukturen, 405 Felder | `sdna_layout.py --check` |
 | Theme-Mapping | jeder der 194 Pfade löst im gemessenen Layout auf | `test_sdna_layout.PathTest` |
+| Theme-Bytes | `btheme.bin` == Generator (15.576 B), Rücklesen ergibt die Token-Farben | `write_btheme.py --check` / `--verify` |
 | bTheme-Katalog | Felder == gepinnte Upstream-DNA | `extract_btheme.py --check` |
 | Theme-Mapping | jeder Pfad existiert, `required` vollständig, Header aktuell | `map_btheme.py --check` |
 

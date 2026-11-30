@@ -1,0 +1,2354 @@
+{
+  "schema": 1,
+  "theme_name": "Sculper Dark",
+  "struct": "bTheme",
+  "size": 15576,
+  "layout": {
+    "file": "sdna/layout-theme-5.2.5-lp64.json",
+    "sha256": "d48275e33fd2278eb68137ce89d237a167d5960ce71dc0e6e2d372db809168e0"
+  },
+  "mapping": {
+    "file": "branding/theme/btheme-map.json",
+    "sha256": "b21c498ffdf8487b3ea318439856ccfa555ab09d16bb01ca6b1a9c83f88ca47a",
+    "entries": 194,
+    "required": 31
+  },
+  "image_sha256": "2c17b484b3f00225b1a9b3a1fd99af05ad79eff2afec32fad2cc62dead7939ea",
+  "fields": [
+    {
+      "path": "name",
+      "offset": 16,
+      "size": 64,
+      "kind": "string",
+      "value": "Sculper Dark"
+    },
+    {
+      "path": "tui.wcol_regular.outline",
+      "offset": 1104,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        44,
+        59,
+        54,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_regular.outline_sel",
+      "offset": 1108,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        166,
+        238,
+        107,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_regular.inner",
+      "offset": 1112,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        23,
+        32,
+        29,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_regular.inner_sel",
+      "offset": 1116,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        143,
+        224,
+        76,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_regular.item",
+      "offset": 1120,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        17,
+        23,
+        21,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_regular.text",
+      "offset": 1124,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        232,
+        242,
+        236,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_regular.text_sel",
+      "offset": 1128,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        11,
+        15,
+        14,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_tool.outline",
+      "offset": 1144,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        44,
+        59,
+        54,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_tool.inner",
+      "offset": 1152,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        17,
+        23,
+        21,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_tool.inner_sel",
+      "offset": 1156,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        143,
+        224,
+        76,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_tool.text",
+      "offset": 1164,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        232,
+        242,
+        236,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_tool.text_sel",
+      "offset": 1168,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        11,
+        15,
+        14,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_toolbar_item.outline",
+      "offset": 1184,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        31,
+        43,
+        39,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_toolbar_item.inner",
+      "offset": 1192,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        23,
+        32,
+        29,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_toolbar_item.inner_sel",
+      "offset": 1196,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        143,
+        224,
+        76,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_toolbar_item.text",
+      "offset": 1204,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        232,
+        242,
+        236,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_toolbar_item.text_sel",
+      "offset": 1208,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        11,
+        15,
+        14,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_text.outline",
+      "offset": 1224,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        44,
+        59,
+        54,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_text.inner",
+      "offset": 1232,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        11,
+        15,
+        14,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_text.text",
+      "offset": 1244,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        232,
+        242,
+        236,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_text.text_sel",
+      "offset": 1248,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        11,
+        15,
+        14,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_radio.outline",
+      "offset": 1264,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        44,
+        59,
+        54,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_radio.inner",
+      "offset": 1272,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        23,
+        32,
+        29,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_radio.inner_sel",
+      "offset": 1276,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        143,
+        224,
+        76,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_radio.text",
+      "offset": 1284,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        232,
+        242,
+        236,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_radio.text_sel",
+      "offset": 1288,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        11,
+        15,
+        14,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_option.outline",
+      "offset": 1304,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        44,
+        59,
+        54,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_option.inner",
+      "offset": 1312,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        23,
+        32,
+        29,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_option.inner_sel",
+      "offset": 1316,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        143,
+        224,
+        76,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_option.text",
+      "offset": 1324,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        232,
+        242,
+        236,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_option.text_sel",
+      "offset": 1328,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        11,
+        15,
+        14,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_toggle.outline",
+      "offset": 1344,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        44,
+        59,
+        54,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_toggle.inner",
+      "offset": 1352,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        23,
+        32,
+        29,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_toggle.inner_sel",
+      "offset": 1356,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        143,
+        224,
+        76,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_toggle.text",
+      "offset": 1364,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        232,
+        242,
+        236,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_toggle.text_sel",
+      "offset": 1368,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        11,
+        15,
+        14,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_num.outline",
+      "offset": 1384,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        44,
+        59,
+        54,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_num.inner",
+      "offset": 1392,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        23,
+        32,
+        29,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_num.text",
+      "offset": 1404,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        232,
+        242,
+        236,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_num.text_sel",
+      "offset": 1408,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        11,
+        15,
+        14,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_numslider.outline",
+      "offset": 1424,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        44,
+        59,
+        54,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_numslider.inner",
+      "offset": 1432,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        23,
+        32,
+        29,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_numslider.inner_sel",
+      "offset": 1436,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        78,
+        124,
+        51,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_numslider.text",
+      "offset": 1444,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        232,
+        242,
+        236,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_tab.outline",
+      "offset": 1464,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        31,
+        43,
+        39,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_tab.inner",
+      "offset": 1472,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        17,
+        23,
+        21,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_tab.inner_sel",
+      "offset": 1476,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        23,
+        32,
+        29,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_tab.text",
+      "offset": 1484,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        169,
+        189,
+        179,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_tab.text_sel",
+      "offset": 1488,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        232,
+        242,
+        236,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_curve.outline",
+      "offset": 1504,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        44,
+        59,
+        54,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_curve.inner",
+      "offset": 1512,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        23,
+        32,
+        29,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_curve.inner_sel",
+      "offset": 1516,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        143,
+        224,
+        76,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_menu.outline",
+      "offset": 1544,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        44,
+        59,
+        54,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_menu.inner",
+      "offset": 1552,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        17,
+        23,
+        21,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_menu.inner_sel",
+      "offset": 1556,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        143,
+        224,
+        76,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_menu.text",
+      "offset": 1564,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        232,
+        242,
+        236,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_menu.text_sel",
+      "offset": 1568,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        11,
+        15,
+        14,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_pulldown.outline",
+      "offset": 1584,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        31,
+        43,
+        39,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_pulldown.inner",
+      "offset": 1592,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        23,
+        32,
+        29,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_pulldown.text",
+      "offset": 1604,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        232,
+        242,
+        236,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_pulldown.text_sel",
+      "offset": 1608,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        11,
+        15,
+        14,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_menu_back.outline",
+      "offset": 1624,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        44,
+        59,
+        54,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_menu_back.inner",
+      "offset": 1632,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        17,
+        23,
+        21,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_menu_back.text",
+      "offset": 1644,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        232,
+        242,
+        236,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_menu_back.text_sel",
+      "offset": 1648,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        11,
+        15,
+        14,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_menu_item.outline",
+      "offset": 1664,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        44,
+        59,
+        54,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_menu_item.inner",
+      "offset": 1672,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        23,
+        32,
+        29,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_menu_item.text",
+      "offset": 1684,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        232,
+        242,
+        236,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_menu_item.text_sel",
+      "offset": 1688,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        11,
+        15,
+        14,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_tooltip.outline",
+      "offset": 1704,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        61,
+        81,
+        74,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_tooltip.inner",
+      "offset": 1712,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        23,
+        32,
+        29,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_tooltip.text",
+      "offset": 1724,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        232,
+        242,
+        236,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_box.outline",
+      "offset": 1744,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        44,
+        59,
+        54,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_box.inner",
+      "offset": 1752,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        17,
+        23,
+        21,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_scroll.outline",
+      "offset": 1784,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        31,
+        43,
+        39,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_scroll.inner",
+      "offset": 1792,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        30,
+        41,
+        38,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_scroll.inner_sel",
+      "offset": 1796,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        90,
+        107,
+        100,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_progress.outline",
+      "offset": 1824,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        44,
+        59,
+        54,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_progress.inner",
+      "offset": 1832,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        23,
+        32,
+        29,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_progress.inner_sel",
+      "offset": 1836,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        143,
+        224,
+        76,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_list_item.outline",
+      "offset": 1864,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        31,
+        43,
+        39,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_list_item.inner",
+      "offset": 1872,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        11,
+        15,
+        14,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_list_item.inner_sel",
+      "offset": 1876,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        78,
+        124,
+        51,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_list_item.text",
+      "offset": 1884,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        232,
+        242,
+        236,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_list_item.text_sel",
+      "offset": 1888,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        232,
+        242,
+        236,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_pie_menu.outline",
+      "offset": 1904,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        61,
+        81,
+        74,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_pie_menu.inner",
+      "offset": 1912,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        23,
+        32,
+        29,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_pie_menu.inner_sel",
+      "offset": 1916,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        143,
+        224,
+        76,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_pie_menu.text",
+      "offset": 1924,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        232,
+        242,
+        236,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_pie_menu.text_sel",
+      "offset": 1928,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        11,
+        15,
+        14,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_state.error",
+      "offset": 1944,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        255,
+        95,
+        86,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_state.warning",
+      "offset": 1948,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        242,
+        178,
+        60,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_state.info",
+      "offset": 1952,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        67,
+        217,
+        196,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_state.success",
+      "offset": 1956,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        143,
+        224,
+        76,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_state.inner_anim",
+      "offset": 1960,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        255,
+        212,
+        71,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_state.inner_anim_sel",
+      "offset": 1964,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        242,
+        178,
+        60,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_state.inner_driven",
+      "offset": 1976,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        67,
+        217,
+        196,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_state.inner_overridden",
+      "offset": 1984,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        166,
+        238,
+        107,
+        255
+      ]
+    },
+    {
+      "path": "tui.wcol_state.inner_changed",
+      "offset": 1992,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        111,
+        196,
+        55,
+        255
+      ]
+    },
+    {
+      "path": "tui.widget_emboss",
+      "offset": 2008,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        61,
+        81,
+        74,
+        255
+      ]
+    },
+    {
+      "path": "tui.editor_border",
+      "offset": 2018,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        31,
+        43,
+        39,
+        255
+      ]
+    },
+    {
+      "path": "tui.editor_outline",
+      "offset": 2022,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        44,
+        59,
+        54,
+        255
+      ]
+    },
+    {
+      "path": "tui.editor_outline_active",
+      "offset": 2026,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        143,
+        224,
+        76,
+        255
+      ]
+    },
+    {
+      "path": "tui.transparent_checker_primary",
+      "offset": 2030,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        23,
+        32,
+        29,
+        255
+      ]
+    },
+    {
+      "path": "tui.transparent_checker_secondary",
+      "offset": 2034,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        17,
+        23,
+        21,
+        255
+      ]
+    },
+    {
+      "path": "tui.link",
+      "offset": 2039,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        67,
+        217,
+        196,
+        255
+      ]
+    },
+    {
+      "path": "tui.widget_text_cursor",
+      "offset": 2052,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        255,
+        212,
+        71,
+        255
+      ]
+    },
+    {
+      "path": "tui.xaxis",
+      "offset": 2056,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        228,
+        92,
+        92,
+        255
+      ]
+    },
+    {
+      "path": "tui.yaxis",
+      "offset": 2060,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        124,
+        211,
+        92,
+        255
+      ]
+    },
+    {
+      "path": "tui.zaxis",
+      "offset": 2064,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        92,
+        140,
+        228,
+        255
+      ]
+    },
+    {
+      "path": "tui.gizmo_hi",
+      "offset": 2072,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        255,
+        212,
+        71,
+        255
+      ]
+    },
+    {
+      "path": "tui.gizmo_primary",
+      "offset": 2076,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        228,
+        92,
+        92,
+        255
+      ]
+    },
+    {
+      "path": "tui.gizmo_secondary",
+      "offset": 2080,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        124,
+        211,
+        92,
+        255
+      ]
+    },
+    {
+      "path": "tui.gizmo_view_align",
+      "offset": 2084,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        124,
+        145,
+        136,
+        255
+      ]
+    },
+    {
+      "path": "tui.panel_header",
+      "offset": 2140,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        11,
+        15,
+        14,
+        255
+      ]
+    },
+    {
+      "path": "tui.panel_back",
+      "offset": 2144,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        17,
+        23,
+        21,
+        255
+      ]
+    },
+    {
+      "path": "tui.panel_sub_back",
+      "offset": 2148,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        23,
+        32,
+        29,
+        255
+      ]
+    },
+    {
+      "path": "tui.panel_outline",
+      "offset": 2152,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        44,
+        59,
+        54,
+        255
+      ]
+    },
+    {
+      "path": "tui.panel_title",
+      "offset": 2156,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        232,
+        242,
+        236,
+        255
+      ]
+    },
+    {
+      "path": "tui.panel_text",
+      "offset": 2160,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        169,
+        189,
+        179,
+        255
+      ]
+    },
+    {
+      "path": "tui.panel_active",
+      "offset": 2164,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        143,
+        224,
+        76,
+        255
+      ]
+    },
+    {
+      "path": "common.anim.playhead",
+      "offset": 2216,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        143,
+        224,
+        76,
+        255
+      ]
+    },
+    {
+      "path": "common.anim.keyframe",
+      "offset": 2248,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        255,
+        212,
+        71,
+        255
+      ]
+    },
+    {
+      "path": "common.anim.keyframe_extreme",
+      "offset": 2252,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        242,
+        178,
+        60,
+        255
+      ]
+    },
+    {
+      "path": "common.anim.keyframe_selected",
+      "offset": 2272,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        143,
+        224,
+        76,
+        255
+      ]
+    },
+    {
+      "path": "common.anim.long_key",
+      "offset": 2296,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        255,
+        212,
+        71,
+        255
+      ]
+    },
+    {
+      "path": "common.anim.scene_strip_range",
+      "offset": 2304,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        30,
+        41,
+        38,
+        255
+      ]
+    },
+    {
+      "path": "common.curves.handle_free",
+      "offset": 2312,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        67,
+        217,
+        196,
+        255
+      ]
+    },
+    {
+      "path": "space_properties.back",
+      "offset": 2368,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        17,
+        23,
+        21,
+        255
+      ]
+    },
+    {
+      "path": "space_properties.title",
+      "offset": 2380,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        169,
+        189,
+        179,
+        255
+      ]
+    },
+    {
+      "path": "space_properties.text",
+      "offset": 2384,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        232,
+        242,
+        236,
+        255
+      ]
+    },
+    {
+      "path": "space_properties.header",
+      "offset": 2392,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        11,
+        15,
+        14,
+        255
+      ]
+    },
+    {
+      "path": "space_view3d.back",
+      "offset": 3080,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        11,
+        15,
+        14,
+        255
+      ]
+    },
+    {
+      "path": "space_view3d.back_grad",
+      "offset": 3084,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        11,
+        15,
+        14,
+        255
+      ]
+    },
+    {
+      "path": "space_view3d.text",
+      "offset": 3096,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        232,
+        242,
+        236,
+        255
+      ]
+    },
+    {
+      "path": "space_view3d.text_hi",
+      "offset": 3100,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        232,
+        242,
+        236,
+        255
+      ]
+    },
+    {
+      "path": "space_view3d.header",
+      "offset": 3104,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        11,
+        15,
+        14,
+        255
+      ]
+    },
+    {
+      "path": "space_view3d.header_title",
+      "offset": 3108,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        124,
+        145,
+        136,
+        255
+      ]
+    },
+    {
+      "path": "space_view3d.header_text",
+      "offset": 3112,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        169,
+        189,
+        179,
+        255
+      ]
+    },
+    {
+      "path": "space_view3d.header_text_hi",
+      "offset": 3116,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        232,
+        242,
+        236,
+        255
+      ]
+    },
+    {
+      "path": "space_view3d.grid",
+      "offset": 3132,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        26,
+        36,
+        33,
+        255
+      ]
+    },
+    {
+      "path": "space_view3d.view_overlay",
+      "offset": 3144,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        169,
+        189,
+        179,
+        255
+      ]
+    },
+    {
+      "path": "space_view3d.wire",
+      "offset": 3148,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        74,
+        95,
+        87,
+        255
+      ]
+    },
+    {
+      "path": "space_view3d.active",
+      "offset": 3176,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        255,
+        212,
+        71,
+        255
+      ]
+    },
+    {
+      "path": "space_view3d.editmesh_active",
+      "offset": 3552,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        255,
+        212,
+        71,
+        255
+      ]
+    },
+    {
+      "path": "space_view3d.clipping_border_3d",
+      "offset": 3557,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        242,
+        178,
+        60,
+        255
+      ]
+    },
+    {
+      "path": "space_view3d.selected_highlight",
+      "offset": 3676,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        143,
+        224,
+        76,
+        255
+      ]
+    },
+    {
+      "path": "space_view3d.metadatabg",
+      "offset": 3784,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        11,
+        15,
+        14,
+        204
+      ]
+    },
+    {
+      "path": "space_view3d.metadatatext",
+      "offset": 3788,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        169,
+        189,
+        179,
+        255
+      ]
+    },
+    {
+      "path": "space_info.back",
+      "offset": 5216,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        11,
+        15,
+        14,
+        255
+      ]
+    },
+    {
+      "path": "space_info.info_selected",
+      "offset": 5876,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        143,
+        224,
+        76,
+        255
+      ]
+    },
+    {
+      "path": "space_info.info_error_text",
+      "offset": 5884,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        255,
+        95,
+        86,
+        255
+      ]
+    },
+    {
+      "path": "space_info.info_warning_text",
+      "offset": 5888,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        242,
+        178,
+        60,
+        255
+      ]
+    },
+    {
+      "path": "space_info.info_info_text",
+      "offset": 5892,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        67,
+        217,
+        196,
+        255
+      ]
+    },
+    {
+      "path": "space_info.info_debug",
+      "offset": 5896,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        124,
+        145,
+        136,
+        255
+      ]
+    },
+    {
+      "path": "space_info.info_property",
+      "offset": 5904,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        169,
+        189,
+        179,
+        255
+      ]
+    },
+    {
+      "path": "space_info.info_operator",
+      "offset": 5912,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        232,
+        242,
+        236,
+        255
+      ]
+    },
+    {
+      "path": "space_action.back",
+      "offset": 5928,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        11,
+        15,
+        14,
+        255
+      ]
+    },
+    {
+      "path": "space_action.text",
+      "offset": 5944,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        232,
+        242,
+        236,
+        255
+      ]
+    },
+    {
+      "path": "space_action.header",
+      "offset": 5952,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        11,
+        15,
+        14,
+        255
+      ]
+    },
+    {
+      "path": "space_action.anim_active",
+      "offset": 6548,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        143,
+        224,
+        76,
+        255
+      ]
+    },
+    {
+      "path": "space_action.anim_non_active",
+      "offset": 6552,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        90,
+        107,
+        100,
+        255
+      ]
+    },
+    {
+      "path": "space_outliner.back",
+      "offset": 9488,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        17,
+        23,
+        21,
+        255
+      ]
+    },
+    {
+      "path": "space_outliner.text",
+      "offset": 9504,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        232,
+        242,
+        236,
+        255
+      ]
+    },
+    {
+      "path": "space_outliner.text_hi",
+      "offset": 9508,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        232,
+        242,
+        236,
+        255
+      ]
+    },
+    {
+      "path": "space_outliner.header",
+      "offset": 9512,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        11,
+        15,
+        14,
+        255
+      ]
+    },
+    {
+      "path": "space_outliner.header_text",
+      "offset": 9520,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        169,
+        189,
+        179,
+        255
+      ]
+    },
+    {
+      "path": "space_outliner.match",
+      "offset": 10080,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        242,
+        178,
+        60,
+        255
+      ]
+    },
+    {
+      "path": "space_outliner.selected_highlight",
+      "offset": 10084,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        143,
+        224,
+        76,
+        255
+      ]
+    },
+    {
+      "path": "space_outliner.active_object",
+      "offset": 10092,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        255,
+        212,
+        71,
+        255
+      ]
+    },
+    {
+      "path": "space_outliner.edited_object",
+      "offset": 10096,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        143,
+        224,
+        76,
+        255
+      ]
+    },
+    {
+      "path": "space_outliner.row_alternate",
+      "offset": 10100,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        23,
+        32,
+        29,
+        255
+      ]
+    },
+    {
+      "path": "space_node.back",
+      "offset": 10200,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        11,
+        15,
+        14,
+        255
+      ]
+    },
+    {
+      "path": "space_node.text",
+      "offset": 10216,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        232,
+        242,
+        236,
+        255
+      ]
+    },
+    {
+      "path": "space_node.header",
+      "offset": 10224,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        11,
+        15,
+        14,
+        255
+      ]
+    },
+    {
+      "path": "space_node.header_text",
+      "offset": 10232,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        169,
+        189,
+        179,
+        255
+      ]
+    },
+    {
+      "path": "space_node.grid",
+      "offset": 10252,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        36,
+        51,
+        48,
+        255
+      ]
+    },
+    {
+      "path": "space_node.node_outline",
+      "offset": 10552,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        61,
+        81,
+        74,
+        255
+      ]
+    },
+    {
+      "path": "space_node.nodeclass_output",
+      "offset": 10556,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        255,
+        95,
+        86,
+        255
+      ]
+    },
+    {
+      "path": "space_node.nodeclass_vector",
+      "offset": 10564,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        255,
+        212,
+        71,
+        255
+      ]
+    },
+    {
+      "path": "space_node.nodeclass_shader",
+      "offset": 10572,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        143,
+        224,
+        76,
+        255
+      ]
+    },
+    {
+      "path": "space_node.nodeclass_geometry",
+      "offset": 10580,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        67,
+        217,
+        196,
+        255
+      ]
+    },
+    {
+      "path": "space_preferences.back",
+      "offset": 10912,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        17,
+        23,
+        21,
+        255
+      ]
+    },
+    {
+      "path": "space_preferences.text",
+      "offset": 10928,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        232,
+        242,
+        236,
+        255
+      ]
+    },
+    {
+      "path": "space_preferences.text_hi",
+      "offset": 10932,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        232,
+        242,
+        236,
+        255
+      ]
+    },
+    {
+      "path": "space_preferences.header",
+      "offset": 10936,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        11,
+        15,
+        14,
+        255
+      ]
+    },
+    {
+      "path": "space_console.back",
+      "offset": 11624,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        11,
+        15,
+        14,
+        255
+      ]
+    },
+    {
+      "path": "space_console.console_output",
+      "offset": 11903,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        169,
+        189,
+        179,
+        255
+      ]
+    },
+    {
+      "path": "space_console.console_cursor",
+      "offset": 11919,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        143,
+        224,
+        76,
+        255
+      ]
+    },
+    {
+      "path": "space_topbar.back",
+      "offset": 13048,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        11,
+        15,
+        14,
+        255
+      ]
+    },
+    {
+      "path": "space_topbar.text",
+      "offset": 13064,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        232,
+        242,
+        236,
+        255
+      ]
+    },
+    {
+      "path": "space_statusbar.back",
+      "offset": 13760,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        11,
+        15,
+        14,
+        255
+      ]
+    },
+    {
+      "path": "space_statusbar.text",
+      "offset": 13776,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        169,
+        189,
+        179,
+        255
+      ]
+    },
+    {
+      "path": "space_statusbar.text_hi",
+      "offset": 13780,
+      "size": 4,
+      "kind": "rgba",
+      "value": [
+        232,
+        242,
+        236,
+        255
+      ]
+    }
+  ]
+}

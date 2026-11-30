@@ -57,6 +57,39 @@ python tools/theme/map_btheme.py --check        # CI: Pfade gültig, required vo
 Der Build kompiliert den erzeugten Header zusätzlich als C++ (`sculper/tests/test_btheme_assignments.cc`):
 Ein Generator, der gültig aussehenden Text produziert, ist noch kein Beweis, dass der Text baut.
 
+## Die Bytes (`write_btheme.py`)
+
+Der Feldkatalog sagt, *welche* Felder es gibt; das gemessene Layout
+(`sdna/layout-theme-5.2.5-lp64.json`) sagt, *wo* sie liegen; `write_btheme.py` schreibt die
+Farben dorthin:
+
+```bash
+python tools/theme/write_btheme.py            # btheme.bin + btheme.json neu erzeugen
+python tools/theme/write_btheme.py --check    # CI: Bytes == Generator, Manifest == Generator
+python tools/theme/write_btheme.py --verify   # Bytes zurücklesen und mit den Tokens vergleichen
+python tools/theme/write_btheme.py --report   # Offset-Tabelle
+```
+
+```
+Sculper Dark  sizeof(bTheme) = 15576
+  +    16  name                        Sculper Dark
+  +  1104  tui.wcol_regular.outline    #2c3b36ff
+  +  2018  tui.editor_border           #3d514aff
+  +  2312  common.curves.handle_free   #ffd447ff
+  ...
+  zero bytes left: 0
+```
+
+Das Ergebnis liegt in `branding/theme/dist/btheme.bin` (exakt `sizeof(bTheme)`) mit einem
+Manifest daneben, das Layout-Hash, Mapping-Hash und jeden Offset festhält. `--verify` liest die
+Bytes **über die Offsets** zurück und vergleicht mit den Tokens — also so, wie ein Leser sie
+sieht, nicht so, wie der Schreiber sie gemeint hat.
+
+Was bewusst fehlt: der `.blend`-Container (Header, `BHead64`-Kette, `DNA1`). Er ist nur gegen
+eine echte Datei prüfbar; ein Container aus unserem eigenen Schreiber würde nur beweisen, dass
+unser Leser unseren Schreiber versteht. Die Nutzlast ist der Teil, der heute byteweise
+überprüfbar ist.
+
 ## Abdeckung (Stand M1-Vorbereitung)
 
 194 von 3.251 Farbfeldern (6,0 %). Schwerpunkt: `tui` 62 %, `space_view3d` 10 %,
