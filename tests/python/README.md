@@ -15,6 +15,10 @@ python3 tests/python/fetch.py                              # gepinnte Blobs in .
 python3 tests/python/fetch.py --verify                     # Cache prüfen, ohne Netz
 ```
 
+Der Download läuft über die öffentliche GitHub-API (kein `gh` nötig: ein CI-Runner hat keine
+angemeldete CLI, und 23 Dateien passen in die 60 Anfragen pro Stunde). Ein `GITHUB_TOKEN` im
+Environment hebt das Limit, wenn es da ist.
+
 ## Der Pin
 
 `upstream.commit` ist der Commit des Tags **v5.2.5** (`5f2fd03c…`), und jede Datei trägt den

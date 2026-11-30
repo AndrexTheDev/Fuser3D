@@ -17,8 +17,10 @@ from __future__ import annotations
 import argparse
 import base64
 import json
-import subprocess
+import os
 import sys
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -26,14 +28,30 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import upstream  # noqa: E402
 
 
-def download(manifest: upstream.Manifest, entry: upstream.Entry) -> bytes:
-    url = (f"repos/{manifest.upstream['repo']}/contents/tests/python/{entry.path}"
-           f"?ref={manifest.upstream['commit']}")
-    completed = subprocess.run(["gh", "api", url, "--jq", ".content"],
-                               capture_output=True, text=True)
-    if completed.returncode != 0:
-        raise RuntimeError(f"gh api failed for {entry.path}: {completed.stderr.strip()[:200]}")
-    return base64.b64decode(completed.stdout)
+def api_url(manifest: upstream.Manifest, entry: upstream.Entry) -> str:
+    return (f"https://api.github.com/repos/{manifest.upstream['repo']}/contents/tests/python/"
+            f"{entry.path}?ref={manifest.upstream['commit']}")
+
+
+def download(manifest: upstream.Manifest, entry: upstream.Entry, timeout: float = 60.0) -> bytes:
+    """Plain HTTPS, not `gh`: a CI runner has no authenticated CLI unless it is given one, and
+    the public API needs none for a public repository (60 requests an hour, 23 files). A token
+    in `GITHUB_TOKEN`/`GH_TOKEN` raises that limit and is used when present."""
+    request = urllib.request.Request(api_url(manifest, entry),
+                                     headers={"Accept": "application/vnd.github+json"})
+    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    if token:
+        request.add_header("Authorization", f"Bearer {token}")
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            document = json.loads(response.read())
+    except urllib.error.HTTPError as error:
+        raise RuntimeError(f"HTTP {error.code} for {entry.path}") from error
+    except urllib.error.URLError as error:
+        raise RuntimeError(f"network error for {entry.path}: {error.reason}") from error
+    if document.get("encoding") != "base64" or "content" not in document:
+        raise RuntimeError(f"unexpected payload for {entry.path}")
+    return base64.b64decode(document["content"])
 
 
 def main(argv: list[str] | None = None) -> int:

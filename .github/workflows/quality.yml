@@ -145,6 +145,10 @@ jobs:
       # instead of being skipped everywhere.
       - name: Blender's Python tests (pinned subset)
         shell: bash
+        env:
+          # Raises the API limit while fetching the pinned blobs; the files are public, so the
+          # fetch also works without it (60 requests an hour is enough for 23 files).
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set +e
           python tests/python/fetch.py > /tmp/fetch.log 2>&1 && \
