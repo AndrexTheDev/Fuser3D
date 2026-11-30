@@ -56,6 +56,7 @@ LABELS: tuple[tuple[str, str], ...] = (
     ("test_gpu_timing", "GPU-Timing"),
     ("test_renderer", "Draw-Layer"),
     ("test_text", "Text"),
+    ("test_keymap", "Eingabe/Keymaps"),
     ("test_btheme_assignments", "Theme-Zuordnung"),
     ("test_btheme_writer", "Theme-Writer"),
 )
@@ -185,10 +186,14 @@ def main(argv: list[str] | None = None) -> int:
              f"{by_name.get('test_renderer', 0)} Checks"),
         ):
             text = document.read_text(encoding="utf-8")
-            updated = pattern.sub(replacement, text, count=1)
-            if updated == text:
+            # "The file did not change" is not "the pattern did not match": a suite whose number
+            # stayed the same leaves the text identical, and the old check called that a problem -
+            # which is a false alarm on every second run, i.e. exactly the kind of noise that
+            # teaches people to ignore a gate.
+            if pattern.search(text) is None:
                 problems.append(f"{document.name}: the number pattern no longer matches")
-            document.write_text(updated, encoding="utf-8")
+                continue
+            document.write_text(pattern.sub(replacement, text, count=1), encoding="utf-8")
         for problem in problems:
             print(f"problem: {problem}", file=sys.stderr)
         print(f"wrote: {row}")

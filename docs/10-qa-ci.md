@@ -49,7 +49,9 @@ einen Skip verwandeln.
 
 | Job | Prüft | Werkzeug |
 | --- | --- | --- |
-| Tool self-tests | 671 Python-Tests der Werkzeuge (zehn Verzeichnisse, als CI-Matrix je Verzeichnis) | `unittest discover` |
+| Tool self-tests | 703 Python-Tests der Werkzeuge (zehn Verzeichnisse, als CI-Matrix je Verzeichnis) | `unittest discover` |
+| Keymap-Referenz | 280 Keymaps / 3.095 Bindings: frisch aus den Keymap-Daten des gepinnten `bpy`-Wheels gebaut und gegen `sdna/keymap-5.2.json` verglichen | `tools/compat/keymap_dump.py --check` |
+| Key-Vokabular | jeder der 137 Tastennamen aus Blenders Factory-Keymap hat eine Entsprechung im C++-Enum (Tabellenabgleich gegen `keymap.cc`) | `tools/compat/keymap_dump.py --coverage` |
 | Add-on-Korpus | 13 mitgelieferte Add-ons laden in `bpy==5.2.5` (nachts: 40, davon 27 gepinnte Dritt-Add-ons mit Tarball-sha256) | `tests/addons/run.py` |
 | Blenders Python-Testsuite | 18 Dateien aus `blender/blender@v5.2.5`, jede auf ihren Git-Blob gepinnt: 9 grün, 1 mit fester Baseline (285 RNA-Default-Abweichungen), 1 dokumentiert rot, 6 `needs-harness`, 1 lokal übergangen und im CI gemessen | `tests/python/run.py` |
 | Szenen-Korpus | 8 Szenen aus `bench/budgets.yaml` werden gebaut und gegen Plan + `reference.json` geprüft (Dreiecke, Objekte, Materialien, Lichter, Knochen, Keyframes, Bilddaten, Dateigröße); 2 davon mit Grund bei 1 % (3 GB RAM hier) | `bench/scenes/run.py` |
@@ -70,7 +72,7 @@ einen Skip verwandeln.
 | Python-Richtigkeit | Pyflakes-Klasse (unbenutzte Namen, Neudefinitionen, Tippfehler in Namen) analog `-Werror` | `ruff check --select F,E9` |
 | Sanitizer | die C++-Suite unter ASan+UBSan+LSan, keine UB, kein Leck | `make -C sculper/tests test` mit `-fsanitize=address,undefined` |
 | Zweiter Compiler | dieselbe Suite mit `clang++` statt `g++`, dieselben Zahlen | `make -C sculper/tests test CXX=clang++` |
-| C++-Kern | 4.065 Checks (Governor 99, Geräteklassifikation 43, Residency 60, PSO-Cache 76, Headless-Gerät 78, Frame-Graph 62, Barrieren 113, Transienten 151, Submission 114, Scheduling 88, Frame-Pipeline 126, Overlay 83, GPU-Timing 99, Draw-Layer 186, Text 146, Theme-Zuordnung 1.168, Theme-Writer 1.373) | `make -C sculper/tests test` |
+| C++-Kern | 4.530 Checks (Governor 99, Geräteklassifikation 43, Residency 60, PSO-Cache 76, Headless-Gerät 78, Frame-Graph 62, Barrieren 113, Transienten 151, Submission 114, Scheduling 88, Frame-Pipeline 126, Overlay 83, GPU-Timing 99, Draw-Layer 186, Text 146, Eingabe/Keymaps 465, Theme-Zuordnung 1.168, Theme-Writer 1.373) | `make -C sculper/tests test` |
 | Barrieren | Read-after-read kostenlos, Write-after-write synchronisiert, erster Gebrauch ohne Barriere, Zustand pro Ressource | `test_barriers` |
 | Frame-Graph | Abhängigkeitsreihenfolge unabhängig von der Deklaration, transitives Culling, Zyklus/Doppelschreiber/fehlende Ausgabe abgelehnt | `test_frame_graph` |
 | Headless-Gerät | Handles werden bei Eviction tot statt baumelnd, Pinning führt zur Ablehnung mit Grund, Budget aus der Geräteklasse, deterministische Statistik | `test_null_device` |
@@ -158,7 +160,12 @@ der Regressionstest versteckt `zig` Absicht.
 5. **Add-on-Korpus:** 40 Add-ons, Installation + Smoke-Test (Registrierung, ein Operator,
    Deinstallation).
 6. **RenderEngine-Dummy:** Prüft Sync-/Draw-/Pass-Callbacks vollständig (Vertragstest).
-7. **Keymap-Diff:** Dump der Default-Keymaps gegen Referenz.
+7. **Keymap-Diff:** Dump der Default-Keymaps gegen Referenz — **aktiv**:
+   `tools/compat/keymap_dump.py --check` baut die Factory-Keymaps aus dem gepinnten Wheel neu
+   (280 Keymaps, 3.095 Bindings) und vergleicht sie mit `sdna/keymap-5.2.json`; `--coverage`
+   prüft, dass jeder der 137 Tastennamen im C++-Enum existiert. Der Abgleich hat beim ersten Lauf
+   gezeigt, dass das Enum 41 Namen nicht kannte (N-DOF, Media-Tasten, Action-Zones, Trackpad) und
+   `CLICK`/`DOUBLE_CLICK`/`CLICK_DRAG`/`ANY` als Auslösewerte fehlten; beides ist jetzt da.
 8. **CLI:** Argumente, Exit-Codes, `-b`, `--python`, `--render-frame`, `-E`.
 
 **Regel:** Ein roter Paritätstest ist ein Blocker, keine Empfehlung.
@@ -262,6 +269,8 @@ eval "$(python3 tools/compat/headless/stub_libs.py --print-env)"
 .toolchain/python313/bin/python3.13 tools/compat/sdna_hash.py sdna/ref-5.2.blend \
   --expect sdna/ref-5.2.json
 .toolchain/python313/bin/python3.13 tools/compat/bpy_surface.py --check
+.toolchain/python313/bin/python3.13 tools/compat/keymap_dump.py --check    # 280 Keymaps
+.toolchain/python313/bin/python3.13 tools/compat/keymap_dump.py --coverage  # 137 Tastennamen
 ```
 
 Zwei Dinge, die dabei aufgefallen sind und die man nicht noch einmal herausfinden muss:
@@ -270,6 +279,11 @@ Zwei Dinge, die dabei aufgefallen sind und die man nicht noch einmal herausfinde
   baut zlib mit, aber kein OpenSSL, also gibt es kein `_ssl` und `urllib` antwortet „unknown url
   type: https". Das Skript fällt deshalb auf `curl` zurück — der Blob-Hash bleibt die Prüfung,
   nur der Transport ändert sich.
+- Der Keymap-Dump braucht **kein laufendes Blender**: Blender 5.2 legt seine Factory-Keymaps als
+  Python-Daten ab, im Preset-Verzeichnis `keyconfig` des Wheels unter `SCRIPTS`, und
+  `keymap_dump.py` lädt diese Daten direkt. Wichtig ist die Gegenprobe: ein `bpy`, das die
+  Keymap-Daten nie geladen hat, meldet 108 Keymaps mit 12 Bindings und sieht wie ein gültiger Dump
+  aus — `--write`/`--check` verweigern deshalb alles unter 1.000 Bindings.
 - Ein Test, der seine Eingabedatei nicht findet, darf nicht grün werden. `test_btheme_writer`
   meldete früher „skipping" und endete mit 0; jetzt sucht er vier Pfade und schlägt fehl.
 

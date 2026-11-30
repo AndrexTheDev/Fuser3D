@@ -163,7 +163,15 @@ PLAN: tuple[Milestone, ...] = (
                      "sculper/tests/test_text.cc")),
         Deliverable("Text/Fonts: TrueType-Rasterisierung + Glyph-Cache", 12.0,
                     ("sculper/shell/text/raster.h",)),
-        Deliverable("Eingabe + Keymaps", 17.0, ("sculper/shell/input/keymap.h",)),
+        # Split like the draw layer and the text stack: the keymap *mechanism* is finished and
+        # verified against the reference, the platform event sources are not written at all. The
+        # 17 weeks stay the same; the credit follows the files.
+        Deliverable("Eingabe + Keymaps: Kern (Events, Matching, Stack, Dump-Abgleich)", 8.0, (
+            "sculper/shell/input/keymap.h", "sculper/tests/test_keymap.cc",
+            "sdna/keymap-5.2.json", "tools/compat/keymap_dump.py",
+        )),
+        Deliverable("Eingabe + Keymaps: Plattform-Ereignisquellen (Win32/X11, IME, Tablet, NDOF)",
+                    9.0, ("sculper/shell/input/platform.h",)),
         Deliverable("DPI-Skalierung", 15.0, ("sculper/shell/scaling.h",)),
     ]),
     Milestone("M7", "Plugin-Host, Installer, Signierung", 14, 5, [

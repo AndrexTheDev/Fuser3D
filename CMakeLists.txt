@@ -69,6 +69,10 @@ add_library(sculper_core STATIC
   # Text is the same kind of bookkeeping: UTF-8 decoding, atlas packing and line breaking are
   # arithmetic over glyph metrics, and the metrics come from the font, not from a GPU.
   sculper/shell/text/font.cc
+  # Keymaps are data plus a lookup: no window, no platform, no clock. That is the point - the
+  # default keymaps have to be dumpable and diffable against Blender's own (document 06), which is
+  # only possible when dispatch is a table instead of a switch.
+  sculper/shell/input/keymap.cc
 )
 target_include_directories(sculper_core PUBLIC include)
 target_link_libraries(sculper_core PUBLIC sculper_warnings Threads::Threads)
@@ -103,6 +107,7 @@ sculper_test(test_btheme_assignments)
 sculper_test(test_btheme_writer)
 sculper_test(test_renderer)
 sculper_test(test_text)
+sculper_test(test_keymap)
 
 # The offsets test compares generated constants with Blender's own DNA header, which is vendored
 # rather than built. Compiling it here means the check runs on every platform, not just Linux.

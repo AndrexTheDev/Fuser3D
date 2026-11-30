@@ -200,6 +200,19 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    `emit()` schreibt Glyphen als Sprites in die Display-Liste, ein Text ist ein Batch.
    *Nicht vorhanden:* die Rasterisierung (TrueType-Tabellen → Bitmap/SDF) — 12 der 20 Wochen.
 4. Eingabe + Keymaps, DPI-Skalierung 100–250 %.
+   *Vorhanden:* `sculper/shell/input/keymap.{h,cc}` — Ereignisse, Bindings, Keymap-Tabelle und
+   ein Prioritäts-Stack, in dem **die vordere Keymap gewinnt, auch wenn ihr Treffer deaktiviert
+   ist** (so blockiert ein Modal eine globale Tastenkombination, ohne fremde Keymaps zu löschen).
+   Modifikatoren werden exakt verglichen, Auto-Repeat ist eine eigene Ereignisart, Text geht nie
+   durch eine Keymap, und `CLICK`/`DOUBLE_CLICK`/`CLICK_DRAG` sind Werte, die der Dispatcher aus
+   seiner Geste stempelt — der Matcher bleibt eine reine Funktion eines Ereignisses und ist damit
+   testbar. Das Vokabular ist nicht geraten: `sdna/keymap-5.2.json` hält Blenders Factory-Keymaps
+   fest (280 Keymaps, 3.095 Bindings, 137 Tastennamen, 1.160 Operatoren), und
+   `tools/compat/keymap_dump.py --coverage` schlägt fehl, wenn ein Name dort keine Entsprechung im
+   Enum hat. Genau das ist beim ersten Lauf passiert: 41 Namen fehlten (N-DOF, Media, Action-Zones,
+   Trackpad) und vier Auslösewerte; beides ist ergänzt.
+   *Nicht vorhanden:* die Plattform-Ereignisquellen (Win32/X11-Nachrichten → `Event`), IME und
+   Tablets — 9 der 17 Wochen.
 
 **Exit:** Idle-CPU ≈ 0 (kein Redraw ohne Ereignis); 120-Hz-Display flüssig; alle Editoren
 migriert (Outliner, Properties, 3D-Viewport-Overlays, Node-Editoren, Timeline) mit

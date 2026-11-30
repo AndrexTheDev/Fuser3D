@@ -183,6 +183,17 @@ jobs:
       - name: bpy API surface matches the pinned reference
         run: python tools/compat/bpy_surface.py --check
 
+      # The keymap half of document 06's promise. Two separate questions, so two separate steps:
+      # is the committed reference still what this Blender produces, and can the C++ vocabulary
+      # express every key name that reference binds. The reference is rebuilt from the keymap data
+      # file inside the *installed* wheel, so a different Blender fails here before any human
+      # notices a shortcut that does nothing.
+      - name: Factory keymaps match the committed reference
+        run: python tools/compat/keymap_dump.py --check
+
+      - name: The C++ key vocabulary covers every bound key name
+        run: python tools/compat/keymap_dump.py --coverage
+
       # The scenes the performance contract is measured on. Built here, from code, and compared
       # with the recorded numbers: a budget that says "5 M triangles" is worth nothing if the
       # scene quietly contains four. Two of the eight are recorded at 1 % because 3,2 GB of

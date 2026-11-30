@@ -118,9 +118,10 @@ class RowTest(unittest.TestCase):
         measured = [check_counts.Measured(name, index)
                     for index, (name, _) in enumerate(check_counts.LABELS, start=1)]
         row = check_counts.expected_row(measured)
-        self.assertTrue(row.startswith(f"{sum(range(1, 18))} Checks (Governor 1, "))
-        self.assertIn("Theme-Zuordnung 16", row)
-        self.assertIn("Theme-Writer 17)", row)
+        count = len(check_counts.LABELS)
+        self.assertTrue(row.startswith(f"{sum(range(1, count + 1))} Checks (Governor 1, "))
+        self.assertIn(f"Theme-Zuordnung {count - 1}", row)
+        self.assertIn(f"Theme-Writer {count})", row)
 
     def test_a_suite_without_a_counter_is_not_in_the_sum(self) -> None:
         measured = [check_counts.Measured("test_quality_governor", 5),
@@ -171,20 +172,35 @@ class DocumentsTest(unittest.TestCase):
         self.assertIn("qa.md", err)
         self.assertIn("README.md", err)
 
+    def expected_row(self) -> str:
+        # Computed from the label table, not written out: every new suite used to break this test
+        # for a reason that has nothing to do with the thing it is testing.
+        labels = ", ".join(f"{label} 10" for _name, label in check_counts.LABELS)
+        return f"| C++-Kern | {10 * len(check_counts.LABELS)} Checks ({labels}) | `make` |"
+
     def test_write_then_check_is_green(self) -> None:
         code, _out, err = self.run_main("--write")
         self.assertEqual(code, 0, err)
-        self.assertEqual(self.qa.read_text(encoding="utf-8").strip(),
-                         "| C++-Kern | 170 Checks (Governor 10, Geräteklassifikation 10, "
-                         "Residency 10, PSO-Cache 10, Headless-Gerät 10, Frame-Graph 10, "
-                         "Barrieren 10, Transienten 10, Submission 10, Scheduling 10, "
-                         "Frame-Pipeline 10, Overlay 10, GPU-Timing 10, Draw-Layer 10, Text 10, "
-                         "Theme-Zuordnung 10, Theme-Writer 10) | `make` |")
-        self.assertIn("170 C++-Checks", self.readme.read_text(encoding="utf-8"))
+        self.assertEqual(self.qa.read_text(encoding="utf-8").strip(), self.expected_row())
+        self.assertIn(f"{10 * len(check_counts.LABELS)} C++-Checks",
+                      self.readme.read_text(encoding="utf-8"))
         self.assertIn("Scissor. 10 Checks", self.roadmap.read_text(encoding="utf-8"))
         code, out, err = self.run_main("--check")
         self.assertEqual(code, 0, err)
-        self.assertIn("170 checks", out)
+        self.assertIn(f"{10 * len(check_counts.LABELS)} checks", out)
+
+    def test_write_twice_is_not_a_problem(self) -> None:
+        """The second `--write` changes nothing - and changing nothing is not a failure.
+
+        The tool used to compare "did the file change" with "did the pattern match", so a suite
+        whose number stayed the same produced `problem: the number pattern no longer matches` on
+        every second run. A gate that cries wolf on a no-op gets ignored within a week.
+        """
+        self.assertEqual(self.run_main("--write")[0], 0)
+        code, out, err = self.run_main("--write")
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("problem:", err)
+        self.assertIn("wrote:", out)
 
     def test_a_removed_row_is_reported_rather_than_ignored(self) -> None:
         self.qa.write_text("no table here\n", encoding="utf-8")
