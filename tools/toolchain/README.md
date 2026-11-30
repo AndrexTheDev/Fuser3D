@@ -47,7 +47,7 @@ eval "$(python3 tools/compat/headless/stub_libs.py --print-env)"
     --blend /tmp/refcheck.blend --json /tmp/refcheck.json
 ```
 
-Die Zahlen von heute: 598 Python-Tests in zehn Werkzeug-Verzeichnissen, alle grün (49 Toolchain,
+Die Zahlen von heute: 599 Python-Tests in zehn Werkzeug-Verzeichnissen, alle grün (49 Toolchain,
 109 Compat inklusive der sieben neuen `compare_variants`-Tests).
 
 ## Nach einem Reset

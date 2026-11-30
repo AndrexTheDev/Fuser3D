@@ -67,7 +67,15 @@ def interpret(code: int) -> str:
     return UNKNOWN
 
 
-def check(names: tuple[str, ...], prober=probe) -> list[Result]:
+def check(names: tuple[str, ...], prober=None) -> list[Result]:
+    """Probe every name at every registry.
+
+    `prober` is looked up at call time, not bound as a default argument. Bound defaults made the
+    seam untestable: patching `check_names.probe` changed nothing, so the command-line tests called
+    the live registries - green on a developer machine, intermittently red on CI, where GitHub
+    answers 403 to an unauthenticated runner and every candidate becomes "unknown".
+    """
+    prober = prober if prober is not None else probe
     results: list[Result] = []
     for name in names:
         for kind, template in PROBES:

@@ -117,6 +117,21 @@ class CommandLineTest(unittest.TestCase):
         code, _ = self._run(["alpha"])
         self.assertEqual(code, 0, "a fake 200/404 world has no unknowns")
 
+    def test_the_command_uses_the_prober_the_tests_can_replace(self) -> None:
+        # Regression: `check()` had the prober as a default argument, so patching the module
+        # attribute did nothing and every command-line test above quietly hit the live registries.
+        # A 503 world must make the command fail, and it must do so without a network call.
+        original = check_names.probe
+        check_names.probe = prober({"pypi": 503, "npm": 503, "github-user": 503, "github-org": 503})
+        try:
+            buffer = io.StringIO()
+            with redirect_stdout(buffer):
+                code = check_names.main(["alpha"])
+        finally:
+            check_names.probe = original
+        self.assertEqual(code, 1)
+        self.assertIn("unknown", buffer.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()
