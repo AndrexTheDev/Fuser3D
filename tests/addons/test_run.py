@@ -37,6 +37,23 @@ class PrintEnvTest(unittest.TestCase):
         self.assertEqual(run_mod.parse_print_env("export K=a=b\n"), {"K": "a=b"})
 
 
+class PythonChoiceTest(unittest.TestCase):
+    def test_an_explicit_interpreter_wins(self):
+        self.assertEqual(run_mod.choose_python("/custom/python", Path("/nope"), "/fallback"),
+                         "/custom/python")
+
+    def test_the_toolchain_is_preferred_when_it_exists(self):
+        with tempfile.TemporaryDirectory() as work:
+            toolchain = Path(work) / "python3.13"
+            toolchain.write_text("")
+            self.assertEqual(run_mod.choose_python(None, toolchain, "/fallback"), str(toolchain))
+
+    def test_without_a_toolchain_the_running_interpreter_is_used(self):
+        # This is the CI case: bpy comes from PyPI, there is no .toolchain, and a hard-coded
+        # path turned the gate into a stack trace inside subprocess.Popen.
+        self.assertEqual(run_mod.choose_python(None, Path("/nope"), "/fallback"), "/fallback")
+
+
 class RunOneTest(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()

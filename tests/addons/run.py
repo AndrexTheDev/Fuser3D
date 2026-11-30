@@ -26,6 +26,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -40,6 +41,20 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CORPUS = Path(__file__).resolve().parent / "corpus.json"
 DEFAULT_HARNESS = Path(__file__).resolve().parent / "harness.py"
 ENV_SCRIPT = REPO_ROOT / "tools" / "compat" / "headless" / "stub_libs.py"
+
+
+def choose_python(override: str | None, toolchain: Path, fallback: str) -> str:
+    """Which interpreter has `bpy`: the one named, else the repository's, else this one.
+
+    The fallback is not politeness. In this container `bpy` is installed into
+    `.toolchain/python313`; on a CI runner it is installed from PyPI into the
+    `setup-python` interpreter, and there is no `.toolchain` at all. A hard-coded path made
+    the gate die in `subprocess.Popen` with a stack trace about file descriptors, which is
+    a memorable way to learn that a default should be a lookup.
+    """
+    if override:
+        return override
+    return str(toolchain) if toolchain.exists() else fallback
 
 
 def parse_print_env(text: str) -> dict[str, str]:
@@ -141,8 +156,9 @@ def main(argv: list[str] | None = None) -> int:
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--corpus", type=Path, default=DEFAULT_CORPUS)
     parser.add_argument("--harness", type=Path, default=DEFAULT_HARNESS)
-    parser.add_argument("--python", default=os.environ.get(
-        "SCULPER_BLENDER_PYTHON", str(REPO_ROOT / ".toolchain" / "python313" / "bin" / "python3.13")))
+    parser.add_argument("--python", default=choose_python(
+        os.environ.get("SCULPER_BLENDER_PYTHON"),
+        REPO_ROOT / ".toolchain" / "python313" / "bin" / "python3.13", sys.executable))
     parser.add_argument("--only", action="append", default=[], metavar="SLUG")
     parser.add_argument("--bundled-only", action="store_true",
                         help="measure only what ships with the wheel (no network, CI)")
@@ -163,6 +179,11 @@ def main(argv: list[str] | None = None) -> int:
     if problems:
         for problem in problems:
             print(f"corpus: {problem}", file=sys.stderr)
+        return 1
+
+    if not (Path(args.python).exists() or shutil.which(args.python)):
+        print(f"addons: {args.python} does not exist - pass --python or set "
+              f"SCULPER_BLENDER_PYTHON", file=sys.stderr)
         return 1
 
     environment = blender_environment()
