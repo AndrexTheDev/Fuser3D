@@ -85,6 +85,36 @@ jobs:
       - name: Build and verify every target
         run: python3 tools/build/cross_compile.py --check
 
+  # One job per tool directory instead of a loop. A loop reports "Tool self-tests failed" and then
+  # the interesting part - which directory - is inside a log that needs a second click; a matrix
+  # puts the directory in the job name, and the ten suites run in parallel instead of in series.
+  self-tests:
+    name: self-tests (${{ matrix.dir }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        dir:
+          - tools/rebrand
+          - tools/theme
+          - tools/build
+          - tools/compat
+          - tools/legal
+          - tools/branding
+          - tools/packaging
+          - tools/toolchain
+          - tools/bench
+          - tools/docs
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: ${{ matrix.dir }}
+        run: python -m unittest discover -s "${{ matrix.dir }}" -v
+
   gates:
     runs-on: ubuntu-latest
     steps:
@@ -93,15 +123,6 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-
-      - name: Tool self-tests
-        run: |
-          set -e
-          for dir in tools/rebrand tools/theme tools/build tools/compat tools/legal tools/branding tools/packaging tools/toolchain tools/bench tools/docs; do
-            echo "::group::$dir"
-            python -m unittest discover -s "$dir" -v
-            echo "::endgroup::"
-          done
 
       - name: Brand consistency (no legacy names, incl. binaries)
         run: python tools/rebrand/rebrand.py --check --strict-binary
