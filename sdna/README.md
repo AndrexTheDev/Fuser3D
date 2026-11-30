@@ -3,7 +3,9 @@
 Hier liegt pro Upstream-Version **ein** Referenz-Fingerprint der Datenlayouts:
 
 ```
-sdna/ref-5.2.json               Fingerprint, erzeugt aus einem Referenz-Build (Gate in M2, offen)
+sdna/ref-5.2.blend              von Blender 5.2.5 selbst geschrieben (541 KB, unkomprimiert)
+sdna/ref-5.2-compressed.blend   dieselbe Datei, wie Blender sie standardmaessig speichert (zstd, 91 KB)
+sdna/ref-5.2.json               Fingerprint daraus: 5.271 Namen, 1.137 Typen, 993 Structs
 sdna/btheme-5.2.json            Theme-Feldkatalog aus der gepinnten Upstream-DNA
 sdna/layout-theme-5.2.5-lp64.json  gemessenes Speicherlayout derselben DNA (gcc, sizeof/offsetof)
 sdna/upstream/                  gepinnte Upstream-Header + Manifest (Herkunft, Commit, SHA-256)
@@ -75,29 +77,45 @@ Die SDNA-Nutzlast selbst ist in beiden Formen identisch (`DNA_sdna_from_data`), 
 ändern sich die Fingerprints nicht: Ein Test vergleicht beide Container und erwartet gleiche
 Hashes.
 
-## Was noch aus einem echten Build kommen muss
+## Die Referenz ist da — und was sie aufgedeckt hat
 
-`sdna/ref-5.2.json` braucht einen echten `.blend`-Container. Das Layout der Theme-Strukturen
-ist ohne Build messbar (siehe oben), und der Container ist gegen format-genaue Fixtures getestet —
-aber eine von Blender selbst geschriebene Datei fehlt. Die Fehlerklasse, die nur sie zeigt, ist
-die Interaktion echter Daten mit echter Länge (mehr als 2 GB Blöcke, abgeschnittene Dateien,
-Thumbnails): dafür muss jemand einmal Blender starten. Der Parser dafür steht bereits
-([`../tools/compat/sdna_hash.py`](../tools/compat/sdna_hash.py), `read_blend()`), es fehlt nur die
-Datei. Ein selbstgebauter `.blend` wäre als Referenz wertlos: Er würde nur beweisen, dass unser
-eigener Parser zu unserem eigenen Schreiber passt.
+`sdna/ref-5.2.blend` hat **Blender 5.2.5 selbst geschrieben** (`bpy` von PyPI, headless; das
+Rezept liegt in [`../tools/compat/headless/README.md`](../tools/compat/headless/README.md),
+erzeugt von [`../tools/compat/make_reference.py`](../tools/compat/make_reference.py)). Damit
+prüft das Gate nicht mehr unsere Vorstellung des Formats, sondern eine Datei aus der
+Implementierung, gegen die wir konform sein wollen.
 
-## Erzeugen (M2, auf dem Referenz-Build)
+Zwei Dinge waren vorher nur Vermutung und sind jetzt belegt:
+
+1. **Der Standard-Save ist zstd-komprimiert**, in mehreren aneinandergehängten Frames. Der Leser
+   entpackt sie (`decompress_zstd`, `zstandard` als gepinnte Abhängigkeit) — ohne das hätte
+   Sculper keine einzige gewöhnlich gespeicherte Datei dieser Version öffnen können.
+2. **`uiFont` steht in der DNA und wird nie geschrieben.** Upstream markiert den Struct mit zwei
+   `#`-Zeilen; `dna_parse.cc`: „`# #` markers in the source flag the next struct definition to be
+   skipped". Unsere Layout-Referenz führt ihn deshalb als `"serialized": false` mit Begründung.
+
+Der Gegencheck, der die Mühe rechtfertigt: **alle 18 serialisierten Theme-Structs haben in
+Blenders SDNA exakt die Größe, die unser gcc-Probe gemessen hat** — `bTheme` 15.576,
+`ThemeUI` 1.064, `ThemeSpace` 712, `uiStyle` 232, `ThemeCommon` 152, `uiWidgetColors` 40. Der
+Theme-Writer schreibt also nachweislich in die richtigen Offsets, nicht nur in die, die wir
+erwartet haben.
+
+## Erzeugen und prüfen
 
 ```bash
-# 1) Referenz-Blender bauen (gepinnt auf den 5.2-LTS-Tag) und eine Datei speichern
-blender --background --factory-startup --python-expr "import bpy; bpy.ops.wm.save_as_mainfile(filepath='ref.blend')"
+# Referenz neu erzeugen (braucht einen Interpreter mit bpy, siehe tools/compat/headless/)
+/tmp/py313/bin/python3.13 tools/compat/make_reference.py
 
-# 2) Fingerprint erzeugen
-python tools/compat/sdna_hash.py ref.blend --dump sdna/ref-5.2.json
-
-# 3) Sculper dagegen pruefen (CI-Gate)
+# Gegen die Referenz prüfen (CI-Gate, braucht kein Blender)
 python tools/compat/sdna_hash.py build/bin/sculper.blend --expect sdna/ref-5.2.json
+
+# Tests: die echte Datei lesen, inklusive zstd-Variante
+python -m unittest discover -s tools/compat
 ```
+
+Die Bytes der `.blend` sind **nicht** reproduzierbar (Session-UIDs, Zeitstempel) — der SDNA
+schon, und nur der wird verglichen. Genau das behauptet das Referenz-JSON in seinem `meta`-Block,
+statt es stillschweigend vorauszusetzen.
 
 Das Referenz-JSON enthaelt **keine** Nutzdaten, nur Strukturmetadaten (Typnamen,
 Feldreihenfolge, Feldgroessen). Es ist damit unbedenklich eincheckbar.

@@ -18,7 +18,9 @@ import sys
 from pathlib import Path
 
 LINK_RE = re.compile(r"\[([^\]]*)\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
-SKIP_DIRS = {".git", ".arena", "node_modules", "dist", "build"}
+# Local toolchains (`.toolchain/`, `.venv/`) are full of vendored READMEs whose links point at
+# files that only exist inside a wheel or a site-package. They are not our documentation.
+SKIP_DIRS = {".git", ".arena", "node_modules", "dist", "build", ".toolchain", ".venv", "out"}
 
 
 def collect_markdown(root: Path) -> list[Path]:

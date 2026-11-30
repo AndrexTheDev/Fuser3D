@@ -52,7 +52,7 @@ EXTERNAL = {
     "find", "xargs", "tee", "head", "tail", "cat", "rm", "rmdir", "ln", "touch", "env",
 }
 
-NOT_A_PATH = {"upstream", "example", "branch"}
+NOT_A_PATH = {"upstream", "example", "branch", "external"}
 
 
 def display(path: Path, root: Path) -> str:

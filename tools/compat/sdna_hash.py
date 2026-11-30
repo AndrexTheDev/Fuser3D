@@ -356,11 +356,55 @@ def iter_blocks(buf: bytes, header: BlendHeader):
         offset = data_offset + length
 
 
+ZSTD_MAGIC = b"\x28\xb5\x2f\xfd"
+
+
+def decompress_zstd(buf: bytes) -> bytes:
+    """Unwrap a zstd-compressed .blend.
+
+    Since 3.x, "Compress" in Blender writes the whole file as a zstd frame instead of the bare
+    header, and the default in the pinned 5.2.5 is compressed. A reader that only knew the plain
+    form would reject the ordinary save of the version this project tracks - which is exactly the
+    kind of gap the reference file exposed the moment it existed.
+    """
+    try:
+        import zstandard  # type: ignore[import-not-found]
+    except ImportError as error:
+        raise SdnaError(
+            "this .blend is zstd-compressed and the 'zstandard' module is missing; "
+            "install it (pinned in tools/toolchain/requirements.txt) or save without compression"
+        ) from error
+    # Blender writes several concatenated frames (roughly one per 128 KiB) so it can seek while
+    # loading; a single-frame decompressor returns only the first one and the file looks truncated.
+    decompressor = zstandard.ZstdDecompressor()
+    out = bytearray()
+    remaining = buf
+    try:
+        while remaining:
+            frame = decompressor.decompressobj()
+            out += frame.decompress(remaining)
+            if not frame.eof:
+                raise SdnaError("zstd frame ends before its frame header promised")
+            remaining = frame.unused_data
+    except zstandard.ZstdError as error:
+        raise SdnaError(f"zstd frame is corrupt: {error}") from error
+    if not out:
+        raise SdnaError("zstd stream decompressed to zero bytes")
+    return bytes(out)
+
+
 def read_blend(path: Path) -> tuple[Sdna, dict]:
-    """Extract and parse the DNA1 block from a .blend file (either container format)."""
+    """Extract and parse the DNA1 block from a .blend file (any container or compression)."""
     buf = path.read_bytes()
     if buf.startswith(b"SDNA"):
         return parse_sdna(buf), {"source": str(path), "kind": "raw-sdna"}
+
+    compression = None
+    if buf.startswith(ZSTD_MAGIC):
+        buf = decompress_zstd(buf)
+        compression = "zstd"
+        if not buf.startswith(BLEND_MAGIC):
+            raise SdnaError("zstd frame decompressed to something that is not a .blend file")
 
     header = parse_blend_header(buf)
     for code, data_offset, length in iter_blocks(buf, header):
@@ -373,6 +417,7 @@ def read_blend(path: Path) -> tuple[Sdna, dict]:
                 "file_format_version": header.format_version,
                 "endian": header.endian,
                 "pointer_size": header.pointer_size,
+                **( {"compression": compression} if compression else {} ),
             }
     raise SdnaError("no DNA1 block found before the end of the file")
 

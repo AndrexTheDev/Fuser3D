@@ -2452,7 +2452,9 @@
           "offset": 1042,
           "size": 2
         }
-      ]
+      ],
+      "serialized": false,
+      "reason": "upstream marks this struct with `# #`, which makesdna skips: it has a C layout but is never written to a .blend"
     },
     "uiFontStyle": {
       "size": 32,

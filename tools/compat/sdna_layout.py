@@ -153,6 +153,21 @@ def _declaration_type(statement: str, struct: str) -> str:
     return declared + (" *" if pointer else "")
 
 
+def not_serialized_structs(text: str) -> set[str]:
+    """Structs Blender's makesdna deliberately skips.
+
+    Two `#` markers on their own lines before a struct definition mean "do not serialise this" -
+    `dna_parse.cc` says so: "`# #` markers in the source flag the next struct definition to be
+    skipped". `uiFont` is such a struct: it has a C layout, but it never appears in a `.blend`, so
+    a reference that treats it as DNA would promise something the file format does not contain.
+    """
+    pattern = re.compile(
+        r"^#[ \t]*$\s*^#[ \t]*$\s*(?:/\*.*?\*/\s*)*?(?:typedef\s+struct\b[^{]*?\{.*?\}\s*(\w+)\s*;)",
+        re.S | re.M,
+    )
+    return {match.group(1) for match in pattern.finditer(text)}
+
+
 def parse_structs(text: str) -> dict[str, Struct]:
     """Extract struct name and member names. Layout is *not* computed here: the compiler is."""
     structs: dict[str, Struct] = {}
@@ -278,7 +293,9 @@ def header_digest() -> dict:
 
 
 def build_reference(*, cc: str | None = None) -> dict:
-    structs = parse_structs(HEADER.read_text(encoding="utf-8"))
+    header_text = HEADER.read_text(encoding="utf-8")
+    structs = parse_structs(header_text)
+    not_serialized = not_serialized_structs(header_text)
     pointer_size, layout = parse_probe(compile_and_run(probe_source(structs), cc=cc))
     # The probe and the parser must agree about which structs exist: a struct that the C
     # compiler knows and this tool does not would be silently unverified.
@@ -303,7 +320,14 @@ def build_reference(*, cc: str | None = None) -> dict:
                     **({"array": member.array} if member.array else {}),
                 }
             )
-        ordered[name] = {"size": layout[name]["size"], "fields": fields}
+        entry: dict = {"size": layout[name]["size"], "fields": fields}
+        if name in not_serialized:
+            entry["serialized"] = False
+            entry["reason"] = (
+                "upstream marks this struct with `# #`, which makesdna skips: it has a C layout "
+                "but is never written to a .blend"
+            )
+        ordered[name] = entry
 
     _validate(ordered, pointer_size)
 

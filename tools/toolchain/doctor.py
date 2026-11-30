@@ -99,9 +99,30 @@ def find(tool: Tool) -> tuple[str | None, str]:
     return None, "not found"
 
 
+REQUIREMENTS = Path(__file__).resolve().parent / "requirements.txt"
+
+
+def requirement_names() -> tuple[str, ...]:
+    """Read the pins instead of keeping a second list of them.
+
+    A hardcoded tuple here silently stops reporting any package added to requirements.txt - the
+    doctor keeps saying "all good" for a dependency nobody checks.
+    """
+    try:
+        text = REQUIREMENTS.read_text(encoding="utf-8")
+    except OSError:
+        return ()
+    names = []
+    for line in text.splitlines():
+        line = line.split("#", 1)[0].strip()
+        if "==" in line:
+            names.append(line.split("==", 1)[0].strip().replace("_", "-").lower())
+    return tuple(names)
+
+
 def python_packages() -> dict[str, str]:
     """Ask the venv, not the interpreter running us: that is where the pins live."""
-    wanted = ("fonttools", "brotli", "skia-pathops", "cmake", "ninja", "pyyaml", "ziglang")
+    wanted = requirement_names()
     probe = (
         "import importlib.metadata as md, json, sys\n"
         f"names = {wanted!r}\n"

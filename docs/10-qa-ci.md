@@ -53,6 +53,10 @@ Perf-Kurzlauf. Nächtlich: Soak, Fuzzing, vollständige Perf-Matrix, Vulkan-Vali
 | MSIX-Identität | Manifest == `identity.json`, `runFullTrust`, `.blend`, 7 Kacheln in Sollmaßen | `msix.py --check` |
 | MSIX-Kacheln | Maße exakt, Raster-Abweichung ≤ 1 % | `render_assets.py --check` |
 | SDNA-Container | beide `.blend`-Formate (12-Byte/`SmallBHead8` und 17-Byte/`LargeBHead8`), gleiche Fingerprints | `test_sdna_hash.TestContainerFormat` |
+| SDNA-Referenz | `sdna/ref-5.2.json` == Dump aus der von Blender 5.2.5 selbst geschriebenen Datei (993 Structs, 5.271 Namen) | `test_reference_blend` |
+| zstd-Container | komprimierte und nackte Datei ergeben denselben Fingerprint; mehrere Frames werden vollständig entpackt | `test_reference_blend.CompressedReferenceTest` |
+| Layout vs. Blender | alle 18 serialisierten Theme-Structs haben in Blenders SDNA exakt die gcc-gemessene Größe (`bTheme` 15.576) | `test_reference_blend.ReferenceFileTest` |
+| Headless-Referenz | Wheel-Pin (`bpy` 5.2.5, sha256), Symbol-Auswahl der Stubs, Shell-Umgebung | `test_stub_libs` |
 | Wortmarken-Herkunft | `glyphs.json` == Neu-Extraktion aus der vendorten Inter-Datei | `extract_wordmark_glyphs.py --check` |
 | Toolchain | Pins == installierte Versionen, `cmake` bleibt 3.x | Job `provenance` + `test_toolchain.py` |
 | Theme-Layout | `layout-theme-…json` == frischer gcc-Probe (`sizeof`/`offsetof`), 19 Strukturen, 405 Felder | `sdna_layout.py --check` |
@@ -73,8 +77,11 @@ Perf-Kurzlauf. Nächtlich: Soak, Fuzzing, vollständige Perf-Matrix, Vulkan-Vali
 
 ## 3. Paritätstests im Detail
 
-1. **SDNA:** `sdna_hash.py --expect sdna/ref-5.2.json`; zusätzlich Struct-Größen gegen
-   Referenz (Padding-Falle).
+1. **SDNA:** `sdna_hash.py --expect sdna/ref-5.2.json` gegen eine von **Blender 5.2.5 selbst
+   geschriebene** Datei (`sdna/ref-5.2.blend`, erzeugt mit `bpy` headless). Beide Container und
+   beide Speicherformen (nackt/zstd) müssen denselben Fingerprint ergeben; zusätzlich müssen alle
+   18 serialisierten Theme-Structs exakt die Größe haben, die der gcc-Probe gemessen hat
+   (`bTheme` 15.576).
 2. **Datei-Roundtrip:** 200+ `.blend`-Dateien; Dump aller Datablöcke als kanonisches JSON;
    Diff gegen Referenz-Dump. Zusätzlich: Sculper schreibt → Blender öffnet → Dump vergleichen.
 3. **`bpy`-API-Diff:** Introspektion aller Module/Klassen/Properties/Signaturen in JSON,

@@ -10,6 +10,7 @@
 #   upstream   path inside the Blender source tree we are compatible with, quoted for reference
 #   example    name used to contrast with what we do; deliberately not built
 #   branch     git branch name, not a file
+#   external   program that belongs to another source tree, quoted because we run it there
 #
 # Milestones are real promises with a date:
 #   M1  application shell on the pinned upstream tree
@@ -20,3 +21,4 @@
 gen_icons.py                                        example   render_logo.py already emits the whole icon set; this name only appears as the thing we do not need
 make.bat                                            upstream  Blender's Windows wrapper, quoted in the research notes on the upstream build system
 scripts/modules/_blendfile_header.py                upstream  Blender's own reference parser, quoted as the source of the .blend container format
+./configure                                          external  CPython's build script inside the downloaded source tree, not part of this repository

@@ -51,7 +51,7 @@ Prüfung.
 | `tools/build/upstream.lock.json` | **aufgelöst:** Blender `v5.2.5` = `5f2fd03c…` | Subtree-Import, Upstream-Sync-Prozess |
 | `tools/build/deps.lock.json` + `pin_deps.py` | **fertig:** 7/7 Pakete mit `sha256` gepinnt, `--verify` grün | Windows-Binär-Deps (SVN-`lib/`) ergänzen |
 | `sculper/core/quality_governor` | **fertig:** 99 Checks + Simulation | Anbindung an echte Frame-Statistik (M4) |
-| `tools/compat/sdna_hash.py` | fertig, 19 Tests | Referenz-Build erzeugen, `sdna/ref-5.2.json` einchecken |
+| `tools/compat/sdna_hash.py` | **fertig:** 27 Tests, Referenz von Blender 5.2.5 selbst geschrieben (`sdna/ref-5.2.blend`), beide Container und zstd gelesen | Gate gegen Sculper-Dateien, sobald die Anwendung speichert |
 | `.github/workflows/quality.yml` | fertig | Windows-Build-Job, sccache, Artefakte |
 
 **Arbeit:**
