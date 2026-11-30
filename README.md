@@ -12,9 +12,14 @@
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
 > SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files und Blenders eigene
 > Python-Testsuite als gepinnte Teilmenge — zusammen ein Performance-Vertrag mit 793 Python-Tests,
-> 4.065 C++-Checks und CI-Gates in `.github/workflows/quality.yml`.
+> 4.065 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 20 Jobs, darunter
+> ASan+UBSan+LSan, ein zweiter Compiler (clang), die Pyflakes-Regeln für Python, die
+> SDNA-Parität gegen die Referenz und ein Gate, das die **hier genannten Zahlen** mit dem
+> vergleicht, was die Testbinaries tatsächlich ausgeben.
 > Der erste Produktionscode steht: der **Adaptive Quality Governor** in [`sculper/core/`](sculper/)
-> (baut und testet ohne den Upstream-Baum). Die Anwendung selbst entsteht ab M1 auf Basis von
+> (baut und testet ohne den Upstream-Baum), der **Draw-Layer** der Shell
+> ([`sculper/shell/renderer.h`](sculper/shell/renderer.h)) und die **Text-Hälfte ohne Rasterizer**
+> ([`sculper/shell/text/font.h`](sculper/shell/text/font.h)). Die Anwendung selbst entsteht ab M1 auf Basis von
 > Blender 5.2 LTS. Die Paritätsprüfung hat ihre Referenzen: [`sdna/ref-5.2.blend`](sdna/) wurde von
 > Blender 5.2.5 selbst geschrieben, alle Theme-Strukturen haben darin exakt die Größe, die unser
 > Compiler-Probe gemessen hat, und [`sdna/bpy-api-5.2.json`](sdna/) hält fest, welche API ein
@@ -63,6 +68,9 @@ Maschinenlesbare Artefakte:
 
 - [`bench/budgets.yaml`](bench/budgets.yaml) — Performance-SLOs als CI-Vertrag
 - [`branding/theme/tokens.json`](branding/theme/tokens.json) — Design-Tokens (single source of truth)
+- [`sculper/shell/renderer.h`](sculper/shell/renderer.h) — Draw-Layer der Shell: Display-Liste mit stabilen Ids, disjunkte Damage-Region, Batching über Farbe/Radius/Layer/Atlas
+- [`sculper/shell/text/font.h`](sculper/shell/text/font.h) — Text ohne Rasterizer: UTF-8, Atlas-Packer, Umbruch/Ausrichtung, `emit()` in die Display-Liste
+- [`provenance/third-party.md`](provenance/third-party.md) — jeder fremde Byte mit Pin, Hash und Lizenz; geprüft von `check_licenses.py`
 - [`tools/compat/sdna_hash.py`](tools/compat/sdna_hash.py) — SDNA-Konformanzprüfer für `.blend`-Dateien
 - [`tools/build/upstream.lock.json`](tools/build/upstream.lock.json) — gepinnter Upstream (Blender `v5.2.5`, `5f2fd03c…`)
 - [`tools/build/deps.lock.json`](tools/build/deps.lock.json) — 7 Dependencies mit `sha256` und Herkunftsqualität
