@@ -217,7 +217,63 @@ der Regressionstest versteckt `zig` Absicht.
 - [ ] Rollback-Plan (letzter funktionierender Build verlinkt)
 - [ ] Community-Kommunikation vorbereitet (keine Versprechen außerhalb des Kontrakts)
 
-## 8. Fehlerkultur
+## 8. Ein Durchgang durch alle Gates — und wie man ihn wiederholt
+
+Ein Audit über das ganze Repository (beide Build-Pfade, drei Compiler, Sanitizer, jede Gate-Datei,
+die dokumentierten Zahlen) hat elf Fehler gefunden, von denen keiner von einem der bestehenden
+Gates gefunden worden wäre. Der Befund steht im Commit `07f585b`; hier steht, wie man ihn
+wiederholt, weil eine Prüfung, deren Aufruf man nicht kennt, keine Prüfung ist.
+
+```sh
+# C++: der dokumentierte Offline-Pfad, dann die Zahlen, die in diesem Dokument stehen
+make -C sculper/tests test
+python3 tools/docs/check_counts.py --check        # --write schreibt die Doku neu
+
+# dieselbe Suite unter Sanitizern (findet Überläufe, die ein Release-Build versteckt)
+make -C sculper/tests clean
+make -C sculper/tests test \
+  CXXFLAGS="-std=c++20 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer \
+  -Wall -Wextra -Wpedantic -Werror -Wshadow -Wconversion"
+
+# und mit dem zweiten Compiler (clang ist strenger: -Wconversion schließt -Wsign-conversion ein)
+make -C sculper/tests clean && make -C sculper/tests test CXX=clang++
+
+# Python: Richtigkeit (keine Einrückung, keine Formatierung) und die Suiten
+ruff check --select F,E9 tools tests bench
+for d in tools/*/ tests/*/; do python3 -m unittest discover -s "$d" -t "$d" || break; done
+
+# Lizenz, Herkunft, Links, Zahlen, Verträge
+python3 tools/legal/check_licenses.py
+python3 tools/docs/check_links.py && python3 tools/docs/check_paths.py
+python3 tools/docs/progress.py --check && python3 bench/check_budgets.py --check
+```
+
+Die Blender-Seite braucht den gepinnten Interpreter und das Wheel; `tools/toolchain/restore.py`
+baut beides (CPython 3.13 aus dem Quelltext, `bpy==5.2.5`, Stub-Bibliotheken für X11/GL):
+
+```sh
+python3 tools/toolchain/restore.py                      # baut, was fehlt, und prüft danach
+eval "$(python3 tools/compat/headless/stub_libs.py --print-env)"
+.toolchain/python313/bin/python3.13 tests/python/fetch.py   # 23 gepinnte Dateien, Blob-geprüft
+.toolchain/python313/bin/python3.13 tests/python/run.py     # Blenders eigene Tests
+.toolchain/python313/bin/python3.13 tests/addons/run.py --bundled-only
+.toolchain/python313/bin/python3.13 tests/exporters/run.py  # 9 Szenen × 5 Formate
+.toolchain/python313/bin/python3.13 bench/scenes/run.py     # 8 Szenen gegen reference.json
+.toolchain/python313/bin/python3.13 tools/compat/sdna_hash.py sdna/ref-5.2.blend \
+  --expect sdna/ref-5.2.json
+.toolchain/python313/bin/python3.13 tools/compat/bpy_surface.py --check
+```
+
+Zwei Dinge, die dabei aufgefallen sind und die man nicht noch einmal herausfinden muss:
+
+- `fetch.py` kann mit dem selbstgebauten Interpreter nicht über HTTPS laden: `build_python.py`
+  baut zlib mit, aber kein OpenSSL, also gibt es kein `_ssl` und `urllib` antwortet „unknown url
+  type: https". Das Skript fällt deshalb auf `curl` zurück — der Blob-Hash bleibt die Prüfung,
+  nur der Transport ändert sich.
+- Ein Test, der seine Eingabedatei nicht findet, darf nicht grün werden. `test_btheme_writer`
+  meldete früher „skipping" und endete mit 0; jetzt sucht er vier Pfade und schlägt fehl.
+
+## 9. Fehlerkultur
 
 - **Bugs mit Reproduktion** sind wertvoller als Feature-Requests; Triage binnen 48 h.
 - **Performance-Bugs** sind P1, wenn sie ein Budget reißen — unabhängig von der Optik.
@@ -234,7 +290,7 @@ der Regressionstest versteckt `zig` Absicht.
   Attrappen-Test. Ein Regressionstest stellt jetzt eine 503-Welt und verlangt Exit 1, ohne das
   Netz zu berühren.
 
-## 9. Werkzeuge
+## 10. Werkzeuge
 
 | Zweck | Werkzeug |
 | --- | --- |
