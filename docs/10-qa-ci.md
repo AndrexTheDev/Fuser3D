@@ -65,6 +65,25 @@ Perf-Kurzlauf. Nächtlich: Soak, Fuzzing, vollständige Perf-Matrix, Vulkan-Vali
 | Regler-Simulation | kein Pumpen in 7 Szenarien + Pendel-Gate | `make -C sculper/tests sim` |
 | Standalone-Build | `sculper/` baut ohne Upstream-Baum | `cmake -S sculper` + `ctest` |
 
+**Zwei weitere Fehlerklassen, die nur im CI existieren — beide im November 2026 gefunden, beide
+jetzt zu:**
+
+1. **Fehlende Systemwerkzeuge.** Der MSIX-Gate fragte ImageMagick nach den Pixelmaßen der
+   Kacheln; auf `ubuntu-latest` ist ImageMagick nicht installiert, also hieß es „asset StoreLogo is
+   not a readable PNG" — obwohl die sieben Dateien in Ordnung waren. Die Maße stehen in acht Bytes
+   im PNG-Kopf und werden jetzt dort gelesen. Ein Gate, das ein externes Programm zum Lesen eines
+   Headers braucht, prüft den Runner, nicht das Artefakt.
+2. **MSVC-Deprecations unter `/WX`.** `std::fopen` ist bei MSVC `C4996`, und mit Warnungen als
+   Fehler ist das ein Buildfehler — auf Linux und macOS nicht. Die beiden Theme-Tests lesen ihre
+   Referenz jetzt mit `std::ifstream`. `_CRT_SECURE_NO_WARNINGS` wäre die Abkürzung gewesen und
+   hätte genau die Warnungsklasse abgeschaltet, die den Fehler gefunden hat.
+
+**Und die Lehre daraus für die Sichtbarkeit:** Eine Job-Bezeichnung, die „Tool self-tests" heißt,
+verschweigt, welches der zehn Verzeichnisse gebrochen ist. Die Selbsttests laufen deshalb als
+Matrix (ein Job je Verzeichnis), und fehlgeschlagene Tests sowie Compilerfehler werden als
+GitHub-Annotationen erneut ausgegeben (`::error title=…::…`) — die Antwort steht dann am Pull
+Request statt in einem Log.
+
 **Eine Fehlerklasse, die nur im CI existiert:** Tests, die grün sind, solange die Arbeitsumgebung
 existiert. `cross_compile.py` gab für einen falsch geschriebenen Zielnamen `1` („installiere die
 Toolchain") statt `2` („unbekanntes Ziel") zurück — auf jedem Entwicklerrechner steht `.toolchain/`,
