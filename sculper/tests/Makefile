@@ -26,12 +26,19 @@ $(BUILD)/test_quality_governor: test_quality_governor.cc $(CORE)/quality_governo
 $(BUILD)/test_btheme_assignments: test_btheme_assignments.cc $(INCLUDE)/sculper/btheme_assignments.h | $(BUILD)
 	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_btheme_assignments.cc
 
+# The theme offsets are generated from a compiler-measured layout and checked here against
+# Blender's own DNA header: every mapped field is one static_assert, so a drift between the
+# layout reference and the real structs stops the build.
+$(BUILD)/test_btheme_offsets: test_btheme_offsets.cc $(INCLUDE)/sculper/btheme_offsets_check.h $(INCLUDE)/sculper/btheme_offsets.h ../../sdna/upstream/DNA_theme_types.h | $(BUILD)
+	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -I../../sdna/upstream -o $@ test_btheme_offsets.cc
+
 $(BUILD)/governor_sim: governor_sim.cc $(CORE)/quality_governor.cc | $(BUILD)
 	$(CXX) $(CXXFLAGS) -o $@ governor_sim.cc $(CORE)/quality_governor.cc
 
-test: $(BUILD)/test_quality_governor $(BUILD)/test_btheme_assignments
+test: $(BUILD)/test_quality_governor $(BUILD)/test_btheme_assignments $(BUILD)/test_btheme_offsets
 	./$(BUILD)/test_quality_governor
 	./$(BUILD)/test_btheme_assignments
+	./$(BUILD)/test_btheme_offsets
 
 sim: $(BUILD)/governor_sim
 	./$(BUILD)/governor_sim

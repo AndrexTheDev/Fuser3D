@@ -90,6 +90,36 @@ eine echte Datei prüfbar; ein Container aus unserem eigenen Schreiber würde nu
 unser Leser unseren Schreiber versteht. Die Nutzlast ist der Teil, der heute byteweise
 überprüfbar ist.
 
+## Die Brücke nach C++ (`gen_offsets.py`)
+
+Damit die C++-Seite dieselben Zahlen benutzt wie der Python-Schreiber, werden sie generiert —
+und zwar mit Beweis:
+
+```bash
+python tools/theme/gen_offsets.py          # beide Header neu erzeugen
+python tools/theme/gen_offsets.py --check  # CI: Header == Generator
+```
+
+| Datei | Inhalt |
+| --- | --- |
+| `include/sculper/btheme_offsets.h` | `kOffsetTuiEditorBorder = 2018` … 194 Konstanten + `kSizeofBTheme` |
+| `include/sculper/btheme_offsets_check.h` | 195 `static_assert`s gegen `offsetof()` auf Blender-Headern |
+
+Der zweite Header ist der eigentliche Punkt: Er wird von `sculper/tests/test_btheme_offsets.cc`
+inkludiert, und wenn das gemessene Layout und Blenders eigene Strukturen auseinanderlaufen,
+**bricht der Build**. Ein falscher Offset kann so nicht in ein Release wandern — nicht als
+Warnung, die man überliest, sondern als Compilerfehler mit dem Feldpfad als Meldung.
+
+```cpp
+static_assert(offsetof(blender::bTheme, tui) + offsetof(blender::ThemeUI, wcol_regular) +
+                  offsetof(blender::uiWidgetColors, outline) ==
+              sculper::theme::offsets::kOffsetTuiWcolRegularOutline,
+              "tui.wcol_regular.outline");
+```
+
+(Blender wickelt seine DNA-Header für C++ in `namespace blender` — die Prüfungen qualifizieren
+die Typen deshalb aus.)
+
 ## Abdeckung (Stand M1-Vorbereitung)
 
 194 von 3.251 Farbfeldern (6,0 %). Schwerpunkt: `tui` 62 %, `space_view3d` 10 %,

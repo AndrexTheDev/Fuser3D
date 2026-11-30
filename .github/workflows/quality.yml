@@ -72,6 +72,9 @@ jobs:
           python tools/theme/write_btheme.py --check
           python tools/theme/write_btheme.py --verify
 
+      - name: Theme offset headers match the generator
+        run: python tools/theme/gen_offsets.py --check
+
       - name: Theme layout reference matches a fresh compiler probe
         run: python tools/compat/sdna_layout.py --check
 
