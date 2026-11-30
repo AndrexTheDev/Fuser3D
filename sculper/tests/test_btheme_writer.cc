@@ -16,8 +16,11 @@
 #include <sculper/btheme_writer.h>
 
 #include <array>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
+#include <iterator>
 #include <set>
 #include <algorithm>
 #include <string>
@@ -39,23 +42,19 @@ void check(bool condition, const char* what, int line) {
 
 #define CHECK(cond) check((cond), #cond, __LINE__)
 
+/// Read the reference bytes with streams, not stdio: MSVC deprecates fopen (C4996) and this file
+/// builds with warnings as errors on Windows, where the deprecation is a hard error.
 std::vector<std::uint8_t> read_reference(const char* path, bool& found) {
+  std::ifstream file(path, std::ios::binary);
+  found = file.is_open();
   std::vector<std::uint8_t> data;
-  std::FILE* file = std::fopen(path, "rb");
-  found = file != nullptr;
-  if (file == nullptr) {
+  if (!found) {
     return data;
   }
-  std::fseek(file, 0, SEEK_END);
-  const long size = std::ftell(file);
-  std::fseek(file, 0, SEEK_SET);
-  if (size > 0) {
-    data.resize(static_cast<std::size_t>(size));
-    if (std::fread(data.data(), 1, data.size(), file) != data.size()) {
-      data.clear();
-    }
+  data.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+  if (!file.eof() && file.fail()) {
+    data.clear();
   }
-  std::fclose(file);
   return data;
 }
 

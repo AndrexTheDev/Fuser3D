@@ -12,6 +12,8 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
+#include <ios>
 
 #include "sculper/btheme_offsets_check.h"
 
@@ -48,18 +50,21 @@ int main()
 
   // The theme image is exactly one bTheme. If this fails, the payload and the struct have
   // drifted apart and whatever writes the .blend is copying the wrong number of bytes.
-  if (std::FILE* file = std::fopen("../../branding/theme/dist/btheme.bin", "rb")) {
-    std::fseek(file, 0, SEEK_END);
-    const long size = std::ftell(file);
-    std::fseek(file, 0, SEEK_SET);
-    check(size == static_cast<long>(kSizeofBTheme), "btheme.bin is sizeof(bTheme) bytes");
+  //
+  // Streams, not stdio: MSVC turns the fopen deprecation (C4996) into an error under /WX, which is
+  // how this file broke the Windows build while compiling cleanly everywhere else.
+  std::ifstream file("../../branding/theme/dist/btheme.bin", std::ios::binary);
+  if (file.is_open()) {
+    file.seekg(0, std::ios::end);
+    const std::streamoff size = file.tellg();
+    file.seekg(0, std::ios::beg);
+    check(size == static_cast<std::streamoff>(kSizeofBTheme), "btheme.bin is sizeof(bTheme) bytes");
 
     char name[64] = {};
-    std::fseek(file, static_cast<long>(offsetof(blender::bTheme, name)), SEEK_SET);
-    if (std::fread(name, 1, sizeof(name), file) == sizeof(name)) {
+    file.seekg(static_cast<std::streamoff>(offsetof(blender::bTheme, name)), std::ios::beg);
+    if (file.read(name, sizeof(name))) {
       check(std::strcmp(name, "Sculper Dark") == 0, "btheme.bin carries the theme name");
     }
-    std::fclose(file);
   }
 
   if (failures != 0) {
