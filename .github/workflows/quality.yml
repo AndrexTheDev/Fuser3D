@@ -56,3 +56,24 @@ jobs:
             fi
           done
           exit $missing
+
+  cpp-core:
+    name: C++ core (quality governor)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compiler version
+        run: g++ --version
+
+      - name: Unit tests
+        run: make -C sculper/tests test
+
+      - name: Simulation gate (must not pump)
+        run: make -C sculper/tests sim
+
+      - name: Standalone CMake build
+        run: |
+          cmake -S sculper -B build-core -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-core -j 2
+          ctest --test-dir build-core --output-on-failure
