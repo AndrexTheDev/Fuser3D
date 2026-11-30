@@ -232,46 +232,85 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def cmd_plan_deps(*, deps: dict) -> int:
+def pin_quality(pkg: dict) -> str:
+    """Classify how trustworthy a package pin is (see deps.lock.json -> meta.policy)."""
+    if not pkg.get("sha256"):
+        return "unpinned"
+    return pkg.get("pin_quality") or "git-archive"
+
+
+def cmd_plan_deps(*, deps: dict, print_urls: bool = False) -> int:
     packages = deps.get("packages", [])
-    unpinned = [p for p in packages if not p.get("sha256")]
-    print(f"{'package':<16}{'version':<14}{'sha256':<18}url")
-    print("-" * 110)
+    counts = {"release-asset": 0, "git-archive": 0, "unpinned": 0}
+    print(f"{'package':<16}{'version':<13}{'quality':<15}{'bytes':>10}  sha256")
+    print("-" * 104)
     for pkg in packages:
-        sha = (pkg.get("sha256") or "UNPINNED")[:16]
-        print(f"{pkg['name']:<16}{pkg.get('version', '-'):<14}{sha:<18}{pkg.get('url', '-')}")
+        quality = pin_quality(pkg)
+        counts[quality] = counts.get(quality, 0) + 1
+        sha = (pkg.get("sha256") or "UNPINNED")[:20]
+        print(f"{pkg['name']:<16}{pkg.get('version', '-'):<13}{quality:<15}"
+              f"{pkg.get('bytes', 0):>10}  {sha}")
+
     print()
-    print(f"{len(packages)} package(s), {len(unpinned)} unpinned")
-    if unpinned:
-        print("blocked: fill the sha256 values in tools/build/deps.lock.json before building",
+    print(f"{len(packages)} package(s): {counts['release-asset']} release-asset, "
+          f"{counts['git-archive']} git-archive, {counts['unpinned']} unpinned")
+
+    if print_urls:
+        print()
+        print("download plan:")
+        for pkg in packages:
+            print(f"  curl -fL -o {pkg['archive']} {pkg['url']}")
+            print(f"    echo '{pkg['sha256']}  {pkg['archive']}' | sha256sum -c -")
+
+    if counts["unpinned"]:
+        print("blocked: every package needs a sha256 in tools/build/deps.lock.json",
               file=sys.stderr)
         return 1
+    if counts["git-archive"]:
+        print("note: git-archive pins are stable in practice but not guaranteed by GitHub; "
+              "M1 mirrors them and upgrades to release-asset", file=sys.stderr)
     return 0
 
 
 def cmd_verify_deps(*, deps: dict, directory: Path, strict: bool) -> int:
+    """Verify downloaded archives.
+
+    strict=False: fail on missing files and hash mismatches; warn on weak/unpinned pins.
+    strict=True : also fail on 'git-archive' pins (use once archives are mirrored).
+    """
     failures = 0
-    checked = 0
+    verified = 0
+    weak = 0
     for pkg in deps.get("packages", []):
+        quality = pin_quality(pkg)
         archive = directory / pkg["archive"]
         expected = pkg.get("sha256")
+
         if not archive.exists():
             print(f"{pkg['name']:<16}missing: {archive}")
             failures += 1
             continue
-        if not expected:
+        if quality == "unpinned":
             print(f"{pkg['name']:<16}UNPINNED (no sha256) - refusing to trust it")
             if strict:
                 failures += 1
             continue
+        if quality == "git-archive":
+            weak += 1
+
         actual = sha256_file(archive)
         if actual != expected:
             print(f"{pkg['name']:<16}HASH MISMATCH\n  expected {expected}\n  actual   {actual}")
             failures += 1
+        elif quality == "git-archive" and strict:
+            print(f"{pkg['name']:<16}ok (weak pin, rejected by --strict)")
+            failures += 1
         else:
-            checked += 1
-            print(f"{pkg['name']:<16}ok")
-    print(f"\n{checked} verified, {failures} problem(s)")
+            verified += 1
+            label = "ok" if quality == "release-asset" else "ok (weak)"
+            print(f"{pkg['name']:<16}{label}")
+
+    print(f"\n{verified} verified, {weak} weak pin(s), {failures} problem(s)")
     return 1 if failures else 0
 
 
@@ -301,7 +340,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--allow-missing", action="store_true",
                         help="with --check-env: report but do not fail")
     parser.add_argument("--strict", action="store_true",
-                        help="with --verify-deps: treat unpinned packages as failures")
+                        help="with --verify-deps: also reject git-archive pins")
+    parser.add_argument("--print-urls", action="store_true",
+                        help="with --plan-deps: print the download + verify commands")
     args = parser.parse_args(argv)
 
     try:
@@ -319,7 +360,10 @@ def main(argv: list[str] | None = None) -> int:
             )
 
         if args.plan_deps:
-            return cmd_plan_deps(deps=load_json(args.deps, "dependency lock"))
+            return cmd_plan_deps(
+                deps=load_json(args.deps, "dependency lock"),
+                print_urls=args.print_urls,
+            )
 
         return cmd_verify_deps(
             deps=load_json(args.deps, "dependency lock"),

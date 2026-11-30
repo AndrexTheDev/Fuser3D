@@ -159,6 +159,9 @@ class TestCommittedFiles(unittest.TestCase):
         committed = json.loads((REPO_ROOT / "CMakePresets.json").read_text())
         self.assertEqual(committed, bs.build_presets(BRAND, LOCK))
 
-    def test_upstream_lock_is_honest_about_pending(self) -> None:
-        commit = LOCK["upstream"]["commit"]
-        self.assertTrue(commit.startswith("pending"), commit)
+    def test_upstream_lock_is_resolved_to_a_real_commit(self) -> None:
+        up = LOCK["upstream"]
+        self.assertRegex(up["commit"], r"^[0-9a-f]{40}$", "commit must be a full SHA-1")
+        self.assertRegex(up["tag"], r"^v5\.[0-9]+\.[0-9]+$", "tag must be a release tag")
+        self.assertIn("api.github.com", LOCK["meta"]["note"])
+        self.assertIn(up["tag"], " ".join(up["bootstrap_steps"]))
