@@ -1,1 +1,81 @@
 # Fuser3D
+
+<img src="branding/logo/fuser3d-mark.png" width="112" alt="Fuser3D">
+
+**Eine performante, iGPU-first 3D-Suite für Windows — funktional deckungsgleich mit Blender, architektonisch neu gebaut.**
+
+> Status: **Phase 0 — Research & Architecture.** Dieses Repository enthält derzeit den
+> vollständigen Forschungs-, Architektur- und Umsetzungsplan (M0). Es enthält **noch keinen
+> Produktionscode**. Jede Aussage in den Dokumenten ist entweder mit einer Quelle belegt,
+> als Entscheidung (ADR) markiert oder als offene Annahme gekennzeichnet.
+
+---
+
+## Worum es geht
+
+Fuser3D soll für Anwender:innen ununterscheidbar von Blender sein — gleiche Funktionen, gleiche
+Tastenkürzel, gleiche `.blend`-Dateien, gleiche Python-API (`bpy`), gleiche Add-on-Schnittstellen,
+gleiche Render-Engine-Schnittstelle, gleiche Exporte (glTF, FBX, USD, Alembic, OBJ, STL, PLY),
+gleiche Kommandozeile. **Anders ist die Architektur**: ein eigens entwickelter Renderer-Unterbau,
+ein neuartiger Evaluierungs-Scheduler, eine GPU-residente Geometrie-Pipeline und eine UI-Schicht,
+die auf schwacher Hardware (Intel UHD / Iris Xe, 8 GB RAM, 2 GB Shared VRAM) flüssig bleibt.
+
+Die einzige bewusst sichtbare Abweichung ist das Erscheinungsbild: dunkle Oberfläche mit
+**grünen und gelben Akzenten** statt Blender-Orange/Blau.
+
+**Die zentrale Erkenntnis der Recherche:** Ein „1:1-Klon" istökonomisch nur als **GPL-konformer
+Fork mit gestufter Neu-Architektur** erreichbar. Ein Clean-Room-Nachbau, der `bpy`-Semantik,
+DNA-Dateilayout und Exporter-Ausgaben byte-genau trifft, ist ein Jahrzehnte-Projekt. Fuser3D
+geht deshalb den Weg: **Kompatibilitätskern erben, Perfomance-Substrat ersetzen.**
+
+## Dokumentation
+
+| Dokument | Inhalt |
+| --- | --- |
+| [00 — Executive Summary](docs/00-executive-summary.md) | Empfehlung, Kennzahlen, Kosten, Zeitplan in 2 Seiten |
+| [01 — Recherche: Blender-Baseline](docs/01-recherche-blender-baseline.md) | Wie Blender intern gebaut ist, wo die Performance weh tut (mit Quellen) |
+| [02 — Strategieoptionen & Entscheidung](docs/02-strategie-optionen.md) | 4 Wege im Vergleich, Entscheidungsmatrix, ADRs |
+| [03 — Zielarchitektur](docs/03-architektur.md) | Modulkarte, Fuse RHI, Fuse Graph, Fuse Geometry, Fuser Shell |
+| [04 — Performance-Playbook](docs/04-performance-playbook.md) | Budgets, iGPU-Taktiken, Adaptive-Quality-Regler, Messmethodik |
+| [05 — UI-Design-System](docs/05-ui-design-system.md) | Dark-Green/Yellow-Theme, Tokens, Komponenten, Barrierefreiheit |
+| [06 — Kompatibilitätskontrakt](docs/06-kompatibilitaetskontrakt.md) | `.blend`/DNA, `bpy`, Add-ons, RenderEngines, Exporte, CLI — und wie man sie prüft |
+| [07 — Recht, Lizenz, Marke](docs/07-recht-lizenz-marke.md) | GPL-Pflichten, Markenrecht, Logo-Originalität, Geschäftsmodell |
+| [08 — Roadmap & Team](docs/08-roadmap.md) | M0–M8, Exit-Kriterien, Personal, Budget |
+| [09 — Risikoregister](docs/09-risiken.md) | Risiken, Frühwarnindikatoren, Gegenmaßnahmen |
+| [10 — QA & CI](docs/10-qa-ci.md) | Gates, Hardware-Lab, Golden Files, Determinismus |
+| [Branding](branding/README.md) | Logo, Logo-Spezifikation, Theme-Tokens |
+
+Maschinenlesbare Artefakte:
+
+- [`bench/budgets.yaml`](bench/budgets.yaml) — Performance-SLOs als CI-Vertrag
+- [`branding/theme/tokens.json`](branding/theme/tokens.json) — Design-Tokens (single source of truth)
+- [`tools/compat/sdna_hash.py`](tools/compat/sdna_hash.py) — SDNA-Konformanzprüfer für `.blend`-Dateien
+
+## Die drei Leitentscheidungen
+
+1. **Fork statt Nachbau.** Basis: Blender **5.2 LTS** (Release 14.07.2026, Support bis 07/2028),
+   GPL-3.0-or-later. Upstream-Sync bleibt dauerhaft möglich; unsere Patches bleiben klein und
+   liegen hinter Adaptern.
+2. **Der Kompatibilitätskern ist unantastbar.** DNA/RNA/`bpy`, Node-Systeme, Modifier, Operatoren
+   und Exporter werden nicht „nachgebaut", sondern geerbt und durch CI gegen ein Referenz-Blender
+   geprüft. Parität ist eine **build-brechende Invariante**, kein Ziel.
+3. **Performance wird dort gebaut, wo sie entsteht.** Ein eigener RHI mit explizitem
+   GPU-Speicher-Management, ein Frame-Budget-Regler und Cluster-LOD ersetzen genau die Schichten,
+   die auf iGPUs heute versagen (VRAM-Überlauf, Shader-Kompilier-Ruckler, Draw-Call-Overhead).
+
+## Referenzhardware (Zielkorridor)
+
+| Tier | Beispiel | RAM | Ziel |
+| --- | --- | --- | --- |
+| **T0** | Intel UHD 620 / Iris Xe, 4 Kerne | 8 GB | 60 fps @1080p mit 1 Mio. Dreiecken, < 700 MB VRAM |
+| **T1** | GTX 1650 / MX550, 6 Kerne | 16 GB | 60 fps @1440p mit 5 Mio. Dreiecken |
+| **T2** | RTX 3060+ | 32 GB | 60 fps @4K mit 20 Mio. Dreiecken |
+
+## Lizenz
+
+Fuser3D folgt dem Lizenzmodell von Blender: **GPL-3.0-or-later**. Das ist keine Wahl, sondern
+eine Folge der Architekturentscheidung (Fork). Details, Pflichten und das Geschäftsmodell, das
+damit vereinbar ist: [docs/07-recht-lizenz-marke.md](docs/07-recht-lizenz-marke.md).
+
+> **Hinweis:** Dieses Dokument enthält Rechtsanalyse, keine Rechtsberatung. Vor M1 ist eine
+> anwaltliche Prüfung eingeplant (Gate G1 im Roadmap-Dokument).

@@ -1,0 +1,51 @@
+Fuser3D
+
+Copyright (C) 2026 the Fuser3D contributors
+
+This program is free software: you can redistribute it and/or modify it under the
+terms of the GNU General Public License as published by the Free Software
+Foundation, either version 3 of the License, or (at your option) any later
+version.
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+PARTICULAR PURPOSE. See the GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License along with this
+program. If not, see <https://www.gnu.org/licenses/>.
+
+SPDX-License-Identifier: GPL-3.0-or-later
+
+---------------------------------------------------------------------------
+PROVENANCE AND SCOPE
+---------------------------------------------------------------------------
+
+Fuser3D is planned as a fork of Blender (https://www.blender.org), whose source
+code is distributed under the GNU GPL. Blender is "Copyright (C) Blender
+Foundation and individual contributors". Fuser3D retains all upstream copyright
+notices; modified files are marked as modified, with the date and nature of the
+change, in the repository history and in NOTICE.
+
+Cycles, which Fuser3D uses unmodified, is licensed under the Apache License 2.0
+(GPL-compatible). Its license text will be vendored as LICENSE.cycles in M1.
+
+The names "Blender" and the Blender logo are trademarks of the Blender
+Foundation and are NOT covered by this license. Fuser3D does not use them as
+branding. See docs/07-recht-lizenz-marke.md.
+
+---------------------------------------------------------------------------
+PENDING (M1 release gate, tracked in docs/08-roadmap.md)
+---------------------------------------------------------------------------
+
+The full, canonical GPL-3.0 text is not yet vendored in this repository because
+this working environment has no outbound access to gnu.org. A binary release
+MUST NOT happen before that is fixed. Required steps, in order:
+
+  1. Vendor the canonical text as LICENSE.GPL-3.0
+     (source: https://www.gnu.org/licenses/gpl-3.0.txt).
+  2. Verify its SHA-256 against the value published by the FSF for that file and
+     record the hash in provenance/license-hashes.md.
+  3. Make release packaging fail if LICENSE, LICENSE.GPL-3.0 and LICENSE.cycles
+     are missing or if the recorded hashes do not match.
+
+Until then, this file is a notice of intent and intent is not compliance.

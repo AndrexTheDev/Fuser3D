@@ -1,0 +1,150 @@
+# 08 — Roadmap, Team, Budget
+
+Systematische Umsetzung in neun Meilensteinen. Jeder Meilenstein hat **Exit-Kriterien**; ohne
+deren Erfüllung wird nicht weitergebaut. Zeitangaben sind Kalenderwochen ab Projektstart.
+
+---
+
+## 1. Übersicht
+
+| ID | Meilenstein | Dauer | Team | Ergebnis (nutzbar) |
+| --- | --- | --- | --- | --- |
+| **M0** | Research & Architektur | 3 Wo | 2 | dieses Dokument-Set, Entscheidungen, Budgets |
+| **G1** | Rechtliche Prüfung | 2 Wo | extern | Freigabe Fork/Marke/Logo |
+| **M1** | Fork-Bootstrap & Rebrand | 6 Wo | 3 | Fuser3D 0.1: baut, heißt Fuser3D, eigenes Theme, Parität intakt |
+| **M2** | Kompatibilitäts- & Perf-Harness | 8 Wo | 4 | CI, das Parität und Performance misst |
+| **M3** | Fuse RHI + Residency | 16 Wo | 5 | Fuser3D 0.2: −25 % Framezeit, −40 % VRAM, −80 % Shader-Ruckler auf T0 |
+| **M4** | Fuse Graph + Quality-Governor | 12 Wo | 5 | stabile p95-Framezeiten unter Budget, keine UI-Blockaden |
+| **M5** | Fuse Geometry + Shading v1 | 20 Wo | 7 | 5 Mio. Tri @30 fps auf T0, FSR, Cluster-LOD |
+| **M6** | Fuser Shell (UI-Draw) | 20 Wo | 6 | Idle-CPU ≈ 0, 120 Hz, Theme vollständig |
+| **M7** | Plugin-Host, Installer, Signierung | 14 Wo | 5 | Fuser3D 0.9: verteilbar, Out-of-Process-Plugins |
+| **M8** | Parity-Hardening & 1.0 LTS | 12 Wo | 8 | Fuser3D 1.0 LTS, 3 Tiers, 2 Upstream-Syncs absolviert |
+
+Kritischer Pfad: **M1 → M2 → M3 → M5 → M8**. M4 und M6 können teilweise parallel laufen, weil sie
+verschiedene Codepfade berühren (Graph vs. Draw-Layer) — aber nur mit getrennten Teams und
+gemeinsamer CI-Disziplin.
+
+## 2. Meilensteine im Detail
+
+### M0 — Research & Architektur (3 Wochen, 2 Personen)
+**Deliverables:** Dokumente 00–10, `bench/budgets.yaml`, Logo-Konzept, ADRs.
+**Exit:** Entscheidung ADR-001…012 dokumentiert; Budgets von der Technikleitung abgenommen;
+Risikoregister vollständig; Kostenrahmen freigegeben.
+
+### G1 — Rechtliche Prüfung (2 Wochen, extern)
+**Deliverables:** Rechtsgutachten (Fork/GPL/Marke), Markenrecherche, Logo-Bewertung.
+**Exit:** schriftliche Freigabe oder Namenswechsel; Punkte aus Dokument 07 §7 abgearbeitet.
+**Harte Regel:** M1 startet erst nach G1. Ein Rebranding nach Markenkonflikt kostet mehr als die
+Prüfung.
+
+### M1 — Fork-Bootstrap & Rebrand (6 Wochen, 3 Personen)
+**Arbeit:**
+1. Blender 5.2 LTS als `vendor/blender` (git subtree), Build-Skripte (CMake-Presets, Ninja,
+   sccache), gepinnte Dependency-Pipeline ohne SVN.
+2. Rebranding: Executable `fuser3d.exe`, Produktname, Splash, About, Pfade
+   (`%APPDATA%\Fuser3D`), Fenstertitel, Datei-Assoziation, `.blend`-Endung bleibt.
+3. Theme „Fuser Dark" über `bTheme`-Mapping (Dokument 05 §9) — **komplett in M1**, nicht erst M6.
+4. Source-Publikationsprozess: `NOTICE`, SPDX-Header, Quellcode-Paket pro Build, Lizenzvolltext.
+5. Build-Zeit-Optimierung: PCH, split DWARF, inkrementelle Link-Grenzen.
+
+**Exit-Kriterien:**
+- `fuser3d.exe` startet mit Fuser-Branding, Theme und identischer Funktionalität.
+- Alle Paritäts-Smoke-Tests (manuell): Datei öffnen, rendern, exportieren, Add-on installieren.
+- Quellcode-Paket automatisch erzeugt und mit Hash dokumentiert.
+- Build auf einer frischen Windows-VM in < 90 min reproduzierbar.
+
+### M2 — Kompatibilitäts- & Perf-Harness (8 Wochen, 4 Personen)
+**Arbeit:**
+1. SDNA-Konformanzprüfer (Repo: `tools/compat/sdna_hash.py`) + CI-Job gegen Referenzbuild.
+2. `bpy`-API-Diff, Blender-Python-Testsuite, Add-on-Korpus (40 Add-ons), RenderEngine-Dummy.
+3. Exporter-Golden-Files mit Normalisierung (§6 in Dokument 06).
+4. Hardware-Lab (T0-a, T0-b, T1, T2) + `fuser3d --bench` + Tracy-Integration.
+5. Szenen-Korpus (8 Szenen) inkl. Referenzwerte von Blender 5.2 LTS.
+
+**Exit:** Jede Zeile des Kompatibilitätskontrakts hat einen grünen oder bewusst roten Test
+(mit dokumentierter Ausnahme). Nachtlauf liefert Vergleichsreport Fuser3D vs. Blender auf T0.
+
+### M3 — Fuse RHI + Residency (16 Wochen, 5 Personen)
+**Arbeit:** RHI-Schnittstelle, Vulkan- und D3D12-Backend, GL-Fallback, Residency-Manager,
+PSO-Cache mit Vorwärmen, Safe-Mode-Renderer, GPU-Timing/Instrumentierung, Feature-Detection.
+
+**Exit (auf T0 gemessen, gegen M2-Baseline):**
+- Framezeit Orbit 1 Mio. Tri: **−25 %**
+- VRAM Standardszene: **−40 %**
+- Shader-Erstkompilierung: **≤ 250 ms** (aus 800–3000 ms)
+- Kein OOM bei 3,2 GB Textur-Korpus (Residency greift, Qualität sinkt sichtbar, kein Crash)
+- Treiber-Matrix: Intel/AMD/NVIDIA je ein Gerät, 8 h Soak ohne Leck (> 2 % RSS-Wachstum = fail)
+
+### M4 — Fuse Graph + Quality-Governor (12 Wochen, 5 Personen)
+**Exit:** p95-Framezeit bleibt in allen Interaktionsszenen unter Budget; UI-Thread blockiert nie
+> 8 ms (gemessen über 30-min-Session); Determinismus-Test grün (gleiche Szene → gleicher
+Evaluierungs-Hash); Governor oszilliert nicht (max. 1 Stufenwechsel/500 ms).
+
+### M5 — Fuse Geometry + Shading v1 (20 Wochen, 7 Personen)
+**Exit:** 5 Mio. Tri @ 30 fps auf T0; Cluster-LOD ohne sichtbares Popping (visueller Test + SSIM);
+Forward+ mit 40 Lichtern @ 1080p im Budget; FSR aktiv, Bildqualität ≥ definierter Referenz;
+Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
+
+### M6 — Fuser Shell (20 Wochen, 6 Personen)
+**Exit:** Idle-CPU ≈ 0 (kein Redraw ohne Ereignis); 120-Hz-Display flüssig; alle Editoren
+migriert (Outliner, Properties, 3D-Viewport-Overlays, Node-Editoren, Timeline) mit
+Golden-Image-Parität; UI-Skalierung 100–250 % ohne Bruch; Lint „keine Literalfarben" grün.
+
+### M7 — Plugin-Host, Installer, Signierung (14 Wochen, 5 Personen)
+**Exit:** Out-of-Process-Bridge mit < 2 ms/Call; 3 Pilot-Partner integriert; signierter Installer
+(Authenticode + Zeitstempel); Update-Kanäle (stable/beta/nightly); SmartScreen-Reputation
+aufgebaut; Crash-Reporting opt-in; DSGVO-Doku.
+
+### M8 — Parity-Hardening & 1.0 LTS (12 Wochen, 8 Personen)
+**Exit:** Kompatibilitätskontrakt 100 % grün; zwei Upstream-Syncs (5.2.x) ohne Paritätsverlust
+absolviert; 8-h-Soak; 3 Tiers im Budget; Release Notes; Support-Handbuch; Übersetzung
+DE/EN; Bug-Budget: keine bekannten P0/P1.
+
+## 3. Team
+
+| Rolle | Anzahl | Aufgabe |
+| --- | --- | --- |
+| Tech Lead / Architekt | 1 | Schichten, Adapter, ADRs, Upstream-Sync |
+| RHI-/Graphics-Engineer | 2 | Vulkan/D3D12, Residency, PSO, Profiling |
+| Renderer-/Shading-Engineer | 1–2 | Forward+, Schatten, Probes, FSR |
+| Engine-/Depsgraph-Engineer | 1 | Fuse Graph, Scheduling, Determinismus |
+| Geometry-Engineer | 1 | SoA-Mesh, Cluster-LOD, Streaming, BVH |
+| UI-/Tools-Engineer | 1–2 | Shell, Theme, Editoren |
+| Build/Release/QA-Engineer | 1 | CI, Hardware-Lab, Installer, Signierung |
+| Technical Artist | 0,5 | Szenen-Korpus, Golden Images, visuelle Abnahme |
+| Product/Community | 0,5 | Doku, Release Notes, Issue-Triage |
+
+**Peak:** 9–10 FTE (M5–M7). **Gesamtaufwand:** ~230–260 Personenmonate.
+
+## 4. Budgetrahmen
+
+| Block | Annahme | Kosten |
+| --- | --- | --- |
+| Personal | 240 PM × 11–13 k€ | 2,6–3,1 M€ |
+| Hardware-Lab | 4 Geräte + Reserve | 12–18 k€ |
+| Lizenzen/Tools | CI-Runner, Signierung, Tracy Pro optional | 25–40 k€ |
+| Recht (G1) + Marke | Gutachten + Anmeldung | 15–25 k€ |
+| Design (Logo final, UI-Feinschliff) | Agentur/Freelance | 20–35 k€ |
+| Puffer (20 %) | — | 0,5–0,6 M€ |
+| **Summe** | | **3,2–3,8 M€** (ohne Puffer-Variante bis 6 M€ bei langsamem Teamaufbau) |
+
+**Abgespeckte Variante (empfohlen zum Start):** M0 + G1 + M1 + M2 + M3 = 8 Monate,
+4–5 Personen, **0,55–0,8 M€** → ein Produkt, das bereits messbar schneller ist und eine eigene
+Marke hat. Auf dieser Basis ist Finanzierung/Community-Aufbau realistisch.
+
+## 5. Upstream-Sync-Kalender
+
+| Zeitpunkt | Ereignis | Gate |
+| --- | --- | --- |
+| monatlich | 5.2.x-Bugfix-Merge auf `sync/next` | Konfliktfreiheit, CI grün |
+| quartalsweise | vollständiger Sync + Parity-Run | Parität 100 %, Perf-Delta ≤ 2 % |
+| jährlich | Bewertung: auf nächste LTS wechseln? | ADR + Migrationsplan |
+
+## 6. Definition of Done (pro Feature)
+
+1. Implementiert hinter Adapter, kein Kern-Patch ohne ADR.
+2. Test: Unit + Integration + (bei Optik) Golden Image.
+3. Performance: Messung vorhanden, im Budget oder begründete Ausnahme mit Ticket.
+4. Doku: Nutzer-Doku (was sieht man) + Entwickler-Doku (wie erweitert man).
+5. Parität: Kompatibilitätskontrakt grün.
+6. Lizenz: SPDX-Header, keine fremden Codes ohne Provenance-Eintrag.

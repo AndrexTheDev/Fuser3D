@@ -1,0 +1,43 @@
+# Build outputs
+build/
+build_*/
+out/
+dist/
+install/
+*.exe
+*.dll
+*.pdb
+*.ilk
+*.obj
+*.lib
+*.exp
+
+# Blender/Fuser3D runtime artifacts
+*.blend1
+*.blend2
+*.crash.txt
+userpref.blend
+config/
+scripts/addons/*/__pycache__/
+__pycache__/
+*.py[cod]
+
+# Benchmark / profiling artifacts
+bench/results/
+*.trace
+*.perf
+*.csv
+!bench/expected/*.csv
+
+# Shader / pipeline caches (never commit, they are machine-specific)
+*.pso_cache
+*.spv.cache/
+shadercache/
+
+# Editor / OS noise
+.vs/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini

@@ -1,0 +1,195 @@
+# 05 — UI-Design-System: „Fuser Dark"
+
+Einzige sichtbare Abweichung zu Blender: das Erscheinungsbild. Es ist deshalb kein „Theme nebenbei",
+sondern ein Design-System mit Tokens, Regeln und automatisierten Prüfungen.
+
+**Grundsatz:** Die *Struktur* der Oberfläche bleibt Blender (gleiche Editoren, gleiche Panels,
+gleiche Bedienung). Geändert werden Farbe, Typografie, Abstände, Ikonografie und Details wie
+Auswahl-Darstellung.
+
+---
+
+## 1. Marke in einem Satz
+
+> Fuser3D sieht aus wie ein Werkzeug für Präzisionsarbeit bei Nacht: fast schwarze Flächen,
+> grünes Leuchten für „aktiv/hier arbeitest du", gelbes Signal für „achtung/messbar".
+
+Die drei Markenattribute: **ruhig** (keine bunten Flächen), **präzise** (1-px-Linien, klare Kanten),
+**wach** (Akzentfarben nur dort, wo Aufmerksamkeit hingehört).
+
+## 2. Farbsystem
+
+### 2.1 Basisebenen (Neutral, grünlich getönt)
+
+| Token | Hex | Verwendung |
+| --- | --- | --- |
+| `bg/base` | `#0B0F0E` | Fensterhintergrund, 3D-Viewport-Leerraum |
+| `bg/panel` | `#111715` | Panels, Header, Sidebars |
+| `bg/elevated` | `#17201D` | Popups, Menüs, Dialoge, Tooltips |
+| `bg/hover` | `#1E2926` | Hover-Zustand |
+| `bg/active` | `#243430` | gedrückt/ausgewählt (Fläche) |
+| `border/subtle` | `#1F2B27` | Trennlinien innerhalb eines Panels |
+| `border/default` | `#2C3B36` | Panel-Rahmen, Feldrahmen |
+| `border/strong` | `#3D514A` | Fokus-nah, Resize-Griffe |
+
+### 2.2 Akzente
+
+| Token | Hex | Bedeutung | Typische Verwendung |
+| --- | --- | --- | --- |
+| `accent/green` | `#8FE04C` | **primär, aktiv, bestätigend** | aktiver Editor, primärer Button, Selektion im 3D-Viewport, Fortschritt |
+| `accent/green-hover` | `#A6EE6B` | Hover auf Grün | Buttons, Links |
+| `accent/green-press` | `#6FC437` | gedrückt | Buttons |
+| `accent/green-dim` | `#4E7C33` | sekundär grün | Rahmen inaktiver Tabs |
+| `accent/yellow` | `#FFD447` | **Sekundär, Achtung, Messung** | aktives Objekt (statt Auswahl), Keyframes, Messwerkzeuge, „geändert"-Marker |
+| `accent/amber` | `#F2B23C` | Warnung | Overwrite-Warnung, Budget-Druck |
+| `accent/red` | `#FF5F56` | Fehler, destruktiv | Löschen, Fehlermeldungen |
+| `accent/teal` | `#43D9C4` | Information, Sekundär-Aktion | Hinweise, „neu"-Badges |
+
+**Semantische Regel (wichtig für Erlernbarkeit):**
+
+- **Grün = wo ich arbeite.** Aktiver Bereich, Auswahl, Bestätigung.
+- **Gelb = was ich beachten sollte.** Aktives Objekt, Animation, Messung, ungespeicherte Änderung.
+- **Rot/Amber = Gefahr.** Nur für destruktive Aktionen und echte Fehler.
+
+Daraus folgt eine bewusste Abweichung von Blender: **Selektion = grüner Umriss,
+aktives Objekt = gelber Umriss** (Blender: orange Umriss + hellerer Punkt). Das ist eine
+Verbesserung, weil „ausgewählt" und „aktiv" dann auch farblich unterscheidbar sind — und
+weil Gelb/Grün bei Deuteranopie ähnlich wirken, wird zusätzlich die **Linienführung**
+unterschieden: Aktiv = durchgezogen + 2 px, Ausgewählt = 1,5 px + leicht gepunktet.
+
+### 2.3 Text
+
+| Token | Hex | Kontrast auf `bg/panel` | Verwendung |
+| --- | --- | --- | --- |
+| `text/primary` | `#E8F2EC` | ≈ 15:1 | Labels, Werte |
+| `text/secondary` | `#A9BDB3` | ≈ 8:1 | Beschreibungen, Einheiten |
+| `text/tertiary` | `#7C9188` | ≈ 5:1 | Metadaten |
+| `text/disabled` | `#5A6B64` | ≈ 3,2:1 | nur nicht-essenzielle Info |
+| `text/on-accent` | `#0B0F0E` | ≈ 11:1 auf `accent/green` | Text auf grünen Flächen |
+
+Alle Text-Tokens erfüllen WCAG AA; Primär- und Sekundärtext erfüllen AAA. `text/disabled` ist
+bewusst unter AA und darf **nie** die einzige Informationsquelle sein.
+
+### 2.4 3D-Viewport
+
+| Element | Farbe |
+| --- | --- |
+| Gitter (minor / major) | `#1A2421` / `#243330` |
+| Achsen X / Y / Z | `#E45C5C` / `#7CD35C` / `#5C8CE4` (Blender-kompatibel — räumliche Konventionen werden **nicht** geändert) |
+| Wireframe | `#4A5F57` |
+| Selection Outline | `accent/green` |
+| Active Outline | `accent/yellow` |
+| Cursor (3D) | `accent/yellow` + `accent/red` Kreuz |
+| Overlay-Text | `text/secondary`, Hintergrund `bg/base` @ 80 % |
+
+**Regel:** Achsenfarben bleiben bei Rot/Grün/Blau. Sie sind eine räumliche Konvention, die
+Nutzer:innen aus jedem 3D-Programm kennen; sie zu „branden" wäre ein Usability-Rückschritt.
+
+## 3. Typografie
+
+| Rolle | Schrift | Größe/Gewicht | Einsatz |
+| --- | --- | --- | --- |
+| UI Default | **Inter** | 12 px / 450 | Panels, Menüs |
+| UI Dense | Inter | 11 px / 450 | Node-Header, Outliner-Zeilen |
+| UI Comfortable | Inter | 13 px / 450 | Dialoge, Preferences |
+| Überschrift | Inter | 16 px / 600 | Dialogtitel, Sektionen |
+| Zahl/Monospace | **JetBrains Mono** | 12 px, tabellarische Ziffern | Transform-Werte, Konsole, Statistiken |
+| Code | JetBrains Mono | 12 px | Python-Konsole, Texteditor |
+
+Beide Schriften unter SIL OFL — gebündelt, keine Systemabhängigkeit, keine Lizenzkosten.
+Zeilenabstand 1,4; `letter-spacing` 0 außer bei Überschriften (−0,01 em).
+
+## 4. Raum, Form, Dichte
+
+- **Raster:** 4-px-Grundraster; erlaubte Werte 2 / 4 / 6 / 8 / 12 / 16 / 24 / 32.
+- **Radius:** 4 px für Controls, 6 px für Panels/Popups, 999 px für Pills/Badges.
+- **Rahmen:** immer 1 px, nie Schatten außer bei Popups (`0 8px 24px rgba(0,0,0,.55)`).
+- **Dichte-Modi:** `compact` (Zeile 20 px), `default` (24 px), `comfortable` (28 px) — als
+  Token-Set, nicht als Sonderfälle im Layout-Code.
+- **Panel-Header:** 28 px Höhe, Titel 12 px/600, `text/primary`, Trennlinie `border/subtle`.
+
+## 5. Ikonografie
+
+- Raster 16 px (plus 20/24 für Toolbar/Splash), Strichstärke 1,5 px bei 16 px.
+- Zweifarbig: Basis `#C9D8D0`; Akzent nur für Zustand (aktiv = grün, Warnung = gelb).
+- Bestehende Blender-Icons bleiben als **Geometrie** erhalten (sie sind Teil der Bedienlogik und
+  Wiedererkennbarkeit), werden aber mit Fuser-Palette neu gerendert. Neue Icons nur, wenn ein
+  Konzept fehlt.
+- Icon-Atlas bleibt im bestehenden Pipeline-Format (`datatoc`), damit kein Code angefasst wird.
+
+## 6. Komponenten-Spezifikation (Auszug)
+
+| Komponente | Spezifikation |
+| --- | --- |
+| Primärbutton | Fill `accent/green`, Text `text/on-accent`, Radius 4, Höhe 24, Hover `green-hover`, Press `green-press` |
+| Sekundärbutton | Fill `bg/active`, Border `border/default`, Text `text/primary` |
+| Destruktivbutton | Text `accent/red`, Border `accent/red` @ 40 %; erst bei Hover gefüllt |
+| Eingabefeld | Fill `bg/base`, Border `border/default`, Fokus: Border `accent/green` + 2 px Ring @ 45 % |
+| Numerisches Feld | JetBrains Mono, rechtsbündig, Drag-Indikator als 3 px `accent/yellow` links |
+| Tab (Editor-Header) | Aktiv: Text `text/primary` + 2 px Unterstrich `accent/green`; inaktiv: `text/secondary` |
+| Property-Zeile | Label links `text/secondary`, Control rechts; Höhe nach Dichte-Modus |
+| Tooltip | `bg/elevated`, Border `border/default`, max. 320 px, 1 Zeile Abstand, `text/primary` |
+| Progress | Track `bg/active`, Fill `accent/green`; unbestimmt = laufender Gradient |
+| Toast/Hinweis | Info `accent/teal`, Erfolg grün, Warnung amber, Fehler rot — jeweils 3 px linke Kante |
+| Node | Kopf 22 px, Fill nach Kategorie (gedämpft), Auswahl = 2 px `accent/green`, Aktiv = `accent/yellow` |
+
+**Node-Farben** bleiben funktional (jede Node-Kategorie hat eine eigene, gedämpfte Farbe), weil sie
+Orientierung geben. Sie werden lediglich in Sättigung/Helligkeit an die dunkle Basis angepasst
+(max. 55 % Sättigung, L 45–60 %), damit die Akzentfarben die einzigen „lauten" Töne bleiben.
+
+## 7. Bewegung
+
+| Interaktion | Dauer | Kurve |
+| --- | --- | --- |
+| Panel auf/zu | 140 ms | ease-out |
+| Menü/Popup | 90 ms | ease-out |
+| Theme-Wechsel | 0 ms (sofort) | — |
+| 3D-Viewport | keine Animation | — |
+
+`reduce_motion`-Setting (Systemeinstellung wird respektiert) deaktiviert alle Übergänge.
+
+## 8. Barrierefreiheit
+
+1. **Kontrast:** Text ≥ 4,5:1, UI-Grenzen ≥ 3:1 (geprüft, siehe §2.3).
+2. **Nicht nur Farbe:** Zustände immer zusätzlich durch Form/Linie/Icon unterscheidbar
+   (aktiv vs. ausgewählt, Fehler vs. Warnung).
+3. **Fokus sichtbar:** 2-px-Ring, nie entfernt; vollständige Tastaturbedienung aller Dialoge.
+4. **Skalierung:** UI-Skalierung 100–250 % ohne Layoutbruch (Tokens sind skalenrelativ).
+5. **Farbsehschwäche:** Grün/Gelb-Paar wird durch Helligkeit (Grün L≈78, Gelb L≈86) **und**
+   Struktur unterschieden; zusätzlich `high_contrast`-Variante der Tokens.
+6. **Screenreader:** UI-Automation-Bridge als M7-Ziel (Blender hat keine; Fuser3D kann hier
+   vorangehen, ohne Parität zu brechen, weil es additiv ist).
+
+## 9. Umsetzung: von Tokens zu Pixeln
+
+```
+branding/theme/tokens.json          ← single source of truth (Farben, Raum, Typo, Dichte)
+        │
+        ├─► tools/theme/gen_cpp.py     → include/fuser/theme_tokens.h  (C++-Konstanten)
+        ├─► tools/theme/gen_theme.py   → release/datafiles/fuser3d_theme.xml (bTheme-Format)
+        ├─► tools/theme/gen_icons.py   → Icon-Atlas (SVG-Recolor + datatoc)
+        └─► docs/05-ui-design-system.md (diese Doku, generierte Tabellen)
+```
+
+Regeln:
+
+- **Keine Literalfarben im Code.** Ein Lint-Job verbietet `0xRRGGBB` in `fuser/shell/**`.
+- **Theme-Wechsel zur Laufzeit** ist ein Neuladen der Token-Tabelle — kein Neustart.
+- **Kompatibilitätskern-Theme:** Blenders `bTheme` (DNA) wird vollständig aus den Tokens befüllt
+  (Mapping-Tabelle wird in M1 automatisch aus den `bTheme`-Feldern generiert:
+  `tools/theme/map_btheme.py`). Damit sieht auch der geerbte UI-Code sofort „Fuser" aus, bevor
+  die Shell fertig ist — der Rebranding-Effekt tritt in M1 ein, nicht erst in M6.
+
+## 10. Qualitätssicherung der Optik
+
+| Prüfung | Methode | Gate |
+| --- | --- | --- |
+| Kontrast | automatisch über Tokens (WCAG-Rechner in CI) | jeder Commit |
+| Layout-Bruch | Golden-Images aller Editoren bei 100/150/200 % Skalierung | M6+, SSIM ≥ 0,99 |
+| Farbkonsistenz | Lint: keine Literalfarben | jeder Commit |
+| Bedienbarkeit | 10-Aufgaben-Usability-Test mit 5 Blender-Nutzer:innen | vor v1.0 |
+| Parität | Tastenkürzel-Diff gegen Referenz-Blender (automatisch) | jeder Commit |
+
+Der letzte Punkt ist entscheidend: Ein Theme darf die **Struktur** nicht verschieben. Wenn ein
+Golden-Image sich ändert, obwohl nur Farben geändert wurden, ist das ein Layout-Bug — und der Test
+schlägt fehl.

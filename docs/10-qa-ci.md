@@ -1,0 +1,112 @@
+# 10 — QA & CI
+
+Qualität ist hier kein Testteam, sondern eine **Pipeline**. Dieses Dokument beschreibt, was
+automatisch geprüft wird, auf welcher Hardware, und was als Release gilt.
+
+---
+
+## 1. Testpyramide
+
+| Ebene | Umfang | Laufzeit | Gate |
+| --- | --- | --- | --- |
+| Unit-Tests (C++, gtest) | Fuse-Module, Algorithmen, Parser | < 3 min | jeder Commit |
+| Python-Tests | Blenders `tests/python` + `bpy`-API-Diff | 10–25 min | jeder Commit |
+| Paritätstests | SDNA-Hash, Datei-Roundtrips, Exporter-Golden-Files | 30–60 min | jeder Commit |
+| Golden Images | alle Editoren, SSIM-Vergleich | 20 min (GPU-Runner) | jeder Commit |
+| Performance-SLOs | `bench/budgets.yaml` | 25 min (T0-Runner) | jeder Commit + nächtlich vollständig |
+| Soak/Stabilität | 8-h-Session, Leck-/Crash-Prüfung | nächtlich | wöchentlich bewertet |
+| Fuzzing | `.blend`, glTF, FBX, OBJ-Parser | kontinuierlich | Findings = Bug |
+| Manuell/Explorativ | Bedienfluss, Usability | pro Release | Release-Gate |
+
+## 2. Build-Matrix
+
+| Dimension | Werte |
+| --- | --- |
+| OS | Windows 11 x64 (primär), Windows 10 22H2 (Support-Prüfung) |
+| Compiler | MSVC 2022 (Release), clang-cl (Warnungen/Sanitizer) |
+| Konfiguration | Release, RelWithDebInfo, Debug, ASAN/UBSAN (clang-cl) |
+| RHI-Backend | Vulkan, D3D12, GL (Fallback) |
+| Python | 3.13 (Upstream-Stand), eingebettet + frozen modules |
+| GPU | Intel (UHD 620 + Iris Xe), NVIDIA, AMD — je ein Gerät im Lab |
+
+Jeder Commit läuft durch: Build (MSVC, Ninja, sccache) → Unit → Python → Parität → Golden Images →
+Perf-Kurzlauf. Nächtlich: Soak, Fuzzing, vollständige Perf-Matrix, vulkanische Validierungsschicht.
+
+## 3. Paritätstests im Detail
+
+1. **SDNA:** `sdna_hash.py --expect sdna/ref-5.2.json`; zusätzlich Struct-Größen gegen
+   Referenz (Padding-Falle).
+2. **Datei-Roundtrip:** 200+ `.blend`-Dateien; Dump aller Datablöcke als kanonisches JSON;
+   Diff gegen Referenz-Dump. Zusätzlich: Fuser3D schreibt → Blender öffnet → Dump vergleichen.
+3. **`bpy`-API-Diff:** Introspektion aller Module/Klassen/Properties/Signaturen in JSON,
+   Diff gegen Referenz, Ausnahmen nur in `fuser.*`.
+4. **Exporter-Golden-Files:** Normalisierung (Zeitstempel, Generator-String, Pfade,
+   Map-Reihenfolge) → SHA-256 pro Datei.
+5. **Add-on-Korpus:** 40 Add-ons, Installation + Smoke-Test (Registrierung, ein Operator,
+   Deinstallation).
+6. **RenderEngine-Dummy:** Prüft Sync-/Draw-/Pass-Callbacks vollständig (Vertragstest).
+7. **Keymap-Diff:** Dump der Default-Keymaps gegen Referenz.
+8. **CLI:** Argumente, Exit-Codes, `-b`, `--python`, `--render-frame`, `-E`.
+
+**Regel:** Ein roter Paritätstest ist ein Blocker, keine Empfehlung.
+
+## 4. Golden Images
+
+- Aufnahme in fester Umgebung (feste Auflösung, festes Farbmanagement, feste GPU, feste
+  Treiberversion), Referenzbilder aus dem Referenz-Blender.
+- Vergleich per SSIM + perzeptueller Delta-Metrik; Toleranz pro Editor dokumentiert
+  (3D-Viewport enger als Node-Editor).
+- **Theme-Test separat:** Struktur-Golden (Kanten, Layout, Abstände) darf sich beim Theme-Wechsel
+  **nicht** ändern — nur Farben. Ein Struktur-Diff bei reinem Farbwechsel ist ein Bug.
+
+## 5. Performance-Gates
+
+- Baselines in `bench/baseline/<tier>/<scene>.json`, erzeugt auf der Referenz-Hardware.
+- Regression > Toleranz (`budgets.yaml`) → Build rot, mit automatischem Tracy-Capture als
+  Artefakt und Link im PR.
+- Flaky-Schutz: 3 Läufe, Median; Ausreißer nur mit dokumentierter Ursache (Thermik, Update im
+  Hintergrund) → Re-Run, nicht „ignorieren".
+- **Jeder Performance-PR** enthält eine Vorher/Nachher-Tabelle und das Capture.
+
+## 6. Stabilität
+
+| Test | Kriterium |
+| --- | --- |
+| 8-h-Soak (Interaktion + Rendern + Undo) | RSS-Wachstum ≤ 2 %, keine Crashes, keine GPU-Hänger |
+| 500 × Undo/Redo | Speicher konstant, Zustand identisch (Hash) |
+| 1000 × Datei öffnen/schließen | keine Handles-Leaks |
+| GPU-Reset-Simulation (TDR) | Wiederherstellung ohne Datenverlust, klare Meldung |
+| Speicher voll / Budget erschöpft | definiertes Verhalten (Qualitätsreduktion, kein Crash) |
+| Treiber-Ausfall (Safe Mode) | Start mit GL-Fallback-Renderer, Nutzlast erhalten |
+
+## 7. Release-Checkliste (Auszug)
+
+- [ ] Alle Gates grün (Parität, Perf, Stabilität, Security)
+- [ ] Quellcode-Paket erzeugt, Hash veröffentlicht, `NOTICE` aktuell
+- [ ] Lizenztexte + `About`-Dialog geprüft
+- [ ] Installer signiert, Zeitstempel gesetzt, SmartScreen-Reputation beobachtet
+- [ ] Upgrade-Pfad getestet (0.x → 0.y, Preferences-Migration, `.blend`-Kompatibilität)
+- [ ] Release Notes: Funktionen, Performance-Deltas, bekannte Abweichungen
+- [ ] Doku: Nutzer-Doku, Changelog, Troubleshooting, Datenschutz
+- [ ] Rollback-Plan (letzter funktionierender Build verlinkt)
+- [ ] Community-Kommunikation vorbereitet (keine Versprechen außerhalb des Kontrakts)
+
+## 8. Fehlerkultur
+
+- **Bugs mit Reproduktion** sind wertvoller als Feature-Requests; Triage binnen 48 h.
+- **Performance-Bugs** sind P1, wenn sie ein Budget reißen — unabhängig von der Optik.
+- **Paritäts-Bugs** sind P0, wenn sie Daten beschädigen oder Dateien unlesbar machen.
+- **Kein Silent Failure:** Jede Degradation (LOD, Qualitätsstufe, Fallback-Renderer) wird sichtbar
+  angezeigt und ist abschaltbar — Nutzer:innen müssen wissen, was das Programm tut.
+
+## 9. Werkzeuge
+
+| Zweck | Werkzeug |
+| --- | --- |
+| CI | GitHub Actions (Windows-Runner) + selbstgehostete Perf-Runner |
+| Build | CMake + Ninja + sccache |
+| Profiling | Tracy, GPU-Timestamps, Windows Performance Analyzer |
+| Speicher | ASAN/UBSAN, Dr. Memory, eigene Allocator-Statistik |
+| Bilder | `oiiotool`/`idiff`, eigene SSIM-Implementierung |
+| Fuzzing | libFuzzer (clang-cl) mit Seed-Korpus |
+| Crash | MiniDump + Symbolserver (intern), opt-in Telemetrie |
