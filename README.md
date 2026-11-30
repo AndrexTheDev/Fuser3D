@@ -7,7 +7,7 @@
 > Status: **M0 abgeschlossen, M1-Werkzeuge laufen an.** Das Repository enthält den vollständigen
 > Forschungs-, Architektur- und Umsetzungsplan (Dokumente 00–11) sowie die ersten Werkzeuge, die
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
-> SDNA-Konformanz (315 Python-Tests, 1.373 C++-Checks, CI-Gates in `.github/workflows/quality.yml`).
+> SDNA-Konformanz (332 Python-Tests, 1.373 C++-Checks, CI-Gates in `.github/workflows/quality.yml`).
 > Der erste Produktionscode steht: der **Adaptive Quality Governor** in [`sculper/core/`](sculper/)
 > (baut und testet ohne den Upstream-Baum). Die Anwendung selbst entsteht ab M1 auf Basis von
 > Blender 5.2 LTS.
@@ -82,6 +82,9 @@ for d in tools/*/; do python3 -m unittest discover -s "$d" || break; done
 
 # C++-Kern bauen und testen (Linux, Windows, macOS)
 cmake -S . -B build -G Ninja && cmake --build build && ctest --test-dir build --output-on-failure
+
+# Windows-Binaries von Linux aus bauen und prüfen (PE32+, x64 und ARM64)
+python3 tools/build/cross_compile.py --check
 ```
 
 Die Umgebung selbst ist flüchtig, das Rezept ist es nicht: `tools/toolchain/requirements.txt`

@@ -62,6 +62,7 @@ Perf-Kurzlauf. Nächtlich: Soak, Fuzzing, vollständige Perf-Matrix, Vulkan-Vali
 | Theme-Writer (C++) | `btheme_writer` erzeugt byte-identisch zu `btheme.bin` (15.576 B, 194 Felder) | `test_btheme_writer` |
 | Core-Build | `cmake` + `ctest` auf Linux, Windows und macOS; alle `test_*.cc` registriert | Matrix-Job `core` |
 | Core-Build (offline) | `make -C sculper/tests test` ohne CMake | Job `cpp-core-make` |
+| Cross-Build | Windows x64 + ARM64 als PE32+ aus Linux gebaut und geprüft (Maschinentyp, Subsystem) | `cross_compile.py --check` |
 | bTheme-Katalog | Felder == gepinnte Upstream-DNA | `extract_btheme.py --check` |
 | Theme-Mapping | jeder Pfad existiert, `required` vollständig, Header aktuell | `map_btheme.py --check` |
 

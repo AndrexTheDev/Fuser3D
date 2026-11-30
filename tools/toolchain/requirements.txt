@@ -25,5 +25,12 @@ skia-pathops==0.9.2
 cmake==3.31.6
 ninja==1.13.2
 
+# --- cross-compilation -----------------------------------------------------
+# Zig ships a Clang that can target Windows (and macOS, with an SDK) from any host. Used by
+# tools/build/cross_compile.py to prove the core compiles under the Windows ABI - a claim that
+# otherwise rests on a CI runner nobody can reproduce locally. The wheel is ~50 MB; that is the
+# price of not needing mingw-w64, a Windows SDK or root.
+ziglang==0.14.1
+
 # --- configuration ---------------------------------------------------------
 pyyaml==6.0.4

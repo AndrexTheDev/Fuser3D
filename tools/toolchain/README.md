@@ -31,6 +31,7 @@ virtuelle Umgebung selbst ist in `.gitignore` und wird bei Bedarf in Sekunden ne
 | `skia-pathops` | selbstberührende Konturen normalisieren | 0.9.2 trennt die Punzen von „e" und „p" |
 | `cmake` | nativer Build | **3.31, nicht 4.x**: CMake 4 entfernt die Kompatibilität mit `cmake_minimum_required < 3.5`, und Blenders Baum ist voll davon |
 | `ninja` | Generator für den nativen Build | schnell, deterministisch |
+| `ziglang` | Cross-Kompilierung nach Windows/ARM64 | Zig bringt Clang mit; kein mingw-w64, kein Windows-SDK, kein root |
 | `pyyaml` | Konfiguration späterer Werkzeuge | fehlte in der Sandbox, deshalb hier |
 
 `--only-binary :all:` im Bootstrap ist Absicht: keine Compiler-Ausgabe, keine halbe Stunde
@@ -57,6 +58,24 @@ ctest --test-dir build --output-on-failure
 
 Der Make-Pfad (`make -C sculper/tests test`) bleibt für Umgebungen ohne CMake.
 
+## Windows bauen, ohne Windows zu haben
+
+```bash
+python tools/build/cross_compile.py --check
+#   x86_64-windows-gnu     ok    372736 bytes  sculper-core-x86_64_windows_gnu.exe
+#   aarch64-windows-gnu    ok    338432 bytes  sculper-core-aarch64_windows_gnu.exe
+#   x86_64-linux-gnu       ok   1623544 bytes  sculper-core-x86_64_linux_gnu
+```
+
+`zig c++` kompiliert dieselben Quellen für Windows — und das Skript prüft das Ergebnis, statt
+sich auf den Exit-Code zu verlassen: PE-Signatur, Maschinentyp (`0x8664` bzw. `0xAA64`), PE32+
+und Subsystem. Eine x86-64-Binary für das ARM64-Ziel wird abgelehnt; genau dieser Verwechsler
+ist der Grund für die Prüfung.
+
+Was das **nicht** beweist: dass die Binärdatei läuft. Dafür braucht es Windows oder einen
+Emulator. Der CI-Job `core` baut und testet nativ auf `windows-latest`; dieser Job beweist, dass
+der Code unter dem Windows-ABI überhaupt kompiliert — auch lokal, ohne Runner.
+
 ## Was diese Runner sonst noch können
 
 Für die Planung relevant, damit keine Aufgabe als „geht hier nicht" abgelegt wird, obwohl sie
@@ -70,8 +89,9 @@ geht:
   auch dann, wenn er nicht im `PATH` liegt.
 - **Node/npm** vorhanden; damit auch Markdown-Werkzeuge, `puppeteer`, `playwright`.
 - **gcc/g++/make** vorhanden, clang nicht — für Warnungsparität ggf. nachinstallierbar.
-- **Cross-Builds** (Windows/Linux) sind grundsätzlich möglich; ein Windows-Binary braucht
-  entweder MinGW/LLVM oder einen Windows-Runner, ein MSIX ohnehin `signtool`.
+- **Cross-Builds**: `zig c++` im Toolchain-Venv baut Windows-x64 und -ARM64 aus Linux
+  (`tools/build/cross_compile.py`). Ein MSIX braucht weiterhin `signtool` bzw. einen
+  Windows-Runner.
 
 `doctor.py --require build` macht daraus eine harte Zusage: Fehlt etwas aus der Gruppe, endet
 der Aufruf mit Exit 1 statt mit einem Traceback zwanzig Minuten später.

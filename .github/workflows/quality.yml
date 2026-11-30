@@ -54,6 +54,24 @@ jobs:
         shell: bash
         run: ctest --test-dir build -C Release --output-on-failure
 
+  # Windows is the release platform. This job proves the core compiles under the Windows ABI
+  # from Linux - no SDK, no runner with Windows, no excuses about "cannot check locally".
+  cross:
+    name: Cross-build for Windows (x64 and ARM64)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install the pinned toolchain (includes zig)
+        run: tools/toolchain/bootstrap.sh
+
+      - name: Build and verify every target
+        run: python3 tools/build/cross_compile.py --check
+
   gates:
     runs-on: ubuntu-latest
     steps:

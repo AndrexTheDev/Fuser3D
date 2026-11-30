@@ -57,6 +57,7 @@ TOOLS: tuple[Tool, ...] = (
     Tool("g++", ("g++",), "C++ toolchain", "build"),
     Tool("cmake", ("cmake",), "configuring the native build", "build"),
     Tool("ninja", ("ninja",), "building the native tree", "build"),
+    Tool("zig", ("zig",), "cross-compiling for Windows/macOS", "build", version_args=("version",)),
     Tool("make", ("make",), "legacy makefiles in sculper/tests", "gates"),
     Tool("clang", ("clang",), "second compiler for warnings parity", "build"),
     Tool("gh", ("gh",), "pull requests, releases", "release"),
@@ -82,6 +83,11 @@ def find(tool: Tool) -> tuple[str | None, str]:
     venv_bin = VENV / "bin" / tool.name
     if venv_bin.is_file() and os.access(venv_bin, os.X_OK):
         return str(venv_bin), ""
+    if tool.name == "zig":
+        # ziglang is a Python package: the compiler lives inside site-packages, not in bin/.
+        for candidate in sorted(VENV.glob("lib/python*/site-packages/ziglang/zig")):
+            if candidate.is_file():
+                return str(candidate), ""
     for candidate in tool.binaries:
         found = shutil.which(candidate)
         if found:
@@ -95,7 +101,7 @@ def find(tool: Tool) -> tuple[str | None, str]:
 
 def python_packages() -> dict[str, str]:
     """Ask the venv, not the interpreter running us: that is where the pins live."""
-    wanted = ("fonttools", "brotli", "skia-pathops", "cmake", "ninja", "pyyaml")
+    wanted = ("fonttools", "brotli", "skia-pathops", "cmake", "ninja", "pyyaml", "ziglang")
     probe = (
         "import importlib.metadata as md, json, sys\n"
         f"names = {wanted!r}\n"
