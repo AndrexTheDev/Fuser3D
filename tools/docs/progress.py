@@ -173,7 +173,13 @@ PLAN: tuple[Milestone, ...] = (
         )),
         Deliverable("Eingabe + Keymaps: Plattform-Ereignisquellen (Win32/X11, IME, Tablet, NDOF)",
                     9.0, ("sculper/shell/input/platform.h",)),
-        Deliverable("DPI-Skalierung", 15.0, ("sculper/shell/scaling.h",)),
+        # Split like the others: the arithmetic is finished and proven at all seven scales, the
+        # per-monitor switch and the re-layout of every editor are not written. 15 weeks stay 15.
+        Deliverable("DPI-Skalierung: Kern (Faktoren, Snap, Verteilung, Monitore)", 6.0, (
+            "sculper/shell/scaling.h", "sculper/tests/test_scaling.cc",
+        )),
+        Deliverable("DPI-Skalierung: Per-Monitor-Wechsel + Re-Layout aller Editoren", 9.0,
+                    ("sculper/shell/scaling_reflow.h",)),
     ]),
     Milestone("M7", "Plugin-Host, Installer, Signierung", 14, 5, [
         Deliverable("MSIX-Identität + Assets", 7.0, (

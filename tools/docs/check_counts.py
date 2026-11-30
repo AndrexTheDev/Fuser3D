@@ -58,6 +58,7 @@ LABELS: tuple[tuple[str, str], ...] = (
     ("test_text", "Text"),
     ("test_keymap", "Eingabe/Keymaps"),
     ("test_dispatch", "Eingabe/Gesten"),
+    ("test_scaling", "Skalierung"),
     ("test_btheme_assignments", "Theme-Zuordnung"),
     ("test_btheme_writer", "Theme-Writer"),
 )

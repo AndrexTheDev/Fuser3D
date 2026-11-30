@@ -221,6 +221,17 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    *Nicht vorhanden:* die Plattform-Ereignisquellen (Win32/X11-Nachrichten → `Event`), IME und
    Tablets — 9 der 17 Wochen.
 
+   Für die DPI-Skalierung (100–250 %, Exit-Kriterium „ohne Bruch") steht `sculper/shell/scaling.{h,cc}`:
+   die sieben Stufen mit Quantisierung, Rundung **halbe von der Null weg** (ein gespiegeltes Panel
+   behält seine Größe), Umrechnung über **Kanten statt Größen** — dadurch teilen benachbarte
+   Rechtecke dieselbe gerundete Kante, statt eine 1-px-Naht oder eine doppelt gezeichnete
+   Grenze zu erzeugen —, `px_min1` für Haarlinien, die sichtbar bleiben müssen, Zeilenhöhe in
+   *einer* Rundung statt drei (26 px vs. 25 px bei 125 %), und `split()` mit
+   Restverteilung, damit Spalten exakt aufgehen. Die Monitorwahl folgt Windows: größte
+   Schnittfläche, Gleichstand an den zuerst eingetragenen Monitor (1.397 Checks über alle sieben
+   Stufen). *Nicht vorhanden:* die Reaktion auf Monitorwechsel und das Neu-Layout der Editoren
+   — 9 der 15 Wochen.
+
 **Exit:** Idle-CPU ≈ 0 (kein Redraw ohne Ereignis); 120-Hz-Display flüssig; alle Editoren
 migriert (Outliner, Properties, 3D-Viewport-Overlays, Node-Editoren, Timeline) mit
 Golden-Image-Parität; UI-Skalierung 100–250 % ohne Bruch; Lint „keine Literalfarben" grün.
