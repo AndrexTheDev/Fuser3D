@@ -106,6 +106,9 @@ jobs:
           python tools/packaging/msix.py --check
           python tools/packaging/render_assets.py --check
 
+      - name: Signing chain is consistent without a certificate
+        run: python tools/packaging/sign.py --check
+
       - name: Theme bytes match the tokens at the measured offsets
         run: |
           python tools/theme/write_btheme.py --check

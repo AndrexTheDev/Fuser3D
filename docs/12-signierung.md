@@ -62,7 +62,20 @@ nur mit schlechterem Ruf.
 
 ## 4. Signieren
 
-```powershell
+Die Befehle werden nicht abgetippt, sondern erzeugt — `sign.py --emit` kennt die Dateien, den
+Zeitstempel-Dienst und die Variablennamen, und `--emit powershell` übersetzt `%PFX_PASSWORD%`
+korrekt nach `$env:PFX_PASSWORD` (in einem `.ps1` ergäbe die cmd-Schreibweise ein stilles leeres
+Passwort):
+
+```bash
+# Was würde signiert, mit welchen Argumenten? (ohne Zertifikat, ohne Netz)
+python tools/packaging/sign.py --emit powershell
+python tools/packaging/sign.py --emit bash --tool osslsigncode
+```
+
+Von Hand sieht der Ablauf so aus (cmd-Schreibweise, `^` ist Zeilenfortsetzung):
+
+```bat
 # Binärdateien zuerst (auch wenn MSIX sie enthält: signtool signiert das Paket, nicht dessen Inhalt)
 signtool sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 ^
   /f cert.pfx /p "$env:PFX_PASSWORD" build\bin\sculper.exe build\bin\sculper-launcher.exe
@@ -110,9 +123,13 @@ HSM-Dienst oder einen selbstgehosteten Runner mit Token braucht.
 | MSIX-Manifest, Identität, Kacheln | vorhanden, geprüft (`msix.py --check`) |
 | PFN-Berechnung + Microsoft-Referenztest | vorhanden |
 | Signatur-Runbook (dieses Dokument) | vorhanden |
+| Werkzeug für die Kette ohne Zertifikat | vorhanden (`sign.py --check`): Publisher parst, ist kanonisch, PFN stabil |
+| Zertifikatsabgleich | vorhanden (`sign.py --cert release.pfx`): liest das Subject über OpenSSL, vergleicht mit dem Publisher, nennt bei Abweichung beide Zeichenketten und die 0x800B0109-Folge |
+| Befehlsplan für den Release-Job | vorhanden (`sign.py --emit {powershell,bash,json}`), inkl. Zeitstempel und `verify` |
+| Kosten eines Subject-Wechsels | abschätzbar (`sign.py --what-if "CN=…"` zeigt die neue PFN) |
 | Zertifikat beschafft | **offen** — Rechtsträger-Entscheidung nötig |
 | Subject in `identity.json` final | **offen** — folgt aus dem Zertifikat |
-| Signierschritt in CI | **offen** — braucht Secret/Token |
+| Signierschritt in CI | **offen** — braucht Secret/Token; der Befehlsplan steht, der Job nicht |
 
 Die Reihenfolge ist bewusst so: Alles, was ohne Zertifikat entscheidbar ist, ist entschieden;
 was übrig bleibt, ist eine Beschaffung, kein Entwicklungsproblem.
