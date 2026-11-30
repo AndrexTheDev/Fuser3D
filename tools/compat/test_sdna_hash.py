@@ -82,18 +82,39 @@ BASE_STRUCTS = [
 
 
 def make_blend(sdna_blob: bytes, *, endian: str = "little", pointer_size: int = 8,
-               version: bytes = b"502") -> bytes:
-    """Wrap an SDNA blob in a minimal .blend container with a dummy block first."""
-    endian_char = b"v" if endian == "little" else b"V"
-    pointer_char = b"-" if pointer_size == 8 else b"_"
-    out = bytearray(b"BLENDER" + pointer_char + endian_char + version)
+               version: bytes = b"502", format_version: int = 0) -> bytes:
+    """Wrap an SDNA blob in a .blend container, in either format Blender writes.
 
-    def block(code: bytes, payload: bytes) -> None:
-        out.extend(code)
-        out.extend(struct.pack(_pfx(endian) + "I", len(payload)))
-        out.extend(b"\0" * pointer_size)          # old memory address
-        out.extend(struct.pack(_pfx(endian) + "i", 0))  # sdna index
-        out.extend(struct.pack(_pfx(endian) + "i", 0))  # count
+    format_version 0  -> 12-byte header, BHead4/SmallBHead8 (Blender <= 4.x, and 5.x with the
+                         legacy flag)
+    format_version 1  -> 17-byte header, LargeBHead8 with 64-bit lengths (Blender >= 5.0,
+                         the default since then)
+    """
+    if format_version == 1:
+        header = b"BLENDER" + b"17" + b"-" + b"01" + b"v" + version
+        layout = struct.Struct("<4siQqq")
+        endian = "little"  # the v1 header has no endianness marker: it is little-endian
+    else:
+        endian_char = b"v" if endian == "little" else b"V"
+        pointer_char = b"-" if pointer_size == 8 else b"_"
+        header = b"BLENDER" + pointer_char + endian_char + version
+        layout = struct.Struct(
+            _pfx(endian) + ("4siQii" if pointer_size == 8 else "4siIii")
+        )
+
+    out = bytearray(header)
+
+    def block(code: bytes, payload: bytes, *, nr: int = 1, sdna_nr: int = 0) -> None:
+        if format_version == 1:
+            out.extend(struct.pack("<4siQqq", code, sdna_nr, 0, len(payload), nr))
+        elif pointer_size == 8:
+            out.extend(struct.pack(
+                _pfx(endian) + "4siQii", code, len(payload), 0, sdna_nr, nr
+            ))
+        else:
+            out.extend(struct.pack(
+                _pfx(endian) + "4siIii", code, len(payload), 0, sdna_nr, nr
+            ))
         out.extend(payload)
 
     block(b"DATA", b"\x01\x02\x03")
@@ -129,6 +150,50 @@ class TestParsing(unittest.TestCase):
         sdna = sh.parse_sdna(blob, endian="big")
         self.assertEqual(len(sdna.structs), 2)
         self.assertEqual(sdna.structs[1].size, 40)
+
+    def test_current_container_format_is_read(self) -> None:
+        # Blender >= 5.0 writes this by default: 17-byte header, LargeBHead8 with int64 lengths.
+        # A reader that only knew the historic header would reject every file from the pinned
+        # upstream version - which is exactly what this test prevents from coming back.
+        blob = build_sdna(BASE_NAMES, BASE_TYPES, BASE_SIZES, BASE_STRUCTS)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "current.blend"
+            path.write_bytes(make_blend(blob, format_version=1, version=b"0500"))
+            sdna, meta = sh.read_blend(path)
+        self.assertEqual(meta["kind"], "blend")
+        self.assertEqual(meta["file_format_version"], 1)
+        self.assertEqual(meta["blend_version"], "0500")
+        self.assertEqual(meta["pointer_size"], 8)
+        self.assertEqual([s.name for s in sdna.structs], ["ID", "Object"])
+
+    def test_both_formats_produce_the_same_fingerprints(self) -> None:
+        blob = build_sdna(BASE_NAMES, BASE_TYPES, BASE_SIZES, BASE_STRUCTS)
+        legacy = sh.parse_sdna(blob)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "current.blend"
+            path.write_bytes(make_blend(blob, format_version=1, version=b"0500"))
+            current, _ = sh.read_blend(path)
+        self.assertEqual(legacy.structure_hash(), current.structure_hash())
+        self.assertEqual(legacy.layout_hash(), current.layout_hash())
+
+    def test_legacy_32bit_container_is_read(self) -> None:
+        blob = build_sdna(BASE_NAMES, BASE_TYPES, BASE_SIZES, BASE_STRUCTS)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "legacy32.blend"
+            path.write_bytes(make_blend(blob, pointer_size=4))
+            sdna, meta = sh.read_blend(path)
+        self.assertEqual(meta["pointer_size"], 4)
+        self.assertEqual(meta["file_format_version"], 0)
+        self.assertEqual(len(sdna.structs), 2)
+
+    def test_legacy_big_endian_container_is_read(self) -> None:
+        blob = build_sdna(BASE_NAMES, BASE_TYPES, BASE_SIZES, BASE_STRUCTS, endian="big")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "bigendian.blend"
+            path.write_bytes(make_blend(blob, endian="big"))
+            sdna, meta = sh.read_blend(path)
+        self.assertEqual(meta["endian"], "big")
+        self.assertEqual(len(sdna.structs), 2)
 
     def test_blend_container_is_read(self) -> None:
         blob = build_sdna(BASE_NAMES, BASE_TYPES, BASE_SIZES, BASE_STRUCTS)
@@ -274,6 +339,101 @@ class TestCli(unittest.TestCase):
             path = Path(tmp) / "broken.blend"
             path.write_bytes(b"garbage")
             self.assertEqual(sh.main([str(path)]), 2)
+
+
+class TestContainerFormat(unittest.TestCase):
+    """Header and block-header parsing for both .blend container formats.
+
+    The layout constants are cross-checked against Blender's own pure-Python reader
+    (`scripts/modules/_blendfile_header.py`): BHead4 is 20 bytes, SmallBHead8 is 24,
+    LargeBHead8 is 32.
+    """
+
+    def test_block_header_sizes_match_blender(self) -> None:
+        cases = [
+            (sh.parse_blend_header(b"BLENDER-v502" + b"\0" * 64), 24),          # SmallBHead8
+            (sh.parse_blend_header(b"BLENDER_v502" + b"\0" * 64), 20),          # BHead4
+            (sh.parse_blend_header(b"BLENDER17-01v0500" + b"\0" * 64), 32),     # LargeBHead8
+        ]
+        for header, expected in cases:
+            self.assertEqual(header.block_header.size, expected, header)
+
+    def test_legacy_header_fields(self) -> None:
+        header = sh.parse_blend_header(b"BLENDER_v503" + b"\0" * 64)
+        self.assertEqual(header.format_version, 0)
+        self.assertEqual(header.pointer_size, 4)
+        self.assertEqual(header.endian, "little")
+        self.assertEqual(header.version, "503")
+        self.assertEqual(header.size, 12)
+
+    def test_current_header_fields(self) -> None:
+        header = sh.parse_blend_header(b"BLENDER17-01v0500" + b"\0" * 64)
+        self.assertEqual(header.format_version, 1)
+        self.assertEqual(header.pointer_size, 8)
+        self.assertEqual(header.endian, "little")
+        self.assertEqual(header.version, "0500")
+        self.assertEqual(header.size, 17)
+
+    def test_header_variants_are_validated(self) -> None:
+        cases = {
+            b"BLENDER16-01v0500": "header size",
+            b"BLENDER17-02v0500": "format version 2",
+            b"BLENDER17x01v0500": "separator",
+            b"BLENDER17-01x0500": "endianness",
+            b"BLENDER1x-01v0500": "header size",
+            b"BLENDER-x502": "endianness",
+        }
+        for header, needle in cases.items():
+            with self.subTest(header=header):
+                with self.assertRaises(sh.SdnaError) as caught:
+                    sh.parse_blend_header(header + b"\0" * 32)
+                self.assertIn(needle.lower(), str(caught.exception).lower())
+
+    def test_negative_block_length_is_rejected(self) -> None:
+        header_bytes = b"BLENDER17-01v0500"
+        block = struct.pack("<4siQqq", b"DNA1", 0, 0, -8, 1)
+        header = sh.parse_blend_header(header_bytes + block)
+        with self.assertRaises(sh.SdnaError) as caught:
+            list(sh.iter_blocks(header_bytes + block, header))
+        self.assertIn("negative", str(caught.exception))
+
+    def test_missing_dna1_is_reported(self) -> None:
+        header_bytes = b"BLENDER17-01v0500"
+        endb = struct.pack("<4siQqq", b"ENDB", 0, 0, 0, 1)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "nodna.blend"
+            path.write_bytes(header_bytes + endb)
+            with self.assertRaises(sh.SdnaError) as caught:
+                sh.read_blend(path)
+        self.assertIn("DNA1", str(caught.exception))
+
+    def test_short_legacy_endb_is_tolerated(self) -> None:
+        blob = build_sdna(BASE_NAMES, BASE_TYPES, BASE_SIZES, BASE_STRUCTS)
+        container = make_blend(blob)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "shortendb.blend"
+            path.write_bytes(container[:-8])  # ENDB truncated to code+len
+            sdna, meta = sh.read_blend(path)
+        self.assertEqual(meta["kind"], "blend")
+        self.assertEqual(len(sdna.structs), 2)
+
+    def test_truncated_block_header_is_rejected(self) -> None:
+        blob = build_sdna(BASE_NAMES, BASE_TYPES, BASE_SIZES, BASE_STRUCTS)
+        container = make_blend(blob, format_version=1, version=b"0500")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "truncated.blend"
+            path.write_bytes(container[:40])
+            with self.assertRaises(sh.SdnaError) as caught:
+                sh.read_blend(path)
+        self.assertIn("truncated", str(caught.exception))
+
+    def test_unknown_container_version_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "future.blend"
+            path.write_bytes(b"BLENDER17-03v0700" + b"\0" * 64)
+            with self.assertRaises(sh.SdnaError) as caught:
+                sh.read_blend(path)
+        self.assertIn("version 3", str(caught.exception))
 
 
 if __name__ == "__main__":

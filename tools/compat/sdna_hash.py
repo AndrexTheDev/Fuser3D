@@ -28,6 +28,15 @@ Usage
 TARGET may also be a raw blob that starts with b"SDNA" (handy for unit tests and
 for comparing generated DNA without building the whole application).
 
+Container formats: both are supported. Blender wrote a 12-byte header with
+BHead4/SmallBHead8 up to 4.x ("BLENDER-v502"); since 5.0 it writes a 17-byte header
+with LargeBHead8 and 64-bit lengths by default ("BLENDER17-01v0500"), and that is
+what the pinned v5.2.5 produces. A reader that only knew the first form would
+reject every file from the version this project tracks, so both are parsed here and
+tested against fixtures built from Blender's own field layouts
+(scripts/modules/_blendfile_header.py: BHead4 = 20 B, SmallBHead8 = 24 B,
+LargeBHead8 = 32 B).
+
 Reference JSON is produced once per upstream version with --dump and committed to
 sdna/ref-<version>.json. `--expect` exits non-zero on any structural or size
 difference, so it can be used directly as a CI gate.
@@ -229,52 +238,143 @@ def parse_sdna(buf: bytes, *, endian: str = "little") -> Sdna:
     return Sdna(names=names, types=types, type_sizes=type_sizes, structs=structs)
 
 
+@dataclass(frozen=True)
+class BlendHeader:
+    """The first 12 or 17 bytes of a .blend file.
+
+    Blender 5.0 introduced a second container format and writes it by default, so a reader that
+    only knows the historic header cannot open a file from the version this project pins. Both
+    are handled here; the differences are in the header and in the block header, not in the SDNA
+    payload itself.
+    """
+
+    format_version: int      # 0 = historic (BLENDER-v280), 1 = current (BLENDER17-01v0500)
+    pointer_size: int
+    endian: str
+    version: str             # the Blender version digits, e.g. "0500" or "280"
+    size: int                # header length in bytes
+
+    @property
+    def block_header(self) -> struct.Struct:
+        prefix = _prefix(self.endian)
+        if self.format_version == 1:
+            # LargeBHead8: int code, int SDNAnr, uint64 old, int64 len, int64 nr
+            return struct.Struct(prefix + "4siQqq")
+        if self.pointer_size == 4:
+            # BHead4: int code, int len, uint32 old, int SDNAnr, int nr
+            return struct.Struct(prefix + "4siIii")
+        # SmallBHead8: int code, int len, uint64 old, int SDNAnr, int nr
+        return struct.Struct(prefix + "4siQii")
+
+    @property
+    def block_header_fields(self) -> tuple[str, ...]:
+        return ("code", "sdna_nr", "old", "len", "nr") if self.format_version == 1 else (
+            "code",
+            "len",
+            "old",
+            "sdna_nr",
+            "nr",
+        )
+
+
+def parse_blend_header(buf: bytes) -> BlendHeader:
+    if not buf.startswith(BLEND_MAGIC):
+        raise SdnaError("not a .blend file (missing BLENDER magic)")
+    _need(buf, 7, 1, "header")
+
+    marker = buf[7:8]
+    if marker in (b"_", b"-"):
+        # Historic header: 12 bytes, pointer marker, endianness marker, three version digits.
+        _need(buf, 8, 4, "header")
+        pointer_size = 4 if marker == b"_" else 8
+        endian_char = buf[8:9]
+        if endian_char not in (b"v", b"V"):
+            raise SdnaError(f"invalid endianness marker {endian_char!r}")
+        try:
+            version = buf[9:12].decode("ascii")
+        except UnicodeDecodeError as exc:
+            raise SdnaError(f"invalid version bytes {buf[9:12]!r}") from exc
+        return BlendHeader(
+            format_version=0,
+            pointer_size=pointer_size,
+            endian="little" if endian_char == b"v" else "big",
+            version=version,
+            size=12,
+        )
+
+    # Current header: BLENDER + 2-digit header size + '-' + 2-digit format + 'v' + 4 digits.
+    _need(buf, 7, 10, "header")
+    try:
+        header_size = int(buf[7:9])
+    except ValueError as exc:
+        raise SdnaError(f"invalid header size marker {buf[7:9]!r}") from exc
+    if header_size != 17:
+        raise SdnaError(f"unknown .blend header size {header_size}; only 17 is defined")
+    if buf[9:10] != b"-":
+        raise SdnaError(f"invalid .blend header separator {buf[9:10]!r}")
+    try:
+        format_version = int(buf[10:12])
+    except ValueError as exc:
+        raise SdnaError(f"invalid file format version {buf[10:12]!r}") from exc
+    if format_version != 1:
+        raise SdnaError(
+            f"unsupported .blend file format version {format_version}; this reader knows 0 and 1"
+        )
+    if buf[12:13] != b"v":
+        raise SdnaError(f"invalid endianness marker {buf[12:13]!r} in v1 header")
+    try:
+        version = buf[13:17].decode("ascii")
+    except UnicodeDecodeError as exc:
+        raise SdnaError(f"invalid version bytes {buf[13:17]!r}") from exc
+    # The version-1 header carries no pointer or endianness marker: it is little-endian and
+    # 64-bit by definition.
+    return BlendHeader(
+        format_version=1, pointer_size=8, endian="little", version=version, size=header_size
+    )
+
+
+def iter_blocks(buf: bytes, header: BlendHeader):
+    """Yield (code, payload_offset, length) for the blocks after the header."""
+    layout = header.block_header
+    offset = header.size
+    while offset < len(buf):
+        if offset + layout.size > len(buf):
+            # Historic writers could truncate the final ENDB block to code+len (8 bytes).
+            if buf[offset:offset + 4] == b"ENDB":
+                return
+            _need(buf, offset, layout.size, "file block header")
+        values = dict(zip(header.block_header_fields, layout.unpack_from(buf, offset)))
+        code = values["code"].partition(b"\0")[0]
+        if code == b"ENDB":
+            return
+        length = values["len"]
+        if length < 0:
+            raise SdnaError(f"block {code!r} claims a negative length {length}")
+        data_offset = offset + layout.size
+        _need(buf, data_offset, length, f"block {code!r} payload")
+        yield code, data_offset, length
+        offset = data_offset + length
+
+
 def read_blend(path: Path) -> tuple[Sdna, dict]:
-    """Extract and parse the DNA1 block from a .blend file."""
+    """Extract and parse the DNA1 block from a .blend file (either container format)."""
     buf = path.read_bytes()
     if buf.startswith(b"SDNA"):
         return parse_sdna(buf), {"source": str(path), "kind": "raw-sdna"}
 
-    if not buf.startswith(BLEND_MAGIC):
-        raise SdnaError(f"{path} is not a .blend file (missing BLENDER magic)")
-
-    _need(buf, 7, 2, "header")
-    pointer_char = buf[7:8]
-    endian_char = buf[8:9]
-    version_raw = buf[9:12]
-    if pointer_char not in (b"_", b"-"):
-        raise SdnaError(f"invalid pointer-size marker {pointer_char!r}")
-    if endian_char not in (b"v", b"V"):
-        raise SdnaError(f"invalid endianness marker {endian_char!r}")
-
-    pointer_size = 4 if pointer_char == b"_" else 8
-    endian = "little" if endian_char == b"v" else "big"
-    try:
-        version = version_raw.decode("ascii")
-    except UnicodeDecodeError as exc:
-        raise SdnaError(f"invalid version bytes {version_raw!r}") from exc
-
-    offset = 12
-    # BHead layout: code[4] | len:int32 | old address:pointer_size | sdna:int32 | count:int32
-    header_size = 4 + 4 + pointer_size + 4 + 4
-    while True:
-        _need(buf, offset, header_size, "file block header")
-        code = buf[offset:offset + 4]
-        if code == b"ENDB":
-            raise SdnaError("reached ENDB without finding a DNA1 block")
-        block_len, = struct.unpack_from(_prefix(endian) + "I", buf, offset + 4)
-        data_offset = offset + header_size
-        _need(buf, data_offset, block_len, f"block {code!r} payload")
+    header = parse_blend_header(buf)
+    for code, data_offset, length in iter_blocks(buf, header):
         if code == b"DNA1":
-            sdna = parse_sdna(buf[data_offset:data_offset + block_len], endian=endian)
+            sdna = parse_sdna(buf[data_offset:data_offset + length], endian=header.endian)
             return sdna, {
                 "source": str(path),
                 "kind": "blend",
-                "blend_version": version,
-                "endian": endian,
-                "pointer_size": pointer_size,
+                "blend_version": header.version,
+                "file_format_version": header.format_version,
+                "endian": header.endian,
+                "pointer_size": header.pointer_size,
             }
-        offset = data_offset + block_len
+    raise SdnaError("no DNA1 block found before the end of the file")
 
 
 # --------------------------------------------------------------------------- #
@@ -354,7 +454,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"target            : {args.target}")
         print(f"kind              : {meta['kind']}")
         if meta["kind"] == "blend":
-            print(f"blend version     : {meta['blend_version']}")
+            print(
+                f"blend version     : {meta['blend_version']} "
+                f"(container format {meta.get('file_format_version', 0)})"
+            )
             print(f"endian / pointer  : {meta['endian']} / {meta['pointer_size']} bytes")
         print(f"names/types/structs: {len(sdna.names)}/{len(sdna.types)}/{len(sdna.structs)}")
         print(f"structure_hash    : {result['structure_hash']}")

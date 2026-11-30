@@ -174,3 +174,11 @@ Layout aufgelöst, bevor irgendetwas geschrieben wird.
 python tools/compat/sdna_layout.py --check
 python tools/compat/sdna_layout.py --path tui.wcol_regular.outline
 ```
+
+### `.blend`-Container: zwei Formate
+
+Seit Blender 5.0 gibt es ein zweites Container-Format (`BLENDER17-01v0500`, 17-Byte-Header,
+`LargeBHead8` mit 64-Bit-Blocklängen), und es ist der Standard — die gepinnte Version 5.2.5
+schreibt ausschließlich so. `tools/compat/sdna_hash.py` liest beide Formen und meldet, welche
+vorliegt; die Fingerprints sind formats-unabhängig. Wer einen eigenen `.blend`-Leser schreibt,
+muss beide Header erkennen: ein reiner `BLENDER-v502`-Parser scheitert an jeder 5.x-Datei.

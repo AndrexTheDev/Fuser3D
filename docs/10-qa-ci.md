@@ -51,6 +51,7 @@ Perf-Kurzlauf. Nächtlich: Soak, Fuzzing, vollständige Perf-Matrix, Vulkan-Vali
 | Wortmarke | SVG == Generator, Glyphen-Herkunft gepinnt, Abweichung ≤ 1 % | `render_wordmark.py --check` |
 | MSIX-Identität | Manifest == `identity.json`, `runFullTrust`, `.blend`, 7 Kacheln in Sollmaßen | `msix.py --check` |
 | MSIX-Kacheln | Maße exakt, Raster-Abweichung ≤ 1 % | `render_assets.py --check` |
+| SDNA-Container | beide `.blend`-Formate (12-Byte/`SmallBHead8` und 17-Byte/`LargeBHead8`), gleiche Fingerprints | `test_sdna_hash.TestContainerFormat` |
 | Wortmarken-Herkunft | `glyphs.json` == Neu-Extraktion aus der vendorten Inter-Datei | `extract_wordmark_glyphs.py --check` |
 | Toolchain | Pins == installierte Versionen, `cmake` bleibt 3.x | Job `provenance` + `test_toolchain.py` |
 | Theme-Layout | `layout-theme-…json` == frischer gcc-Probe (`sizeof`/`offsetof`), 19 Strukturen, 405 Felder | `sdna_layout.py --check` |

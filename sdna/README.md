@@ -52,11 +52,36 @@ python tools/theme/extract_btheme.py --check    # Katalog == gepinnte DNA?
 python tools/theme/map_btheme.py --check        # Token-Mapping gültig und aktuell?
 ```
 
+## Zwei Container-Formate (Fund beim Lesen der Upstream-Quellen)
+
+Der `.blend`-Container hat seit Blender 5.0 eine **zweite** Form, und 5.0+ schreibt sie
+standardmäßig:
+
+| | historisch (≤ 4.x) | aktuell (≥ 5.0, Standard) |
+| --- | --- | --- |
+| Header | 12 Byte, `BLENDER` + Pointer- + Endian-Zeichen + 3 Versionsziffern | 17 Byte, `BLENDER17-01v0500` |
+| Block-Header | `BHead4` (20 B) / `SmallBHead8` (24 B) | `LargeBHead8` (32 B) |
+| Block-Länge | `int32` | `int64` |
+| Endianness | `v` / `V` im Header | immer Little-Endian |
+
+Unser Prüfer kannte nur die historische Form — er hätte **jede** Datei der gepinnten Version
+5.2.5 abgelehnt („invalid pointer-size marker"). Das ist jetzt behoben: `read_blend()` erkennt
+beide Header, wählt das passende Block-Layout und meldet die Form in den Metadaten
+(`file_format_version`). Die Byte-Größen sind gegen Blenders eigene Python-Implementierung
+(`scripts/modules/_blendfile_header.py`) geprüft: `BHead4` 20 B, `SmallBHead8` 24 B,
+`LargeBHead8` 32 B.
+
+Die SDNA-Nutzlast selbst ist in beiden Formen identisch (`DNA_sdna_from_data`), deshalb
+ändern sich die Fingerprints nicht: Ein Test vergleicht beide Container und erwartet gleiche
+Hashes.
+
 ## Was noch aus einem echten Build kommen muss
 
-`sdna/ref-5.2.json` braucht einen `.blend`-Container: Header, `BHead64`-Kette, `DNA1`-Block. Das
-Layout der Theme-Strukturen ist ohne Build messbar (siehe oben), die *Container*-Struktur nicht —
-dafür muss jemand einmal Blender starten. Der Parser dafür steht bereits
+`sdna/ref-5.2.json` braucht einen echten `.blend`-Container. Das Layout der Theme-Strukturen
+ist ohne Build messbar (siehe oben), und der Container ist gegen format-genaue Fixtures getestet —
+aber eine von Blender selbst geschriebene Datei fehlt. Die Fehlerklasse, die nur sie zeigt, ist
+die Interaktion echter Daten mit echter Länge (mehr als 2 GB Blöcke, abgeschnittene Dateien,
+Thumbnails): dafür muss jemand einmal Blender starten. Der Parser dafür steht bereits
 ([`../tools/compat/sdna_hash.py`](../tools/compat/sdna_hash.py), `read_blend()`), es fehlt nur die
 Datei. Ein selbstgebauter `.blend` wäre als Referenz wertlos: Er würde nur beweisen, dass unser
 eigener Parser zu unserem eigenen Schreiber passt.
