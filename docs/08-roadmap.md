@@ -218,8 +218,22 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    Drag wird `CLICK`, und nur der genau zweite Klick einer Sequenz wird `DOUBLE_CLICK` (der dritte
    nicht). 93 Checks, inklusive der Fälle, die man sonst erst als Fehlerbericht sieht: Release ohne
    Press, Drag bricht die Klick-Sequenz, Uhr läuft rückwärts.
-   *Nicht vorhanden:* die Plattform-Ereignisquellen (Win32/X11-Nachrichten → `Event`), IME und
-   Tablets — 9 der 17 Wochen.
+   Dazu `sculper/shell/input/platform_events.{h,cc}`: die Naht zum Betriebssystem. Sie enthält
+   bewusst kein `windows.h` und kein `X11/Xlib.h`, sondern je einen Struct mit den Feldern, die die
+   Plattform liefert, und eine reine Funktion darauf — sonst wäre keine der Regeln testbar, die hier
+   zählen: **Win32-Tasten sind Positionen, X11-Keysyms sind Beschriftungen** (der Scan-Code benennt
+   die physische Taste, damit eine Keymap über Layouts hinweg gilt); der Zehnerblock wird vom
+   virtuellen Key entschieden, weil NumLock aus „8" zu „Pfeil hoch" macht; **AltGr ist nicht
+   Strg+Alt** (sonst feuert jedes `@` auf einer deutschen Tastatur die Strg+Alt+E-Belegung); Text
+   besteht aus **Codepunkten, nicht Code-Einheiten** (ein Emoji kommt als zwei `WM_CHAR`-Nachrichten,
+   ein einsames Surrogat wird verworfen statt geraten); die Uhr ist 32 Bit und läuft nach 49,7 Tagen
+   über (der Doppelklick darf daran nicht zerbrechen); das Rad zählt **Raststufen, nicht
+   Nachrichten** (`WHEEL_DELTA` 120, ein Präzisionsrad schickt 30 — vier Nachrichten sind eine
+   Stufe, nicht vier); und Zeigerkoordinaten kommen in physischen Client-Pixeln und gehen durch
+   denselben `Scaler`, der gezeichnet hat. 324 Checks, inklusive Zeigerkoordinaten bei 100/150/200/250 %
+   und negativ („-101 px / 1,5 = -67").
+   *Nicht vorhanden:* IME (Komposition, Kandidatenfenster) und Tablets (Druck, Neigung, Radierer) —
+   5 der 17 Wochen.
 
    Für die DPI-Skalierung (100–250 %, Exit-Kriterium „ohne Bruch") steht `sculper/shell/scaling.{h,cc}`:
    die sieben Stufen mit Quantisierung, Rundung **halbe von der Null weg** (ein gespiegeltes Panel

@@ -82,6 +82,9 @@ add_library(sculper_core STATIC
   # The reflow decision: what happens to a window when the monitor under it changes its
   # scale. Also arithmetic - the hysteresis and the clamping are testable without a window.
   sculper/shell/scaling_reflow.cc
+  # The platform seam: Win32 messages and X11 events become one `Event`. Pure functions over
+  # structs the platform fills, which is what makes the translation testable without a window.
+  sculper/shell/input/platform_events.cc
 )
 target_include_directories(sculper_core PUBLIC include)
 target_link_libraries(sculper_core PUBLIC sculper_warnings Threads::Threads)
@@ -120,6 +123,7 @@ sculper_test(test_keymap)
 sculper_test(test_dispatch)
 sculper_test(test_scaling)
 sculper_test(test_reflow)
+sculper_test(test_platform)
 
 # The offsets test compares generated constants with Blender's own DNA header, which is vendored
 # rather than built. Compiling it here means the check runs on every platform, not just Linux.

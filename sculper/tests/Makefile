@@ -47,6 +47,10 @@ $(BUILD)/test_keymap: test_keymap.cc $(SHELLDIR)/input/keymap.cc $(SHELLDIR)/inp
 $(BUILD)/test_scaling: test_scaling.cc $(SHELLDIR)/scaling.cc $(SHELLDIR)/scaling.h $(SHELLDIR)/renderer.h | $(BUILD)
 	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_scaling.cc $(SHELLDIR)/scaling.cc
 
+$(BUILD)/test_platform: test_platform.cc $(SHELLDIR)/input/platform_events.cc $(SHELLDIR)/input/platform_events.h $(SHELLDIR)/input/keymap.cc $(SHELLDIR)/input/keymap.h $(SHELLDIR)/scaling.cc $(SHELLDIR)/scaling.h | $(BUILD)
+	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_platform.cc $(SHELLDIR)/input/platform_events.cc $(SHELLDIR)/input/keymap.cc $(SHELLDIR)/scaling.cc
+
+# The platform seam: Win32 messages and X11 events to `Event`. Needs the key tables and the scaler.
 $(BUILD)/test_reflow: test_reflow.cc $(SHELLDIR)/scaling_reflow.cc $(SHELLDIR)/scaling_reflow.h $(SHELLDIR)/scaling.cc $(SHELLDIR)/scaling.h | $(BUILD)
 	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_reflow.cc $(SHELLDIR)/scaling_reflow.cc $(SHELLDIR)/scaling.cc
 
@@ -130,7 +134,7 @@ $(BUILD)/test_gpu_timing: test_gpu_timing.cc $(RHI)/gpu_timing.cc $(RHI)/gpu_tim
 $(BUILD)/governor_sim: governor_sim.cc $(CORE)/quality_governor.cc | $(BUILD)
 	$(CXX) $(CXXFLAGS) -o $@ governor_sim.cc $(CORE)/quality_governor.cc
 
-test: $(BUILD)/test_quality_governor $(BUILD)/test_device_profile $(BUILD)/test_residency $(BUILD)/test_pso_cache $(BUILD)/test_null_device $(BUILD)/test_frame_graph $(BUILD)/test_barriers $(BUILD)/test_transients $(BUILD)/test_submit $(BUILD)/test_schedule $(BUILD)/test_async_frame $(BUILD)/test_overlay $(BUILD)/test_gpu_timing $(BUILD)/test_renderer $(BUILD)/test_text $(BUILD)/test_btheme_assignments $(BUILD)/test_btheme_offsets $(BUILD)/test_btheme_writer $(BUILD)/test_keymap $(BUILD)/test_dispatch $(BUILD)/test_scaling $(BUILD)/test_reflow
+test: $(BUILD)/test_quality_governor $(BUILD)/test_device_profile $(BUILD)/test_residency $(BUILD)/test_pso_cache $(BUILD)/test_null_device $(BUILD)/test_frame_graph $(BUILD)/test_barriers $(BUILD)/test_transients $(BUILD)/test_submit $(BUILD)/test_schedule $(BUILD)/test_async_frame $(BUILD)/test_overlay $(BUILD)/test_gpu_timing $(BUILD)/test_renderer $(BUILD)/test_text $(BUILD)/test_btheme_assignments $(BUILD)/test_btheme_offsets $(BUILD)/test_btheme_writer $(BUILD)/test_keymap $(BUILD)/test_dispatch $(BUILD)/test_scaling $(BUILD)/test_reflow $(BUILD)/test_platform
 	./$(BUILD)/test_quality_governor
 	./$(BUILD)/test_device_profile
 	./$(BUILD)/test_residency
@@ -150,6 +154,7 @@ test: $(BUILD)/test_quality_governor $(BUILD)/test_device_profile $(BUILD)/test_
 	./$(BUILD)/test_dispatch
 	./$(BUILD)/test_scaling
 	./$(BUILD)/test_reflow
+	./$(BUILD)/test_platform
 	./$(BUILD)/test_btheme_assignments
 	./$(BUILD)/test_btheme_offsets
 	./$(BUILD)/test_btheme_writer

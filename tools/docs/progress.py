@@ -171,8 +171,6 @@ PLAN: tuple[Milestone, ...] = (
             "sculper/tests/test_keymap.cc", "sculper/tests/test_dispatch.cc",
             "sdna/keymap-5.2.json", "tools/compat/keymap_dump.py",
         )),
-        Deliverable("Eingabe + Keymaps: Plattform-Ereignisquellen (Win32/X11, IME, Tablet, NDOF)",
-                    9.0, ("sculper/shell/input/platform.h",)),
         # Split like the others: the arithmetic is finished and proven at all seven scales, the
         # per-monitor switch and the re-layout of every editor are not written. 15 weeks stay 15.
         Deliverable("DPI-Skalierung: Kern (Faktoren, Snap, Verteilung, Monitore)", 6.0, (
@@ -182,6 +180,14 @@ PLAN: tuple[Milestone, ...] = (
                     ("sculper/shell/scaling_reflow.h", "sculper/tests/test_reflow.cc")),
         Deliverable("DPI-Skalierung: Neu-Layout aller Editoren beim Skalierungswechsel", 5.0,
                     ("sculper/shell/editors/reflow_draw.cc",)),
+        # The 9 weeks of "platform event sources" are now three deliverables: the two platform
+        # translations (finished), IME and tablets (not written). Sum unchanged.
+        Deliverable("Plattform-Ereignisquellen: Win32/X11 auf den gemeinsamen Event-Typ", 4.0,
+                    ("sculper/shell/input/platform_events.h", "sculper/tests/test_platform.cc")),
+        Deliverable("Eingabemethoden (IME): Komposition, Kandidatenfenster, Dead Keys", 2.5,
+                    ("sculper/shell/input/ime.h",)),
+        Deliverable("Tablets, Stifte und 3D-Mäuse (NDOF): Druck, Neigung, Radierer", 2.5,
+                    ("sculper/shell/input/tablet.h",)),
     ]),
     Milestone("M7", "Plugin-Host, Installer, Signierung", 14, 5, [
         Deliverable("MSIX-Identität + Assets", 7.0, (

@@ -60,6 +60,7 @@ LABELS: tuple[tuple[str, str], ...] = (
     ("test_dispatch", "Eingabe/Gesten"),
     ("test_scaling", "Skalierung"),
     ("test_reflow", "Skalierung/Reflow"),
+    ("test_platform", "Eingabe/Plattform"),
     ("test_btheme_assignments", "Theme-Zuordnung"),
     ("test_btheme_writer", "Theme-Writer"),
 )
