@@ -10,7 +10,7 @@
 > Forschungs-, Architektur- und Umsetzungsplan (Dokumente 00–11) sowie die Werkzeuge, die
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
 > SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files und Blenders eigene
-> Python-Testsuite als gepinnte Teilmenge — zusammen ein Performance-Vertrag mit 721 Python-Tests,
+> Python-Testsuite als gepinnte Teilmenge — zusammen ein Performance-Vertrag mit 769 Python-Tests,
 > 3.732 C++-Checks und CI-Gates in `.github/workflows/quality.yml`.
 > Der erste Produktionscode steht: der **Adaptive Quality Governor** in [`sculper/core/`](sculper/)
 > (baut und testet ohne den Upstream-Baum). Die Anwendung selbst entsteht ab M1 auf Basis von

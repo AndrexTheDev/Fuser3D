@@ -33,8 +33,13 @@ median repeat rather than the mean of repeats is what makes a noisy machine visi
 averaged away.
 
 Usage
-    run_bench.py --app "build/sculper --background --bench {scene} --frames {frames}" \\
+    run_bench.py --app "build/sculper --background --bench {scene_path} --frames {frames}" \\
                  --tier T0 --scenes grid_1m --repeats 3 --out bench/results
+
+`{scene}` is the name from the budget, `{scene_path}` the same scene as the file the corpus
+builds (`bench/scenes/run.py` writes `.cache/scenes/<name>.blend`). Both are offered because both
+are legitimate: the application may resolve a scene name itself (it knows its own assets), and a
+harness that hands it a path does not have to assume it does.
     run_bench.py ... --check          # additionally judge every result against budgets.yaml
 """
 
@@ -52,6 +57,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 BUDGETS = ROOT / "bench" / "budgets.yaml"
+SCENES = ROOT / ".cache" / "scenes"
 
 sys.path.insert(0, str(ROOT / "bench"))
 sys.path.insert(0, str(ROOT / "tools" / "bench"))
@@ -143,8 +149,26 @@ def parse_protocol(text: str) -> Run:
     return Run(frames, manifest)
 
 
-def run_once(command: str, scene: str, frames: int, timeout: float) -> Run:
-    argv = shlex.split(command.replace("{scene}", scene).replace("{frames}", str(frames)))
+def command_argv(command: str, scene: str, frames: int, scenes_dir: Path) -> list[str]:
+    """The command with `{scene}`, `{scene_path}` and `{frames}` substituted.
+
+    `{scene_path}` is replaced first: it contains `{scene}` as a prefix, and a naive second
+    substitution would turn the path of `grid_1m` into the path of `grid_1m.blend` doubled.
+    """
+    expanded = (command
+                .replace("{scene_path}", str(scene_path(scene, scenes_dir)))
+                .replace("{scene}", scene)
+                .replace("{frames}", str(frames)))
+    return shlex.split(expanded)
+
+
+def scene_path(scene: str, scenes_dir: Path) -> Path:
+    return scenes_dir / f"{scene}.blend"
+
+
+def run_once(command: str, scene: str, frames: int, timeout: float,
+             scenes_dir: Path = SCENES) -> Run:
+    argv = command_argv(command, scene, frames, scenes_dir)
     try:
         completed = subprocess.run(
             argv, capture_output=True, text=True, timeout=timeout, cwd=str(ROOT)
@@ -167,8 +191,9 @@ def median_p95(runs: list[Run]) -> int:
     return order[(len(order) - 1) // 2]
 
 
-def bench_scene(command: str, scene: str, frames: int, repeats: int, timeout: float) -> dict:
-    runs = [run_once(command, scene, frames, timeout) for _ in range(repeats)]
+def bench_scene(command: str, scene: str, frames: int, repeats: int, timeout: float,
+                scenes_dir: Path = SCENES) -> dict:
+    runs = [run_once(command, scene, frames, timeout, scenes_dir) for _ in range(repeats)]
     chosen = runs[median_p95(runs)]
     manifest = dict(chosen.manifest)
     for name in MANIFEST_FIELDS:
@@ -213,6 +238,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--scenes", nargs="*", help="scenes to run (default: all in that tier)")
     parser.add_argument("--frames", type=int, default=600, help="frames per repeat")
     parser.add_argument("--repeats", type=int, default=3, help="repeats per scene")
+    parser.add_argument("--scenes-dir", type=Path, default=SCENES,
+                        help="where {scene_path} points (default: .cache/scenes)")
     parser.add_argument("--timeout", type=float, default=900.0, help="seconds per repeat")
     parser.add_argument("--out", type=Path, help="directory for <tier>/<scene>.json")
     parser.add_argument("--check", action="store_true", help="judge results against budgets.yaml")
@@ -239,7 +266,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         for scene in scenes:
             print(f"{scene}: {args.repeats} repeat(s) x {args.frames} frames ...", flush=True)
-            result = bench_scene(args.app, scene, args.frames, args.repeats, args.timeout)
+            result = bench_scene(args.app, scene, args.frames, args.repeats, args.timeout,
+                                 args.scenes_dir)
             result["tier"] = args.tier
             results.append(result)
             frame = result["frame_ms"]

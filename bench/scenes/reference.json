@@ -1,0 +1,204 @@
+{
+  "blender": {
+    "commit": "5f2fd03c4701bff02694e06c861d9a4658155710",
+    "module": "5.2.5 LTS"
+  },
+  "note": "Recorded by bench/scenes/run.py --record on the reference Blender. The stats are the contract; the seconds are observations and are not compared. `limited` marks a scene that was recorded below its budget size because the recording machine could not hold it - it says why, and the lab records it at scale 1.",
+  "scenes": {
+    "anim_rig": {
+      "scale": 1.0,
+      "seconds": {
+        "seconds_build": 0.053,
+        "seconds_load": 0.014,
+        "seconds_save": 0.082
+      },
+      "stats": {
+        "bones": 200,
+        "file_bytes": 105762,
+        "images": 0,
+        "keyframe_points": 5000,
+        "lights": 0,
+        "materials": 0,
+        "objects": 1,
+        "polygons": 0,
+        "shape_keys": 0,
+        "texture_mib": 0.0,
+        "triangles": 0,
+        "unique_meshes": 0,
+        "vertices": 0
+      },
+      "stats_sha256": "0bb2f1310ada401a"
+    },
+    "city_5m": {
+      "scale": 1.0,
+      "seconds": {
+        "seconds_build": 0.167,
+        "seconds_load": 0.398,
+        "seconds_save": 0.442
+      },
+      "stats": {
+        "bones": 0,
+        "file_bytes": 255214,
+        "images": 0,
+        "keyframe_points": 0,
+        "lights": 0,
+        "materials": 0,
+        "objects": 4000,
+        "polygons": 2500000,
+        "shape_keys": 0,
+        "texture_mib": 0.0,
+        "triangles": 5000000,
+        "unique_meshes": 1,
+        "vertices": 2704000
+      },
+      "stats_sha256": "7e695be246db9045"
+    },
+    "default": {
+      "scale": 1.0,
+      "seconds": {
+        "seconds_build": 0.0,
+        "seconds_load": 0.011,
+        "seconds_save": 0.071
+      },
+      "stats": {
+        "bones": 0,
+        "file_bytes": 86398,
+        "images": 0,
+        "keyframe_points": 0,
+        "lights": 0,
+        "materials": 0,
+        "objects": 1,
+        "polygons": 6,
+        "shape_keys": 0,
+        "texture_mib": 0.0,
+        "triangles": 12,
+        "unique_meshes": 1,
+        "vertices": 8
+      },
+      "stats_sha256": "d70759ec64e7d6af"
+    },
+    "grid_1m": {
+      "scale": 1.0,
+      "seconds": {
+        "seconds_build": 1.163,
+        "seconds_load": 0.063,
+        "seconds_save": 0.453
+      },
+      "stats": {
+        "bones": 0,
+        "file_bytes": 11995022,
+        "images": 0,
+        "keyframe_points": 0,
+        "lights": 0,
+        "materials": 0,
+        "objects": 1,
+        "polygons": 501264,
+        "shape_keys": 0,
+        "texture_mib": 0.0,
+        "triangles": 1002528,
+        "unique_meshes": 1,
+        "vertices": 502681
+      },
+      "stats_sha256": "d45602a006ae8657"
+    },
+    "io_100mb": {
+      "limited": "this container has 3 GB of RAM and no GPU: 3,2 GB of image data (textures_4k) and a 100 MB file (io_100mb) are recorded at 1 %. The T0 lab records both at scale 1",
+      "scale": 0.01,
+      "seconds": {
+        "seconds_build": 0.096,
+        "seconds_load": 0.026,
+        "seconds_save": 0.126
+      },
+      "stats": {
+        "bones": 0,
+        "file_bytes": 1053295,
+        "images": 0,
+        "keyframe_points": 0,
+        "lights": 0,
+        "materials": 0,
+        "objects": 1,
+        "polygons": 42436,
+        "shape_keys": 0,
+        "texture_mib": 0.0,
+        "triangles": 84872,
+        "unique_meshes": 1,
+        "vertices": 42849
+      },
+      "stats_sha256": "fc6f51e88e8bb440"
+    },
+    "sculpt_1m": {
+      "scale": 1.0,
+      "seconds": {
+        "seconds_build": 2.075,
+        "seconds_load": 0.103,
+        "seconds_save": 0.56
+      },
+      "stats": {
+        "bones": 0,
+        "file_bytes": 12469420,
+        "images": 0,
+        "keyframe_points": 0,
+        "lights": 0,
+        "materials": 0,
+        "objects": 1,
+        "polygons": 501264,
+        "shape_keys": 2,
+        "texture_mib": 0.0,
+        "triangles": 1002528,
+        "unique_meshes": 1,
+        "vertices": 502681
+      },
+      "stats_sha256": "287bac7b5dbac97e"
+    },
+    "shading_heavy": {
+      "scale": 1.0,
+      "seconds": {
+        "seconds_build": 0.072,
+        "seconds_load": 0.059,
+        "seconds_save": 0.126
+      },
+      "stats": {
+        "bones": 0,
+        "file_bytes": 474084,
+        "images": 0,
+        "keyframe_points": 0,
+        "lights": 40,
+        "materials": 150,
+        "objects": 41,
+        "polygons": 10000,
+        "shape_keys": 0,
+        "texture_mib": 0.0,
+        "triangles": 20000,
+        "unique_meshes": 1,
+        "vertices": 10201
+      },
+      "stats_sha256": "bb84c3aaa686500a"
+    },
+    "textures_4k": {
+      "limited": "this container has 3 GB of RAM and no GPU: 3,2 GB of image data (textures_4k) and a 100 MB file (io_100mb) are recorded at 1 %. The T0 lab records both at scale 1",
+      "scale": 0.01,
+      "seconds": {
+        "seconds_build": 0.078,
+        "seconds_load": 0.014,
+        "seconds_save": 0.021
+      },
+      "stats": {
+        "bones": 0,
+        "file_bytes": 134837,
+        "images": 50,
+        "keyframe_points": 0,
+        "lights": 0,
+        "materials": 1,
+        "objects": 50,
+        "polygons": 101250,
+        "shape_keys": 0,
+        "texture_mib": 32.063,
+        "triangles": 202500,
+        "unique_meshes": 1,
+        "vertices": 105800
+      },
+      "stats_sha256": "929a71fe0ca43cb0"
+    }
+  },
+  "schema": 1
+}

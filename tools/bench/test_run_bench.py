@@ -243,5 +243,23 @@ class StubApplicationTest(unittest.TestCase):
         self.assertIn("--repeats", err)
 
 
+class CommandTest(unittest.TestCase):
+    """What the application is actually told to do, and with what."""
+
+    def test_scene_name_and_frames_are_substituted(self) -> None:
+        argv = rb.command_argv("app --bench {scene} --frames {frames}", "grid_1m", 600, Path("/s"))
+        self.assertEqual(argv, ["app", "--bench", "grid_1m", "--frames", "600"])
+
+    def test_scene_path_is_substituted_before_the_bare_name(self) -> None:
+        """`{scene_path}` contains `{scene}`; a naive order would produce `.../grid_1m.blend.blend`."""
+        argv = rb.command_argv("app --open {scene_path} --name {scene}", "grid_1m", 1,
+                               Path("/corpus"))
+        self.assertEqual(argv, ["app", "--open", "/corpus/grid_1m.blend", "--name", "grid_1m"])
+
+    def test_the_default_corpus_is_where_the_scenes_are_built(self) -> None:
+        self.assertEqual(rb.SCENES, rb.ROOT / ".cache" / "scenes")
+        self.assertEqual(rb.scene_path("city_5m", rb.SCENES).name, "city_5m.blend")
+
+
 if __name__ == "__main__":
     unittest.main()

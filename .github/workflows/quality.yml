@@ -165,6 +165,28 @@ jobs:
           fi
           exit $status
 
+      # The scenes the performance contract is measured on. Built here, from code, and compared
+      # with the recorded numbers: a budget that says "5 M triangles" is worth nothing if the
+      # scene quietly contains four. Two of the eight are recorded at 1 % because 3,2 GB of
+      # textures does not fit a runner either - the reference says so per entry, and this step
+      # checks the numbers that were recorded, not the ones that would be convenient.
+      - name: Scene corpus (built and compared)
+        shell: bash
+        run: |
+          set +e
+          python bench/scenes/run.py --report /tmp/scenes.json > /tmp/scenes.log 2>&1
+          status=$?
+          cat /tmp/scenes.log
+          if [ $status -ne 0 ]; then
+            grep -E "^(fail|scenes:)" /tmp/scenes.log | head -20 | sed -e 's/%/%25/g' | while IFS= read -r line; do
+              echo "::error title=scene corpus::$line"
+            done
+            tail -15 /tmp/scenes.log | sed -e 's/%/%25/g' | while IFS= read -r line; do
+              echo "::error title=scene corpus (tail)::$line"
+            done
+          fi
+          exit $status
+
       - name: Self-tests of the corpus tooling
         run: |
           python -m unittest discover -s tests/addons -t tests/addons -v

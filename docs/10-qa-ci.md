@@ -49,9 +49,10 @@ einen Skip verwandeln.
 
 | Job | Prüft | Werkzeug |
 | --- | --- | --- |
-| Tool self-tests | 599 Python-Tests der Werkzeuge (zehn Verzeichnisse, als CI-Matrix je Verzeichnis) | `unittest discover` |
+| Tool self-tests | 647 Python-Tests der Werkzeuge (zehn Verzeichnisse, als CI-Matrix je Verzeichnis) | `unittest discover` |
 | Add-on-Korpus | 13 mitgelieferte Add-ons laden in `bpy==5.2.5` (nachts: 40, davon 27 gepinnte Dritt-Add-ons mit Tarball-sha256) | `tests/addons/run.py` |
 | Blenders Python-Testsuite | 18 Dateien aus `blender/blender@v5.2.5`, jede auf ihren Git-Blob gepinnt: 9 grün, 1 mit fester Baseline (285 RNA-Default-Abweichungen), 1 dokumentiert rot, 6 `needs-harness`, 1 lokal übergangen und im CI gemessen | `tests/python/run.py` |
+| Szenen-Korpus | 8 Szenen aus `bench/budgets.yaml` werden gebaut und gegen Plan + `reference.json` geprüft (Dreiecke, Objekte, Materialien, Lichter, Knochen, Keyframes, Bilddaten, Dateigröße); 2 davon mit Grund bei 1 % (3 GB RAM hier) | `bench/scenes/run.py` |
 | Exporter-Golden-Files | 9 Szenen × 5 Formate: kanonisierte Hashes der Referenz-Exporte, Abweichung mit Datei, Byte-Größe und Zählern; der glTF-Export läuft lokal mit `ctypes`-Shim, im CI ohne — dieselben Hashes, sonst rot | `tests/exporters/run.py` |
 | Umgebungsrezept | venv, CPython 3.13 (mit zlib), `bpy`-Wheel + Abhängigkeiten vorhanden und importierbar | `restore.py --check` |
 | Fortschrittsschätzung | Gewichte == Wochen × Team der Roadmap, jede Zeile an vorhandene Artefakte gebunden | `progress.py --check` |

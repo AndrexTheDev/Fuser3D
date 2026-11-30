@@ -32,7 +32,7 @@ tiers:
     frame_target_ms: 16.6
 
 scenes:
-  default:      { tris: 1, objects: 1, textures_mb: 0,   notes: "Startdatei, ein Wuerfel" }
+  default:      { tris: 12, objects: 1, textures_mb: 0,  notes: "Startdatei, ein Wuerfel" }
   grid_1m:      { tris: 1000000, objects: 1,  notes: "ein Mesh" }
   city_5m:      { tris: 5000000, objects: 4000, notes: "Draw-Call- und Instancing-Test" }
   textures_4k:  { tris: 200000, objects: 50, textures_mb: 3200, notes: "VRAM/Streaming" }

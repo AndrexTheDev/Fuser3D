@@ -50,7 +50,8 @@ Roadmap oder die Schätzung falsch, und beides muss entschieden werden.
 
 **Was die Zahl bedeutet:** etwa 26 % des beschriebenen Aufwands sind durch
 Artefakte belegt. M0, M2 und M4 sind vollständig (Dokumente, Werkzeuge, Paritätstore,
-Add-on-Korpus, Exporter-Golden-Files, Blenders gepinnte Python-Tests; Graph, Governor, Overlay);
+Add-on-Korpus, Exporter-Golden-Files, Blenders gepinnte Python-Tests, Szenen-Korpus; Graph,
+Governor, Overlay);
 **was fehlt, sind die echten Backends**
 (Vulkan, D3D12, GL — M3 zu 42,5 %), der Fork-Build (M1), Geometrie/Shading (M5) und die Shell
 (M6). **Was sie nicht bedeutet:** nichts über Codequalität, nichts über die Rechtsprüfung G1,
@@ -133,6 +134,14 @@ Prüfung.
    (der glTF-Exporter braucht `ctypes`, das der selbstgebaute Interpreter nicht hat).
 4. Hardware-Lab (T0-a, T0-b, T1, T2) + `sculper --bench` + Tracy-Integration.
 5. Szenen-Korpus (8 Szenen) inkl. Referenzwerte von Blender 5.2 LTS.
+   *Vorhanden:* `bench/scenes/` — die acht Szenen aus `bench/budgets.yaml` als Code
+   (`scenes.py` baut sie aus `bpy.data`-Aufrufen, keine Bytes im Git), mit eingecheckten
+   Soll-Werten aus Blender 5.2.5 (`reference.json`: Dreiecke, Objekte, Materialien, Lichter,
+   Knochen, Keyframes, Bilddaten, Dateigröße) und einem Gate, das jede Szene in eigenem Prozess
+   baut, dreimal misst (Bau, Speichern, erneutes Laden) und gegen Plan und Soll vergleicht. Zwei
+   Szenen (3,2 GB Texturen, 100-MB-Datei) sind mit Begründung bei 1 % aufgenommen, weil dieser
+   Container 3 GB RAM hat; das T0-Lab nimmt sie mit `--scale 1` auf. Was noch fehlt, ist die
+   Frame-Zeit-Baseline — sie braucht die Anwendung aus M1, nicht den Korpus.
 
 **Exit:** Jede Zeile des Kompatibilitätskontrakts hat einen grünen oder bewusst roten Test
 (mit dokumentierter Ausnahme). Nachtlauf liefert Vergleichsreport Sculper vs. Blender auf T0.
