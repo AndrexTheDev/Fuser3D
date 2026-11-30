@@ -239,12 +239,13 @@ def compile_and_run(source: str, *, cc: str | None = None) -> str:
                 [compiler, "-std=c11", "-O0", "-I", str(HEADER.parent),
                  "-o", str(binary), str(c_file)],
                 capture_output=True, text=True,
+                check=False,
             )
         except OSError as error:
             raise LayoutError(f"cannot run {compiler!r}: {error}") from error
         if build.returncode != 0:
             raise LayoutError(f"probe did not compile:\n{build.stderr.strip()[:2000]}")
-        run = subprocess.run([str(binary)], capture_output=True, text=True)
+        run = subprocess.run([str(binary)], capture_output=True, text=True, check=False)
         if run.returncode != 0:
             raise LayoutError(f"probe exited {run.returncode}: {run.stderr.strip()[:2000]}")
         return run.stdout

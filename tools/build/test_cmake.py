@@ -88,12 +88,14 @@ class ConfigureTest(unittest.TestCase):
             configure = subprocess.run(
                 [cmake_binary(), "-S", str(ROOT), "-B", str(build), "-DSCULPER_WARNINGS_AS_ERRORS=ON"],
                 capture_output=True, text=True, timeout=300,
+                check=False,
             )
             self.assertEqual(configure.returncode, 0, configure.stderr[-2000:])
 
             build_step = subprocess.run(
                 [cmake_binary(), "--build", str(build)],
                 capture_output=True, text=True, timeout=900,
+                check=False,
             )
             self.assertEqual(build_step.returncode, 0, build_step.stderr[-2000:])
 
@@ -103,6 +105,7 @@ class ConfigureTest(unittest.TestCase):
             run = subprocess.run(
                 [ctest, "--test-dir", str(build), "--output-on-failure"],
                 capture_output=True, text=True, timeout=300,
+                check=False,
             )
             self.assertEqual(run.returncode, 0, run.stdout[-2000:] + run.stderr[-2000:])
             self.assertIn("tests passed", run.stdout)

@@ -70,7 +70,7 @@ def download_via_curl(manifest: upstream.Manifest, entry: upstream.Entry,
     if bearer:
         command += ["--header", f"Authorization: Bearer {bearer}"]
     command.append(api_url(manifest, entry))
-    completed = subprocess.run(command, capture_output=True)
+    completed = subprocess.run(command, capture_output=True, check=False)
     if completed.returncode != 0:
         message = completed.stderr.decode("utf-8", "replace").strip() or "curl failed"
         raise RuntimeError(f"network error for {entry.path}: {message}")

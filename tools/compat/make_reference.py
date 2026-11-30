@@ -51,7 +51,7 @@ def require_bpy():
             "error: this script must run inside Blender's Python "
             f"(import bpy failed: {error}).\n"
             "See tools/compat/headless/README.md for the environment."
-        )
+        ) from error
     return bpy
 
 

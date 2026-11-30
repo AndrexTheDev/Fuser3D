@@ -70,7 +70,8 @@ TOOLS: tuple[Tool, ...] = (
 def version_of(binary: str, args: tuple[str, ...]) -> str:
     try:
         out = subprocess.run(
-            [binary, *args], capture_output=True, text=True, timeout=10
+            [binary, *args], capture_output=True, text=True, timeout=10,
+            check=False,
         )
     except (OSError, subprocess.TimeoutExpired):
         return "?"
@@ -113,8 +114,8 @@ def requirement_names() -> tuple[str, ...]:
     except OSError:
         return ()
     names = []
-    for line in text.splitlines():
-        line = line.split("#", 1)[0].strip()
+    for raw_line in text.splitlines():
+        line = raw_line.split("#", 1)[0].strip()
         if "==" in line:
             names.append(line.split("==", 1)[0].strip().replace("_", "-").lower())
     return tuple(names)
@@ -138,7 +139,8 @@ def python_packages() -> dict[str, str]:
     command = [str(interpreter)] if interpreter.is_file() else [sys.executable]
     try:
         result = subprocess.run(
-            [*command, "-c", probe], capture_output=True, text=True, timeout=20
+            [*command, "-c", probe], capture_output=True, text=True, timeout=20,
+            check=False,
         )
         raw = json.loads(result.stdout)
     except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError):

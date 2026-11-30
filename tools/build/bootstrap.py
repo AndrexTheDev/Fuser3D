@@ -71,7 +71,7 @@ REQUIREMENTS: list[ToolRequirement] = [
 
 def run_version(cmd: list[str]) -> str | None:
     try:
-        out = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=15, check=False)
     except (OSError, subprocess.SubprocessError):
         return None
     if out.returncode != 0:

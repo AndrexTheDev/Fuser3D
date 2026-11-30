@@ -133,11 +133,11 @@ def read_certificate_subject(path: Path, password: str | None = None) -> str:
             openssl, "pkcs12", "-in", str(path), "-clcerts", "-nokeys", "-legacy",
             "-passin", f"pass:{password or ''}",
         ]
-        completed = subprocess.run(argv, capture_output=True, text=True, timeout=120)
+        completed = subprocess.run(argv, capture_output=True, text=True, timeout=120, check=False)
         if completed.returncode != 0:
             # -legacy is required for older PFX files (RC2); retry without it for modern ones.
             argv.remove("-legacy")
-            completed = subprocess.run(argv, capture_output=True, text=True, timeout=120)
+            completed = subprocess.run(argv, capture_output=True, text=True, timeout=120, check=False)
         if completed.returncode != 0:
             raise SignError(f"cannot read {path}: {completed.stderr.strip()[:300]}")
         pem = Path(str(path) + ".pem")
@@ -156,6 +156,7 @@ def _subject_of(openssl: str, path: Path) -> str:
     completed = subprocess.run(
         [openssl, "x509", "-in", str(path), "-noout", "-subject", "-nameopt", "RFC2253"],
         capture_output=True, text=True, timeout=60,
+        check=False,
     )
     if completed.returncode != 0:
         raise SignError(f"cannot read {path}: {completed.stderr.strip()[:300]}")

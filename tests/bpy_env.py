@@ -39,8 +39,8 @@ def choose_python(override: str | None, toolchain: Path = TOOLCHAIN_PYTHON,
 def parse_print_env(text: str) -> dict[str, str]:
     """`export K=V` lines, as emitted by stub_libs.py --print-env."""
     environment: dict[str, str] = {}
-    for line in text.splitlines():
-        line = line.strip()
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
         if not line.startswith("export "):
             continue
         key, _, value = line[len("export "):].partition("=")
@@ -54,7 +54,7 @@ def blender_environment(base: dict[str, str] | None = None) -> dict[str, str]:
     environment = dict(os.environ if base is None else base)
     try:
         text = subprocess.run([sys.executable, str(ENV_SCRIPT), "--print-env"],
-                              capture_output=True, text=True, timeout=120).stdout
+                              capture_output=True, text=True, timeout=120, check=False).stdout
     except Exception:
         text = ""
     for key, value in parse_print_env(text).items():

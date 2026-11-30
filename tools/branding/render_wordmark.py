@@ -221,7 +221,7 @@ def layout(glyphs: list[Glyph], units_per_em: int, em: float = EM,
         pen += glyph.advance * scale + (tracking if index < len(glyphs) - 1 else 0.0)
 
     xs_min, ys_min, xs_max, ys_max = [], [], [], []
-    for glyph, offset in zip(glyphs, positions):
+    for glyph, offset in zip(glyphs, positions, strict=True):
         if glyph.bbox is None:
             continue
         xmin, ymin, xmax, ymax = glyph.bbox

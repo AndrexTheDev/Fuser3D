@@ -76,7 +76,7 @@ def has_zlib(python: Path) -> bool:
     """
     try:
         completed = subprocess.run([str(python), "-c", "import zlib, zipfile"],
-                                   capture_output=True, text=True, timeout=60)
+                                   capture_output=True, text=True, timeout=60, check=False)
     except (OSError, subprocess.TimeoutExpired):
         return False
     return completed.returncode == 0
@@ -227,7 +227,7 @@ def main(argv: list[str] | None = None) -> int:
             tarfile.TarError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
-    version = subprocess.run([str(path), "--version"], capture_output=True, text=True).stdout
+    version = subprocess.run([str(path), "--version"], capture_output=True, text=True, check=False).stdout
     print(f"ready: {display(path)} ({version.strip()})")
     if not args.no_zlib:
         try:

@@ -106,7 +106,8 @@ class PyyamlAgreementTest(unittest.TestCase):
     def test_the_real_file_parses_identically(self) -> None:
         # PyYAML lives in the toolchain venv; asking it for JSON makes the comparison exact.
         available = subprocess.run(
-            [str(VENV_PYTHON), "-c", "import yaml"], capture_output=True, timeout=60
+            [str(VENV_PYTHON), "-c", "import yaml"], capture_output=True, timeout=60,
+            check=False,
         )
         if available.returncode != 0:
             self.skipTest("PyYAML not installed in the toolchain venv")
@@ -119,6 +120,7 @@ class PyyamlAgreementTest(unittest.TestCase):
         parsed = subprocess.run(
             [str(VENV_PYTHON), "-c", probe, str(BUDGETS)],
             capture_output=True, text=True, timeout=60,
+            check=False,
         )
         self.assertEqual(parsed.returncode, 0, parsed.stderr[-2000:])
         reference = json.loads(parsed.stdout)

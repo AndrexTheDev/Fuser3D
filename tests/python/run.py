@@ -65,7 +65,7 @@ def measure(python: str, manifest: upstream.Manifest, entry: upstream.Entry,
     try:
         completed = subprocess.run([python, str(CHILD), str(script)],
                                    capture_output=True, text=True, env=environment,
-                                   cwd=str(script.parent), timeout=timeout)
+                                   cwd=str(script.parent), timeout=timeout, check=False)
     except subprocess.TimeoutExpired:
         result.update(measured="harness", exit=None, seconds=timeout,
                       detail=f"no result after {timeout:.0f}s")

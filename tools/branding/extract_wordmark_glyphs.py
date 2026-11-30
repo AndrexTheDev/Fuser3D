@@ -45,7 +45,7 @@ def extract(font_path: Path, text: str) -> dict:
         raise SystemExit(
             "error: extraction needs fontTools and skia-pathops "
             "(pip install fonttools brotli skia-pathops)"
-        )
+        ) from None
 
     font = TTFont(str(font_path))
     upm = font["head"].unitsPerEm

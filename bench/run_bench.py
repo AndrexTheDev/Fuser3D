@@ -170,7 +170,8 @@ def run_once(command: str, scene: str, frames: int, timeout: float,
     argv = command_argv(command, scene, frames, scenes_dir)
     try:
         completed = subprocess.run(
-            argv, capture_output=True, text=True, timeout=timeout, cwd=str(ROOT)
+            argv, capture_output=True, text=True, timeout=timeout, cwd=str(ROOT),
+            check=False,
         )
     except subprocess.TimeoutExpired as error:
         raise BenchError(f"{scene}: no result within {timeout:.0f}s") from error
@@ -290,7 +291,7 @@ def main(argv: list[str] | None = None) -> int:
 
     budgets = check_budgets.load(BUDGETS)
     worst = 0
-    for result, scene in zip(results, scenes):
+    for result, scene in zip(results, scenes, strict=True):
         verdicts = check_budgets.compare(result, budgets)
         if not verdicts:
             print(f"{scene}: no budget applies", file=sys.stderr)

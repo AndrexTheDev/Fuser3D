@@ -99,7 +99,7 @@ def find_build_dir(explicit: Path | None) -> Path | None:
 
 def run_suite(binary: Path) -> Measured:
     try:
-        completed = subprocess.run([str(binary)], capture_output=True, text=True, timeout=300)
+        completed = subprocess.run([str(binary)], capture_output=True, text=True, timeout=300, check=False)
     except (OSError, subprocess.TimeoutExpired) as error:
         return Measured(binary.name, None, error=str(error))
     output = completed.stdout + completed.stderr

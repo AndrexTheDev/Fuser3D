@@ -251,8 +251,10 @@ def main(argv: list[str] | None = None) -> int:
                 problems.append(
                     f"field count {len(committed.get('fields', []))} != {len(description['fields'])}"
                 )
+            # Not strict: the count mismatch is reported two lines up, and raising here would
+            # replace a readable message with a traceback.
             for committed_field, fresh in zip(committed.get("fields", []),
-                                              description["fields"]):
+                                              description["fields"], strict=False):
                 if committed_field != fresh:
                     problems.append(f"{fresh['path']} moved or changed")
                     break

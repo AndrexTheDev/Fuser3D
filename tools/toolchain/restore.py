@@ -144,8 +144,8 @@ def missing(root: Path = ROOT, runner=None) -> list[Step]:
 def parse_environment(text: str) -> dict[str, str]:
     """Read `export KEY=VALUE` lines, which is what stub_libs.py --print-env emits."""
     environment: dict[str, str] = {}
-    for line in text.splitlines():
-        line = line.strip()
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
         if not line.startswith("export "):
             continue
         key, _, value = line[len("export "):].partition("=")
@@ -157,7 +157,8 @@ def bpy_environment(root: Path = ROOT) -> dict[str, str]:
     """The LD_LIBRARY_PATH/PYTHONPATH pair `import bpy` needs, from the recipe that defines it."""
     script = root / "tools/compat/headless/stub_libs.py"
     completed = subprocess.run(
-        [sys.executable, str(script), "--print-env"], capture_output=True, text=True
+        [sys.executable, str(script), "--print-env"], capture_output=True, text=True,
+        check=False,
     )
     return parse_environment(completed.stdout)
 
@@ -186,7 +187,8 @@ def _run(command: list[str], environment: dict[str, str], root: Path) -> tuple[i
     merged = {**os.environ, **environment}
     try:
         completed = subprocess.run(
-            command, capture_output=True, text=True, cwd=str(root), env=merged
+            command, capture_output=True, text=True, cwd=str(root), env=merged,
+            check=False,
         )
     except OSError as error:  # not executable, or gone between the probe and the call
         return 127, str(error)
@@ -235,7 +237,8 @@ def git_state(root: Path = ROOT, run=None) -> GitState | None:
 def _git(arguments: list[str], root: Path) -> tuple[int, str]:
     try:
         completed = subprocess.run(
-            ["git", *arguments], capture_output=True, text=True, cwd=str(root)
+            ["git", *arguments], capture_output=True, text=True, cwd=str(root),
+            check=False,
         )
     except OSError as error:
         return 127, str(error)
@@ -301,7 +304,7 @@ def main(argv: list[str] | None = None) -> int:
         if arguments.dry_run:
             continue
         try:
-            completed = subprocess.run(command, cwd=str(root))
+            completed = subprocess.run(command, cwd=str(root), check=False)
         except OSError as error:
             print(f"error: {step.name} could not start: {error}", file=sys.stderr)
             return 127

@@ -195,6 +195,7 @@ class FullCrossBuildTest(unittest.TestCase):
             result = subprocess.run(
                 [sys.executable, str(Path(cc.__file__)), "--check", "--output", tmp],
                 capture_output=True, text=True, timeout=900,
+                check=False,
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             names = {path.name for path in Path(tmp).iterdir()}

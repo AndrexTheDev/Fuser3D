@@ -100,7 +100,7 @@ def find_zig() -> str | None:
 
 
 def zig_version(zig: str) -> str:
-    return subprocess.run([zig, "version"], capture_output=True, text=True).stdout.strip()
+    return subprocess.run([zig, "version"], capture_output=True, text=True, check=False).stdout.strip()
 
 
 def pe_info(data: bytes) -> dict:
@@ -144,7 +144,7 @@ def build(target: Target, zig: str, out_dir: Path) -> Path:
         "-o", str(output),
         *[str(ROOT / source) for source in SOURCES],
     ]
-    result = subprocess.run(command, capture_output=True, text=True, cwd=ROOT)
+    result = subprocess.run(command, capture_output=True, text=True, cwd=ROOT, check=False)
     if result.returncode != 0:
         raise RuntimeError(
             f"{target.triple} did not build:\n{result.stderr.strip()[:4000]}"

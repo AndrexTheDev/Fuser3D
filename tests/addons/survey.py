@@ -38,7 +38,7 @@ MANIFEST = "blender_manifest.toml"
 
 
 def gh(path: str) -> dict | None:
-    completed = subprocess.run(["gh", "api", path], capture_output=True, text=True)
+    completed = subprocess.run(["gh", "api", path], capture_output=True, text=True, check=False)
     if completed.returncode != 0:
         return None
     return json.loads(completed.stdout)
@@ -120,7 +120,7 @@ def proposal(repo: str) -> dict:
         tarball.parent.mkdir(parents=True, exist_ok=True)
         source = f"https://codeload.github.com/{repo}/tar.gz/{sha}"
         completed = subprocess.run(["curl", "-sSL", "--max-time", "180", "-o", str(tarball), source],
-                                   capture_output=True, text=True)
+                                   capture_output=True, text=True, check=False)
         if completed.returncode != 0 or not tarball.exists():
             return {"repo": repo, "error": "download failed"}
 

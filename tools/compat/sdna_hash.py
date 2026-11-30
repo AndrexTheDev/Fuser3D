@@ -343,7 +343,8 @@ def iter_blocks(buf: bytes, header: BlendHeader):
             if buf[offset:offset + 4] == b"ENDB":
                 return
             _need(buf, offset, layout.size, "file block header")
-        values = dict(zip(header.block_header_fields, layout.unpack_from(buf, offset)))
+        values = dict(zip(header.block_header_fields, layout.unpack_from(buf, offset),
+                         strict=True))
         code = values["code"].partition(b"\0")[0]
         if code == b"ENDB":
             return

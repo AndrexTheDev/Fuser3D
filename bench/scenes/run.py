@@ -65,7 +65,7 @@ def build(scene: str, scale: float, out: Path, python: str, timeout: float) -> d
     environment = bpy_env.blender_environment()
     try:
         completed = subprocess.run(command, capture_output=True, text=True,
-                                   env=environment, timeout=timeout)
+                                   env=environment, timeout=timeout, check=False)
     except subprocess.TimeoutExpired:
         return {"scene": scene, "scale": scale, "error": f"no result after {timeout:.0f}s"}
     payload = None

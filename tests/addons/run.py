@@ -55,7 +55,7 @@ def scripts_dir(python: str, environment: dict[str, str]) -> tuple[str | None, s
     """
     code = "import bpy; print(bpy.utils.system_resource('SCRIPTS'))"
     result = subprocess.run([python, "-c", code], capture_output=True, text=True,
-                            env=environment, timeout=300)
+                            env=environment, timeout=300, check=False)
     if result.returncode != 0:
         lines = (result.stderr.strip() or result.stdout.strip() or "no output").splitlines()
         return None, f"{python} could not import bpy: {lines[-1][:300]}"
@@ -72,7 +72,7 @@ def run_one(python: str, harness: Path, spec: dict, environment: dict[str, str],
         try:
             completed = subprocess.run([python, str(harness), handle.name],
                                        capture_output=True, text=True, env=environment,
-                                       timeout=timeout)
+                                       timeout=timeout, check=False)
         except subprocess.TimeoutExpired:
             return {"slug": spec["slug"], "class": "timeout",
                     "error": {"stage": "process", "type": "Timeout",

@@ -52,7 +52,7 @@ def measure(python: str, scene: str, formats: list[str], work: Path,
     spec.write_text(json.dumps({"scene": scene, "out": str(work), "formats": formats}),
                     encoding="utf-8")
     completed = subprocess.run([python, str(CHILD), str(spec)], capture_output=True, text=True,
-                               env=environment, timeout=timeout)
+                               env=environment, timeout=timeout, check=False)
     for line in completed.stdout.splitlines():
         if line.startswith(MARKER):
             return json.loads(line[len(MARKER):])

@@ -77,7 +77,7 @@ class BlobHashTest(unittest.TestCase):
             path = Path(work) / "f.txt"
             path.write_bytes(b"hello\n")
             expected = subprocess.run(["git", "hash-object", str(path)],
-                                      capture_output=True, text=True).stdout.strip()
+                                      capture_output=True, text=True, check=False).stdout.strip()
         self.assertEqual(upstream.git_blob_sha(b"hello\n"), expected)
 
     def test_content_decides_the_hash_not_the_name(self):

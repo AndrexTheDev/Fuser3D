@@ -188,8 +188,8 @@ def parse(text: str, *, root: str = "bTheme") -> Spec:
             if not match:
                 raise ParseError(f"cannot parse declaration in {name}: {statement!r}")
             type_name = " ".join(match.group("type").split())
-            for decl in match.group("names").split(","):
-                decl = decl.strip()
+            for raw_decl in match.group("names").split(","):
+                decl = raw_decl.strip()
                 if not decl:
                     continue
                 parsed = NAME_RE.fullmatch(decl)

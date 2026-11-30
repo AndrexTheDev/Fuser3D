@@ -69,7 +69,7 @@ einen Skip verwandeln.
 | SPDX | Header in allen Quelldateien (`.py`, `.cc`, `.h`, `.sh`, `.yml`/`.yaml`, inkl. `tests/` und `.github/workflows/`), 143 Dateien | `tools/legal/check_licenses.py` |
 | Herkunft | jede in einem Manifest gepinnte fremde Datei steht mit Pin + Hash im Register | `check_licenses.py` (`check_provenance`) |
 | Zahlen | die dokumentierten Check-Zahlen == das, was die Binaries ausgeben | `tools/docs/check_counts.py --check` |
-| Python-Richtigkeit | Pyflakes-Klasse (unbenutzte Namen, Neudefinitionen, Tippfehler in Namen) analog `-Werror` | `ruff check --select F,E9` |
+| Python-Richtigkeit | Pyflakes-Klasse (unbenutzte Namen, Neudefinitionen, Tippfehler in Namen) plus die Fehlerregeln B/PLE/PLW (verschluckter Exit-Status, überschriebene Schleifenvariable, stilles `zip`-Kürzen, `raise` ohne Ursache) — analog `-Werror`, weiterhin ohne Stilregeln | `ruff check --select F,E9,B,PLE,PLW` |
 | Sanitizer | die C++-Suite unter ASan+UBSan+LSan, keine UB, kein Leck | `make -C sculper/tests test` mit `-fsanitize=address,undefined` |
 | Zweiter Compiler | dieselbe Suite mit `clang++` statt `g++`, dieselben Zahlen | `make -C sculper/tests test CXX=clang++` |
 | C++-Kern | 4.530 Checks (Governor 99, Geräteklassifikation 43, Residency 60, PSO-Cache 76, Headless-Gerät 78, Frame-Graph 62, Barrieren 113, Transienten 151, Submission 114, Scheduling 88, Frame-Pipeline 126, Overlay 83, GPU-Timing 99, Draw-Layer 186, Text 146, Eingabe/Keymaps 465, Theme-Zuordnung 1.168, Theme-Writer 1.373) | `make -C sculper/tests test` |
@@ -246,7 +246,7 @@ make -C sculper/tests test \
 make -C sculper/tests clean && make -C sculper/tests test CXX=clang++
 
 # Python: Richtigkeit (keine Einrückung, keine Formatierung) und die Suiten
-ruff check --select F,E9 tools tests bench
+ruff check --select F,E9,B,PLE,PLW tools tests bench
 for d in tools/*/ tests/*/; do python3 -m unittest discover -s "$d" -t "$d" || break; done
 
 # Lizenz, Herkunft, Links, Zahlen, Verträge

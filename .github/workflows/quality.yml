@@ -47,8 +47,13 @@ jobs:
       # interpreter silently resolves to the last one - that had already happened once) or a
       # typo inside a name are invisible until somebody runs the line. Ruff's F rules are
       # pyflakes, which is exactly that class of defect and nothing about style.
-      - name: Python correctness (pyflakes rules)
-        run: .toolchain/venv/bin/ruff check --select F,E9 tools tests bench
+      #
+      # B, PLE and PLW joined later and for the same reason: they are the rules that describe
+      # defects a reader misses (a bare `except` that swallows the exit status, a loop variable
+      # overwritten before it is used, `zip()` silently truncating, `raise` inside `except`
+      # hiding the real cause). Still no style rule: no line length, no import order.
+      - name: Python correctness (pyflakes + defect rules B/PLE/PLW)
+        run: .toolchain/venv/bin/ruff check --select F,E9,B,PLE,PLW tools tests bench
 
       - name: Committed outlines match the vendored font
         run: .toolchain/venv/bin/python tools/branding/extract_wordmark_glyphs.py --check

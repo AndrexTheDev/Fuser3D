@@ -33,8 +33,8 @@ VENV_PYTHON = ROOT / ".toolchain" / "venv" / "bin" / "python"
 
 def pins() -> dict[str, str]:
     out: dict[str, str] = {}
-    for line in REQUIREMENTS.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
+    for raw_line in REQUIREMENTS.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
         if not line or line.startswith("#"):
             continue
         name, version = line.split("==", 1)
@@ -79,12 +79,13 @@ class RequirementsTest(unittest.TestCase):
 class BootstrapTest(unittest.TestCase):
     def test_script_is_executable_and_parses(self) -> None:
         self.assertTrue(os.access(BOOTSTRAP, os.X_OK), "bootstrap.sh must be executable")
-        result = subprocess.run(["bash", "-n", str(BOOTSTRAP)], capture_output=True, text=True)
+        result = subprocess.run(["bash", "-n", str(BOOTSTRAP)], capture_output=True, text=True, check=False)
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_env_mode_prints_exports(self) -> None:
         result = subprocess.run(
-            ["bash", str(BOOTSTRAP), "--env"], capture_output=True, text=True, timeout=300
+            ["bash", str(BOOTSTRAP), "--env"], capture_output=True, text=True, timeout=300,
+            check=False,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("export PATH=", result.stdout)
@@ -102,7 +103,8 @@ class BootstrapTest(unittest.TestCase):
             "print(json.dumps({n: md.version(n) for n in names}))"
         )
         result = subprocess.run(
-            [str(VENV_PYTHON), "-c", probe], capture_output=True, text=True, timeout=60
+            [str(VENV_PYTHON), "-c", probe], capture_output=True, text=True, timeout=60,
+            check=False,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         installed = json.loads(result.stdout)
@@ -115,7 +117,7 @@ class BootstrapTest(unittest.TestCase):
         for binary, flag in (("cmake", "--version"), ("ninja", "--version")):
             path = VENV_PYTHON.parent / binary
             self.assertTrue(path.is_file(), path)
-            result = subprocess.run([str(path), flag], capture_output=True, text=True)
+            result = subprocess.run([str(path), flag], capture_output=True, text=True, check=False)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertTrue(result.stdout.strip(), binary)
 
@@ -123,14 +125,16 @@ class BootstrapTest(unittest.TestCase):
 class DoctorTest(unittest.TestCase):
     def test_reports_without_failing(self) -> None:
         result = subprocess.run(
-            [sys.executable, str(DOCTOR)], capture_output=True, text=True, timeout=180
+            [sys.executable, str(DOCTOR)], capture_output=True, text=True, timeout=180,
+            check=False,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("python", result.stdout)
 
     def test_json_is_machine_readable(self) -> None:
         result = subprocess.run(
-            [sys.executable, str(DOCTOR), "--json"], capture_output=True, text=True, timeout=180
+            [sys.executable, str(DOCTOR), "--json"], capture_output=True, text=True, timeout=180,
+            check=False,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         data = json.loads(result.stdout)
@@ -145,6 +149,7 @@ class DoctorTest(unittest.TestCase):
         result = subprocess.run(
             [sys.executable, str(DOCTOR), "--require", "definitely-not-a-tool"],
             capture_output=True, text=True, timeout=180,
+            check=False,
         )
         # An unknown requirement is not a capability, so it must not silently pass or crash.
         self.assertIn(result.returncode, (0, 1))
@@ -179,7 +184,8 @@ class VendoredFontTest(unittest.TestCase):
     def test_the_font_is_not_swallowed_by_gitignore(self) -> None:
         # A font in .gitignore would make the extraction reproducible on exactly one machine.
         result = subprocess.run(
-            ["git", "check-ignore", "-q", str(FONT)], cwd=ROOT, capture_output=True
+            ["git", "check-ignore", "-q", str(FONT)], cwd=ROOT, capture_output=True,
+            check=False,
         )
         self.assertEqual(result.returncode, 1, "the vendored font must be tracked")
 
@@ -189,6 +195,7 @@ class VendoredFontTest(unittest.TestCase):
             [str(VENV_PYTHON), str(ROOT / "tools" / "branding" / "extract_wordmark_glyphs.py"),
              "--check"],
             capture_output=True, text=True, timeout=300,
+            check=False,
         )
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
         self.assertIn("matches", result.stdout)
@@ -211,6 +218,7 @@ class VendoredFontTest(unittest.TestCase):
                  str(ROOT / "tools" / "branding" / "extract_wordmark_glyphs.py"),
                  "--font", str(fake), "--output", str(Path(tmp) / "glyphs.json")],
                 capture_output=True, text=True, timeout=300,
+                check=False,
             )
             self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
             self.assertIn("pins", result.stderr)

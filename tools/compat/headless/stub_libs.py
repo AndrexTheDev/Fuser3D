@@ -109,7 +109,7 @@ def download(target: Path = TARGET) -> Path:
                "-d", str(staging), f"bpy=={BPY_VERSION}"]
     for platform in WHEEL_PLATFORMS:
         command.extend(["--platform", platform])
-    completed = subprocess.run(command, capture_output=True, text=True)
+    completed = subprocess.run(command, capture_output=True, text=True, check=False)
     if completed.returncode != 0:
         raise PrepareError(f"pip download failed: {completed.stderr.strip()[-400:]}")
     downloaded = sorted(staging.glob("bpy-*.whl"))
@@ -157,7 +157,8 @@ def undefined_symbols(targets: list[Path], search_path: list[Path]) -> set[str]:
     lines: list[str] = []
     for target in targets:
         completed = subprocess.run(
-            ["ldd", "-r", str(target)], capture_output=True, text=True, env=environment
+            ["ldd", "-r", str(target)], capture_output=True, text=True, env=environment,
+            check=False,
         )
         lines.extend((completed.stderr + completed.stdout).splitlines())
     for line in lines:
@@ -260,7 +261,7 @@ def install_dependencies(target: Path = TARGET) -> Path:
         command.extend(["--platform", platform])
     command.extend(BPY_DEPENDENCIES)
     print(f"downloading bpy dependencies ({', '.join(BPY_DEPENDENCIES)})")
-    completed = subprocess.run(command, capture_output=True, text=True)
+    completed = subprocess.run(command, capture_output=True, text=True, check=False)
     if completed.returncode != 0:
         raise PrepareError(f"pip download failed: {completed.stderr.strip()[-400:]}")
     site.mkdir(parents=True, exist_ok=True)
