@@ -329,6 +329,22 @@ def diff(reference: dict, other: dict) -> dict:
     }
 
 
+def verify(stored: dict, fresh: dict) -> tuple[bool, list[str]]:
+    """Whether the file on disk still describes the keymaps a fresh build produces.
+
+    Split out of `main` so it can be tested without Blender: the interesting part of `--check` is
+    what counts as stale, not how the file was rebuilt.
+    """
+    result = diff(stored, fresh)
+    lines: list[str] = []
+    if not result["equal"]:
+        lines.append(render_diff(result))
+        lines.append("keymap reference is stale: rebuild with --write")
+    if stored.get("totals") != fresh.get("totals"):
+        lines.append("keymap reference totals disagree with a fresh build")
+    return not lines, lines
+
+
 def render_diff(result: dict, *, limit: int = 10) -> str:
     if result["equal"]:
         return "keymaps identical"
@@ -449,13 +465,10 @@ def main(argv: list[str] | None = None) -> int:
         if arguments.check:
             document = build(arguments.bpy_root)
             stored = load_document(arguments.out)
-            result = diff(stored, document)
-            if not result["equal"]:
-                print(render_diff(result))
-                print(f"keymap reference is stale: rebuild with --write ({arguments.out})")
-                return 1
-            if stored.get("totals") != document["totals"]:
-                print("keymap reference totals disagree with a fresh build")
+            ok, lines = verify(stored, document)
+            if not ok:
+                print("\n".join(lines))
+                print(f"(file: {arguments.out})")
                 return 1
             print(f"keymaps ok ({document['totals']['keymaps']} keymaps, "
                   f"{document['totals']['bindings']} bindings)")

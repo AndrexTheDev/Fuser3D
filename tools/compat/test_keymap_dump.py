@@ -316,7 +316,30 @@ class CommandLineTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("keymaps ok", out)
 
-    def test_a_stale_file_fails_the_check(self) -> None:
+    def test_a_stale_file_fails_the_verification(self) -> None:
+        """The stale-or-not decision, without needing Blender to rebuild anything."""
+        fresh = keymap_dump.build_document(fixture_payload())
+        stale = json.loads(json.dumps(fresh))
+        stale["keymaps"].pop("Window")
+        stale["totals"] = keymap_dump.totals_of(stale)
+        ok, lines = keymap_dump.verify(stale, fresh)
+        self.assertFalse(ok)
+        text = "\n".join(lines)
+        self.assertIn("+ keymap Window", text)  # the file lost it, a fresh build has it
+        self.assertIn("stale", text)
+        self.assertTrue(keymap_dump.verify(fresh, fresh)[0])
+
+    def test_totals_alone_make_a_file_stale(self) -> None:
+        fresh = keymap_dump.build_document(fixture_payload())
+        lying = json.loads(json.dumps(fresh))
+        lying["totals"]["bindings"] = 1
+        ok, lines = keymap_dump.verify(lying, fresh)
+        self.assertFalse(ok)
+        self.assertIn("totals disagree", "\n".join(lines))
+
+    def test_the_cli_reports_a_stale_file_when_it_can_rebuild(self) -> None:
+        if not have_data():
+            self.skipTest("the pinned Blender wheel is not present in this checkout")
         with tempfile.TemporaryDirectory() as directory:
             stale = Path(directory) / "stale.json"
             document = json.loads(REFERENCE.read_text(encoding="utf-8"))
@@ -324,7 +347,7 @@ class CommandLineTests(unittest.TestCase):
             stale.write_text(json.dumps(document), encoding="utf-8")
             code, out, _ = self.run_main("--check", "--out", str(stale))
             self.assertEqual(code, 1)
-            self.assertIn("+ keymap Window", out)  # the file lost it, a fresh build has it
+            self.assertIn("+ keymap Window", out)
 
     def test_diff_of_two_identical_files_succeeds(self) -> None:
         code, out, _ = self.run_main("--diff", str(REFERENCE), str(REFERENCE))
