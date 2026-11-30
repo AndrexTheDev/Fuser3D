@@ -48,7 +48,8 @@ Perf-Kurzlauf. Nächtlich: Soak, Fuzzing, vollständige Perf-Matrix, Vulkan-Vali
 | Presets | `CMakePresets.json` == Brand + Lock | `bootstrap.py --write-presets` + `diff` |
 | Doku-Links | relative Links auflösbar | `check_links.py` |
 | SPDX | Header in allen Tool-Dateien | `git ls-files` + `grep` |
-| C++-Kern | 2.680 Checks (Governor 99, Geräteklassifikation 43, Theme-Zuordnung 1.168, Theme-Writer 1.370), `-Werror` | `make -C sculper/tests test` |
+| C++-Kern | 2.742 Checks (Governor 99, Geräteklassifikation 43, Residency 60, Theme-Zuordnung 1.168, Theme-Writer 1.372), `-Werror` | `make -C sculper/tests test` |
+| Residency | LRU/Priorität/Größe in dieser Reihenfolge, Pinning, Ablehnung vor jeder Eviction, feste Tabelle, Determinismus | `test_residency` |
 | Geräteklassen | die vier Laborgeräte aus Dokument 04 §5.1 fallen in T0/T1/T2 wie dokumentiert; Safe Mode für OpenGL-only, < 512 MB und Quirk-Treiber | `test_device_profile` |
 | Regler-Simulation | kein Pumpen in 7 Szenarien + Pendel-Gate | `make -C sculper/tests sim` |
 | Standalone-Build | `sculper/` baut ohne Upstream-Baum | `cmake -S sculper` + `ctest` |

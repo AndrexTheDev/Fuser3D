@@ -45,6 +45,7 @@ endif()
 add_library(sculper_core STATIC
   sculper/core/quality_governor.cc
   sculper/core/device_profile.cc
+  sculper/core/residency.cc
   sculper/core/btheme_writer.cc
 )
 target_include_directories(sculper_core PUBLIC include)
@@ -65,6 +66,7 @@ endfunction()
 
 sculper_test(test_quality_governor)
 sculper_test(test_device_profile)
+sculper_test(test_residency)
 sculper_test(test_btheme_assignments)
 sculper_test(test_btheme_writer)
 

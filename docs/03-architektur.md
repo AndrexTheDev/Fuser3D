@@ -119,6 +119,18 @@ Regeln:
 - **Eviction ist billig:** Alles, was evictet werden kann, ist aus CPU-Daten reproduzierbar
   (Mesh aus Compat Core, Textur aus Datei) — keine Datenverluste.
 
+Umgesetzt ist der Kern davon in [`sculper/core/residency.h`](../sculper/core/residency.h) — die
+Buchhaltung ohne GPU, mit den Regeln oben als Code:
+
+| Regel | Umsetzung |
+| --- | --- |
+| zwei Grenzen | `target` (70 % des Budgets, bei Unified Memory 55 %) und `hard_limit`; dazwischen wird gearbeitet |
+| Rangfolge | niedrigste Priorität zuerst, dann älteste Nutzung, dann die größte Ressource (mehr Luft pro Eviction) |
+| nie OOM | eine Anfrage über `hard_limit` wird **vor** jeder Eviction abgelehnt, mit Grund (`TooLarge`, `Pinned`, `TableFull`) |
+| Pinning | gepinnte Ressourcen werden nie verdrängt; eine Ablehnung wegen Pinning ist eine normale Antwort, kein Fehler |
+| keine Allokation | feste Tabelle (4.096 Einträge, ~200 KB); voll heißt „abgelehnt", nicht `std::bad_alloc` |
+| Determinismus | dieselbe Anfragesequenz ergibt dieselbe Belegung — im Test nachgewiesen |
+
 ## 3. Sculper Graph — Evaluierung mit Frame-Budget
 
 ### 3.1 Zielkonflikt

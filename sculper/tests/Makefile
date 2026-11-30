@@ -42,12 +42,18 @@ $(BUILD)/test_btheme_offsets: test_btheme_offsets.cc $(INCLUDE)/sculper/btheme_o
 $(BUILD)/test_btheme_writer: test_btheme_writer.cc $(CORE)/btheme_writer.cc $(INCLUDE)/sculper/btheme_writer.h $(INCLUDE)/sculper/btheme_offsets.h $(INCLUDE)/sculper/btheme_assignments.h | $(BUILD)
 	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_btheme_writer.cc $(CORE)/btheme_writer.cc
 
+# The residency manager is pure bookkeeping over a fixed table: no driver, no allocation, so the
+# policy that "never OOMs" is testable on a machine with 0 bytes of VRAM.
+$(BUILD)/test_residency: test_residency.cc $(CORE)/residency.cc $(CORE)/residency.h $(CORE)/device_profile.h | $(BUILD)
+	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_residency.cc $(CORE)/residency.cc
+
 $(BUILD)/governor_sim: governor_sim.cc $(CORE)/quality_governor.cc | $(BUILD)
 	$(CXX) $(CXXFLAGS) -o $@ governor_sim.cc $(CORE)/quality_governor.cc
 
-test: $(BUILD)/test_quality_governor $(BUILD)/test_device_profile $(BUILD)/test_btheme_assignments $(BUILD)/test_btheme_offsets $(BUILD)/test_btheme_writer
+test: $(BUILD)/test_quality_governor $(BUILD)/test_device_profile $(BUILD)/test_residency $(BUILD)/test_btheme_assignments $(BUILD)/test_btheme_offsets $(BUILD)/test_btheme_writer
 	./$(BUILD)/test_quality_governor
 	./$(BUILD)/test_device_profile
+	./$(BUILD)/test_residency
 	./$(BUILD)/test_btheme_assignments
 	./$(BUILD)/test_btheme_offsets
 	./$(BUILD)/test_btheme_writer
