@@ -35,22 +35,23 @@ genannten Dateien existieren. Kein Selbsteinschätzen, kein „fast fertig".
 | --- | --- | --- | --- | --- |
 | M0 | Research & Architektur | 6 | 6,0 | **100,0 %** |
 | M1 | Fork-Bootstrap & Rebrand | 18 | 5,0 | **27,8 %** |
-| M2 | Kompatibilitäts- & Perf-Harness | 32 | 18,0 | **56,2 %** |
+| M2 | Kompatibilitäts- & Perf-Harness | 32 | 25,0 | **78,1 %** |
 | M3 | Sculper RHI + Residency | 80 | 34,0 | **42,5 %** |
 | M4 | Sculper Graph + Quality-Governor | 60 | 60,0 | **100,0 %** |
 | M5 | Sculper Geometry + Shading v1 | 140 | 0,0 | **0,0 %** |
 | M6 | Sculper Shell (UI-Draw) | 120 | 8,0 | **6,7 %** |
 | M7 | Plugin-Host, Installer, Signierung | 70 | 18,0 | **25,7 %** |
 | M8 | Parity-Hardening & 1.0 LTS | 96 | 0,0 | **0,0 %** |
-| | **gesamt** | **622** | **149,0** | **24,0 %** |
+| | **gesamt** | **622** | **156,0** | **25,1 %** |
 
 Aktualisieren: `python3 tools/docs/progress.py` (Tabelle) bzw. `--json`. `--check` schlägt fehl,
 sobald die Gewichte eines Meilensteins nicht mehr zu Wochen × Team passen — dann ist entweder die
 Roadmap oder die Schätzung falsch, und beides muss entschieden werden.
 
-**Was die Zahl bedeutet:** etwa 24 % des beschriebenen Aufwands sind durch
+**Was die Zahl bedeutet:** etwa 25 % des beschriebenen Aufwands sind durch
 Artefakte belegt. M0 und M4 sind vollständig (Dokumente, Werkzeuge, Graph, Governor, Overlay),
-M2 zu gut der Hälfte über Paritätstore und Add-on-Korpus; **was fehlt, sind die echten Backends**
+M2 zu gut drei Vierteln über Paritätstore, Add-on-Korpus und Exporter-Golden-Files; **was
+fehlt, sind die echten Backends**
 (Vulkan, D3D12, GL — M3 zu 42,5 %), der Fork-Build (M1), Geometrie/Shading (M5) und die Shell
 (M6). **Was sie nicht bedeutet:** nichts über Codequalität, nichts über die Rechtsprüfung G1,
 nichts über die Richtigkeit des Plans. Ein Projekt in dieser Phase ist zu 24 % fertig und zu
@@ -126,6 +127,9 @@ Prüfung.
    Tarball-sha256 gepinnt, ein Prozess pro Add-on). Die Blender-Python-Testsuite braucht den
    Blender-Baum aus M1.
 3. Exporter-Golden-Files mit Normalisierung (§6 in Dokument 06).
+   *Vorhanden:* `tests/exporters/` — neun Szenen (eine pro Format-Eigenschaft), Kanonisierung je
+   Format mit dokumentierter Notizliste, Hashes für OBJ/STL/PLY lokal und für glTF/GLB im CI
+   (der glTF-Exporter braucht `ctypes`, das der selbstgebaute Interpreter nicht hat).
 4. Hardware-Lab (T0-a, T0-b, T1, T2) + `sculper --bench` + Tracy-Integration.
 5. Szenen-Korpus (8 Szenen) inkl. Referenzwerte von Blender 5.2 LTS.
 

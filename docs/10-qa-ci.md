@@ -51,6 +51,7 @@ einen Skip verwandeln.
 | --- | --- | --- |
 | Tool self-tests | 599 Python-Tests der Werkzeuge (zehn Verzeichnisse, als CI-Matrix je Verzeichnis) | `unittest discover` |
 | Add-on-Korpus | 13 mitgelieferte Add-ons laden in `bpy==5.2.5` (nachts: 40, davon 27 gepinnte Dritt-Add-ons mit Tarball-sha256) | `tests/addons/run.py` |
+| Exporter-Golden-Files | 9 Szenen × 5 Formate: kanonisierte Hashes der Referenz-Exporte, Abweichung mit Datei, Byte-Größe und Zählern (glTF/GLB nur mit vollständigem CPython, nachts) | `tests/exporters/run.py` |
 | Umgebungsrezept | venv, CPython 3.13 (mit zlib), `bpy`-Wheel + Abhängigkeiten vorhanden und importierbar | `restore.py --check` |
 | Fortschrittsschätzung | Gewichte == Wochen × Team der Roadmap, jede Zeile an vorhandene Artefakte gebunden | `progress.py --check` |
 | Namensverfügbarkeit | PyPI/npm/GitHub: frei/vergeben/unbekannt je Kandidat (Netz, nicht im CI-Gate) | `check_names.py` |

@@ -1,0 +1,690 @@
+{
+ "schema": 1,
+ "blender": "5.2.5 LTS",
+ "formats": [
+  "glb",
+  "gltf",
+  "obj",
+  "ply",
+  "stl"
+ ],
+ "note": "Canonical exports of the scene corpus, produced by the pinned reference Blender. A hash changing means the exporter changed its output; the notes list what was canonicalised, so a difference in a note is a difference in what the format is allowed to vary, not in the export.",
+ "scenes": {
+  "animated": {
+   "purpose": "keyframes and interpolation types",
+   "scene": {
+    "stats": {
+     "faces": 6,
+     "keyframes": 18,
+     "layers": 1,
+     "objects": 1,
+     "vertices": 8
+    }
+   },
+   "formats": {
+    "obj": {
+     "counts": {
+      "faces": 6,
+      "normals": 6,
+      "vertices": 8
+     },
+     "notes": [
+      "'o' statements kept verbatim",
+      "'s' statements kept verbatim",
+      "comment lines removed",
+      "vertex coordinates at 6 significant digits"
+     ],
+     "raw_sizes": {
+      "scene.obj": 592
+     },
+     "sha256": {
+      "scene.obj": "9a8bbd2baf471337450550f4239d3e400e509929856b5d4428c5cd3a669120b7"
+     },
+     "sizes": {
+      "scene.obj": 332
+     }
+    },
+    "ply": {
+     "counts": {
+      "faces": 6,
+      "vertices": 8
+     },
+     "notes": [
+      "binary body preserved byte for byte",
+      "comment/obj_info lines removed"
+     ],
+     "raw_sizes": {
+      "scene.ply": 563
+     },
+     "sha256": {
+      "scene.ply": "c55d0c7ab159f6c14594e391c4432b58a7dd98e9aa30b4a765751d4838f24e26"
+     },
+     "sizes": {
+      "scene.ply": 529
+     }
+    },
+    "stl": {
+     "counts": {
+      "triangles": 12
+     },
+     "notes": [
+      "header already zero"
+     ],
+     "raw_sizes": {
+      "scene.stl": 684
+     },
+     "sha256": {
+      "scene.stl": "3b333fa0c4c8baf13b584b164c27c4b21c831b88bad7f98454ff7f327ee6d67a"
+     },
+     "sizes": {
+      "scene.stl": 684
+     }
+    }
+   },
+   "pending": {
+    "glb": "this Python is built without _ctypes",
+    "gltf": "this Python is built without _ctypes"
+   }
+  },
+  "dense": {
+   "purpose": "buffers larger than one chunk, index types, vertex order",
+   "scene": {
+    "stats": {
+     "faces": 1024,
+     "objects": 1,
+     "vertices": 1089
+    }
+   },
+   "formats": {
+    "obj": {
+     "counts": {
+      "faces": 1024,
+      "normals": 1,
+      "uv": 1089,
+      "vertices": 1089
+     },
+     "notes": [
+      "'o' statements kept verbatim",
+      "'s' statements kept verbatim",
+      "comment lines removed",
+      "vertex coordinates at 6 significant digits"
+     ],
+     "raw_sizes": {
+      "scene.obj": 98486
+     },
+     "sha256": {
+      "scene.obj": "1b9aff9a67efb2285a457928a89398d9e763a0ef1b05325ce1454bc85bf32317"
+     },
+     "sizes": {
+      "scene.obj": 81436
+     }
+    },
+    "ply": {
+     "counts": {
+      "faces": 1024,
+      "vertices": 1089
+     },
+     "notes": [
+      "binary body preserved byte for byte",
+      "comment/obj_info lines removed"
+     ],
+     "raw_sizes": {
+      "scene.ply": 52565
+     },
+     "sha256": {
+      "scene.ply": "5bc7ade697cc024eee3fa21c1dbd1dfb92be19214d93a5bac050f0a82202a395"
+     },
+     "sizes": {
+      "scene.ply": 52531
+     }
+    },
+    "stl": {
+     "counts": {
+      "triangles": 2048
+     },
+     "notes": [
+      "header already zero"
+     ],
+     "raw_sizes": {
+      "scene.stl": 102484
+     },
+     "sha256": {
+      "scene.stl": "671e8e5475ff0251475627ee20822a06dbaff8e6449fef9f06788dc3402ad620"
+     },
+     "sizes": {
+      "scene.stl": 102484
+     }
+    }
+   },
+   "pending": {
+    "glb": "this Python is built without _ctypes",
+    "gltf": "this Python is built without _ctypes"
+   }
+  },
+  "simple": {
+   "purpose": "geometry, one material, the smallest export that still means something",
+   "scene": {
+    "stats": {
+     "faces": 6,
+     "objects": 1,
+     "vertices": 8
+    }
+   },
+   "formats": {
+    "obj": {
+     "counts": {
+      "faces": 6,
+      "normals": 6,
+      "vertices": 8
+     },
+     "notes": [
+      "'o' statements kept verbatim",
+      "'s' statements kept verbatim",
+      "comment lines removed",
+      "vertex coordinates at 6 significant digits"
+     ],
+     "raw_sizes": {
+      "scene.obj": 584
+     },
+     "sha256": {
+      "scene.obj": "f98e17de0567fd939048c20935948c1ad37807d135bc6fd28c32384916b19857"
+     },
+     "sizes": {
+      "scene.obj": 324
+     }
+    },
+    "ply": {
+     "counts": {
+      "faces": 6,
+      "vertices": 8
+     },
+     "notes": [
+      "binary body preserved byte for byte",
+      "comment/obj_info lines removed"
+     ],
+     "raw_sizes": {
+      "scene.ply": 563
+     },
+     "sha256": {
+      "scene.ply": "c55d0c7ab159f6c14594e391c4432b58a7dd98e9aa30b4a765751d4838f24e26"
+     },
+     "sizes": {
+      "scene.ply": 529
+     }
+    },
+    "stl": {
+     "counts": {
+      "triangles": 12
+     },
+     "notes": [
+      "header already zero"
+     ],
+     "raw_sizes": {
+      "scene.stl": 684
+     },
+     "sha256": {
+      "scene.stl": "3b333fa0c4c8baf13b584b164c27c4b21c831b88bad7f98454ff7f327ee6d67a"
+     },
+     "sizes": {
+      "scene.stl": 684
+     }
+    }
+   },
+   "pending": {
+    "glb": "this Python is built without _ctypes",
+    "gltf": "this Python is built without _ctypes"
+   }
+  },
+  "nested": {
+   "purpose": "hierarchy depth and transform composition",
+   "scene": {
+    "stats": {
+     "depth": 4,
+     "faces": 6,
+     "objects": 4,
+     "vertices": 8
+    }
+   },
+   "formats": {
+    "obj": {
+     "counts": {
+      "faces": 6,
+      "normals": 6,
+      "vertices": 8
+     },
+     "notes": [
+      "'o' statements kept verbatim",
+      "'s' statements kept verbatim",
+      "comment lines removed",
+      "vertex coordinates at 6 significant digits"
+     ],
+     "raw_sizes": {
+      "scene.obj": 585
+     },
+     "sha256": {
+      "scene.obj": "7ec7d7276ac71e28539ac7c13203a5b23479c2925cd0a6a6bfe535e2fb9a0881"
+     },
+     "sizes": {
+      "scene.obj": 495
+     }
+    },
+    "ply": {
+     "counts": {
+      "faces": 6,
+      "vertices": 8
+     },
+     "notes": [
+      "binary body preserved byte for byte",
+      "comment/obj_info lines removed"
+     ],
+     "raw_sizes": {
+      "scene.ply": 563
+     },
+     "sha256": {
+      "scene.ply": "ffcafe2b1fdd660a44858012986e86430dad5db214a019623839f6ad5f274b6d"
+     },
+     "sizes": {
+      "scene.ply": 529
+     }
+    },
+    "stl": {
+     "counts": {
+      "triangles": 12
+     },
+     "notes": [
+      "header already zero"
+     ],
+     "raw_sizes": {
+      "scene.stl": 684
+     },
+     "sha256": {
+      "scene.stl": "78b27894a4afe0ff86dff6664402f9bacd47a86f714bfde6e5790c9b93707ba1"
+     },
+     "sizes": {
+      "scene.stl": 684
+     }
+    }
+   },
+   "pending": {
+    "glb": "this Python is built without _ctypes",
+    "gltf": "this Python is built without _ctypes"
+   }
+  },
+  "shape-keys": {
+   "purpose": "shape keys and whether the format supports them",
+   "scene": {
+    "stats": {
+     "faces": 6,
+     "objects": 1,
+     "shape_keys": 3,
+     "vertices": 8
+    }
+   },
+   "formats": {
+    "obj": {
+     "counts": {
+      "faces": 6,
+      "normals": 6,
+      "vertices": 8
+     },
+     "notes": [
+      "'o' statements kept verbatim",
+      "'s' statements kept verbatim",
+      "comment lines removed",
+      "vertex coordinates at 6 significant digits"
+     ],
+     "raw_sizes": {
+      "scene.obj": 589
+     },
+     "sha256": {
+      "scene.obj": "a6d2822c418ceba06da886c260d5a3307b83b246844731535ab849bd0fee4933"
+     },
+     "sizes": {
+      "scene.obj": 329
+     }
+    },
+    "ply": {
+     "counts": {
+      "faces": 6,
+      "vertices": 8
+     },
+     "notes": [
+      "binary body preserved byte for byte",
+      "comment/obj_info lines removed"
+     ],
+     "raw_sizes": {
+      "scene.ply": 563
+     },
+     "sha256": {
+      "scene.ply": "c55d0c7ab159f6c14594e391c4432b58a7dd98e9aa30b4a765751d4838f24e26"
+     },
+     "sizes": {
+      "scene.ply": 529
+     }
+    },
+    "stl": {
+     "counts": {
+      "triangles": 12
+     },
+     "notes": [
+      "header already zero"
+     ],
+     "raw_sizes": {
+      "scene.stl": 684
+     },
+     "sha256": {
+      "scene.stl": "3b333fa0c4c8baf13b584b164c27c4b21c831b88bad7f98454ff7f327ee6d67a"
+     },
+     "sizes": {
+      "scene.stl": 684
+     }
+    }
+   },
+   "pending": {
+    "glb": "this Python is built without _ctypes",
+    "gltf": "this Python is built without _ctypes"
+   }
+  },
+  "materials": {
+   "purpose": "several materials on one mesh with per-face assignment",
+   "scene": {
+    "stats": {
+     "faces": 6,
+     "materials": 3,
+     "objects": 1,
+     "vertices": 8
+    }
+   },
+   "formats": {
+    "obj": {
+     "counts": {
+      "faces": 6,
+      "normals": 6,
+      "vertices": 8
+     },
+     "notes": [
+      "'o' statements kept verbatim",
+      "'s' statements kept verbatim",
+      "comment lines removed",
+      "vertex coordinates at 6 significant digits"
+     ],
+     "raw_sizes": {
+      "scene.obj": 592
+     },
+     "sha256": {
+      "scene.obj": "4e1ad95505f9d74475552c17f2ddef6cedff5c3c3b4d27910db018ea2788cf3d"
+     },
+     "sizes": {
+      "scene.obj": 332
+     }
+    },
+    "ply": {
+     "counts": {
+      "faces": 6,
+      "vertices": 8
+     },
+     "notes": [
+      "binary body preserved byte for byte",
+      "comment/obj_info lines removed"
+     ],
+     "raw_sizes": {
+      "scene.ply": 563
+     },
+     "sha256": {
+      "scene.ply": "c55d0c7ab159f6c14594e391c4432b58a7dd98e9aa30b4a765751d4838f24e26"
+     },
+     "sizes": {
+      "scene.ply": 529
+     }
+    },
+    "stl": {
+     "counts": {
+      "triangles": 12
+     },
+     "notes": [
+      "header already zero"
+     ],
+     "raw_sizes": {
+      "scene.stl": 684
+     },
+     "sha256": {
+      "scene.stl": "3b333fa0c4c8baf13b584b164c27c4b21c831b88bad7f98454ff7f327ee6d67a"
+     },
+     "sizes": {
+      "scene.stl": 684
+     }
+    }
+   },
+   "pending": {
+    "glb": "this Python is built without _ctypes",
+    "gltf": "this Python is built without _ctypes"
+   }
+  },
+  "uv-sets": {
+   "purpose": "more than one UV layer",
+   "scene": {
+    "stats": {
+     "faces": 1,
+     "objects": 1,
+     "uv_layers": 2,
+     "vertices": 4
+    }
+   },
+   "formats": {
+    "obj": {
+     "counts": {
+      "faces": 1,
+      "normals": 1,
+      "uv": 4,
+      "vertices": 4
+     },
+     "notes": [
+      "'o' statements kept verbatim",
+      "'s' statements kept verbatim",
+      "comment lines removed",
+      "vertex coordinates at 6 significant digits"
+     ],
+     "raw_sizes": {
+      "scene.obj": 303
+     },
+     "sha256": {
+      "scene.obj": "086094893b3c77eb6b7a3ddfcd539c9377c669e26c3cd271ffa78030f45c084a"
+     },
+     "sizes": {
+      "scene.obj": 108
+     }
+    },
+    "ply": {
+     "counts": {
+      "faces": 1,
+      "vertices": 4
+     },
+     "notes": [
+      "binary body preserved byte for byte",
+      "comment/obj_info lines removed"
+     ],
+     "raw_sizes": {
+      "scene.ply": 448
+     },
+     "sha256": {
+      "scene.ply": "f686b29df71a95cb698f4f11f567a82a67ada6ddbafcbec25b866daabb37147b"
+     },
+     "sizes": {
+      "scene.ply": 414
+     }
+    },
+    "stl": {
+     "counts": {
+      "triangles": 2
+     },
+     "notes": [
+      "header already zero"
+     ],
+     "raw_sizes": {
+      "scene.stl": 184
+     },
+     "sha256": {
+      "scene.stl": "ef446090039b2a42c70bf5a9adf63e6816325b9e0cbd26afecaa6a99c8d048f1"
+     },
+     "sizes": {
+      "scene.stl": 184
+     }
+    }
+   },
+   "pending": {
+    "glb": "this Python is built without _ctypes",
+    "gltf": "this Python is built without _ctypes"
+   }
+  },
+  "attributes": {
+   "purpose": "custom attributes and custom properties",
+   "scene": {
+    "stats": {
+     "attributes": 2,
+     "faces": 6,
+     "objects": 1,
+     "vertices": 8
+    }
+   },
+   "formats": {
+    "obj": {
+     "counts": {
+      "faces": 6,
+      "normals": 6,
+      "vertices": 8
+     },
+     "notes": [
+      "'o' statements kept verbatim",
+      "'s' statements kept verbatim",
+      "comment lines removed",
+      "vertex coordinates at 6 significant digits"
+     ],
+     "raw_sizes": {
+      "scene.obj": 588
+     },
+     "sha256": {
+      "scene.obj": "5a1d5856a928fbad4c50d97cccb18553c1c5979962f8ecbb824a5b261c2c6fd9"
+     },
+     "sizes": {
+      "scene.obj": 328
+     }
+    },
+    "ply": {
+     "counts": {
+      "faces": 6,
+      "vertices": 8
+     },
+     "notes": [
+      "binary body preserved byte for byte",
+      "comment/obj_info lines removed"
+     ],
+     "raw_sizes": {
+      "scene.ply": 619
+     },
+     "sha256": {
+      "scene.ply": "6a57eb2757a9cdfaac208a3791a91ff1aa823278108ff2d2a8455d22b8040024"
+     },
+     "sizes": {
+      "scene.ply": 585
+     }
+    },
+    "stl": {
+     "counts": {
+      "triangles": 12
+     },
+     "notes": [
+      "header already zero"
+     ],
+     "raw_sizes": {
+      "scene.stl": 684
+     },
+     "sha256": {
+      "scene.stl": "3b333fa0c4c8baf13b584b164c27c4b21c831b88bad7f98454ff7f327ee6d67a"
+     },
+     "sizes": {
+      "scene.stl": 684
+     }
+    }
+   },
+   "pending": {
+    "glb": "this Python is built without _ctypes",
+    "gltf": "this Python is built without _ctypes"
+   }
+  },
+  "unicode": {
+   "purpose": "non-ASCII names in every place a name appears",
+   "scene": {
+    "stats": {
+     "faces": 6,
+     "non_ascii_names": 3,
+     "objects": 1,
+     "vertices": 8
+    }
+   },
+   "formats": {
+    "obj": {
+     "counts": {
+      "faces": 6,
+      "normals": 6,
+      "vertices": 8
+     },
+     "notes": [
+      "'o' statements kept verbatim",
+      "'s' statements kept verbatim",
+      "comment lines removed",
+      "vertex coordinates at 6 significant digits"
+     ],
+     "raw_sizes": {
+      "scene.obj": 600
+     },
+     "sha256": {
+      "scene.obj": "12f3fdf1418dc6440ca3b93a3699690478f52924fa7ffc886fcdadcc4900bc7d"
+     },
+     "sizes": {
+      "scene.obj": 340
+     }
+    },
+    "ply": {
+     "counts": {
+      "faces": 6,
+      "vertices": 8
+     },
+     "notes": [
+      "binary body preserved byte for byte",
+      "comment/obj_info lines removed"
+     ],
+     "raw_sizes": {
+      "scene.ply": 563
+     },
+     "sha256": {
+      "scene.ply": "c55d0c7ab159f6c14594e391c4432b58a7dd98e9aa30b4a765751d4838f24e26"
+     },
+     "sizes": {
+      "scene.ply": 529
+     }
+    },
+    "stl": {
+     "counts": {
+      "triangles": 12
+     },
+     "notes": [
+      "header already zero"
+     ],
+     "raw_sizes": {
+      "scene.stl": 684
+     },
+     "sha256": {
+      "scene.stl": "3b333fa0c4c8baf13b584b164c27c4b21c831b88bad7f98454ff7f327ee6d67a"
+     },
+     "sizes": {
+      "scene.stl": 684
+     }
+    }
+   },
+   "pending": {
+    "glb": "this Python is built without _ctypes",
+    "gltf": "this Python is built without _ctypes"
+   }
+  }
+ }
+}

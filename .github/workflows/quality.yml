@@ -50,8 +50,8 @@ jobs:
   # the compatibility claim is about *that* Blender, and then enables thirteen add-ons that ship
   # inside it. No network beyond the wheel, no tarballs: the twenty-seven pinned third-party add-ons
   # need 250 MB of history, which is what the nightly workflow is for.
-  addons:
-    name: add-on corpus (bundled 13)
+  bpy:
+    name: bpy reference checks
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -97,8 +97,30 @@ jobs:
           fi
           exit $status
 
+      # The other half of the compatibility claim: the bytes the reference Blender writes when it
+      # exports. OBJ, STL and PLY are measured here; glTF and GLB need a complete CPython, which
+      # this runner has and the container the toolchain is built in does not.
+      - name: Exporter golden files
+        shell: bash
+        run: |
+          set +e
+          python tests/exporters/run.py --report /tmp/exporters.json > /tmp/exporters.log 2>&1
+          status=$?
+          cat /tmp/exporters.log
+          if [ $status -ne 0 ]; then
+            grep -E "^(FAIL|skip|exporters:)" /tmp/exporters.log | head -20 | sed -e 's/%/%25/g' | while IFS= read -r line; do
+              echo "::error title=exporter goldens::$line"
+            done
+            tail -15 /tmp/exporters.log | sed -e 's/%/%25/g' | while IFS= read -r line; do
+              echo "::error title=exporter goldens (tail)::$line"
+            done
+          fi
+          exit $status
+
       - name: Self-tests of the corpus tooling
-        run: python -m unittest discover -s tests/addons -t tests/addons -v
+        run: |
+          python -m unittest discover -s tests/addons -t tests/addons -v
+          python -m unittest discover -s tests/exporters -t tests/exporters -v
 
   # The core is the part that builds without the upstream Blender tree - so it is the part that
   # must build everywhere. Windows is not a formality here: it is the release platform.

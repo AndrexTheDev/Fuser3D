@@ -37,55 +37,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import corpus as corpus_mod  # noqa: E402
 from harness import MARKER, classify  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import bpy_env  # noqa: E402
+from bpy_env import blender_environment, choose_python, parse_print_env  # noqa: E402,F401
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CORPUS = Path(__file__).resolve().parent / "corpus.json"
 DEFAULT_HARNESS = Path(__file__).resolve().parent / "harness.py"
-ENV_SCRIPT = REPO_ROOT / "tools" / "compat" / "headless" / "stub_libs.py"
-
-
-def choose_python(override: str | None, toolchain: Path, fallback: str) -> str:
-    """Which interpreter has `bpy`: the one named, else the repository's, else this one.
-
-    The fallback is not politeness. In this container `bpy` is installed into
-    `.toolchain/python313`; on a CI runner it is installed from PyPI into the
-    `setup-python` interpreter, and there is no `.toolchain` at all. A hard-coded path made
-    the gate die in `subprocess.Popen` with a stack trace about file descriptors, which is
-    a memorable way to learn that a default should be a lookup.
-    """
-    if override:
-        return override
-    return str(toolchain) if toolchain.exists() else fallback
-
-
-def parse_print_env(text: str) -> dict[str, str]:
-    """`export K=V` lines, as emitted by stub_libs.py --print-env."""
-    environment: dict[str, str] = {}
-    for line in text.splitlines():
-        line = line.strip()
-        if not line.startswith("export "):
-            continue
-        key, _, value = line[len("export "):].partition("=")
-        if key:
-            environment[key.strip()] = value.strip()
-    return environment
-
-
-def blender_environment(base: dict[str, str] | None = None) -> dict[str, str]:
-    """Environment in which `import bpy` works.
-
-    Asked from the toolchain instead of hard-coded: the paths depend on whether the wheel
-    was unpacked with stubs (container) or installed cleanly (machine with X11/GL).
-    """
-    environment = dict(os.environ if base is None else base)
-    try:
-        text = subprocess.run([sys.executable, str(ENV_SCRIPT), "--print-env"],
-                              capture_output=True, text=True, timeout=120).stdout
-    except Exception:
-        text = ""
-    for key, value in parse_print_env(text).items():
-        previous = environment.get(key, "")
-        environment[key] = f"{value}{os.pathsep}{previous}" if previous else value
-    return environment
 
 
 def scripts_dir(python: str, environment: dict[str, str]) -> tuple[str | None, str]:
@@ -157,8 +116,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--corpus", type=Path, default=DEFAULT_CORPUS)
     parser.add_argument("--harness", type=Path, default=DEFAULT_HARNESS)
     parser.add_argument("--python", default=choose_python(
-        os.environ.get("SCULPER_BLENDER_PYTHON"),
-        REPO_ROOT / ".toolchain" / "python313" / "bin" / "python3.13", sys.executable))
+        os.environ.get("SCULPER_BLENDER_PYTHON")))
     parser.add_argument("--only", action="append", default=[], metavar="SLUG")
     parser.add_argument("--bundled-only", action="store_true",
                         help="measure only what ships with the wheel (no network, CI)")

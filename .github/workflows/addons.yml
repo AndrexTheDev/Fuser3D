@@ -12,6 +12,11 @@ on:
   schedule:
     - cron: "17 3 * * *"
   workflow_dispatch:
+    inputs:
+      write_goldens:
+        description: "Regenerate tests/exporters/golden.json here and upload it (glTF needs a complete CPython)"
+        type: boolean
+        default: false
 
 jobs:
   corpus:
@@ -62,10 +67,46 @@ jobs:
           fi
           exit $status
 
+      # Regenerating on purpose. This runner's CPython has `_ctypes`, so it can produce the glTF
+      # and GLB hashes that the container's self-built interpreter cannot; the file is uploaded
+      # and committed by hand. A gate that rewrote its own golden file on every run would be a
+      # gate that agrees with whatever the exporter did last night.
+      - name: Regenerate the exporter goldens
+        if: inputs.write_goldens
+        run: python tests/exporters/run.py --write
+
+      - name: Upload the regenerated golden file
+        if: inputs.write_goldens
+        uses: actions/upload-artifact@v4
+        with:
+          name: golden
+          path: tests/exporters/golden.json
+          retention-days: 7
+
+      - name: Exporter golden files (all formats, complete CPython)
+        if: ${{ !inputs.write_goldens }}
+        shell: bash
+        run: |
+          set +e
+          python tests/exporters/run.py --report exporters-report.json > /tmp/exporters.log 2>&1
+          status=$?
+          cat /tmp/exporters.log
+          if [ $status -ne 0 ]; then
+            grep -E "^(FAIL|skip|exporters:)" /tmp/exporters.log | head -30 | sed -e 's/%/%25/g' | while IFS= read -r line; do
+              echo "::error title=exporter goldens::$line"
+            done
+            tail -15 /tmp/exporters.log | sed -e 's/%/%25/g' | while IFS= read -r line; do
+              echo "::error title=exporter goldens (tail)::$line"
+            done
+          fi
+          exit $status
+
       - name: Upload the report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: addons-report
-          path: addons-report.json
+          path: |
+            addons-report.json
+            exporters-report.json
           retention-days: 30
