@@ -92,10 +92,51 @@ CAD-Konnektoren), ohne die GPL zu verletzen.
   „basiert auf Blender" — solange keine Verwechslung/Empfehlung impliziert wird. Sicherste
   Formulierung: *„Sculper ist ein unabhängiger Fork der Open-Source-3D-Suite Blender
   (GPL). Nicht mit der Blender Foundation verbunden."*
-- **To-do (G1):** Markenrecherche „Sculper" und „Sculper" in Nizza-Klassen 9 (Software) und 42
-  (SaaS/Entwicklung), EUIPO + DPMA + USPTO. Risiko: „Sculper" ist als Marke/Produktname mehrfach
-  belegt (u. a. ein Musikspiel). Bei Kollision: Alternativnamen vorbereiten
-  (z. B. `Fuse3D`, `Forge3D`, `Fusor3D`) und Domain-/Handle-Verfügbarkeit prüfen.
+- **To-do (G1):** Markenrecherche in Nizza-Klasse 9 (Software) und 42 (SaaS/Entwicklung) in
+  EUIPO, DPMA und USPTO. Was davon vorab geprüft wurde und was ausdrücklich **nicht**, steht in
+  §4.1.1.
+
+### 4.1.1 Vorprüfung des Namens „Sculper" (Stand 2026-11-30)
+
+> **Was das ist:** eine offene Websuche nach existierenden Produkten und Marken. **Was das
+> nicht ist:** eine Registerrecherche. Markenregister (EUIPO, DPMA, USPTO) und die
+> Ähnlichkeitsprüfung durch eine Anwält:in ersetzen das nicht. Die frühere Notiz, „Sculper" sei
+> „mehrfach belegt (u. a. ein Musikspiel)", ließ sich in dieser Prüfung **nicht** reproduzieren
+> und wurde deshalb entfernt — unbelegte Warnungen sind genauso schädlich wie unbelegte
+> Entwarnungen.
+
+| Suche | Ergebnis |
+| --- | --- |
+| `"Sculper" trademark software` | Kein Software-/Markeneintrag zu „Sculper" gefunden. Treffer: „Sculp**ere**" (Wortmarke, Indien, Klasse 25 — Bekleidung) und ein EA namens „Equity Sculp**tor**" (Finanztool) |
+| `"Sculper" 3D software company` | Kein Treffer zu „Sculper"; der 3D-Raum wird von „3D Sculptor" (Dassault), „Sculptris" (Pixologic), „Substance 3D Modeler" (Adobe) belegt |
+| `"Sculper" app / software / company` | Kein Produkt namens „Sculper". Nächstliegende Software-Marken: „Sculptor" (Imbue, Coding-Agents), „Sculptor Ltd" (Entwicklungswerkzeug), „3D Sculptor" (Dassault) |
+
+**Bewertung (vorläufig):**
+
+- **Identität:** keine gefunden — weder Marke noch Produkt heißt „Sculper".
+- **Nächstliegende Verwechslungsgefahr:** der Wortstamm `sculp-` in **Klasse 9/42**. Am nächsten
+  liegt „3D Sculptor" (Dassault Systèmes, 3D-Modellierung) — gleiche Warengattung, ähnlicher
+  Klang. „Sculper" endet auf `-er` und enthält kein `t`; eine Verwechslung ist damit nicht
+  offensichtlich, aber auch nicht ausgeschlossen. Das ist der Punkt, den G1 bewerten muss.
+- **Zusatzrisiko:** `sculp-` ist im 3D-Bereich beschreibend veranlagt („sculpting"). Ein Name, der
+  überwiegend beschreibend verstanden wird, ist als Marke schwächer. Das Zeichen muss die
+  Unterscheidungskraft tragen — genau dafür existiert das eigenständige Logo (Dokument 05,
+  Logo-Spezifikation) und die Regel, den Namen nie ohne Zeichen zu führen.
+- **Gesamteinschätzung:** geringes Risiko für eine identische Kollision, **mittleres** Risiko im
+  Ähnlichkeitsumfeld `sculp*`/`*-sculptor` für Software. Kein Grund, den Namen zu wechseln —
+  aber auch kein Grund, G1 zu überspringen.
+
+**Nächste Schritte für G1 (nicht durch Websuche ersetzbar):**
+
+1. Registerrecherche in Klasse 9 und 42: EUIPO (eSearch/TMview), DPMA (DPMAregister), USPTO (TESS).
+2. Ähnlichkeitsbewertung `Sculper` vs. `3D Sculptor` / `Sculptor` durch Anwält:in.
+3. Verfügbarkeit von Domain, GitHub-Organisation, Microsoft-Store-Name und Steam-Appname prüfen
+   und **sofort reservieren** (Reservierung ist billiger als Umbenennung).
+4. Anmeldestrategie entscheiden: Wortmarke, Wort-Bild-Marke (mit dem Logo) oder beides; Klassen
+   9 (Software), 42 (SaaS/Entwicklung), optional 41 (Schulung).
+5. Falls G1 zur Ablehnung kommt: Alternativnamen vorbereiten (`Forge3D`, `Chisel3D`, `Meissel`) —
+   Namen mit dem früheren Arbeitstitel-Stamm scheiden aus (siehe Dokument 11), weil der
+   Rebranding-Gate sie zu Recht als Altlast meldet.
 
 ### 4.2 Logo: „im Stil von Blender" — was das rechtlich heißen darf
 
@@ -152,7 +193,8 @@ Clean-Room-Neubau (Option C) — mit den in Dokument 02 genannten Kosten.
 ## 7. Offene Punkte für G1 (Anwaltsprüfung)
 
 1. Fork-Nutzung, GPL-Pflichten, Store-Distribution (Microsoft Store, Steam).
-2. Markenrecherche und Anmeldestrategie „Sculper" (Klassen 9, 42).
+2. Markenrecherche und Anmeldestrategie „Sculper" (Klassen 9, 42) — Vorprüfung liegt vor
+   (§4.1.1), Registerrecherche und Ähnlichkeitsbewertung offen.
 3. Logo-Originalität (Abstand zum Blender-Logo) — Bewertung des finalen Vektors.
 4. Zulässigkeit der Out-of-Process-Plugin-Bridge (Formulierung der Doku, keine
    Linker-Abhängigkeit).
