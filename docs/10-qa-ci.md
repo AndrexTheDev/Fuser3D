@@ -66,6 +66,7 @@ Perf-Kurzlauf. Nächtlich: Soak, Fuzzing, vollständige Perf-Matrix, Vulkan-Vali
 | Cross-Build | Windows x64 + ARM64 als PE32+ aus Linux gebaut und geprüft (Maschinentyp, Subsystem) | `cross_compile.py --check` |
 | Performance-Vertrag | `budgets.yaml` ist gültiges YAML, 15 Budgets mit eindeutigen IDs, existierenden Szenen/Tiers, `ceiling > budget`, Toleranz in [0, 50] | `check_budgets.py --check` |
 | Budget-Parser | eigener YAML-Teilparser liefert dasselbe wie PyYAML auf der echten Datei | `test_check_budgets.PyyamlAgreementTest` |
+| Bench-Harness | Frame-Protokoll, Nearest-Rank-Perzentile, Median-p95-Auswahl, Absturz/Timeout, Ende-zu-Ende bis zum Gate — gegen eine Stub-Anwendung | `test_run_bench` |
 | bTheme-Katalog | Felder == gepinnte Upstream-DNA | `extract_btheme.py --check` |
 | Theme-Mapping | jeder Pfad existiert, `required` vollständig, Header aktuell | `map_btheme.py --check` |
 
@@ -105,8 +106,12 @@ Perf-Kurzlauf. Nächtlich: Soak, Fuzzing, vollständige Perf-Matrix, Vulkan-Vali
   --results <datei.json> [--baseline <alt.json>] [--strict]`. Ergebnis über `ceiling` = rot,
   über `budget` = gelb (mit `--strict` rot), Regression über `tolerance_pct` = rot.
   Ein Messwert, der im Ergebnis fehlt, gilt als **nicht gemessen**, nicht als bestanden.
-- Der Erzeuger der Messungen (`bench/run_bench.py`) hängt an der Anwendung und kommt in M2/M3;
-  ohne Anwendung gäbe es nur erfundene Zahlen.
+- Die **Orchestrierung** steht (`bench/run_bench.py`): sie startet die Anwendung pro Szene und
+  Wiederholung, liest das Frame-Protokoll (JSON-Zeile pro Frame), aggregiert Nearest-Rank-
+  Perzentile, berichtet die Wiederholung mit dem medianen p95 und übergibt die Datei an das Gate.
+  Getestet ist sie gegen eine Stub-Anwendung, also vollständig ohne Renderer; die Anwendung
+  implementiert das Protokoll in M2. Szenen (M2) und Baselines (M3) fehlen noch, weil beides
+  Referenzhardware bzw. den Szenen-Korpus braucht.
 - Baselines in `bench/baseline/<tier>/<scene>.json`, erzeugt auf der Referenz-Hardware.
 - Regression > Toleranz (`budgets.yaml`) → Build rot, mit automatischem Tracy-Capture als
   Artefakt und Link im PR.
