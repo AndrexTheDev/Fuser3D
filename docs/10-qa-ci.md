@@ -56,8 +56,21 @@ Perf-Kurzlauf. Nächtlich: Soak, Fuzzing, vollständige Perf-Matrix, Vulkan-Vali
 | PSO-Cache | Treffer nur für fertige Pipelines, LRU ohne laufende Kompilierung, Blob deterministisch und versioniert | `test_pso_cache` |
 | Residency | LRU/Priorität/Größe in dieser Reihenfolge, Pinning, Ablehnung vor jeder Eviction, feste Tabelle, Determinismus | `test_residency` |
 | Geräteklassen | die vier Laborgeräte aus Dokument 04 §5.1 fallen in T0/T1/T2 wie dokumentiert; Safe Mode für OpenGL-only, < 512 MB und Quirk-Treiber | `test_device_profile` |
+| Transienten | zwei Ziele ohne gemeinsame Lebenszeit teilen eine Textur, gleicher Zustand wird nur bei passender Größe geteilt, eine Ablehnung ist ein ungültiges Handle statt einer kleineren Textur | `test_transients` |
+| Submission | Barrieren nur für laufende Pässe, Access-Deklaration muss zur Graph-Kante passen, ein abgelehnter Pass bekommt weder Body noch `end_pass` | `test_submit` |
+| Scheduling | Pflicht-Pässe laufen auch über Budget (Overrun wird gemeldet), optionale nach Priorität, nie ein Verbraucher ohne Erzeuger, Ergebnis in Graph-Reihenfolge | `test_schedule` |
+| Frame-Pipeline | Vorstellung in `begin`-Reihenfolge, ein gescheiterter Recording-Lauf gibt den Slot zurück, jeder Frame geht an genau einen Worker | `test_async_frame` |
+| Overlay | Perzentil als tatsächlich gemessener Wert (Nearest-Rank), kein Alloc pro Zeile, zu lange Zahl wird abgeschnitten statt zu überlaufen | `test_overlay` |
+| GPU-Timing | Ergebnisse kommen später, ein verlorener Slot wird gezählt, rückwärts laufende Zeitstempel werden abgelehnt | `test_gpu_timing` |
 | Regler-Simulation | kein Pumpen in 7 Szenarien + Pendel-Gate | `make -C sculper/tests sim` |
 | Standalone-Build | `sculper/` baut ohne Upstream-Baum | `cmake -S sculper` + `ctest` |
+
+**Eine Fehlerklasse, die nur im CI existiert:** Tests, die grün sind, solange die Arbeitsumgebung
+existiert. `cross_compile.py` gab für einen falsch geschriebenen Zielnamen `1` („installiere die
+Toolchain") statt `2` („unbekanntes Ziel") zurück — auf jedem Entwicklerrechner steht `.toolchain/`,
+im `gates`-Job nicht, also schlug der Test genau dort fehl. Gegenprobe ist jetzt ein **frischer
+Clone** (`git clone` nach `/tmp`, `unittest discover` je Verzeichnis), nicht der eigene Arbeitsbaum;
+der Regressionstest versteckt `zig` Absicht.
 | Lizenztexte | GPL/Apache byte-exakt, Hashes + Marker, kein „später" | `check_licenses.py` |
 | SPDX-Header | First-Party-Quellen deklarieren Lizenz + Copyright | `check_licenses.py` |
 | Logo-Artefakte | SVG-Text == Generator (Farbe + Mono), Raster-Abweichung ≤ 1 % | `render_logo.py --check` |
