@@ -25,7 +25,7 @@ jobs:
       - name: Tool self-tests
         run: |
           set -e
-          for dir in tools/rebrand tools/theme tools/build tools/compat tools/legal; do
+          for dir in tools/rebrand tools/theme tools/build tools/compat tools/legal tools/branding; do
             echo "::group::$dir"
             python -m unittest discover -s "$dir" -v
             echo "::endgroup::"
@@ -36,6 +36,9 @@ jobs:
 
       - name: Theme artifacts match tokens
         run: python tools/theme/gen_theme.py --check
+
+      - name: Logo artifacts match generator (vector text + raster drift)
+        run: python tools/branding/render_logo.py --check
 
       - name: CMake presets match upstream lock
         run: |

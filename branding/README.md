@@ -2,9 +2,10 @@
 
 | Datei | Inhalt |
 | --- | --- |
-| `logo-konzept.png` | Ausgewählter Logo-Entwurf (Konzept, KI-generiert) — Grundlage für die Vektor-Neuzeichnung |
-| `logo/sculper-mark.png` | Quadratische Fassung des Entwurfs (1024 × 1024, Hintergrund `bg/base`) |
-| `logo/sculper-appicon.ico` | App-Icon-Satz 16–256 px (aus dem Entwurf abgeleitet) |
+| `logo-konzept.png` | Früher Entwurf (Konzept, KI-generiert) — nur noch Stil-Referenz |
+| `logo/sculper-mark.svg` | **Finales Zeichen**, generiert aus `tools/branding/render_logo.py` |
+| `logo/sculper-mark.png` | 512 × 512, transparenter Grund — aus derselben Geometrie gerendert |
+| `logo/sculper-appicon.ico` | App-Icon-Satz 16–256 px, inkl. vereinfachter Kleinformat-Fassung |
 | [`logo-spezifikation.md`](logo-spezifikation.md) | Geometrie, Farben, Schutzraum, Varianten, Verbote, Rechtliches |
 | [`theme/tokens.json`](theme/tokens.json) | Design-Tokens (single source of truth) |
 
@@ -13,25 +14,32 @@
 **Marke:** Sculper — dunkle Präzisionswerkzeug-Ästhetik mit **grünem** Aktiv-Akzent und
 **gelbem** Signal-Akzent.
 
-**Logo-Idee:** Ein isometrischer Block, aus dem drei Flächen geschlagen sind — drei Parallelogramm-
-Facetten in einem Grün→Limette-Verlauf, getrennt durch Meißelfugen, mit einem gelben Kontaktpunkt
-an der vorderen Kante. Gleiche Gattung wie moderne 3D-Tool-Icons (isometrisch, Verlauf, ein Akzent),
-aber eigene Silhouette — bewusst **kein** dreairmiges Motiv, **keine** Orange/Blau-Kombination.
+**Logo-Idee:** Ein dunkler Steinblock mit einer geschlagenen Fase an der oberen rechten Kante.
+Die frische Fläche ist grün, der Block bleibt Stein, der gelbe Punkt auf der Schlaglinie ist der
+Meißelkontakt. Gleiche Gattung wie moderne 3D-Tool-Icons (isometrisch, ein Akzent), aber eigene
+Silhouette — bewusst **kein** dreairmiges Motiv, **keine** Orange/Blau-Kombination.
 
-**Idee in einem Satz:** *Drei Meißelhiebe, eine Form — der gelbe Punkt ist der Moment, in dem der
+**Idee in einem Satz:** *Ein Hieb, eine neue Fläche — der gelbe Punkt ist der Moment, in dem der
 Meißel den Block trifft.*
 
 **Status:**
 
-- [x] Konzept ausgewählt (diese Datei)
-- [x] Rasterfassung + App-Icon-Satz für Prototyp/Splash
-- [ ] SVG-Neuzeichnung durch Designer:in (final, vor M1-Branding)
+- [x] Konzept ausgewählt
+- [x] **Vektor-Fassung** (SVG) + PNG + ICO-Satz, generiert aus einer Geometrie-Quelle
+- [x] Kontrast-, Determinismus- und Drift-Gate (`render_logo.py --check`, 20 Tests)
 - [ ] Monochrom- und Hell-Variante
+- [ ] Wortmarke
 - [ ] Markenrecherche + anwaltliche Freigabe (Gate G1)
 
-**Wichtig:** Die Rasterfassung ist ein Übergangsartefakt für Prototypen. Das finale Asset wird als
-Vektor neu gezeichnet (Spezifikation §7) — aus rechtlichen Gründen (KI-generiertes Raster ist keine
-saubere Markengrundlage) und aus technischen (16-px-Schärfe, Monochrom, Skalierung).
+**Warum generiert statt gezeichnet:** Drei Ausgabeformate × sieben Icon-Größen von Hand zu
+pflegen heißt, sie auseinanderlaufen zu lassen. Die Geometrie steht in
+[`../tools/branding/render_logo.py`](../tools/branding/render_logo.py); CI prüft, dass kein
+Artefakt vom Generator abweicht. Details und Begründungen: [Logo-Spezifikation](logo-spezifikation.md).
+
+```bash
+python tools/branding/render_logo.py          # SVG, PNG, ICO neu erzeugen
+python tools/branding/render_logo.py --check  # CI-Gate: Artefakte == Generator?
+```
 
 ## Farben in einem Blick
 

@@ -7,7 +7,7 @@
 > Status: **M0 abgeschlossen, M1-Werkzeuge laufen an.** Das Repository enthält den vollständigen
 > Forschungs-, Architektur- und Umsetzungsplan (Dokumente 00–11) sowie die ersten Werkzeuge, die
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
-> SDNA-Konformanz (104 Python-Tests, 99 C++-Checks, CI-Gates in `.github/workflows/quality.yml`).
+> SDNA-Konformanz (126 Python-Tests, 99 C++-Checks, CI-Gates in `.github/workflows/quality.yml`).
 > Der erste Produktionscode steht: der **Adaptive Quality Governor** in [`sculper/core/`](sculper/)
 > (baut und testet ohne den Upstream-Baum). Die Anwendung selbst entsteht ab M1 auf Basis von
 > Blender 5.2 LTS.
@@ -85,6 +85,8 @@ gelbe Punkt ist der Kontaktpunkt des Meißels. Dunkle Flächen, **grün** für �
 python tools/rebrand/rebrand.py --check --strict-binary   # CI-Gate: kein Altname, auch nicht in Binaries
 python tools/theme/gen_theme.py --check                   # Theme-Artefakte == Tokens?
 python tools/build/bootstrap.py --check-env               # Buildumgebung vollständig?
+python tools/branding/render_logo.py --check              # Logo-Artefakte == Generator?
+python tools/legal/check_licenses.py                      # Lizenztexte byte-exakt, SPDX-Header?
 ```
 
 ## Referenzhardware (Zielkorridor)
