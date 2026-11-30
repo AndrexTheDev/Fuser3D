@@ -1,0 +1,180 @@
+# SPDX-FileCopyrightText: 2026 the Sculper contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Tests for the environment recipe: what is missing, in what order, and what still breaks."""
+
+from __future__ import annotations
+
+import io
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import restore  # noqa: E402
+
+
+def tree(*paths: str) -> Path:
+    """A throwaway repository root containing exactly `paths`."""
+    root = Path(tempfile.mkdtemp(prefix="restore-"))
+    for path in paths:
+        target = root / path
+        if target.suffix:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text("", encoding="utf-8")
+        else:
+            target.mkdir(parents=True, exist_ok=True)
+    (root / "tools/toolchain").mkdir(parents=True, exist_ok=True)
+    return root
+
+
+class PlanTest(unittest.TestCase):
+    def test_empty_tree_reports_every_step(self) -> None:
+        root = tree()
+        self.assertEqual([step.name for step in restore.missing(root)],
+                         ["venv", "python313", "bpy"])
+
+    def test_satisfied_steps_are_skipped(self) -> None:
+        root = tree(restore.VENV_PYTHON, restore.PYTHON313)
+        self.assertEqual([step.name for step in restore.missing(root)], ["bpy"])
+
+    def test_a_complete_tree_has_nothing_left_to_do(self) -> None:
+        root = tree(restore.VENV_PYTHON, restore.PYTHON313, ".toolchain/bpy/bpy")
+        self.assertEqual(restore.missing(root), [])
+
+    def test_dependencies_come_before_their_dependants(self) -> None:
+        # bpy needs the 3.13 interpreter, which needs the venv that supplies its tooling.
+        names = [step.name for step in restore.STEPS]
+        self.assertLess(names.index("venv"), names.index("bpy"))
+        self.assertLess(names.index("python313"), names.index("bpy"))
+
+
+class CommandTest(unittest.TestCase):
+    def test_venv_step_runs_the_bootstrap_script(self) -> None:
+        root = tree()
+        command = restore.command_for(restore.STEPS[0], root)
+        self.assertEqual(command, ["tools/toolchain/bootstrap.sh"])
+
+    def test_bpy_step_uses_the_python313_interpreter(self) -> None:
+        root = tree()
+        command = restore.command_for(restore.STEPS[2], root)
+        self.assertEqual(command[0], restore.PYTHON313)
+        self.assertTrue(command[1].endswith("stub_libs.py"))
+        self.assertIn("--prepare", command)
+
+    def test_system_step_uses_the_running_interpreter(self) -> None:
+        command = restore.command_for(restore.STEPS[1], tree())
+        self.assertEqual(command[0], sys.executable)
+        self.assertTrue(command[1].endswith("build_python.py"))
+
+    def test_a_script_that_exists_is_called_by_absolute_path(self) -> None:
+        root = tree()
+        (root / "tools/toolchain/bootstrap.sh").write_text("", encoding="utf-8")
+        command = restore.command_for(restore.STEPS[0], root)
+        self.assertEqual(command[0], str(root / "tools/toolchain/bootstrap.sh"))
+
+    def test_every_step_states_why_it_is_needed(self) -> None:
+        for step in restore.STEPS:
+            self.assertGreater(len(step.note.split()), 3, step.name)
+
+
+class DescribeTest(unittest.TestCase):
+    def test_describe_names_the_probe_and_the_command(self) -> None:
+        lines = restore.describe(tree())
+        text = "\n".join(lines)
+        self.assertIn(".toolchain/venv/bin/python is missing", text)
+        self.assertIn("bootstrap.sh", text)
+        self.assertIn("python313", text)
+
+    def test_describe_is_empty_when_nothing_is_missing(self) -> None:
+        root = tree(restore.VENV_PYTHON, restore.PYTHON313, ".toolchain/bpy/bpy")
+        self.assertEqual(restore.describe(root), [])
+
+
+class EnvironmentTest(unittest.TestCase):
+    def test_parse_reads_export_lines(self) -> None:
+        parsed = restore.parse_environment(
+            'export LD_LIBRARY_PATH=/a:/b\nexport PYTHONPATH="/x:/y"\n'
+        )
+        self.assertEqual(parsed, {"LD_LIBRARY_PATH": "/a:/b", "PYTHONPATH": "/x:/y"})
+
+    def test_parse_ignores_anything_that_is_not_an_export(self) -> None:
+        self.assertEqual(restore.parse_environment("no env here\n\n# comment\n"), {})
+
+    def test_parse_keeps_colons_inside_values(self) -> None:
+        parsed = restore.parse_environment("export PYTHONPATH='/one:/two:/three'\n")
+        self.assertEqual(parsed["PYTHONPATH"], "/one:/two:/three")
+
+
+class CheckTest(unittest.TestCase):
+    def _root_with_interpreter(self) -> Path:
+        return tree(restore.PYTHON313, restore.VENV_PYTHON)
+
+    def test_failing_checks_names_the_broken_one(self) -> None:
+        root = self._root_with_interpreter()
+
+        def runner(command, environment, cwd):
+            failing = "numpy" in " ".join(command)
+            return (1, "ModuleNotFoundError: No module named 'numpy'") if failing else (0, "")
+
+        problems = restore.failing_checks(root, runner)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("bpy", problems[0])
+        self.assertIn("numpy", problems[0])
+
+    def test_failing_checks_is_quiet_when_everything_imports(self) -> None:
+        root = self._root_with_interpreter()
+        self.assertEqual(restore.failing_checks(root, lambda *_: (0, "")), [])
+
+    def test_missing_interpreter_is_reported_before_any_check_runs(self) -> None:
+        calls: list[list[str]] = []
+
+        def runner(command, environment, cwd):
+            calls.append(command)
+            return (0, "")
+
+        problems = restore.failing_checks(tree(), runner)
+        self.assertEqual(len(problems), 1)
+        self.assertIn(restore.PYTHON313, problems[0])
+        self.assertEqual(calls, [], "nothing should be executed without an interpreter")
+
+    def test_the_zlib_check_does_not_need_the_bpy_environment(self) -> None:
+        by_name = {check.name: check for check in restore.CHECKS}
+        self.assertIsNone(by_name["zlib"].environment)
+        self.assertEqual(by_name["bpy"].environment, "bpy")
+
+
+class CommandLineTest(unittest.TestCase):
+    def _run(self, arguments: list[str]) -> tuple[int, str]:
+        buffer = io.StringIO()
+        with redirect_stdout(buffer):
+            code = restore.main(arguments)
+        return code, buffer.getvalue()
+
+    def test_check_mode_fails_when_a_step_is_missing(self) -> None:
+        code, output = self._run(["--check", "--root", str(tree())])
+        self.assertEqual(code, 1)
+        self.assertIn("3 step(s) missing", output)
+
+    def test_check_mode_passes_on_a_complete_tree(self) -> None:
+        root = tree(restore.VENV_PYTHON, restore.PYTHON313, ".toolchain/bpy/bpy")
+        # The checks run the interpreter, so the stub has to be runnable, not just present.
+        interpreter = root / restore.PYTHON313
+        interpreter.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        interpreter.chmod(0o755)
+        code, output = self._run(["--check", "--root", str(root)])
+        self.assertEqual(code, 0)
+        self.assertIn("environment complete", output)
+
+    def test_dry_run_builds_nothing(self) -> None:
+        root = tree()
+        code, output = self._run(["--dry-run", "--root", str(root)])
+        self.assertEqual(code, 0)
+        self.assertIn("bootstrap.sh", output)
+        self.assertFalse((root / restore.VENV_PYTHON).exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

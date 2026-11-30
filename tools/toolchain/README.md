@@ -5,11 +5,47 @@ beginnt, ein `pip install` aus dem Gedächtnis zu rekonstruieren, und keine Sitz
 `/tmp` geleert wurde.
 
 ```bash
+python3 tools/toolchain/restore.py           # alles Fehlende bauen, dann prüfen
+python3 tools/toolchain/restore.py --check   # nur berichten (Exit 1, wenn etwas fehlt)
+
 tools/toolchain/bootstrap.sh                 # .toolchain/venv anlegen/aktualisieren
 tools/toolchain/bootstrap.sh --recreate      # von vorn
 eval "$(tools/toolchain/bootstrap.sh --env)" # PATH setzen (legt an, wenn nötig)
 python3 tools/toolchain/doctor.py            # was diese Maschine kann
 ```
+
+`restore.py` ist die Abkürzung für „diese Sitzung fängt bei null an": venv, CPython 3.13 mit
+zlib-Extension, `bpy`-Wheel samt Stubs und Abhängigkeiten — in dieser Reihenfolge, weil jede Stufe
+die vorherige braucht. Danach laufen zwei echte Prüfungen (`import zlib, gzip, zipfile` und
+`import bpy, numpy`), denn „Verzeichnis existiert" ist kein Beweis: genau so sah der Zustand aus,
+in dem `import bpy` lief und Blenders Add-on-Verwaltung später an `cattrs` starb.
+
+## Nach einem Reset
+
+Zwei Dinge verschwinden, obwohl ihre Rezepte bleiben:
+
+1. **`.toolchain/`** — venv, Interpreter, Wheel. Wiederherstellung: `restore.py` (oben).
+2. **Der gesamte Git-Zustand**, wenn die Umgebung den Checkout auf den Basis-Commit
+   zurückgesetzt hat. Symptom: `git log` zeigt einen Commit („Initial commit"), und `git status`
+   führt sämtliche Projektdateien als untracked. Die Arbeit ist dann **nicht** verloren — sie
+   liegt auf dem Remote:
+
+   ```bash
+   git fetch origin
+   git log --oneline origin/arena/21318ee4-fuser3d | head -3   # ist der eigene Stand da?
+   tar --exclude=./.git --exclude=./.toolchain -cf /tmp/backup.tar .   # ungepushte Arbeit sichern
+   git reset --hard origin/arena/21318ee4-fuser3d
+   tar -xf /tmp/backup.tar -C .                                # und wieder darüberlegen
+   ```
+
+   Der Umweg über das Tarball ist Absicht: `reset --hard` überschreibt verfolgte Dateien, und
+   ungepushte Änderungen an genau diesen Dateien wären sonst weg.
+
+Nebenbei: Die Snapshot-Mechanik der Umgebung überspringt Verzeichnisse mit Namen wie `build`,
+`dist`, `out`, `target`. In diesem Repository liegen darunter **verfolgte** Dateien
+(`tools/build/`, `branding/theme/dist/`) — nach einem Reset fehlen sie im Arbeitsbaum, bis
+`git reset --hard` (oder `git checkout -- .`) sie zurückholt. Deshalb ist der Git-Zustand der
+maßgebliche Speicher, nicht das Dateisystem.
 
 ## Warum im Repository
 
