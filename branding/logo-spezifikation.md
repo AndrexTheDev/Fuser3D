@@ -1,4 +1,4 @@
-# Logo-Spezifikation — Fuser3D
+# Logo-Spezifikation — Sculper
 
 > **Rechtlicher Hinweis:** Das Blender-Logo ist urheberrechtlich geschützt und **nicht** Teil der
 > GPL. Diese Spezifikation beschreibt ein **eigenständiges** Zeichen in derselben *Gattung*
@@ -9,19 +9,24 @@
 
 ## 1. Idee
 
-**„Fuse" = Verschmelzung.** Das Zeichen zeigt einen Würfel, der in drei Facetten „zerlegt und
-wieder zusammengefügt" ist — als würde Geometrie an einer Kante verschweißt. Der gelbe Punkt an
-der Faltkante ist der Verschmelzungsmoment: der Energiepunkt, an dem aus Teilen ein Objekt wird.
+**Sculper = der Meißel.** Das Zeichen zeigt einen Block, aus dem drei Flächen geschlagen sind:
+drei Schnitte, eine Form. Die Fugen sind keine Bruchstellen, sondern die Spuren des Werkzeugs —
+der Block ist bearbeitet, nicht zerlegt.
 
-Damit erzählt das Logo die Produktgeschichte („3D-Werkzeug, das Dinge zusammenfügt"), ohne ein
-bekanntes Zeichen zu zitieren.
+Der gelbe Punkt an der vorderen Kante ist der **Kontaktpunkt des Meißels**: der Moment, in dem
+aus einem Block eine Fläche wird. Er ist der einzige warme Ton im Zeichen und sitzt genau dort,
+wo gearbeitet wird.
+
+Damit erzählt das Logo die Produktgeschichte („3D-Werkzeug, das Form aus Material schlägt"), ohne
+ein bekanntes Zeichen zu zitieren.
 
 ## 2. Konstruktion
 
 - **Grundraster:** 128 × 128 Einheiten (Export 1024 px, SVG ohne Rasterbindung).
 - **Grundform:** isometrischer Würfel, Kantenlänge 76 E, Mittelpunkt bei (64, 64).
 - **Drei Facetten:** Deckfläche (hellster Ton), linke Fläche (Mittelton), rechte Fläche
-  (dunkelster Ton). Fugen zwischen den Facetten: 2 E Abstand — die Fugen sind die „Fuse"-Linien.
+  (dunkelster Ton). Fugen zwischen den Facetten: 2 E Abstand — die Fugen sind die Meißelspuren
+  und tragen die Silhouette (sie müssen auch bei 16 px als Kerben erkennbar bleiben).
 - **Akzent:** Kreis mit Radius 9 E, Position auf der vorderen Faltkante bei (78, 76), Gelb
   `#FFD447` mit 98 % Deckkraft.
 - **Eckenradius** der Facetten: 3 E (soft, aber nicht kindlich).
@@ -56,19 +61,20 @@ einfarbigen Umgebung funktionieren.
 
 | Variante | Datei | Einsatz |
 | --- | --- | --- |
-| Primär (dunkler Grund) | `logo/fuser3d-mark.svg`, `logo/fuser3d-mark.png` (1024) | Splash, About, Store |
-| Auf hellem Grund | `logo/fuser3d-mark-light.svg` | Druck, helle Websites |
-| Monochrom | `logo/fuser3d-mark-mono.svg` | Stempel, Fax, Gravur, 1-Farb-Druck |
-| App-Icon | `logo/fuser3d-appicon.ico` (16/24/32/48/64/128/256) | `fuser3d.exe`, Installer |
-| Wortmarke | `logo/fuser3d-wordmark.svg` | Header, Doku-Titel |
+| Primär (dunkler Grund) | `logo/sculper-mark.svg`, `logo/sculper-mark.png` (1024) | Splash, About, Store |
+| Auf hellem Grund | `logo/sculper-mark-light.svg` | Druck, helle Websites |
+| Monochrom | `logo/sculper-mark-mono.svg` | Stempel, Fax, Gravur, 1-Farb-Druck |
+| App-Icon | `logo/sculper-appicon.ico` (16/24/32/48/64/128/256) | `sculper.exe`, Installer |
+| Wortmarke | `logo/sculper-wordmark.svg` | Header, Doku-Titel |
 
 **Mindestgrößen:** Icon 16 × 16 px (dann ohne Energiepunkt, nur Silhouette), Wortmarke 120 px Breite.
 **Schutzraum:** mindestens 12,5 % der Icon-Breite rundum, frei von Text und anderen Elementen.
 
 ## 5. Wortmarke
 
-„Fuser3D" in **Inter SemiBold**, Laufweite −0,02 em. „Fuser" in `text/primary` (`#E8F2EC`),
-„3D" in `accent/green` (`#8FE04C`). Auf hellem Grund: `#0B0F0E` und `#4E7C33`.
+„Sculper" in **Inter SemiBold**, Laufweite −0,02 em. Wortstamm **„Sculp"** in `text/primary`
+(`#E8F2EC`), Werkzeug-Suffix **„er"** in `accent/green` (`#8FE04C`) — die Betonung liegt auf dem
+Werkzeug, nicht auf einer Versionsnummer. Auf hellem Grund: `#0B0F0E` und `#4E7C33`.
 
 ## 6. Verbote
 

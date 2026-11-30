@@ -1,4 +1,4 @@
-# Fuser3D Performance-SLOs — maschinenlesbarer CI-Vertrag
+# Sculper Performance-SLOs — maschinenlesbarer CI-Vertrag
 #
 # Zweck: Jede Zeile ist ein automatischer Test. Der nächtliche Lauf auf dem T0-Runner
 # vergleicht Ist gegen Budget und schlägt fehl (Build-Gate), wenn das Budget um mehr als
@@ -15,7 +15,7 @@ meta:
   schema: 1
   reference_blender: "5.2 LTS"        # Parität wird gegen genau diese Version geprüft
   updated: "2026-11-30"
-  owner: "performance@fuser3d"
+  owner: "performance@sculper"
 
 tiers:
   T0:
@@ -176,7 +176,7 @@ gates:
     dna_hash_identical: true
     bpy_test_suite_pass_rate: 1.0
     exporter_golden_files: "byte-identical ausser Metadaten/Zeitstempel"
-    blend_roundtrip_blender_to_fuser_to_blender: true
+    blend_roundtrip_blender_to_sculper_to_blender: true
   stability:
     soak_hours_no_leak: 8
     soak_memory_growth_max_pct: 2

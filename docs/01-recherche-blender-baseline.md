@@ -8,7 +8,7 @@ Aussagen mit Quelle; Annahmen sind als solche markiert.
 
 ## 1. Versionslage (Stand: 30.11.2026)
 
-| Version | Datum | Status | Relevanz für Fuser3D |
+| Version | Datum | Status | Relevanz für Sculper |
 | --- | --- | --- | --- |
 | 5.2 **LTS** | 14.07.2026 | stabil, Fixes bis **07/2028** | **Fork-Basis** (empfohlen) |
 | 5.3 | 10.11.2026 | aktueller Stable | Feature-Referenz, nicht Basis |
@@ -29,14 +29,14 @@ Value) und Grease-Pencil-Frame-Semantik geändert. Unsere Kompatibilitätsaussag
 Blender ist konsequent geschichtet. Diese Schichtung ist der Grund, warum ein Fork überhaupt
 möglich ist, ohne das Produkt zu zerstören — jede Schicht hat eine definierte API.
 
-| Schicht | Ort (Upstream) | Aufgaben | Von Fuser3D ersetzbar? |
+| Schicht | Ort (Upstream) | Aufgaben | Von Sculper ersetzbar? |
 | --- | --- | --- | --- |
 | **DNA** | `source/blender/makesdna/` | Serialisierbare C-Structs = `.blend`-Format | **Nein** (Kompatibilitätskern) |
 | **RNA** | `source/blender/makesrna/` | Reflexionsschicht, `bpy`-API, UI-Generierung | **Nein** |
 | **BKE / Kernel** | `blenkernel/`, `blenlib/` | Datenoperationen, Modifier, Libs | Teilweise (Allokatoren, Caches) |
-| **Depsgraph** | `depsgraph/` | Abhängigkeitsgraph, Evaluierung, Scheduling | **Ja** (Fuse Graph) |
+| **Depsgraph** | `depsgraph/` | Abhängigkeitsgraph, Evaluierung, Scheduling | **Ja** (Sculper Graph) |
 | **Editors / WM** | `editors/`, `windowmanager/` | Operatoren, UI, Events, Screens | Teilweise (Draw-Schicht) |
-| **GPU** | `gpu/` | Abstraktion über GL/Vulkan/Metal | **Ja** (Fuse RHI) |
+| **GPU** | `gpu/` | Abstraktion über GL/Vulkan/Metal | **Ja** (Sculper RHI) |
 | **GHOST** | `intern/ghost/` | Fenster, Events, Kontext, Tablets | Nein (nur Win32-Adapter) |
 | **Engines** | `intern/cycles/`, EEVEE | Rendering | Cycles: nein; EEVEE-Pfad: ja |
 
@@ -52,11 +52,11 @@ File-Blocks (`BHead`: alte Speicheradresse, SDNA-Index, Count). Die Datei enthä
 Feldreihenfolge, Größen). Beim Laden vergleicht Blender das Datei-SDNA mit dem eigenen SDNA und
 mappt Felder: neue Felder werden genullt, entfernte übersprungen, Typänderungen konvertiert.
 
-Konsequenz für Fuser3D: Das SDNA ist **kein abwärtskompatibles Protokoll, sondern eine
+Konsequenz für Sculper: Das SDNA ist **kein abwärtskompatibles Protokoll, sondern eine
 Struct-Layout-Beschreibung**. Wer das Layout ändert, kann alte Dateien noch lesen (dank SDNA),
 aber:
 
-- Blender kann Dateien, die Fuser3D schreibt, nur lesen, wenn die Structs **exakt** dem
+- Blender kann Dateien, die Sculper schreibt, nur lesen, wenn die Structs **exakt** dem
   Upstream-Layout entsprechen (bzw. über SDNA-Mapping kompatibel sind).
 - Pointer werden über die alten Adressen relokiert — Layout-Änderungen an Pointer-Feldern
   brechen die Relokation.
@@ -93,14 +93,14 @@ Zwei strukturelle Eigenschaften sind für Low-End-Hardware relevant:
 2. **Granularität ist ungleich.** Manche Knoten sind trivial, andere (z. B. ein Remesh) dauern
    Sekunden. Ein Frame-Budget-Konzept existiert nicht systematisch.
 
-Hier setzt Fuse Graph an (Dokument 03) — ohne die Semantik der Knoten zu verändern: gleiche
+Hier setzt Sculper Graph an (Dokument 03) — ohne die Semantik der Knoten zu verändern: gleiche
 Ergebnisse, andere Ausführungsstrategie. Quelle:
 [Depsgraph Design Overview (PDF)](https://wiki.blender.jp/images/2/24/Despgraph-DesignOverview-01.pdf).
 
 ### 2.4 GHOST und die Fensterschicht
 
 GHOST (Generic Handy Operating System Toolkit) kapselt Win32/X11/Cocoa: Fenster, GL/Vulkan-Kontext,
-Events, Tablets, NDOF. Für Windows ist `GHOST_SystemWin32` der Einstiegspunkt. Fuser3D behält
+Events, Tablets, NDOF. Für Windows ist `GHOST_SystemWin32` der Einstiegspunkt. Sculper behält
 GHOST als Plattformschicht (es funktioniert und ist gut getestet) und ersetzt nur die
 **Zeichen-** und **Speicher-**Schicht darüber.
 
@@ -112,7 +112,7 @@ GHOST als Plattformschicht (es funktioniert und ist gut getestet) und ersetzt nu
   (Größenordnung: 30–90 min je nach Maschine und Konfiguration — *Annahme, wird in M1 gemessen*).
 - Ausgabe ist ein portables Verzeichnis; `INSTALL`-Target kopiert DLLs und Daten.
 
-Für Fuser3D relevante Konsequenzen:
+Für Sculper relevante Konsequenzen:
 
 1. **Eigene Dependency-Pipeline nötig.** Wir wollen keine SVN-Abhängigkeit; M1 baut die
    Drittanbieter-Bibliotheken selbst (vcpkg-ähnlich, gepinnt, gehasht) und hostet sie intern.
@@ -136,7 +136,7 @@ Pipelines parallelisiert** sowie die Shader-Quellen vorverarbeitet — laut Rele
 Quellen: [5.0-Release-Notes](https://www.blender.org/download/releases/5-0/),
 [EEVEE-Next-Feedback (DevTalk)](https://devtalk.blender.org/t/blender-4-2-eevee-next-feedback/31813?page=30).
 
-**Fuser3D-Konsequenz:** PSO-Cache (on-disk, keyed auf GPU+Treiber+Feature-Set), Vorwärmen im
+**Sculper-Konsequenz:** PSO-Cache (on-disk, keyed auf GPU+Treiber+Feature-Set), Vorwärmen im
 Hintergrund, garantierter Fallback-Shader in < 16 ms, „Compile-Progress"-UI statt Freeze.
 
 ### 4.2 EEVEE Next ist auf Low-End **langsamer** als sein Vorgänger
@@ -158,7 +158,7 @@ gemacht und experimentiert mit Sparse Memory.
 Quelle: [Phoronix: Blender 5.0 likely OpenGL by default](https://www.phoronix.com/news/Blender-5.0-Vulkan-OpenGL-RAM),
 [Viewport-Meeting 2026-07-03](https://devtalk.blender.org/t/2026-07-03-project-updates-meeting/45488).
 
-**Konsequenz:** Fuse RHI bekommt von Tag 1 einen **Residency-Manager** (Budget aus DXGI/
+**Konsequenz:** Sculper RHI bekommt von Tag 1 einen **Residency-Manager** (Budget aus DXGI/
 `VK_EXT_memory_budget`, Eviction nach System-RAM, Priorisierung). Das ist der wichtigste
 strukturelle Vorteil gegenüber Blender auf 2-GB-Shared-Memory-Geräten.
 

@@ -9,7 +9,7 @@ automatisch geprüft wird, auf welcher Hardware, und was als Release gilt.
 
 | Ebene | Umfang | Laufzeit | Gate |
 | --- | --- | --- | --- |
-| Unit-Tests (C++, gtest) | Fuse-Module, Algorithmen, Parser | < 3 min | jeder Commit |
+| Unit-Tests (C++, gtest) | Sculper-Module, Algorithmen, Parser | < 3 min | jeder Commit |
 | Python-Tests | Blenders `tests/python` + `bpy`-API-Diff | 10–25 min | jeder Commit |
 | Paritätstests | SDNA-Hash, Datei-Roundtrips, Exporter-Golden-Files | 30–60 min | jeder Commit |
 | Golden Images | alle Editoren, SSIM-Vergleich | 20 min (GPU-Runner) | jeder Commit |
@@ -30,16 +30,27 @@ automatisch geprüft wird, auf welcher Hardware, und was als Release gilt.
 | GPU | Intel (UHD 620 + Iris Xe), NVIDIA, AMD — je ein Gerät im Lab |
 
 Jeder Commit läuft durch: Build (MSVC, Ninja, sccache) → Unit → Python → Parität → Golden Images →
-Perf-Kurzlauf. Nächtlich: Soak, Fuzzing, vollständige Perf-Matrix, vulkanische Validierungsschicht.
+Perf-Kurzlauf. Nächtlich: Soak, Fuzzing, vollständige Perf-Matrix, Vulkan-Validierungsschicht.
+
+**Bereits aktiv in Phase 0** (`.github/workflows/quality.yml`, ohne Build-Abhängigkeit):
+
+| Job | Prüft | Werkzeug |
+| --- | --- | --- |
+| Tool self-tests | 77 Unit-Tests der Werkzeuge | `unittest discover` |
+| Brand consistency | kein Altname in Text/Binärdateien | `rebrand.py --check --strict-binary` |
+| Theme artifacts | Header/JSON == Tokens | `gen_theme.py --check` |
+| Presets | `CMakePresets.json` == Brand + Lock | `bootstrap.py --write-presets` + `diff` |
+| Doku-Links | relative Links auflösbar | `check_links.py` |
+| SPDX | Header in allen Tool-Dateien | `git ls-files` + `grep` |
 
 ## 3. Paritätstests im Detail
 
 1. **SDNA:** `sdna_hash.py --expect sdna/ref-5.2.json`; zusätzlich Struct-Größen gegen
    Referenz (Padding-Falle).
 2. **Datei-Roundtrip:** 200+ `.blend`-Dateien; Dump aller Datablöcke als kanonisches JSON;
-   Diff gegen Referenz-Dump. Zusätzlich: Fuser3D schreibt → Blender öffnet → Dump vergleichen.
+   Diff gegen Referenz-Dump. Zusätzlich: Sculper schreibt → Blender öffnet → Dump vergleichen.
 3. **`bpy`-API-Diff:** Introspektion aller Module/Klassen/Properties/Signaturen in JSON,
-   Diff gegen Referenz, Ausnahmen nur in `fuser.*`.
+   Diff gegen Referenz, Ausnahmen nur in `sculper.*`.
 4. **Exporter-Golden-Files:** Normalisierung (Zeitstempel, Generator-String, Pfade,
    Map-Reihenfolge) → SHA-256 pro Datei.
 5. **Add-on-Korpus:** 40 Add-ons, Installation + Smoke-Test (Registrierung, ein Operator,

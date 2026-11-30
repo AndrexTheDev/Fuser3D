@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""SDNA conformance checker for Fuser3D.
+# SPDX-FileCopyrightText: 2026 the Sculper contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""SDNA conformance checker for Sculper.
 
 Reads the SDNA ("structure DNA") block from a .blend file -- or a raw SDNA blob --
 and computes stable, platform-independent fingerprints of the serialized struct
-schema. Fuser3D uses this to prove that its persistent data layout is identical to
+schema. Sculper uses this to prove that its persistent data layout is identical to
 the reference Blender build it forks from.
 
 Two fingerprints are produced:
@@ -327,7 +329,7 @@ def compare(reference: dict, current: dict) -> list[str]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="sdna_hash",
-        description="Fingerprint and compare Blender/Fuser3D SDNA layouts.",
+        description="Fingerprint and compare Blender/Sculper SDNA layouts.",
     )
     parser.add_argument("target", type=Path, help=".blend file or raw SDNA blob")
     parser.add_argument("--dump", type=Path, help="write the fingerprint JSON here")

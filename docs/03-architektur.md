@@ -1,9 +1,9 @@
 # 03 — Zielarchitektur
 
-Dieses Dokument beschreibt, **wie Fuser3D gebaut wird**: Schichten, Schnittstellen, Datenflüsse,
+Dieses Dokument beschreibt, **wie Sculper gebaut wird**: Schichten, Schnittstellen, Datenflüsse,
 Threading- und Speichermodell. Es ist die technische Referenz für M1–M8.
 
-Leitsatz: *Der Kompatibilitätskern liefert die Semantik. Die Fuse-Schichten liefern die Leistung.
+Leitsatz: *Der Kompatibilitätskern liefert die Semantik. Die Sculper-Schichten liefern die Leistung.
 Zwischen beiden steht eine schmale, testbare Adaptergrenze.*
 
 ---
@@ -12,7 +12,7 @@ Zwischen beiden steht eine schmale, testbare Adaptergrenze.*
 
 ```mermaid
 flowchart TB
-  subgraph L5["L5 · Fuser Shell (neu)"]
+  subgraph L5["L5 · Sculper Shell (neu)"]
     UI["Editor-UI: Retained Display-Liste, Theme-Tokens, Damage-Rects"]
     WID["Widgets, Splash, Preferences"]
   end
@@ -22,11 +22,11 @@ flowchart TB
     DNA["DNA / SDNA · .blend-IO"]
     IO["Importer/Exporter · Cycles-Anbindung"]
   end
-  subgraph L3["L3 · Fuse Subsysteme (neu)"]
-    FG["Fuse Graph · Scheduler + Frame-Budget"]
-    FGE["Fuse Geometry · SoA, Cluster-LOD, Streaming"]
-    FS["Fuse Shading · Forward+, AQ-Governor, FSR"]
-    FRHI["Fuse RHI · Vulkan/D3D12/GL, Residency, PSO-Cache"]
+  subgraph L3["L3 · Sculper Subsysteme (neu)"]
+    FG["Sculper Graph · Scheduler + Frame-Budget"]
+    FGE["Sculper Geometry · SoA, Cluster-LOD, Streaming"]
+    FS["Sculper Shading · Forward+, AQ-Governor, FSR"]
+    FRHI["Sculper RHI · Vulkan/D3D12/GL, Residency, PSO-Cache"]
   end
   subgraph L2["L2 · Plattform (geerbt, dünn)"]
     GHOST["GHOST-Win32 · Fenster, Events, Tablet, NDOF"]
@@ -47,10 +47,10 @@ flowchart TB
 ```
 
 **Kritische Regel:** Alle Pfeile von „geerbt" nach „neu" laufen über Adapter-Header in
-`fuser/adapter/`. Kein Upstream-Code inkludiert Fuse-Header direkt — dadurch bleibt der
+`sculper/adapter/`. Kein Upstream-Code inkludiert Sculper-Header direkt — dadurch bleibt der
 Patch-Bestand klein und der Upstream-Merge billig.
 
-## 2. Fuse RHI — die Speicher- und Zeichenbasis
+## 2. Sculper RHI — die Speicher- und Zeichenbasis
 
 ### 2.1 Anforderungen
 
@@ -65,8 +65,8 @@ Patch-Bestand klein und der Upstream-Merge billig.
 ### 2.2 Schnittstelle (Auszug)
 
 ```cpp
-// fuser/rhi/fuse_rhi.h  — bewusst klein gehalten
-namespace fuser::rhi {
+// sculper/rhi/sculper_rhi.h  — bewusst klein gehalten
+namespace sculper::rhi {
 
 struct DeviceCaps {
   bool bindless, mesh_shader, timeline_semaphores, unified_memory;
@@ -93,7 +93,7 @@ class Device {
   virtual DeviceStats    stats() const = 0;           // ms, bytes, cache-hits
 };
 
-} // namespace fuser::rhi
+} // namespace sculper::rhi
 ```
 
 ### 2.3 Residency-Manager (der wichtigste Unterschied zu Blender)
@@ -119,12 +119,12 @@ Regeln:
 - **Eviction ist billig:** Alles, was evictet werden kann, ist aus CPU-Daten reproduzierbar
   (Mesh aus Compat Core, Textur aus Datei) — keine Datenverluste.
 
-## 3. Fuse Graph — Evaluierung mit Frame-Budget
+## 3. Sculper Graph — Evaluierung mit Frame-Budget
 
 ### 3.1 Zielkonflikt
 
 Blenders Depsgraph optimiert **Durchsatz**: alle markierten Knoten abarbeiten, dann zeichnen.
-Auf einem 4-Kern-Laptop mit iGPU führt das zu langen Frames. Fuse Graph optimiert **Latenz**:
+Auf einem 4-Kern-Laptop mit iGPU führt das zu langen Frames. Sculper Graph optimiert **Latenz**:
 ein Frame hat ein Budget; was nicht hineinpasst, wird **vertagt, vereinfacht oder als
 Platzhalter** dargestellt — mit sichtbarem Status.
 
@@ -140,7 +140,7 @@ struct Task {                 // ein ausführbarer Evaluierungsschritt
 
 class FrameBudgetGovernor {
   // Eingang: p95-Framezeit der letzten 30 Frames, Geräteklasse, Thermik-Proxy
-  // Ausgang: budget_ms für Fuse Graph, render_scale, lod_bias, shadow_quality
+  // Ausgang: budget_ms für Sculper Graph, render_scale, lod_bias, shadow_quality
   QualityTarget regulate(FrameStats);
 };
 ```
@@ -156,12 +156,12 @@ Eigenschaften:
 - **Sichtbarkeitsbewusst:** Nur was in mindestens einem Viewport/ Render sichtbar ist, wird
   evaluiert (ähnlich View-Layer-Culling, aber feiner).
 
-### 3.3 Was Fuse Graph **nicht** tut
+### 3.3 Was Sculper Graph **nicht** tut
 
 Es ändert keine Knoten-Semantik, keine Modifier-Reihenfolge, keine Ergebnisse. Es ist eine
 Ausführungsstrategie über derselben Knotenmenge. Damit bleibt Parität erhalten.
 
-## 4. Fuse Geometry
+## 4. Sculper Geometry
 
 ### 4.1 Zwei Repräsentationen, eine Wahrheit
 
@@ -213,7 +213,7 @@ Mesh ──► Clusterizer (128 Dreiecke, ≤ 64 Vertices, gruppenweise, Grenzen
 Jede Stufe ist eine **Qualitäts-/Feature-Stufe**, kein Sonderfall im Code: dieselbe Szene, dieselbe
 Semantik, unterschiedliche Aufbereitungstiefe.
 
-## 5. Fuse Shading
+## 5. Sculper Shading
 
 - **Forward+ mit Clustered Lighting** (16×9×24-Gitter als Startwert, empirisch zu tunen):
   ermöglich viele Lichter ohne Deferred-Bandbreitenachteil.
@@ -229,7 +229,7 @@ Semantik, unterschiedliche Aufbereitungstiefe.
   (VSM ist auf iGPUs unverhältnismäßig teuer).
 - **Cycles bleibt unverändert** (Parität, Apache-2.0) — inkl. Texture-Cache aus 5.2.
 
-## 6. Fuser Shell — UI, die nichts kostet
+## 6. Sculper Shell — UI, die nichts kostet
 
 | Technik | Wirkung |
 | --- | --- |
@@ -248,7 +248,7 @@ Golden-Image-Tests gegen das Referenz-Blender.
 
 ```
 Main/UI-Thread        : Events, Operatoren, sofortige UI-Rückmeldung (nie > 8 ms blockiert)
-Frame-Thread          : Fuse Graph Scheduling, Submit an RHI
+Frame-Thread          : Sculper Graph Scheduling, Submit an RHI
 Worker-Pool (N-1)     : Geometrie, Modifier, BVH, Shader-Vorwärmung, IO, Import
 Background-Threads    : Autosave, Thumbnails, Netzwerk (Erweiterungen), Telemetrie
 ```
@@ -274,10 +274,10 @@ die GPL zu verletzen (kein dynamisches Linken, definierte Datenübergabe). Laten
 
 ```
 Input ──► Operator (Compat Core) ──► Kamera-Matrix geändert
-     ──► Fuse Graph: nur View-abhängige Knoten invalidieren
-     ──► Fuse Geometry: Cluster-Auswahl + Culling (GPU, 1–2 Compute-Pässe)
-     ──► Fuse Shading: Forward+ Pass, Schatten-Refit, TAA/FSR
-     ──► Fuse RHI: Residency-Check, Submit, Present
+     ──► Sculper Graph: nur View-abhängige Knoten invalidieren
+     ──► Sculper Geometry: Cluster-Auswahl + Culling (GPU, 1–2 Compute-Pässe)
+     ──► Sculper Shading: Forward+ Pass, Schatten-Refit, TAA/FSR
+     ──► Sculper RHI: Residency-Check, Submit, Present
      ──► Governor: Framezeit messen → nächste Frame-Parameter
 ```
 
@@ -287,7 +287,7 @@ bereits im Vorfeld (Idle-Zeit) arbeiten.
 ## 10. Verzeichnisstruktur (Zielzustand)
 
 ```
-fuser/
+sculper/
   rhi/            # Backends: vulkan/ d3d12/ gl/  + residency/ pipeline_cache/
   graph/          # scheduler, budget governor, cost model
   geometry/       # render_mesh, clusterizer, streaming, culling

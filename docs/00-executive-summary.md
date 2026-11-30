@@ -1,6 +1,6 @@
 # 00 — Executive Summary
 
-**Ziel:** Fuser3D — ein Blender-äquivalenter 3D-Editor für Windows, der auf schwacher Hardware
+**Ziel:** Sculper — ein Blender-äquivalenter 3D-Editor für Windows, der auf schwacher Hardware
 (Onboard-Grafik, 8 GB RAM) flüssig arbeitet, mit identischen Funktionen, identischen Schnittstellen
 und identischen Ausgaben.
 
@@ -31,7 +31,7 @@ und Python-API-Semantik parallel zu einem sich bewegenden Upstream nachzubauen. 
 Aufwand: **> 150 Personenjahre**, mit dauerhaftem Paritäts-Rückstand. Das ist kein Produkt, das
 ist ein Forschungsprogramm.
 
-**Deshalb:** Fuser3D ist ein **GPL-konformer Fork von Blender 5.2 LTS**, bei dem genau die
+**Deshalb:** Sculper ist ein **GPL-konformer Fork von Blender 5.2 LTS**, bei dem genau die
 Schichten ersetzt werden, die für Performance und Marke verantwortlich sind. Der Kompatibilitätskern
 („Compat Core") bleibt unangetastet und wird per CI gegen ein Referenz-Blender geprüft.
 
@@ -39,11 +39,11 @@ Schichten ersetzt werden, die für Performance und Marke verantwortlich sind. De
 
 | Neue Schicht | Ersetzt | Warum |
 | --- | --- | --- |
-| **Fuse RHI** (Vulkan 1.3 / D3D12 / GL-Fallback) | Blenders `gpu/`-Abstraktion | Explizites Speicher-Residency-Management, PSO-Cache, WARP-Fallback, bindless-lite |
-| **Fuse Graph** (Scheduler + Frame-Budget-Governor) | interne Ablauflogik des Depsgraph | Priorisierte Arbeitsteilung, Latenz statt Durchsatz, keine UI-Blockade |
-| **Fuse Geometry** (SoA, quantisiert, Cluster-LOD, Streaming) | Mesh-/Batch-Aufbereitung | Draw-Call-Armut und VRAM-Druck sind die iGPU-Flaschenhälse Nr. 1 und 2 |
-| **Fuse Shading** (Forward+, Adaptive Quality, FSR) | EEVEE-Renderpfad | EEVEE Next ist auf Low-End nachweislich langsamer als Legacy und VRAM-hungrig |
-| **Fuser Shell** (Retained GPU-UI, Damage-Rendering) | Teil der Editor-Draw-Pfade | 0-ms-Idle, 120-Hz-fähig, Theme-Tokens statt fester Farben |
+| **Sculper RHI** (Vulkan 1.3 / D3D12 / GL-Fallback) | Blenders `gpu/`-Abstraktion | Explizites Speicher-Residency-Management, PSO-Cache, WARP-Fallback, bindless-lite |
+| **Sculper Graph** (Scheduler + Frame-Budget-Governor) | interne Ablauflogik des Depsgraph | Priorisierte Arbeitsteilung, Latenz statt Durchsatz, keine UI-Blockade |
+| **Sculper Geometry** (SoA, quantisiert, Cluster-LOD, Streaming) | Mesh-/Batch-Aufbereitung | Draw-Call-Armut und VRAM-Druck sind die iGPU-Flaschenhälse Nr. 1 und 2 |
+| **Sculper Shading** (Forward+, Adaptive Quality, FSR) | EEVEE-Renderpfad | EEVEE Next ist auf Low-End nachweislich langsamer als Legacy und VRAM-hungrig |
+| **Sculper Shell** (Retained GPU-UI, Damage-Rendering) | Teil der Editor-Draw-Pfade | 0-ms-Idle, 120-Hz-fähig, Theme-Tokens statt fester Farben |
 
 Der Kompatibilitätskern bleibt: `makesdna`, `makesrna`, `bpy`, Node-Systeme, Modifier, Operatoren,
 Exporter, Cycles (Apache-2.0, GPL-kompatibel), GHOST-Win32-Shell.
@@ -52,7 +52,7 @@ Exporter, Cycles (Apache-2.0, GPL-kompatibel), GHOST-Win32-Shell.
 
 Referenz T0 = Intel Iris Xe / UHD 620, 8 GB RAM, 4 Kerne, Windows 11, 1920×1080.
 
-| Metrik | Blender 5.2 (typisch) | Fuser3D v1.0 (SLO) |
+| Metrik | Blender 5.2 (typisch) | Sculper v1.0 (SLO) |
 | --- | --- | --- |
 | Kaltstart bis interaktiver Viewport | 4–9 s | **≤ 1,8 s** |
 | Idle-CPU im Editor | 2–6 % | **≤ 0,5 %** |
@@ -69,9 +69,9 @@ Vollständige Budgets inkl. Toleranzen: [`bench/budgets.yaml`](../bench/budgets.
 
 | Variante | Dauer | Team | Budget | Ergebnis |
 | --- | --- | --- | --- | --- |
-| **Fork-Rebrand** (M0–M2) | 4 Monate | 3 | 220–320 k€ | Fuser3D 0.1: eigener Name, eigenes Theme, identische Funktionen, erste RHI-Gewinne |
-| **Fork + RHI + Quality-Governor** (M0–M5) | 14 Monate | 6–8 | 1,6–2,4 M€ | Fuser3D 0.5: iGPU-Versprechen erfüllt, Beta-fähig |
-| **Vollprogramm** (M0–M8, v1.0 LTS) | 30–34 Monate | 8–10 | 3,5–6 M€ | Fuser3D 1.0 LTS, 3 Hardware-Tiers, Plugin-Host |
+| **Fork-Rebrand** (M0–M2) | 4 Monate | 3 | 220–320 k€ | Sculper 0.1: eigener Name, eigenes Theme, identische Funktionen, erste RHI-Gewinne |
+| **Fork + RHI + Quality-Governor** (M0–M5) | 14 Monate | 6–8 | 1,6–2,4 M€ | Sculper 0.5: iGPU-Versprechen erfüllt, Beta-fähig |
+| **Vollprogramm** (M0–M8, v1.0 LTS) | 30–34 Monate | 8–10 | 3,5–6 M€ | Sculper 1.0 LTS, 3 Hardware-Tiers, Plugin-Host |
 
 Realistische Startstrategie: **M0–M2 finanzieren, an messbaren iGPU-Gewinnen (M3) das Produkt
 beweisen, dann skalieren.**
@@ -91,10 +91,30 @@ beweisen, dann skalieren.**
 5. **Erwartungsmanagement** — „1:1" ist eine Invariante, die nur durch Disziplin hält.
    *Gegenmittel:* Paritäts-Tests als Build-Gate, keine „kleinen Verbesserungen" am Kern.
 
-## 6. Nächste Schritte (konkret, in Reihenfolge)
+## 6. Name und Werkzeuge
+
+Der frühere Arbeitstitel ist verworfen (Historie in [`brand.json → meta.history`](../brand/brand.json));
+das Produkt heißt **Sculper** (von *sculpt* + *-er*: das Werkzeug, das Form aus Material schlägt). Der Name ist keine Marketing-Entscheidung am Rand,
+sondern eine Variable: Produktname, EXE, Python-Namespace, Verzeichnisse und Domains stehen in
+[`brand/brand.json`](../brand/brand.json). Ein Werkzeug
+([`tools/rebrand/rebrand.py`](../tools/rebrand/rebrand.py)) wendet sie an, ein CI-Gate beweist,
+dass kein Altname überlebt — auch nicht in Binärdateien. Runbook:
+[Dokument 11](11-rebranding.md).
+
+Bereits lauffähig (Phase 0, 77 Unit-Tests):
+
+| Werkzeug | Prüft / erzeugt | CI-Gate |
+| --- | --- | --- |
+| `tools/rebrand/rebrand.py` | Umbenennung, Denylist, Binärschutz | `--check --strict-binary` |
+| `tools/theme/gen_theme.py` | `theme_tokens.h`, Rollen-Dokument | `--check` |
+| `tools/build/bootstrap.py` | Umgebungscheck, CMake-Presets, gepinnte Dependencies | `--write-presets` + `diff` |
+| `tools/compat/sdna_hash.py` | `.blend`-Layout-Konformanz | `--expect sdna/ref-5.2.json` |
+| `tools/docs/check_links.py` | relative Links in der Doku | Exit-Code |
+
+## 7. Nächste Schritte (konkret, in Reihenfolge)
 
 1. **G1 Recht:** Anwaltsprüfung Fork/GPL/Marke, Logo-Originalität (2 Wochen, ~5–8 k€).
 2. **M1 Bootstrap:** Blender 5.2 LTS auf Windows bauen, Rebranding, Source-Publikation, Theme.
 3. **M2 Harness:** DNA-Konformanz, `bpy`-Testsuite, Exporter-Golden-Files, Perf-Lab (3 Laptops).
-4. **M3 RHI-Beweis:** Fuse RHI hinter bestehender Abstraktion; Ziel −25 % Framezeit, −40 % VRAM,
+4. **M3 RHI-Beweis:** Sculper RHI hinter bestehender Abstraktion; Ziel −25 % Framezeit, −40 % VRAM,
    −80 % Shader-Ruckler auf T0 — als öffentlich nachvollziehbarer Benchmark.

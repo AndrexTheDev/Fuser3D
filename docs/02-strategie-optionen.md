@@ -1,6 +1,6 @@
 # 02 — Strategieoptionen & Entscheidung
 
-Vier Wege führen zu „ein Blender-ähnliches Produkt namens Fuser3D". Dieses Dokument bewertet sie
+Vier Wege führen zu „ein Blender-ähnliches Produkt namens Sculper". Dieses Dokument bewertet sie
 gegeneinander, dokumentiert die Entscheidung und hält die Architektur-Entscheidungen (ADRs) fest,
 die daraus folgen.
 
@@ -52,7 +52,7 @@ Prozess beherrscht, nicht durch Hoffnung (siehe §4).
 
 ## 3. Entscheidung
 
-> **ADR-001: Fuser3D wird als GPL-konformer Fork von Blender 5.2 LTS entwickelt, mit gestufter
+> **ADR-001: Sculper wird als GPL-konformer Fork von Blender 5.2 LTS entwickelt, mit gestufter
 > Neu-Architektur der Performance-Schichten.**
 
 Daraus folgen fünf bindende Regeln:
@@ -74,12 +74,12 @@ Forks scheitern nicht an Technik, sondern an Merge-Kosten. Deshalb:
 ```
 upstream/blender  ──── (5.2 LTS, read-only, git subtree) ────────────────┐
                                                                           │  quarterly merge
-fuser/main  ◄──── compat-core (unverändert)  ◄────────────────────────────┘
-                 ├── fuser/rhi/            (neu, kein Upstream-Patch)
-                 ├── fuser/graph/          (neu)
-                 ├── fuser/geometry/       (neu)
-                 ├── fuser/shading/        (neu)
-                 ├── fuser/shell/          (neu)
+sculper/main  ◄──── compat-core (unverändert)  ◄────────────────────────────┘
+                 ├── sculper/rhi/            (neu, kein Upstream-Patch)
+                 ├── sculper/graph/          (neu)
+                 ├── sculper/geometry/       (neu)
+                 ├── sculper/shading/        (neu)
+                 ├── sculper/shell/          (neu)
                  └── patches/000x-*.patch  (≤ 40 Dateien, jede mit Begründung + Test)
 ```
 
@@ -92,7 +92,7 @@ Mechanik:
 - **Auto-Rebase-CI:** Ein Job merged wöchentlich den neuesten 5.2-LTS-Tag auf einen
   `sync/next`-Branch und meldet Konflikte + Perf-/Paritäts-Deltas. Damit ist Drift ein
   wöchentliches Messergebnis, kein Quartals-Schock.
-- **Upstream-first-Politik:** Jeder Fix, der nicht Fuser-spezifisch ist, geht zuerst als
+- **Upstream-first-Politik:** Jeder Fix, der nicht Sculper-spezifisch ist, geht zuerst als
   Blender-PR upstream. Was angenommen wird, verschwindet aus unserem Patch-Bestand.
 
 ## 5. Weitere Architektur-Entscheidungen (ADR-Kurzform)
@@ -111,14 +111,16 @@ Mechanik:
 | ADR-010 | Parität gegen **eine** Referenzversion, nicht „Blender" | anders nicht testbar | Versionsmatrix in Doku/CI |
 | ADR-011 | Python 3.13 (Upstream-Stand) mit vorcompilierten Modulen | Startzeit; Parität | Toolchain-Bindung |
 | ADR-012 | Tracy + eigene Telemetrie (opt-in) als Profiling-Standard | Vergleichbarkeit über Geräte | Datenschutz-Doku |
+| ADR-013 | Produktname **Sculper** (löst den Arbeitstitel ab, Historie in `brand/brand.json`); alle abgeleiteten Identifier werden daraus generiert | Markenklarheit vor dem ersten Build: der Arbeitstitel war markenrechtlich vorbelastet, „Sculper" (sculpt + -er) ist eigenständig, kurz und in DE/EN aussprechbar | ein zusätzliches Werkzeug + CI-Gate; Umbenennung dokumentiert in Dokument 11 |
+| ADR-014 | Name, Theme und Build-Konfiguration sind **Daten**, keine Literale | Rebranding bleibt ein Ein-Datei-Vorgang; Drift ist maschinell erkennbar | Code-Generierung (`tools/theme`, `tools/build`, `tools/rebrand`) muss gepflegt werden |
 
 ## 6. Was ausdrücklich **nicht** gemacht wird
 
 - **Kein „Aufräumen" des Kerns.** Verlockend, aber jeder Refactor dort ist Paritätsverlust.
 - **Keine neue Dateiformat-Version.** Wir schreiben `.blend` im Upstream-Format; eigene
   Metadaten nur in dafür vorgesehenen Custom-Properties.
-- **Kein Fork der Python-API-Semantik.** Neue Fuser-Funktionen kommen als *zusätzliche*
-  Namespaces (`fuser.*`), nie als Änderung bestehender `bpy`-Semantik.
+- **Kein Fork der Python-API-Semantik.** Neue Sculper-Funktionen kommen als *zusätzliche*
+  Namespaces (`sculper.*`), nie als Änderung bestehender `bpy`-Semantik.
 - **Kein „schnellerer Cycles" als Marketingziel.** Cycles wird unverändert übernommen; die
   Performance-Arbeit gilt dem interaktiven Pfad.
 
@@ -128,7 +130,7 @@ Ein Strategiewechsel ist gerechtfertigt, wenn nach M3:
 
 - die RHI-Ersetzung < 10 % Framezeitgewinn auf T0 bringt **und** der Patch-Aufwand > 15 % der
   Entwicklungszeit frisst → Rückfall auf Option A + Investition in Upstream-Performance-PRs
-  (dann ist Fuser3D primär eine Distribution mit eigenem Theme, was legitim und nützlich ist).
+  (dann ist Sculper primär eine Distribution mit eigenem Theme, was legitim und nützlich ist).
 - die Upstream-Syncs mehr als 10 Personentage pro Quartal kosten → Option A.
 - ein Gericht/Anwalt die Fork-Nutzung oder das Logo beanstandet → Umbenennung/Neugestaltung
   (Gate G1 prüft das vorher).

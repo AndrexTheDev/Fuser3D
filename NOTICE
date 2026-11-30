@@ -1,0 +1,70 @@
+Sculper — NOTICE and provenance
+===============================
+
+Sculper is an independent, community project. It is not affiliated with, endorsed by, or
+sponsored by the Blender Foundation. "Blender" and the Blender logo are trademarks of the
+Blender Foundation and are used here only in a descriptive sense ("compatible with",
+"based on").
+
+
+1. Upstream
+-----------
+Sculper is planned as a fork of Blender 5.2 LTS.
+
+    Upstream project : Blender
+    Upstream license : GNU GPL (default GPL-2.0-or-later; binaries distributed as GPL-3.0-or-later)
+    Upstream repo    : https://projects.blender.org/blender/blender.git
+    Pinned tag       : see tools/build/upstream.lock.json  (resolution is an M1 task)
+    Vendor path      : vendor/blender
+
+All upstream copyright notices are retained. Modified files are marked as modified, with date
+and nature of the change, in the repository history and in the patch series.
+
+Sculper's own code is licensed GPL-3.0-or-later (see LICENSE).
+
+
+2. Components under other licenses
+----------------------------------
+    Cycles (render engine)      Apache-2.0        used unmodified; text vendored as LICENSE.cycles in M1
+    meshoptimizer               MIT               cluster/meshlet generation (Sculper Geometry)
+    Tracy                       BSD-3-Clause      profiling (bench/, CI captures)
+    Inter, JetBrains Mono       SIL OFL 1.1       UI and monospace typefaces
+
+The full third-party list, with versions, URLs and sha256 pins, lives in
+tools/build/deps.lock.json. No dependency may be downloaded without a recorded hash
+(see tools/build/bootstrap.py --plan-deps).
+
+
+3. Name history
+---------------
+The project used the working title "Fuser3D" during its research phase. The name was changed to
+Sculper before any public build existed; there is no migration burden. The rename is driven by
+brand/brand.json and verified by tools/rebrand/rebrand.py --check --strict-binary.
+Runbook: docs/11-rebranding.md.
+
+
+4. Files that intentionally reference the legacy name
+-----------------------------------------------------
+Listed with a reason in brand/brand.json -> legacy.allowed_references (auditable, not silent):
+
+    brand/brand.json                 the rule table itself
+    brand/rebrand-report.json        generated audit report of the rename
+    tools/rebrand/test_rebrand.py    unit-test fixtures for the renamer
+    tools/rebrand/rebrand.py         docstring illustrating the rule-order trap
+    docs/11-rebranding.md            runbook documenting what is being replaced
+
+
+5. Patch series
+---------------
+Patches to upstream code live in patches/ and are numbered, justified and tested. Budget: <= 40
+touched upstream files (docs/02 §4). New subsystems live in sculper/ and must not require
+upstream edits; the adapter boundary is described in docs/03.
+
+    Status: no patches yet (Phase 0).
+
+
+6. Known compliance gap
+-----------------------
+The canonical GPL-3.0 text is not yet vendored (no outbound access to gnu.org in the environment
+where this repository was initialized). A binary release MUST NOT happen before this is fixed:
+see the "PENDING" section at the end of LICENSE for the exact gate steps.

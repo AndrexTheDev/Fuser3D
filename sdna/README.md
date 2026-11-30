@@ -15,8 +15,8 @@ blender --background --factory-startup --python-expr "import bpy; bpy.ops.wm.sav
 # 2) Fingerprint erzeugen
 python tools/compat/sdna_hash.py ref.blend --dump sdna/ref-5.2.json
 
-# 3) Fuser3D dagegen pruefen (CI-Gate)
-python tools/compat/sdna_hash.py build/bin/fuser3d.blend --expect sdna/ref-5.2.json
+# 3) Sculper dagegen pruefen (CI-Gate)
+python tools/compat/sdna_hash.py build/bin/sculper.blend --expect sdna/ref-5.2.json
 ```
 
 Das Referenz-JSON enthaelt **keine** Nutzdaten, nur Strukturmetadaten (Typnamen,

@@ -11,14 +11,14 @@ deren Erfüllung wird nicht weitergebaut. Zeitangaben sind Kalenderwochen ab Pro
 | --- | --- | --- | --- | --- |
 | **M0** | Research & Architektur | 3 Wo | 2 | dieses Dokument-Set, Entscheidungen, Budgets |
 | **G1** | Rechtliche Prüfung | 2 Wo | extern | Freigabe Fork/Marke/Logo |
-| **M1** | Fork-Bootstrap & Rebrand | 6 Wo | 3 | Fuser3D 0.1: baut, heißt Fuser3D, eigenes Theme, Parität intakt |
+| **M1** | Fork-Bootstrap & Rebrand | 6 Wo | 3 | Sculper 0.1: baut, heißt Sculper, eigenes Theme, Parität intakt |
 | **M2** | Kompatibilitäts- & Perf-Harness | 8 Wo | 4 | CI, das Parität und Performance misst |
-| **M3** | Fuse RHI + Residency | 16 Wo | 5 | Fuser3D 0.2: −25 % Framezeit, −40 % VRAM, −80 % Shader-Ruckler auf T0 |
-| **M4** | Fuse Graph + Quality-Governor | 12 Wo | 5 | stabile p95-Framezeiten unter Budget, keine UI-Blockaden |
-| **M5** | Fuse Geometry + Shading v1 | 20 Wo | 7 | 5 Mio. Tri @30 fps auf T0, FSR, Cluster-LOD |
-| **M6** | Fuser Shell (UI-Draw) | 20 Wo | 6 | Idle-CPU ≈ 0, 120 Hz, Theme vollständig |
-| **M7** | Plugin-Host, Installer, Signierung | 14 Wo | 5 | Fuser3D 0.9: verteilbar, Out-of-Process-Plugins |
-| **M8** | Parity-Hardening & 1.0 LTS | 12 Wo | 8 | Fuser3D 1.0 LTS, 3 Tiers, 2 Upstream-Syncs absolviert |
+| **M3** | Sculper RHI + Residency | 16 Wo | 5 | Sculper 0.2: −25 % Framezeit, −40 % VRAM, −80 % Shader-Ruckler auf T0 |
+| **M4** | Sculper Graph + Quality-Governor | 12 Wo | 5 | stabile p95-Framezeiten unter Budget, keine UI-Blockaden |
+| **M5** | Sculper Geometry + Shading v1 | 20 Wo | 7 | 5 Mio. Tri @30 fps auf T0, FSR, Cluster-LOD |
+| **M6** | Sculper Shell (UI-Draw) | 20 Wo | 6 | Idle-CPU ≈ 0, 120 Hz, Theme vollständig |
+| **M7** | Plugin-Host, Installer, Signierung | 14 Wo | 5 | Sculper 0.9: verteilbar, Out-of-Process-Plugins |
+| **M8** | Parity-Hardening & 1.0 LTS | 12 Wo | 8 | Sculper 1.0 LTS, 3 Tiers, 2 Upstream-Syncs absolviert |
 
 Kritischer Pfad: **M1 → M2 → M3 → M5 → M8**. M4 und M6 können teilweise parallel laufen, weil sie
 verschiedene Codepfade berühren (Graph vs. Draw-Layer) — aber nur mit getrennten Teams und
@@ -38,19 +38,35 @@ Risikoregister vollständig; Kostenrahmen freigegeben.
 Prüfung.
 
 ### M1 — Fork-Bootstrap & Rebrand (6 Wochen, 3 Personen)
+
+**Bereits vorhanden (Phase 0, lauffähig und getestet):**
+
+| Werkzeug | Status | Was in M1 noch fehlt |
+| --- | --- | --- |
+| `brand/brand.json` + `tools/rebrand/rebrand.py` | fertig, 18 Tests | auf `vendor/blender` anwenden, `--check --strict-binary` als Gate |
+| `tools/theme/gen_theme.py` → `theme_tokens.h` | fertig, 20 Tests | `map_btheme.py` gegen echten Exporter, Icon-Atlas |
+| `tools/build/bootstrap.py` + `CMakePresets.json` | fertig, 20 Tests | Upstream-Tag/Commit auflösen, `deps.lock.json` vollständig pinnen |
+| `tools/compat/sdna_hash.py` | fertig, 19 Tests | Referenz-Build erzeugen, `sdna/ref-5.2.json` einchecken |
+| `.github/workflows/quality.yml` | fertig | Windows-Build-Job, sccache, Artefakte |
+
 **Arbeit:**
-1. Blender 5.2 LTS als `vendor/blender` (git subtree), Build-Skripte (CMake-Presets, Ninja,
-   sccache), gepinnte Dependency-Pipeline ohne SVN.
-2. Rebranding: Executable `fuser3d.exe`, Produktname, Splash, About, Pfade
-   (`%APPDATA%\Fuser3D`), Fenstertitel, Datei-Assoziation, `.blend`-Endung bleibt.
-3. Theme „Fuser Dark" über `bTheme`-Mapping (Dokument 05 §9) — **komplett in M1**, nicht erst M6.
-4. Source-Publikationsprozess: `NOTICE`, SPDX-Header, Quellcode-Paket pro Build, Lizenzvolltext.
-5. Build-Zeit-Optimierung: PCH, split DWARF, inkrementelle Link-Grenzen.
+1. Upstream pinnen: `git ls-remote --tags`, Commit in `tools/build/upstream.lock.json` eintragen,
+   `vendor/blender` als git subtree; Dependencies in `deps.lock.json` vollständig mit `sha256`
+   hinterlegen (Gate: `--plan-deps` muss grün sein).
+2. Rebranding anwenden (Dokument 11): `sculper.exe`, Splash, About, Pfade (`%APPDATA%\Sculper`),
+   Fenstertitel, Datei-Assoziation; `.blend`-Endung bleibt unverändert.
+3. Theme „Sculper Dark" über `bTheme`-Mapping (Dokument 05 §9) — Feldnamen aus einem Export des
+   Referenz-Builds extrahieren, nicht raten (`tools/theme/README.md`).
+4. Source-Publikationsprozess: `NOTICE`, SPDX-Header, Quellcode-Paket pro Build, **GPL-Volltext
+   vendoren und hashen** (offener Punkt aus `LICENSE`).
+5. Build-Zeit: PCH, `sccache`, split DWARF, inkrementelle Link-Grenzen.
 
 **Exit-Kriterien:**
-- `fuser3d.exe` startet mit Fuser-Branding, Theme und identischer Funktionalität.
+- `sculper.exe` startet mit Sculper-Branding, Theme und identischer Funktionalität.
+- `rebrand.py --check --strict-binary` grün **auf dem vollständigen Baum inkl. `sculper.exe`**.
+- `sdna_hash.py --expect sdna/ref-5.2.json` grün (Layout unverändert).
 - Alle Paritäts-Smoke-Tests (manuell): Datei öffnen, rendern, exportieren, Add-on installieren.
-- Quellcode-Paket automatisch erzeugt und mit Hash dokumentiert.
+- Quellcode-Paket automatisch erzeugt, mit Hash dokumentiert, GPL-Volltext enthalten.
 - Build auf einer frischen Windows-VM in < 90 min reproduzierbar.
 
 ### M2 — Kompatibilitäts- & Perf-Harness (8 Wochen, 4 Personen)
@@ -58,13 +74,13 @@ Prüfung.
 1. SDNA-Konformanzprüfer (Repo: `tools/compat/sdna_hash.py`) + CI-Job gegen Referenzbuild.
 2. `bpy`-API-Diff, Blender-Python-Testsuite, Add-on-Korpus (40 Add-ons), RenderEngine-Dummy.
 3. Exporter-Golden-Files mit Normalisierung (§6 in Dokument 06).
-4. Hardware-Lab (T0-a, T0-b, T1, T2) + `fuser3d --bench` + Tracy-Integration.
+4. Hardware-Lab (T0-a, T0-b, T1, T2) + `sculper --bench` + Tracy-Integration.
 5. Szenen-Korpus (8 Szenen) inkl. Referenzwerte von Blender 5.2 LTS.
 
 **Exit:** Jede Zeile des Kompatibilitätskontrakts hat einen grünen oder bewusst roten Test
-(mit dokumentierter Ausnahme). Nachtlauf liefert Vergleichsreport Fuser3D vs. Blender auf T0.
+(mit dokumentierter Ausnahme). Nachtlauf liefert Vergleichsreport Sculper vs. Blender auf T0.
 
-### M3 — Fuse RHI + Residency (16 Wochen, 5 Personen)
+### M3 — Sculper RHI + Residency (16 Wochen, 5 Personen)
 **Arbeit:** RHI-Schnittstelle, Vulkan- und D3D12-Backend, GL-Fallback, Residency-Manager,
 PSO-Cache mit Vorwärmen, Safe-Mode-Renderer, GPU-Timing/Instrumentierung, Feature-Detection.
 
@@ -75,17 +91,17 @@ PSO-Cache mit Vorwärmen, Safe-Mode-Renderer, GPU-Timing/Instrumentierung, Featu
 - Kein OOM bei 3,2 GB Textur-Korpus (Residency greift, Qualität sinkt sichtbar, kein Crash)
 - Treiber-Matrix: Intel/AMD/NVIDIA je ein Gerät, 8 h Soak ohne Leck (> 2 % RSS-Wachstum = fail)
 
-### M4 — Fuse Graph + Quality-Governor (12 Wochen, 5 Personen)
+### M4 — Sculper Graph + Quality-Governor (12 Wochen, 5 Personen)
 **Exit:** p95-Framezeit bleibt in allen Interaktionsszenen unter Budget; UI-Thread blockiert nie
 > 8 ms (gemessen über 30-min-Session); Determinismus-Test grün (gleiche Szene → gleicher
 Evaluierungs-Hash); Governor oszilliert nicht (max. 1 Stufenwechsel/500 ms).
 
-### M5 — Fuse Geometry + Shading v1 (20 Wochen, 7 Personen)
+### M5 — Sculper Geometry + Shading v1 (20 Wochen, 7 Personen)
 **Exit:** 5 Mio. Tri @ 30 fps auf T0; Cluster-LOD ohne sichtbares Popping (visueller Test + SSIM);
 Forward+ mit 40 Lichtern @ 1080p im Budget; FSR aktiv, Bildqualität ≥ definierter Referenz;
 Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
 
-### M6 — Fuser Shell (20 Wochen, 6 Personen)
+### M6 — Sculper Shell (20 Wochen, 6 Personen)
 **Exit:** Idle-CPU ≈ 0 (kein Redraw ohne Ereignis); 120-Hz-Display flüssig; alle Editoren
 migriert (Outliner, Properties, 3D-Viewport-Overlays, Node-Editoren, Timeline) mit
 Golden-Image-Parität; UI-Skalierung 100–250 % ohne Bruch; Lint „keine Literalfarben" grün.
@@ -107,7 +123,7 @@ DE/EN; Bug-Budget: keine bekannten P0/P1.
 | Tech Lead / Architekt | 1 | Schichten, Adapter, ADRs, Upstream-Sync |
 | RHI-/Graphics-Engineer | 2 | Vulkan/D3D12, Residency, PSO, Profiling |
 | Renderer-/Shading-Engineer | 1–2 | Forward+, Schatten, Probes, FSR |
-| Engine-/Depsgraph-Engineer | 1 | Fuse Graph, Scheduling, Determinismus |
+| Engine-/Depsgraph-Engineer | 1 | Sculper Graph, Scheduling, Determinismus |
 | Geometry-Engineer | 1 | SoA-Mesh, Cluster-LOD, Streaming, BVH |
 | UI-/Tools-Engineer | 1–2 | Shell, Theme, Editoren |
 | Build/Release/QA-Engineer | 1 | CI, Hardware-Lab, Installer, Signierung |

@@ -1,4 +1,4 @@
-# 05 — UI-Design-System: „Fuser Dark"
+# 05 — UI-Design-System: „Sculper Dark"
 
 Einzige sichtbare Abweichung zu Blender: das Erscheinungsbild. Es ist deshalb kein „Theme nebenbei",
 sondern ein Design-System mit Tokens, Regeln und automatisierten Prüfungen.
@@ -11,7 +11,7 @@ Auswahl-Darstellung.
 
 ## 1. Marke in einem Satz
 
-> Fuser3D sieht aus wie ein Werkzeug für Präzisionsarbeit bei Nacht: fast schwarze Flächen,
+> Sculper sieht aus wie ein Werkzeug für Präzisionsarbeit bei Nacht: fast schwarze Flächen,
 > grünes Leuchten für „aktiv/hier arbeitest du", gelbes Signal für „achtung/messbar".
 
 Die drei Markenattribute: **ruhig** (keine bunten Flächen), **präzise** (1-px-Linien, klare Kanten),
@@ -113,7 +113,7 @@ Zeilenabstand 1,4; `letter-spacing` 0 außer bei Überschriften (−0,01 em).
 - Raster 16 px (plus 20/24 für Toolbar/Splash), Strichstärke 1,5 px bei 16 px.
 - Zweifarbig: Basis `#C9D8D0`; Akzent nur für Zustand (aktiv = grün, Warnung = gelb).
 - Bestehende Blender-Icons bleiben als **Geometrie** erhalten (sie sind Teil der Bedienlogik und
-  Wiedererkennbarkeit), werden aber mit Fuser-Palette neu gerendert. Neue Icons nur, wenn ein
+  Wiedererkennbarkeit), werden aber mit Sculper-Palette neu gerendert. Neue Icons nur, wenn ein
   Konzept fehlt.
 - Icon-Atlas bleibt im bestehenden Pipeline-Format (`datatoc`), damit kein Code angefasst wird.
 
@@ -157,7 +157,7 @@ Orientierung geben. Sie werden lediglich in Sättigung/Helligkeit an die dunkle 
 4. **Skalierung:** UI-Skalierung 100–250 % ohne Layoutbruch (Tokens sind skalenrelativ).
 5. **Farbsehschwäche:** Grün/Gelb-Paar wird durch Helligkeit (Grün L≈78, Gelb L≈86) **und**
    Struktur unterschieden; zusätzlich `high_contrast`-Variante der Tokens.
-6. **Screenreader:** UI-Automation-Bridge als M7-Ziel (Blender hat keine; Fuser3D kann hier
+6. **Screenreader:** UI-Automation-Bridge als M7-Ziel (Blender hat keine; Sculper kann hier
    vorangehen, ohne Parität zu brechen, weil es additiv ist).
 
 ## 9. Umsetzung: von Tokens zu Pixeln
@@ -165,19 +165,27 @@ Orientierung geben. Sie werden lediglich in Sättigung/Helligkeit an die dunkle 
 ```
 branding/theme/tokens.json          ← single source of truth (Farben, Raum, Typo, Dichte)
         │
-        ├─► tools/theme/gen_cpp.py     → include/fuser/theme_tokens.h  (C++-Konstanten)
-        ├─► tools/theme/gen_theme.py   → release/datafiles/fuser3d_theme.xml (bTheme-Format)
-        ├─► tools/theme/gen_icons.py   → Icon-Atlas (SVG-Recolor + datatoc)
-        └─► docs/05-ui-design-system.md (diese Doku, generierte Tabellen)
+        ├─► tools/theme/gen_theme.py  → include/sculper/theme_tokens.h        (C++-Konstanten)   [fertig]
+        │                             → branding/theme/dist/sculper-theme.json (Rollen aufgelöst) [fertig]
+        ├─► (M1) map_btheme.py        → release/datafiles/sculper_theme.xml   (Blender-bTheme)
+        ├─► (M1) gen_icons.py         → Icon-Atlas (SVG-Recolor + datatoc)
+        └─► docs/05-ui-design-system.md (diese Doku)
 ```
+
+Der Generator prüft Vollständigkeit in beide Richtungen: jeder Farb-Token muss von mindestens
+einer semantischen Rolle konsumiert werden, und jede Rolle muss auf einen existierenden Token
+zeigen. Beides bricht den Build — tote Tokens und Tippfehler sind damit keine Stilfrage.
+
+Die bTheme-Datei wird **bewusst nicht** geraten: Feldnamen werden in M1 aus einem Export des
+Referenz-Builds extrahiert ([tools/theme/README.md](../tools/theme/README.md)).
 
 Regeln:
 
-- **Keine Literalfarben im Code.** Ein Lint-Job verbietet `0xRRGGBB` in `fuser/shell/**`.
+- **Keine Literalfarben im Code.** Ein Lint-Job verbietet `0xRRGGBB` in `sculper/shell/**`.
 - **Theme-Wechsel zur Laufzeit** ist ein Neuladen der Token-Tabelle — kein Neustart.
 - **Kompatibilitätskern-Theme:** Blenders `bTheme` (DNA) wird vollständig aus den Tokens befüllt
   (Mapping-Tabelle wird in M1 automatisch aus den `bTheme`-Feldern generiert:
-  `tools/theme/map_btheme.py`). Damit sieht auch der geerbte UI-Code sofort „Fuser" aus, bevor
+  `tools/theme/map_btheme.py`). Damit sieht auch der geerbte UI-Code sofort „Sculper" aus, bevor
   die Shell fertig ist — der Rebranding-Effekt tritt in M1 ein, nicht erst in M6.
 
 ## 10. Qualitätssicherung der Optik

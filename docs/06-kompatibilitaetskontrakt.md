@@ -9,8 +9,8 @@ wichtigste Dokument des Projekts: Es verwandelt ein Versprechen in ausführbare 
 
 | Bereich | Kontrakt | Prüfmethode | Gate |
 | --- | --- | --- | --- |
-| **`.blend` lesen** | Jede Datei, die Blender 5.2 LTS öffnet, öffnet Fuser3D identisch | Korpus aus 200+ Dateien (Blender-Demo-Files, Asset-Bundles, generierte Fälle) → Datenbank-Dump vergleichen | jeder Commit |
-| **`.blend` schreiben** | Blender 5.2 LTS öffnet Fuser3D-Dateien ohne Warnung/Verlust | Roundtrip: Blender → Fuser3D → Blender, Deep-Compare | jeder Commit |
+| **`.blend` lesen** | Jede Datei, die Blender 5.2 LTS öffnet, öffnet Sculper identisch | Korpus aus 200+ Dateien (Blender-Demo-Files, Asset-Bundles, generierte Fälle) → Datenbank-Dump vergleichen | jeder Commit |
+| **`.blend` schreiben** | Blender 5.2 LTS öffnet Sculper-Dateien ohne Warnung/Verlust | Roundtrip: Blender → Sculper → Blender, Deep-Compare | jeder Commit |
 | **SDNA-Layout** | identisch zur Referenzversion | `sdna_hash`-Vergleich (siehe §2) | jeder Commit |
 | **`bpy`-API** | identische Signaturen, Semantik, Fehler | Blenders `tests/python`-Suite + eigene Erweiterungen | jeder Commit |
 | **Add-ons** | unverändert installierbar und lauffähig | Korpus: 40 populäre Add-ons, Smoke-Tests | wöchentlich |
@@ -35,8 +35,8 @@ cmake --build /ref/build --target makesdna datatoc   # nur die Generatoren
 # SDNA-Hash der Referenz erzeugen
 python tools/compat/sdna_hash.py /ref/build/bin/blender  # bzw. dna.blend aus dem Build
 
-# Fuser3D prüfen
-python tools/compat/sdna_hash.py build/bin/fuser3d      --expect sdna/ref-5.2.json
+# Sculper prüfen
+python tools/compat/sdna_hash.py build/bin/sculper      --expect sdna/ref-5.2.json
 ```
 
 Der Hash wird **strukturell** gebildet (Typnamen, Feldreihenfolge, Feldtypen, Array-Größen,
@@ -47,7 +47,7 @@ Struct-Größen** gegen die Referenz (das ist die eigentliche Gefahr: Padding/`#
 Begleitende Regeln:
 
 1. **Kein neues Feld in einem DNA-Struct.** Neue persistente Daten nur in
-   `IDProperty`/Custom-Properties oder in einem separaten Fuser-Datablock, der in Blender
+   `IDProperty`/Custom-Properties oder in einem separaten Sculper-Datablock, der in Blender
    schlicht ignoriert wird (unbekannte Blöcke sind zulässig).
 2. **Versionsnummer nie höher schreiben** als die Referenzversion — sonst verweigert Blender
    die Datei.
@@ -66,7 +66,7 @@ Unit-Test gegen ein synthetisches DNA-Blob.
    „Akzeptanz".
 3. **API-Diff als Test:** `bpy`-Introspektion (Module, Klassen, Properties, Signaturen, Defaults,
    Enums) wird in JSON gedumpt und gegen die Referenz diffed. Jede Differenz ist ein Fehler —
-   außer in `fuser.*` (neuer Namensraum).
+   außer in `sculper.*` (neuer Namensraum).
 4. **Fehlerverhalten:** Exceptions, Meldungstexte und `bpy.ops`-Rückgaben werden mitgetestet;
    Add-ons verlassen sich darauf.
 5. **Kontextsystem:** `bpy.context` (Area/Region/Edit-Objekt) muss sich identisch verhalten,
@@ -75,10 +75,10 @@ Unit-Test gegen ein synthetisches DNA-Blob.
 **Neue Funktionen** kommen ausschließlich additiv:
 
 ```python
-import fuser                      # neu, optional
-fuser.perf.governor.set("balanced")
-fuser.rhi.stats()                 # dict
-bpy.app.fuser_version             # (0, 5, 0)
+import sculper                      # neu, optional
+sculper.perf.governor.set("balanced")
+sculper.rhi.stats()                 # dict
+bpy.app.sculper_version             # (0, 5, 0)
 # bpy.app.version meldet weiterhin die kompatible Upstream-Version
 ```
 
@@ -86,10 +86,10 @@ bpy.app.fuser_version             # (0, 5, 0)
 
 | Aspekt | Vorgehen |
 | --- | --- |
-| Installationspfad | `%APPDATA%\Fuser3D\<version>\scripts\addons` — Blender-Add-ons funktionieren nach Copy |
+| Installationspfad | `%APPDATA%\Sculper\<version>\scripts\addons` — Blender-Add-ons funktionieren nach Copy |
 | Registrierung | `bpy.utils.register_class`, `addon_utils` unverändert |
-| Manifest | `blender_manifest.toml` wird akzeptiert; optional `fuser_manifest.toml` für Zusatzfelder |
-| Repositories | Kompatibles Protokoll; Standard-Repo zeigt auf Fuser-eigene Quelle (kein Zugriff auf blender.org-Infrastruktur) |
+| Manifest | `blender_manifest.toml` wird akzeptiert; optional `sculper_manifest.toml` für Zusatzfelder |
+| Repositories | Kompatibles Protokoll; Standard-Repo zeigt auf Sculper-eigene Quelle (kein Zugriff auf blender.org-Infrastruktur) |
 | Abhängigkeiten | `wheels`/`pip`-Mechanik der Extensions bleibt erhalten (Python 3.13, Windows-x64) |
 | Lizenz | Add-ons bleiben GPL-kompatibel (Upstream-Regel, unverändert) |
 | Namensraum | `__package__`, `bl_info`, Preferences-Keys bleiben kompatibel |
@@ -104,8 +104,8 @@ weiterhin, weil sie nur `bpy` nutzen.
 Update und Viewport-Drawing. Er bleibt unverändert, weil er über RNA/DNA läuft. Zwei Konsequenzen:
 
 1. Externe Engines (V-Ray, Octane, LuxCore, Redshift via Bridge) laufen prinzipiell unverändert.
-2. Unsere neue Shading-Schicht (Fuse Shading) tritt **als zusätzliche Engine** auf
-   (`FUSER_EEVEE`-Nachfolger), nicht als Ersatz des `BLENDER_EEVEE`-Vertrags. Der Name der Engine
+2. Unsere neue Shading-Schicht (Sculper Shading) tritt **als zusätzliche Engine** auf
+   (`SCULPER_EEVEE`-Nachfolger), nicht als Ersatz des `BLENDER_EEVEE`-Vertrags. Der Name der Engine
    im UI ändert sich, die API nicht.
 
 Das erlaubt einen geordneten Übergang: In M3–M5 existieren beide Pfade; erst wenn der neue Pfad
@@ -123,7 +123,7 @@ Vorgehen:
    große Meshes).
 2. **Normalisierung:** Zeitstempel, Generator-Version, Pfade, Map-Reihenfolgen werden vor dem
    Hash-Vergleich kanonisiert — sonst rauscht der Test.
-3. **Zwei Richtungen:** Import-Korpus (Fremddateien → Fuser3D → `.blend`-Dump) und Export-Korpus
+3. **Zwei Richtungen:** Import-Korpus (Fremddateien → Sculper → `.blend`-Dump) und Export-Korpus
    (`.blend` → Format).
 4. **Fehlertoleranz = 0** bei Struktur; erlaubt sind nur die normalisierten Felder.
 5. **Neue Formate** (z. B. ein moderneres glTF-Profil) nur additiv und nie als Standard.
@@ -152,11 +152,11 @@ Wenn ein Zielkonflikt entsteht (z. B. „schöneres Exportformat" vs. Parität),
 | Abweichung | Begründung | Auswirkung |
 | --- | --- | --- |
 | Produktname, Logo, Splash, Icons, Theme | Marke | sichtbar, sonst keine |
-| `bpy.app.version` bleibt Upstream; `fuser_version` zusätzlich | Add-on-Kompatibilität | keine |
+| `bpy.app.version` bleibt Upstream; `sculper_version` zusätzlich | Add-on-Kompatibilität | keine |
 | Standard-Render-Engine heißt anders, API gleich | eigenes Shading | UI-Text |
 | Default-Startdatei (Theme, Workspace-Farben) | Marke | Optik |
 | Verzeichnisstruktur der Preferences | Marke | Pfad |
 | Telemetrie (opt-in, aus per Default) | Produktentscheidung | keine, wenn aus |
-| `fuser.*`-Namensraum | additive Features | keine |
+| `sculper.*`-Namensraum | additive Features | keine |
 
 Alles andere ist ein Bug.

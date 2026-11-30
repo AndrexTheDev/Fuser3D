@@ -21,12 +21,12 @@ Quellen: [blender.org/about/license](https://www.blender.org/about/license/),
 [Logo-Seite](https://www.blender.org/about/logo/).
 
 **Wichtig:** Die GPL regelt den **Code**, nicht die **Marke**. Ein Fork ist erlaubt — ein Fork, der
-„Blender" heißt und das Blender-Logo trägt, ist es nicht. Genau deshalb heißt das Produkt Fuser3D
+„Blender" heißt und das Blender-Logo trägt, ist es nicht. Genau deshalb heißt das Produkt Sculper
 und bekommt ein eigenes Logo.
 
 ## 2. Pflichten als GPL-Distributor (Checkliste)
 
-Wer Fuser3D-Binaries verteilt (Download, Store, DVD, Bundle), muss:
+Wer Sculper-Binaries verteilt (Download, Store, DVD, Bundle), muss:
 
 1. **Quellcode bereitstellen** — vollständig, in der bevorzugten Form zur Bearbeitung
    (also nicht nur Patches, sondern der komplette Baum inkl. Build-Skripte).
@@ -60,7 +60,7 @@ provenance/        DCO-Signatures, Herkunft jeder Datei, KI-Beiträge deklariert
 
 | Wunsch | Möglich? | Weg |
 | --- | --- | --- |
-| Proprietäre Fuser3D-Version verkaufen | **Nein** | GPL verbietet es; Ausnahme wäre ein Clean-Room-Neubau |
+| Proprietäre Sculper-Version verkaufen | **Nein** | GPL verbietet es; Ausnahme wäre ein Clean-Room-Neubau |
 | Proprietäre native Plugins (In-Process) | **Nein** | dynamisches Linken → abgeleitetes Werk |
 | Proprietäres Plugin **out-of-process** | **Ja** | separater Prozess, Datenaustausch über definiertes Protokoll (FSF-FAQ zur Plugin-Grenze) |
 | Proprietäre Add-ons in Python | **Nein** (nach BF-Position) | Add-ons bleiben GPL-kompatibel |
@@ -77,14 +77,14 @@ CAD-Konnektoren), ohne die GPL zu verletzen.
 
 ### 4.1 Name
 
-- „Fuser3D" ist ein eigener Name; die Kombination „Blender" darf **nicht** im Produktnamen,
+- „Sculper" ist ein eigener Name; die Kombination „Blender" darf **nicht** im Produktnamen,
   in Domains, Store-Einträgen oder Logo erscheinen.
-- Zulässig ist die **beschreibende** Bezugnahme: „Fuser3D ist kompatibel mit Blender 5.2 LTS" oder
+- Zulässig ist die **beschreibende** Bezugnahme: „Sculper ist kompatibel mit Blender 5.2 LTS" oder
   „basiert auf Blender" — solange keine Verwechslung/Empfehlung impliziert wird. Sicherste
-  Formulierung: *„Fuser3D ist ein unabhängiger Fork der Open-Source-3D-Suite Blender
+  Formulierung: *„Sculper ist ein unabhängiger Fork der Open-Source-3D-Suite Blender
   (GPL). Nicht mit der Blender Foundation verbunden."*
-- **To-do (G1):** Markenrecherche „Fuser3D" und „Fuser" in Nizza-Klassen 9 (Software) und 42
-  (SaaS/Entwicklung), EUIPO + DPMA + USPTO. Risiko: „Fuser" ist als Marke/Produktname mehrfach
+- **To-do (G1):** Markenrecherche „Sculper" und „Sculper" in Nizza-Klassen 9 (Software) und 42
+  (SaaS/Entwicklung), EUIPO + DPMA + USPTO. Risiko: „Sculper" ist als Marke/Produktname mehrfach
   belegt (u. a. ein Musikspiel). Bei Kollision: Alternativnamen vorbereiten
   (z. B. `Fuse3D`, `Forge3D`, `Fusor3D`) und Domain-/Handle-Verfügbarkeit prüfen.
 
@@ -101,8 +101,8 @@ Werk entsteht:
 | Vektor-Look, weiche Schattierung | Drehung/Spiegelung des Originals als „neues" Logo |
 
 Unsere Logo-Richtung (siehe [`branding/logo-spezifikation.md`](../branding/logo-spezifikation.md)):
-ein **gefalteter Kubus / „Fuse"-Würfel** aus drei Parallelogramm-Facetten in Grün→Limette mit
-einem gelben Energiepunkt — gleiche *Gattung* (3D-Tool-Icon), klar andere *Form*.
+ein **behauener Block mit drei Meißelflächen** (Parallelogramm-Facetten) in Grün→Limette mit einem
+gelben Kontaktpunkt an der vorderen Kante — gleiche *Gattung* (3D-Tool-Icon), klar andere *Form*.
 
 ### 4.3 KI-generierte Entwürfe
 
@@ -132,18 +132,18 @@ Der vorliegende Logo-Entwurf ist ein **Konzept** (KI-generiert). Für das finale
 | Support-Verträge (Studios) | Dienstleistung | hoch |
 | Schulung/Zertifizierung | Dienstleistung | mittel |
 | Managed Rendering/Cloud | Serverbetrieb, Code bleibt offen | hoch |
-| Hardware-Bundles (Laptops mit vorinstalliertem Fuser3D) | Distribution mit Quellcode | mittel |
+| Hardware-Bundles (Laptops mit vorinstalliertem Sculper) | Distribution mit Quellcode | mittel |
 | Spenden/Sponsoring/Förderung | klassisch | mittel |
 | Bezahl-Add-ons (GPL) | erlaubt, Code offen | niedrig–mittel |
 | „Pro"-Installer/Branding | nur wenn kein Code-Bestandteil eingeschränkt wird | niedrig |
 
-**Nicht möglich:** „Fuser3D Pro" mit geschlossenen Funktionen. Wer das will, braucht einen
+**Nicht möglich:** „Sculper Pro" mit geschlossenen Funktionen. Wer das will, braucht einen
 Clean-Room-Neubau (Option C) — mit den in Dokument 02 genannten Kosten.
 
 ## 7. Offene Punkte für G1 (Anwaltsprüfung)
 
 1. Fork-Nutzung, GPL-Pflichten, Store-Distribution (Microsoft Store, Steam).
-2. Markenrecherche und Anmeldestrategie „Fuser3D" (Klassen 9, 42).
+2. Markenrecherche und Anmeldestrategie „Sculper" (Klassen 9, 42).
 3. Logo-Originalität (Abstand zum Blender-Logo) — Bewertung des finalen Vektors.
 4. Zulässigkeit der Out-of-Process-Plugin-Bridge (Formulierung der Doku, keine
    Linker-Abhängigkeit).

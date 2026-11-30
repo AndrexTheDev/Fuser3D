@@ -172,7 +172,7 @@ Raumtemperatur dokumentiert. Messungen mit **vsync aus**, 3 Wiederholungen, Medi
 - **Zähler**: Draw-Calls, Dreiecke submitted vs. gerastert, VRAM belegt/ Budget, PSO-Hits/Misses,
   Allokationen/Frame, Evictions/Frame.
 - **Überlay** im Viewport (wie Blenders Performance-Overlay, aber mit Budget-Ampel).
-- **Auto-Report** `fuser3d --bench <scene> --out json` für CI.
+- **Auto-Report** `sculper --bench <scene> --out json` für CI.
 
 ### 5.4 Anti-Muster (verboten)
 

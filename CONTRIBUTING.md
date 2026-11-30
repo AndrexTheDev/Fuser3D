@@ -1,4 +1,4 @@
-# Beitragen zu Fuser3D
+# Beitragen zu Sculper
 
 Danke für Interesse. Dieses Projekt hat drei Regeln, die über allem stehen. Wer sie bricht,
 wird nicht gemergt — unabhängig von der Qualität des Codes.
@@ -19,7 +19,21 @@ nummerierter Patch unter `patches/` zulässig und brauchen:
 **Warum:** Jede Abweichung ist ein möglicher Paritätsverlust und ein dauerhafter Merge-Konflikt.
 Siehe [`docs/02-strategie-optionen.md`](docs/02-strategie-optionen.md) §4.
 
-## Regel 2 — Parität ist testbar, nicht behauptet
+## Regel 2 — Marke ist eine Variable, kein Literal
+
+Der Produktname steht **nur** in [`brand/brand.json`](brand/brand.json). Keine neuen Literale
+(„Sculper", „sculper", Pfade, Domains) in Quellcode oder Doku-Hardcoding, wo sie generiert werden
+können — und niemals der alte Arbeitstitel. Prüfen:
+
+```bash
+python tools/rebrand/rebrand.py --check --strict-binary
+```
+
+Das Gate bricht den Build, wenn ein Altname in Text **oder** Binärdatei überlebt. Ausnahmen
+brauchen einen Eintrag mit Begründung in `brand.json → legacy.allowed_references`
+(siehe [docs/11-rebranding.md](docs/11-rebranding.md) §7).
+
+## Regel 3 — Parität ist testbar, nicht behauptet
 
 Jeder PR, der Dateiformate, `bpy`, Add-ons, Exporter oder die CLI berührt, muss die
 Paritätstests laufen lassen:
@@ -33,7 +47,7 @@ Rote Parität = kein Merge. Ausnahmen werden im Kompatibilitätskontrakt
 ([`docs/06-kompatibilitaetskontrakt.md`](docs/06-kompatibilitaetskontrakt.md) §8) dokumentiert,
 nicht im PR-Text.
 
-## Regel 3 — Performance-PRs brauchen Zahlen
+## Regel 4 — Performance-PRs brauchen Zahlen
 
 Ein PR, der einen Hot Path berührt, enthält:
 
@@ -60,20 +74,22 @@ Ein PR, der einen Hot Path berührt, enthält:
 
 | Bereich | Stil |
 | --- | --- |
-| C++ (Fuse-Schichten) | C++20, `fuser::`-Namespace, 100 Spalten, `clang-format` |
+| C++ (Sculper-Schichten) | C++20, `sculper::`-Namespace, 100 Spalten, `clang-format` |
 | C (Compat Core) | Upstream-Stil unverändert, 2 Leerzeichen, `clang-format` |
 | Python | `ruff` + `black`-kompatibel (100 Spalten), Typannotationen |
 | Namen | Englisch im Code, Deutsch in nutzerseitiger Doku |
 
 Weitere Regeln:
 
-- Keine Literalfarben in `fuser/shell/**` (Theme-Tokens, siehe `branding/theme/tokens.json`).
+- Keine Literalfarben in `sculper/shell/**` (Theme-Tokens, siehe `branding/theme/tokens.json`).
 - Keine Allokationen im Interaktions-Hot-Path (Orbit/Transform/Sculpt).
 - Jede Degradation (LOD, Fallback-Renderer) muss sichtbar und abschaltbar sein.
 
 ## Pull Request: Checkliste
 
 - [ ] Betrifft nicht `vendor/blender/**` — oder Patch/ADR/Test liegen vor
+- [ ] Brand-Gate grün (`rebrand.py --check --strict-binary`)
+- [ ] Theme-Artefakte aktuell (`gen_theme.py --check`, falls Tokens berührt)
 - [ ] Paritätstests grün
 - [ ] Performance-Auswirkung gemessen (oder begründet „keine")
 - [ ] Tests für neues Verhalten

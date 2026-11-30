@@ -27,7 +27,7 @@ bench/
 
 ```bash
 # Einzelszene, direkt in der Anwendung
-fuser3d --background --bench bench/scenes/grid_1m.blend --frames 600 --out bench/results/t0.json
+sculper --background --bench bench/scenes/grid_1m.blend --frames 600 --out bench/results/t0.json
 
 # Kompletter Lauf fuer ein Tier, 3 Wiederholungen, Median + p95
 python bench/run_bench.py --tier T0 --repeats 3

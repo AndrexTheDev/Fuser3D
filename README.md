@@ -1,19 +1,20 @@
-# Fuser3D
+# Sculper
 
-<img src="branding/logo/fuser3d-mark.png" width="112" alt="Fuser3D">
+<img src="branding/logo/sculper-mark.png" width="112" alt="Sculper">
 
 **Eine performante, iGPU-first 3D-Suite für Windows — funktional deckungsgleich mit Blender, architektonisch neu gebaut.**
 
-> Status: **Phase 0 — Research & Architecture.** Dieses Repository enthält derzeit den
-> vollständigen Forschungs-, Architektur- und Umsetzungsplan (M0). Es enthält **noch keinen
-> Produktionscode**. Jede Aussage in den Dokumenten ist entweder mit einer Quelle belegt,
-> als Entscheidung (ADR) markiert oder als offene Annahme gekennzeichnet.
+> Status: **M0 abgeschlossen, M1-Werkzeuge laufen an.** Das Repository enthält den vollständigen
+> Forschungs-, Architektur- und Umsetzungsplan (Dokumente 00–11) sowie die ersten Werkzeuge, die
+> Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
+> SDNA-Konformanz (77 Unit-Tests, CI-Gates in `.github/workflows/quality.yml`). Es enthält **noch
+> keinen Produktionscode** — die Anwendung selbst entsteht ab M1 auf Basis von Blender 5.2 LTS.
 
 ---
 
 ## Worum es geht
 
-Fuser3D soll für Anwender:innen ununterscheidbar von Blender sein — gleiche Funktionen, gleiche
+Sculper soll für Anwender:innen ununterscheidbar von Blender sein — gleiche Funktionen, gleiche
 Tastenkürzel, gleiche `.blend`-Dateien, gleiche Python-API (`bpy`), gleiche Add-on-Schnittstellen,
 gleiche Render-Engine-Schnittstelle, gleiche Exporte (glTF, FBX, USD, Alembic, OBJ, STL, PLY),
 gleiche Kommandozeile. **Anders ist die Architektur**: ein eigens entwickelter Renderer-Unterbau,
@@ -25,7 +26,7 @@ Die einzige bewusst sichtbare Abweichung ist das Erscheinungsbild: dunkle Oberfl
 
 **Die zentrale Erkenntnis der Recherche:** Ein „1:1-Klon" istökonomisch nur als **GPL-konformer
 Fork mit gestufter Neu-Architektur** erreichbar. Ein Clean-Room-Nachbau, der `bpy`-Semantik,
-DNA-Dateilayout und Exporter-Ausgaben byte-genau trifft, ist ein Jahrzehnte-Projekt. Fuser3D
+DNA-Dateilayout und Exporter-Ausgaben byte-genau trifft, ist ein Jahrzehnte-Projekt. Sculper
 geht deshalb den Weg: **Kompatibilitätskern erben, Perfomance-Substrat ersetzen.**
 
 ## Dokumentation
@@ -35,7 +36,7 @@ geht deshalb den Weg: **Kompatibilitätskern erben, Perfomance-Substrat ersetzen
 | [00 — Executive Summary](docs/00-executive-summary.md) | Empfehlung, Kennzahlen, Kosten, Zeitplan in 2 Seiten |
 | [01 — Recherche: Blender-Baseline](docs/01-recherche-blender-baseline.md) | Wie Blender intern gebaut ist, wo die Performance weh tut (mit Quellen) |
 | [02 — Strategieoptionen & Entscheidung](docs/02-strategie-optionen.md) | 4 Wege im Vergleich, Entscheidungsmatrix, ADRs |
-| [03 — Zielarchitektur](docs/03-architektur.md) | Modulkarte, Fuse RHI, Fuse Graph, Fuse Geometry, Fuser Shell |
+| [03 — Zielarchitektur](docs/03-architektur.md) | Modulkarte, Sculper RHI, Sculper Graph, Sculper Geometry, Sculper Shell |
 | [04 — Performance-Playbook](docs/04-performance-playbook.md) | Budgets, iGPU-Taktiken, Adaptive-Quality-Regler, Messmethodik |
 | [05 — UI-Design-System](docs/05-ui-design-system.md) | Dark-Green/Yellow-Theme, Tokens, Komponenten, Barrierefreiheit |
 | [06 — Kompatibilitätskontrakt](docs/06-kompatibilitaetskontrakt.md) | `.blend`/DNA, `bpy`, Add-ons, RenderEngines, Exporte, CLI — und wie man sie prüft |
@@ -43,6 +44,7 @@ geht deshalb den Weg: **Kompatibilitätskern erben, Perfomance-Substrat ersetzen
 | [08 — Roadmap & Team](docs/08-roadmap.md) | M0–M8, Exit-Kriterien, Personal, Budget |
 | [09 — Risikoregister](docs/09-risiken.md) | Risiken, Frühwarnindikatoren, Gegenmaßnahmen |
 | [10 — QA & CI](docs/10-qa-ci.md) | Gates, Hardware-Lab, Golden Files, Determinismus |
+| [11 — Rebranding](docs/11-rebranding.md) | Runbook: wie die gesamte Anwendung systematisch auf „Sculper" umgestellt wird |
 | [Branding](branding/README.md) | Logo, Logo-Spezifikation, Theme-Tokens |
 
 Maschinenlesbare Artefakte:
@@ -51,7 +53,7 @@ Maschinenlesbare Artefakte:
 - [`branding/theme/tokens.json`](branding/theme/tokens.json) — Design-Tokens (single source of truth)
 - [`tools/compat/sdna_hash.py`](tools/compat/sdna_hash.py) — SDNA-Konformanzprüfer für `.blend`-Dateien
 
-## Die drei Leitentscheidungen
+## Die vier Leitentscheidungen
 
 1. **Fork statt Nachbau.** Basis: Blender **5.2 LTS** (Release 14.07.2026, Support bis 07/2028),
    GPL-3.0-or-later. Upstream-Sync bleibt dauerhaft möglich; unsere Patches bleiben klein und
@@ -62,6 +64,22 @@ Maschinenlesbare Artefakte:
 3. **Performance wird dort gebaut, wo sie entsteht.** Ein eigener RHI mit explizitem
    GPU-Speicher-Management, ein Frame-Budget-Regler und Cluster-LOD ersetzen genau die Schichten,
    die auf iGPUs heute versagen (VRAM-Überlauf, Shader-Kompilier-Ruckler, Draw-Call-Overhead).
+4. **Der Name ist eine Variable, kein Literal.** Produktname, EXE, Python-Namespace, Pfade und
+   Domains stehen in [`brand/brand.json`](brand/brand.json); ein Werkzeug wendet sie an und ein
+   CI-Gate beweist, dass kein Altname überlebt (Dokument 11).
+
+## Marke: Sculper
+
+„Sculper" = der Meißel. Das Logo zeigt einen Block, aus dem drei Flächen geschlagen sind; der
+gelbe Punkt ist der Kontaktpunkt des Meißels. Dunkle Flächen, **grün** für „hier arbeite ich",
+**gelb** für „darauf achten". Details: [Branding](branding/README.md),
+[Logo-Spezifikation](branding/logo-spezifikation.md), [Design-System](docs/05-ui-design-system.md).
+
+```bash
+python tools/rebrand/rebrand.py --check --strict-binary   # CI-Gate: kein Altname, auch nicht in Binaries
+python tools/theme/gen_theme.py --check                   # Theme-Artefakte == Tokens?
+python tools/build/bootstrap.py --check-env               # Buildumgebung vollständig?
+```
 
 ## Referenzhardware (Zielkorridor)
 
@@ -73,7 +91,7 @@ Maschinenlesbare Artefakte:
 
 ## Lizenz
 
-Fuser3D folgt dem Lizenzmodell von Blender: **GPL-3.0-or-later**. Das ist keine Wahl, sondern
+Sculper folgt dem Lizenzmodell von Blender: **GPL-3.0-or-later**. Das ist keine Wahl, sondern
 eine Folge der Architekturentscheidung (Fork). Details, Pflichten und das Geschäftsmodell, das
 damit vereinbar ist: [docs/07-recht-lizenz-marke.md](docs/07-recht-lizenz-marke.md).
 

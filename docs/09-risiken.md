@@ -7,7 +7,7 @@ Ab 12: Maßnahme ist Pflicht vor dem nächsten Meilenstein. Register wird monatl
 | --- | --- | --- | --- | --- | --- | --- |
 | R1 | **Upstream-Drift**: Syncs werden teuer, wir verlieren Blender-Fixes | 4 | 5 | 20 | Sync > 5 PT/Quartal; Patch-Dateien > 40 | Patch-Budget als Gate, Adapter-Schicht, wöchentliche Auto-Rebase-CI, Upstream-first-Politik |
 | R2 | **GPL verhindert Geschäftsmodell** | 3 | 4 | 12 | Partner fordern Closed-Source-Integration | Out-of-Process-Bridge, Service-Geschäft, Erwartungen in Doku klarstellen |
-| R3 | **Markenkollision „Fuser"** | 3 | 4 | 12 | Recherche in G1 | Alternativnamen vorbereiten, Domain früh sichern, G1 vor M1 |
+| R3 | **Markenkollision „Sculper"** | 3 | 4 | 12 | Recherche in G1 | Alternativnamen vorbereiten, Domain früh sichern, G1 vor M1 |
 | R4 | **Logo zu nah am Blender-Logo** | 2 | 4 | 8 | Anwaltsbewertung | Eigenständige Silhouette, kein Orange/Blau, Vektor-Neuzeichnung, Dokumentation |
 | R5 | **iGPU-Performance-Ziel wird verfehlt** | 3 | 5 | 15 | M3-Exit nicht erreicht | Früh prototypisieren (M3), Abbruchkriterium in Dok. 02 §7, Fallback: Option A + Upstream-PRs |
 | R6 | **Treiberinstabilität (Intel/AMD)** | 4 | 3 | 12 | Crashes im Soak-Test | Treiber-Matrix-CI, Safe-Mode-Renderer, Feature-Downgrade, Crash-Telemetrie |
@@ -19,7 +19,7 @@ Ab 12: Maßnahme ist Pflicht vor dem nächsten Meilenstein. Register wird monatl
 | R12 | **Finanzierung reicht nicht bis 1.0** | 3 | 4 | 12 | M3-Exit verspätet | Abgespeckte Variante (M0–M3) als eigenständig lieferbares Produkt planen |
 | R13 | **Performance-Regressionen unbemerkt** | 3 | 4 | 12 | Nachtlauf-Ausreißer ohne Ticket | Budgets als CI-Gate, p95, feste Hardware, Baseline-Tabelle im PR |
 | R14 | **Sicherheitslücken in Datei-Parsern** | 2 | 5 | 10 | Fuzzing-Findings | Fuzzing der Importer, ASAN-Builds, schnelle Patch-Kette via Upstream-Sync |
-| R15 | **Scope Creep** (eigene Features vor Parität) | 4 | 4 | 16 | Backlog voller „nice to have" | Regel: erst Parität + Performance, neue Features nur additiv (`fuser.*`) nach 1.0 |
+| R15 | **Scope Creep** (eigene Features vor Parität) | 4 | 4 | 16 | Backlog voller „nice to have" | Regel: erst Parität + Performance, neue Features nur additiv (`sculper.*`) nach 1.0 |
 
 ## Die drei Risiken, die das Projekt wirklich töten können
 

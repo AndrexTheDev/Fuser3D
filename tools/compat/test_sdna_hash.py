@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 the Sculper contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Unit tests for sdna_hash.py using synthetic SDNA blobs.
 
 Run:  python -m unittest discover -s tools/compat -v

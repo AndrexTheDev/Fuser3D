@@ -3,23 +3,23 @@
 | Datei | Inhalt |
 | --- | --- |
 | `logo-konzept.png` | Ausgewählter Logo-Entwurf (Konzept, KI-generiert) — Grundlage für die Vektor-Neuzeichnung |
-| `logo/fuser3d-mark.png` | Quadratische Fassung des Entwurfs (1024 × 1024, Hintergrund `bg/base`) |
-| `logo/fuser3d-appicon.ico` | App-Icon-Satz 16–256 px (aus dem Entwurf abgeleitet) |
+| `logo/sculper-mark.png` | Quadratische Fassung des Entwurfs (1024 × 1024, Hintergrund `bg/base`) |
+| `logo/sculper-appicon.ico` | App-Icon-Satz 16–256 px (aus dem Entwurf abgeleitet) |
 | [`logo-spezifikation.md`](logo-spezifikation.md) | Geometrie, Farben, Schutzraum, Varianten, Verbote, Rechtliches |
 | [`theme/tokens.json`](theme/tokens.json) | Design-Tokens (single source of truth) |
 
 ## Kurzfassung
 
-**Marke:** Fuser3D — dunkle Präzisionswerkzeug-Ästhetik mit **grünem** Aktiv-Akzent und
+**Marke:** Sculper — dunkle Präzisionswerkzeug-Ästhetik mit **grünem** Aktiv-Akzent und
 **gelbem** Signal-Akzent.
 
-**Logo-Idee:** Ein isometrisch gefalteter Kubus („Fuse") aus drei Parallelogramm-Facetten in einem
-Grün→Limette-Verlauf, mit einem gelben Energiepunkt an der Faltkante. Gleiche Gattung wie moderne
-3D-Tool-Icons (isometrisch, Verlauf, ein Akzent), aber eigene Silhouette — bewusst **kein**
-dreairmiges Motiv, **keine** Orange/Blau-Kombination.
+**Logo-Idee:** Ein isometrischer Block, aus dem drei Flächen geschlagen sind — drei Parallelogramm-
+Facetten in einem Grün→Limette-Verlauf, getrennt durch Meißelfugen, mit einem gelben Kontaktpunkt
+an der vorderen Kante. Gleiche Gattung wie moderne 3D-Tool-Icons (isometrisch, Verlauf, ein Akzent),
+aber eigene Silhouette — bewusst **kein** dreairmiges Motiv, **keine** Orange/Blau-Kombination.
 
-**Idee in einem Satz:** *Der Würfel ist in drei Platten zerlegt und an den Fugen wieder
-verschweißt; der gelbe Punkt ist der Moment der Verschmelzung.*
+**Idee in einem Satz:** *Drei Meißelhiebe, eine Form — der gelbe Punkt ist der Moment, in dem der
+Meißel den Block trifft.*
 
 **Status:**
 
