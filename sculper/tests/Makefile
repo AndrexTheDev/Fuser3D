@@ -21,6 +21,11 @@ $(BUILD):
 $(BUILD)/test_quality_governor: test_quality_governor.cc $(CORE)/quality_governor.cc | $(BUILD)
 	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_quality_governor.cc $(CORE)/quality_governor.cc
 
+# Device classification follows the hardware-lab table in docs/04 §5.1; porting it to a machine
+# without a GPU is the point - the rules are plain arithmetic, not driver queries.
+$(BUILD)/test_device_profile: test_device_profile.cc $(CORE)/device_profile.cc $(CORE)/device_profile.h | $(BUILD)
+	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_device_profile.cc $(CORE)/device_profile.cc
+
 # The theme table is generated (tools/theme/map_btheme.py); compiling it here proves the
 # generator emits valid C++, not just valid-looking text.
 $(BUILD)/test_btheme_assignments: test_btheme_assignments.cc $(INCLUDE)/sculper/btheme_assignments.h | $(BUILD)
@@ -40,8 +45,9 @@ $(BUILD)/test_btheme_writer: test_btheme_writer.cc $(CORE)/btheme_writer.cc $(IN
 $(BUILD)/governor_sim: governor_sim.cc $(CORE)/quality_governor.cc | $(BUILD)
 	$(CXX) $(CXXFLAGS) -o $@ governor_sim.cc $(CORE)/quality_governor.cc
 
-test: $(BUILD)/test_quality_governor $(BUILD)/test_btheme_assignments $(BUILD)/test_btheme_offsets $(BUILD)/test_btheme_writer
+test: $(BUILD)/test_quality_governor $(BUILD)/test_device_profile $(BUILD)/test_btheme_assignments $(BUILD)/test_btheme_offsets $(BUILD)/test_btheme_writer
 	./$(BUILD)/test_quality_governor
+	./$(BUILD)/test_device_profile
 	./$(BUILD)/test_btheme_assignments
 	./$(BUILD)/test_btheme_offsets
 	./$(BUILD)/test_btheme_writer

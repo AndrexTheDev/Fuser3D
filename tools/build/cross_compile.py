@@ -40,6 +40,7 @@ OUT = ROOT / "out" / "cross"
 
 SOURCES = [
     "sculper/core/quality_governor.cc",
+    "sculper/core/device_profile.cc",
     "sculper/core/btheme_writer.cc",
     "sculper/tests/test_quality_governor.cc",
 ]

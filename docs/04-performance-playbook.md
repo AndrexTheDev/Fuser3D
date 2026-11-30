@@ -207,6 +207,24 @@ liefert.
 Alle Geräte: Windows 11, feste Treiberversionen, **netzbetrieben**, definierte Energieprofile,
 Raumtemperatur dokumentiert. Messungen mit **vsync aus**, 3 Wiederholungen, Median + p95.
 
+Die Tabelle oben ist nicht nur Prosa: sie steht als Klassifikator im Code
+([`sculper/core/device_profile.h`](../sculper/core/device_profile.h)) und wird gegen genau diese
+vier Geräte getestet. Die Regeln sind bewusst konservativ, weil sie auf dem Gerät entschieden
+werden, bevor der erste Frame existiert:
+
+| Beobachtung | Folge |
+| --- | --- |
+| integrierte Grafik (geteilter Speicher) | **T0**, unabhängig von der gemeldeten VRAM-Größe — begrenzt wird die Bandbreite, nicht die Shaderzahl |
+| dediziert, < 8 GB VRAM oder < 24 GB RAM | **T1** |
+| dediziert, ≥ 8 GB VRAM und ≥ 24 GB RAM | **T2** |
+| kein Vulkan und kein D3D12, < 512 MB Budget oder Treiber auf der Quirk-Liste | **Safe Mode** (funktioniert, statt zu warnen) |
+| Mesh-Shader vom Treiber gemeldet, aber T0 | werden **nicht** aktiviert (Scheduler-Kosten > Nutzen) |
+| Hardware-Raytracing, aber nicht T2 | **nicht** aktiviert (Denoiser teurer als die Einsparung) |
+| Akku, oder T0 mit integrierter Grafik | Ziel **33,3 ms** statt 16,6 ms |
+
+Der Klassifikator gibt zusätzlich einen Satz für das Performance-Overlay aus („Intel T0 safe mode
+(no Vulkan/D3D12)"), weil §4.5 Stufe **und Grund** anzeigen will.
+
 ### 5.2 Szenen-Korpus
 
 | Szene | Last | Prüft |
