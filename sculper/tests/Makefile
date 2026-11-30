@@ -44,6 +44,10 @@ $(BUILD)/test_text: test_text.cc $(SHELLDIR)/text/font.cc $(SHELLDIR)/text/font.
 $(BUILD)/test_keymap: test_keymap.cc $(SHELLDIR)/input/keymap.cc $(SHELLDIR)/input/keymap.h | $(BUILD)
 	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_keymap.cc $(SHELLDIR)/input/keymap.cc
 
+# The dispatcher needs the keymap: it stamps gestures and hands them to the stack.
+$(BUILD)/test_dispatch: test_dispatch.cc $(SHELLDIR)/input/dispatch.cc $(SHELLDIR)/input/dispatch.h $(SHELLDIR)/input/keymap.cc $(SHELLDIR)/input/keymap.h | $(BUILD)
+	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_dispatch.cc $(SHELLDIR)/input/dispatch.cc $(SHELLDIR)/input/keymap.cc
+
 # The theme table is generated (tools/theme/map_btheme.py); compiling it here proves the
 # generator emits valid C++, not just valid-looking text.
 $(BUILD)/test_btheme_assignments: test_btheme_assignments.cc $(INCLUDE)/sculper/btheme_assignments.h | $(BUILD)
@@ -120,7 +124,7 @@ $(BUILD)/test_gpu_timing: test_gpu_timing.cc $(RHI)/gpu_timing.cc $(RHI)/gpu_tim
 $(BUILD)/governor_sim: governor_sim.cc $(CORE)/quality_governor.cc | $(BUILD)
 	$(CXX) $(CXXFLAGS) -o $@ governor_sim.cc $(CORE)/quality_governor.cc
 
-test: $(BUILD)/test_quality_governor $(BUILD)/test_device_profile $(BUILD)/test_residency $(BUILD)/test_pso_cache $(BUILD)/test_null_device $(BUILD)/test_frame_graph $(BUILD)/test_barriers $(BUILD)/test_transients $(BUILD)/test_submit $(BUILD)/test_schedule $(BUILD)/test_async_frame $(BUILD)/test_overlay $(BUILD)/test_gpu_timing $(BUILD)/test_renderer $(BUILD)/test_text $(BUILD)/test_btheme_assignments $(BUILD)/test_btheme_offsets $(BUILD)/test_btheme_writer $(BUILD)/test_keymap
+test: $(BUILD)/test_quality_governor $(BUILD)/test_device_profile $(BUILD)/test_residency $(BUILD)/test_pso_cache $(BUILD)/test_null_device $(BUILD)/test_frame_graph $(BUILD)/test_barriers $(BUILD)/test_transients $(BUILD)/test_submit $(BUILD)/test_schedule $(BUILD)/test_async_frame $(BUILD)/test_overlay $(BUILD)/test_gpu_timing $(BUILD)/test_renderer $(BUILD)/test_text $(BUILD)/test_btheme_assignments $(BUILD)/test_btheme_offsets $(BUILD)/test_btheme_writer $(BUILD)/test_keymap $(BUILD)/test_dispatch
 	./$(BUILD)/test_quality_governor
 	./$(BUILD)/test_device_profile
 	./$(BUILD)/test_residency
@@ -137,6 +141,7 @@ test: $(BUILD)/test_quality_governor $(BUILD)/test_device_profile $(BUILD)/test_
 	./$(BUILD)/test_renderer
 	./$(BUILD)/test_text
 	./$(BUILD)/test_keymap
+	./$(BUILD)/test_dispatch
 	./$(BUILD)/test_btheme_assignments
 	./$(BUILD)/test_btheme_offsets
 	./$(BUILD)/test_btheme_writer

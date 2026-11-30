@@ -166,8 +166,9 @@ PLAN: tuple[Milestone, ...] = (
         # Split like the draw layer and the text stack: the keymap *mechanism* is finished and
         # verified against the reference, the platform event sources are not written at all. The
         # 17 weeks stay the same; the credit follows the files.
-        Deliverable("Eingabe + Keymaps: Kern (Events, Matching, Stack, Dump-Abgleich)", 8.0, (
-            "sculper/shell/input/keymap.h", "sculper/tests/test_keymap.cc",
+        Deliverable("Eingabe + Keymaps: Kern (Events, Matching, Stack, Gesten, Dump-Abgleich)", 8.0, (
+            "sculper/shell/input/keymap.h", "sculper/shell/input/dispatch.h",
+            "sculper/tests/test_keymap.cc", "sculper/tests/test_dispatch.cc",
             "sdna/keymap-5.2.json", "tools/compat/keymap_dump.py",
         )),
         Deliverable("Eingabe + Keymaps: Plattform-Ereignisquellen (Win32/X11, IME, Tablet, NDOF)",

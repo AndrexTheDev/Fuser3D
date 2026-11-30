@@ -211,6 +211,13 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    `tools/compat/keymap_dump.py --coverage` schlägt fehl, wenn ein Name dort keine Entsprechung im
    Enum hat. Genau das ist beim ersten Lauf passiert: 41 Namen fehlten (N-DOF, Media, Action-Zones,
    Trackpad) und vier Auslösewerte; beides ist ergänzt.
+   Dazu `sculper/shell/input/dispatch.{h,cc}`: die Gesten-Erkennung, ohne die jene drei Werte
+   nicht vergebbar wären. Der Press geht **sofort** hinaus (kein Warten auf die Entscheidung, das
+   wäre auf jedem Klick spürbar), ein Überschreiten der 4-px-Schwelle fügt ein zweites Press mit
+   `Gesture::Drag` hinzu — genau das „Klick wählt, Ziehen bewegt"-Verhalten —, das Loslassen ohne
+   Drag wird `CLICK`, und nur der genau zweite Klick einer Sequenz wird `DOUBLE_CLICK` (der dritte
+   nicht). 93 Checks, inklusive der Fälle, die man sonst erst als Fehlerbericht sieht: Release ohne
+   Press, Drag bricht die Klick-Sequenz, Uhr läuft rückwärts.
    *Nicht vorhanden:* die Plattform-Ereignisquellen (Win32/X11-Nachrichten → `Event`), IME und
    Tablets — 9 der 17 Wochen.
 

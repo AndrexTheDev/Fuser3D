@@ -12,7 +12,7 @@
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
 > SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files, Blenders eigene
 > Python-Testsuite und der Keymap-Abgleich — zusammen ein Performance-Vertrag mit 827
-> Python-Tests, 4.530 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 20 Jobs, darunter
+> Python-Tests, 4.623 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 20 Jobs, darunter
 > ASan+UBSan+LSan, ein zweiter Compiler (clang), die Pyflakes-Regeln für Python, die
 > SDNA-Parität gegen die Referenz und ein Gate, das die **hier genannten Zahlen** mit dem
 > vergleicht, was die Testbinaries tatsächlich ausgeben.
@@ -73,6 +73,7 @@ Maschinenlesbare Artefakte:
 - [`sculper/shell/renderer.h`](sculper/shell/renderer.h) — Draw-Layer der Shell: Display-Liste mit stabilen Ids, disjunkte Damage-Region, Batching über Farbe/Radius/Layer/Atlas
 - [`sculper/shell/text/font.h`](sculper/shell/text/font.h) — Text ohne Rasterizer: UTF-8, Atlas-Packer, Umbruch/Ausrichtung, `emit()` in die Display-Liste
 - [`sculper/shell/input/keymap.h`](sculper/shell/input/keymap.h) — Ereignisse, Bindings, Keymap-Stack (vordere Keymap gewinnt, auch bei deaktiviertem Treffer) und Gesten-Werte `CLICK`/`DOUBLE_CLICK`/`CLICK_DRAG`
+- [`sculper/shell/input/dispatch.h`](sculper/shell/input/dispatch.h) — Gesten-Erkennung ohne Uhr im Matcher: Press sofort, Drag als zusätzliches Press, `CLICK` beim Loslassen, `DOUBLE_CLICK` nur beim genau zweiten Klick
 - [`sdna/keymap-5.2.json`](sdna/keymap-5.2.json) — Blenders Factory-Keymaps: 280 Keymaps, 3.095 Bindings, 137 Tastennamen, 1.160 Operatoren; geprüft von `tools/compat/keymap_dump.py --check`
 - [`provenance/third-party.md`](provenance/third-party.md) — jeder fremde Byte mit Pin, Hash und Lizenz; geprüft von `check_licenses.py`
 - [`tools/compat/sdna_hash.py`](tools/compat/sdna_hash.py) — SDNA-Konformanzprüfer für `.blend`-Dateien

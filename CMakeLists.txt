@@ -73,6 +73,9 @@ add_library(sculper_core STATIC
   # default keymaps have to be dumpable and diffable against Blender's own (document 06), which is
   # only possible when dispatch is a table instead of a switch.
   sculper/shell/input/keymap.cc
+  # The dispatcher turns pointer sequences into gestures (click, double click, drag), so
+  # the six keymap values are decidable without a clock inside the matcher.
+  sculper/shell/input/dispatch.cc
 )
 target_include_directories(sculper_core PUBLIC include)
 target_link_libraries(sculper_core PUBLIC sculper_warnings Threads::Threads)
@@ -108,6 +111,7 @@ sculper_test(test_btheme_writer)
 sculper_test(test_renderer)
 sculper_test(test_text)
 sculper_test(test_keymap)
+sculper_test(test_dispatch)
 
 # The offsets test compares generated constants with Blender's own DNA header, which is vendored
 # rather than built. Compiling it here means the check runs on every platform, not just Linux.
