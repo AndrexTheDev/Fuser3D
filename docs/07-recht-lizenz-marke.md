@@ -126,12 +126,37 @@ CAD-Konnektoren), ohne die GPL zu verletzen.
   Ähnlichkeitsumfeld `sculp*`/`*-sculptor` für Software. Kein Grund, den Namen zu wechseln —
   aber auch kein Grund, G1 zu überspringen.
 
+#### 4.1.1.1 Verfügbarkeit der Kennung (geprüft 2026-11-30)
+
+Ob ein Name frei ist, entscheidet sich nicht an einer Stelle, sondern an vieren — und drei davon
+lassen sich prüfen, ohne jemanden zu fragen. [`tools/legal/check_names.py`](../tools/legal/check_names.py)
+fragt PyPI, npm und GitHub ab und interpretiert konservativ: `404` = frei, `200` = vergeben,
+alles andere (Rate-Limit, Timeout) = **unbekannt**, nie „frei" — eine falsche Entwarnung ist die
+teure Antwort.
+
+| Kandidat | PyPI | npm | GitHub (User) | GitHub (Org) |
+| --- | --- | --- | --- | --- |
+| `sculper` | frei | frei | **vergeben** (persönliches Konto, seit 2023-10-03, 0 Repos) | frei |
+| `sculper3d` | frei | frei | frei | frei |
+
+Domains (`sculper.com`, `.dev`, `.io`, `.app`, `sculper3d.com`) haben aktuell **keinen A-Record**.
+Das ist ein Hinweis, kein Beweis: eine registrierte Domain ohne DNS-Eintrag sieht identisch aus.
+Die Prüfung ist reproduzierbar (`python3 tools/legal/check_names.py`), ihr Ergebnis aber
+tagesaktuell — Namen sind billig zu greifen und genau deshalb wird die Liste bei G1 wiederholt.
+
+**Konsequenz:** Der Projektname `sculper` ist als GitHub-*Konto* blockiert; die Organisation muss
+`sculper3d` heißen (oder eine Variante, die dann auch in `brand/brand.json` gehört). PyPI und npm
+sind für beide Schreibweisen frei — dort gilt: **jetzt reservieren**, nicht bei der
+Veröffentlichung. Ein Paketname, der einer fremden Person gehört, ist ein Lieferketten-Risiko,
+kein Schönheitsfehler.
+
 **Nächste Schritte für G1 (nicht durch Websuche ersetzbar):**
 
 1. Registerrecherche in Klasse 9 und 42: EUIPO (eSearch/TMview), DPMA (DPMAregister), USPTO (TESS).
 2. Ähnlichkeitsbewertung `Sculper` vs. `3D Sculptor` / `Sculptor` durch Anwält:in.
 3. Verfügbarkeit von Domain, GitHub-Organisation, Microsoft-Store-Name und Steam-Appname prüfen
-   und **sofort reservieren** (Reservierung ist billiger als Umbenennung).
+   und **sofort reservieren** (Reservierung ist billiger als Umbenennung). PyPI/npm/GitHub sind
+   geprüft (§4.1.1.1); Store- und Steam-Namen brauchen ein Konto und bleiben offen.
 4. Anmeldestrategie entscheiden: Wortmarke, Wort-Bild-Marke (mit dem Logo) oder beides; Klassen
    9 (Software), 42 (SaaS/Entwicklung), optional 41 (Schulung).
 5. Falls G1 zur Ablehnung kommt: Alternativnamen vorbereiten (`Forge3D`, `Chisel3D`, `Meissel`) —
