@@ -9,10 +9,13 @@ three artifacts guarantees they drift apart. Here the geometry exists once, in c
 every artifact is derived from it. `--check` fails if a committed artifact no longer
 matches the generator, so drift is caught in CI instead of in a release.
 
-The mark: a quarried block with one piece struck out of its upper-right corner. The two
-faces exposed by the strike are green ("this is where I work"), the block is dark stone,
-and a single yellow point marks the chisel contact ("watch this"). No gradients, no text,
-no filters - it must survive being 16 px wide.
+The mark: a quarried block with one piece struck out of its upper-right corner. The face
+exposed by the strike is green ("this is where I work"), the block is dark stone, and a
+single yellow point marks the chisel contact ("watch this"). No gradients, no text, no
+filters - it must survive being 16 px wide.
+
+Two variants: colour (identity) and monochrome (stamps, engraving, one-colour print). The
+monochrome file is the same geometry with one ink and one tint of it, not a second design.
 
 Usage:
   python tools/branding/render_logo.py            # write SVG, PNG and ICO
@@ -40,6 +43,13 @@ TOKENS = ROOT / "branding" / "theme" / "tokens.json"
 SVG_OUT = ROOT / "branding" / "logo" / "sculper-mark.svg"
 PNG_OUT = ROOT / "branding" / "logo" / "sculper-mark.png"
 ICO_OUT = ROOT / "branding" / "logo" / "sculper-appicon.ico"
+MONO_SVG_OUT = ROOT / "branding" / "logo" / "sculper-mark-mono.svg"
+MONO_PNG_OUT = ROOT / "branding" / "logo" / "sculper-mark-mono.png"
+
+# The monochrome variant exists for stamps, engraving, single-colour print and embossing,
+# where "dark green on near-black" is not reproducible at all. It keeps the silhouette and
+# the strike, drops the palette: one ink, one tint of that ink, one solid point.
+MONO_INK_TINT = 0.45  # the cut face is the same ink at 45 %, not a second colour
 
 # --- geometry ------------------------------------------------------------- #
 
@@ -125,7 +135,10 @@ def project_all(faces: list[Face]) -> list[tuple[Face, list[tuple[float, float]]
 
 # The chisel contact sits on the strike line - the edge where the chamfer meets the top
 # face - halfway along the block. On the edge, not on a face: that is where the tool hit.
-YELLOW_POINT_MODEL = (CUT_PLANE - 1.0, 0.5, 1.0)
+# On the chamfer surface, slightly inside the band (not on its edge): the point must be
+# surrounded by the cut face, otherwise half of it gets swallowed by the top face in the
+# monochrome variant, where ink on ink is invisible.
+YELLOW_POINT_MODEL = (CUT_PLANE - 0.90, 0.5, CUT_PLANE - 0.88)
 
 
 def solid_vertices() -> list[tuple[float, float, float]]:
@@ -199,9 +212,42 @@ def yellow_point(faces: list[Face]) -> tuple[float, float]:
 
 # --- palette -------------------------------------------------------------- #
 
-def load_palette() -> dict[str, str]:
+def load_palette(variant: str = "color") -> dict[str, str]:
+    """Colours for one variant. Every hex value is read from the token file.
+
+    variant="mono": one ink (the canvas colour, which is also the darkest value in the
+    palette) plus a 45 % tint of it for the cut face. Not a second colour - the same ink
+    with alpha - so a single-colour print process reproduces it exactly.
+    """
+    if variant not in ("color", "mono"):
+        raise ValueError(f"unknown variant: {variant}")
+
     tokens = json.loads(TOKENS.read_text(encoding="utf-8"))
     color = tokens["color"]
+
+    if variant == "mono":
+        ink = color["bg"]["base"]
+        raw = ink.lstrip("#")
+        # rgba() instead of #RRGGBBAA: ImageMagick < 7 silently drops 8-digit hex alpha,
+        # which would turn the tint into a solid second colour without any error.
+        # No spaces: the same string is handed to ImageMagick's MVG parser, which splits on
+        # whitespace and silently produces wrong fills (a solid second colour) if you add any.
+        tint = (
+            f"rgba({int(raw[0:2], 16)},{int(raw[2:4], 16)},{int(raw[4:6], 16)},"
+            f"{MONO_INK_TINT})"
+        )
+        return {
+            "stone_light": ink,
+            "stone": ink,
+            "stone_dark": ink,
+            "cut_face": tint,
+            "cut_shelf": tint,
+            "cut_face_tiny": tint,
+            "point": ink,
+            "bg": color["bg"]["base"],
+            "frame": color["border"]["subtle"],
+        }
+
     return {
         "stone_light": color["border"]["strong"],
         "stone": color["border"]["default"],
@@ -219,8 +265,8 @@ def load_palette() -> dict[str, str]:
 
 # --- SVG ------------------------------------------------------------------ #
 
-def build_svg() -> str:
-    palette = load_palette()
+def build_svg(variant: str = "color") -> str:
+    palette = load_palette(variant)
     size = 512
     margin = 0.06  # of the canvas, per side
     inner = 1.0 - 2 * margin
@@ -236,11 +282,11 @@ def build_svg() -> str:
     lines = [
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512"',
         '     role="img" aria-labelledby="title desc">',
-        '  <title id="title">Sculper</title>',
+        f'  <title id="title">Sculper{" (monochrome)" if variant == "mono" else ""}</title>',
         '  <desc id="desc">A dark quarried block with one piece struck out of its upper-right',
         '    corner; the freshly cut faces are green, a single yellow point marks the chisel',
         '    contact. Generated by tools/branding/render_logo.py - do not edit.</desc>',
-        '  <g id="mark">',
+        f'  <g id="mark" data-variant="{variant}">',
     ]
     for face, pts in shapes:
         points = " ".join(to_svg(pt) for pt in pts)
@@ -258,9 +304,9 @@ def build_svg() -> str:
 
 # --- raster --------------------------------------------------------------- #
 
-def draw_commands(size: int, *, background: bool) -> list[str]:
+def draw_commands(size: int, *, background: bool, variant: str = "color") -> list[str]:
     """ImageMagick -draw statements for one raster size, in painter order."""
-    palette = load_palette()
+    palette = load_palette(variant)
     margin = 0.06 if not background else 0.12
     inner = 1.0 - 2 * margin
     faces = model_faces()
@@ -305,12 +351,12 @@ def draw_commands(size: int, *, background: bool) -> list[str]:
     return cmds
 
 
-def render_png(path: Path, size: int, *, background: bool) -> None:
+def render_png(path: Path, size: int, *, background: bool, variant: str = "color") -> None:
     convert = shutil.which("convert") or shutil.which("magick")
     if not convert:
         raise RuntimeError("ImageMagick (convert) not found; cannot rasterise the mark")
     args = [convert, "-size", f"{size}x{size}", "xc:none"]
-    args += ["-draw", " ".join(draw_commands(size, background=background))]
+    args += ["-draw", " ".join(draw_commands(size, background=background, variant=variant))]
     args += [str(path)]
     subprocess.run(args, check=True)
 
@@ -376,7 +422,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--print", dest="dump", action="store_true", help="print geometry")
     args = parser.parse_args(argv)
 
-    svg = build_svg()
+    svg = build_svg("color")
+    mono_svg = build_svg("mono")
 
     if args.dump:
         print(svg)
@@ -385,13 +432,14 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.check:
-        if not SVG_OUT.is_file():
-            print(f"missing: {display(SVG_OUT)}", file=sys.stderr)
-            return 1
-        if SVG_OUT.read_text(encoding="utf-8") != svg:
-            print(f"stale: {display(SVG_OUT)} (run render_logo.py)", file=sys.stderr)
-            return 1
-        if not PNG_OUT.is_file() or not ICO_OUT.is_file():
+        for path, expected in ((SVG_OUT, svg), (MONO_SVG_OUT, mono_svg)):
+            if not path.is_file():
+                print(f"missing: {display(path)}", file=sys.stderr)
+                return 1
+            if path.read_text(encoding="utf-8") != expected:
+                print(f"stale: {display(path)} (run render_logo.py)", file=sys.stderr)
+                return 1
+        if not PNG_OUT.is_file() or not ICO_OUT.is_file() or not MONO_PNG_OUT.is_file():
             print("missing raster artifacts (run render_logo.py)", file=sys.stderr)
             return 1
 
@@ -409,6 +457,17 @@ def main(argv: list[str] | None = None) -> int:
                 print(
                     f"stale: {display(PNG_OUT)} differs from the generator by {drift:.1%} "
                     "(run render_logo.py)",
+                    file=sys.stderr,
+                )
+                return 1
+
+            fresh_mono = tmp / "mark-mono.png"
+            render_png(fresh_mono, 512, background=False, variant="mono")
+            mono_drift = raster_drift(MONO_PNG_OUT, fresh_mono)
+            if mono_drift > RASTER_DRIFT_LIMIT:
+                print(
+                    f"stale: {display(MONO_PNG_OUT)} differs from the generator by "
+                    f"{mono_drift:.1%} (run render_logo.py)",
                     file=sys.stderr,
                 )
                 return 1
@@ -433,18 +492,23 @@ def main(argv: list[str] | None = None) -> int:
                 return 1
 
         print(
-            f"logo artifacts up to date ({SVG_OUT.name}, {PNG_OUT.name}, {ICO_OUT.name}; "
-            f"raster drift {max(drift, worst):.2%} <= {RASTER_DRIFT_LIMIT:.0%})"
+            f"logo artifacts up to date ({SVG_OUT.name}, {MONO_SVG_OUT.name}, {PNG_OUT.name}, "
+            f"{MONO_PNG_OUT.name}, {ICO_OUT.name}; raster drift "
+            f"{max(drift, mono_drift, worst):.2%} <= {RASTER_DRIFT_LIMIT:.0%})"
         )
         return 0
 
     SVG_OUT.parent.mkdir(parents=True, exist_ok=True)
     SVG_OUT.write_text(svg, encoding="utf-8")
+    MONO_SVG_OUT.write_text(mono_svg, encoding="utf-8")
     render_png(PNG_OUT, 512, background=False)
+    render_png(MONO_PNG_OUT, 512, background=False, variant="mono")
     with tempfile.TemporaryDirectory() as tmp:
         write_ico(Path(tmp))
     print(f"wrote {display(SVG_OUT)}")
+    print(f"wrote {display(MONO_SVG_OUT)}")
     print(f"wrote {display(PNG_OUT)} (512x512, transparent)")
+    print(f"wrote {display(MONO_PNG_OUT)} (512x512, transparent, one ink)")
     print(f"wrote {display(ICO_OUT)} ({', '.join(str(s) for s in ICO_SIZES)} px)")
     return 0
 

@@ -47,7 +47,7 @@ Perf-Kurzlauf. Nächtlich: Soak, Fuzzing, vollständige Perf-Matrix, Vulkan-Vali
 | Standalone-Build | `sculper/` baut ohne Upstream-Baum | `cmake -S sculper` + `ctest` |
 | Lizenztexte | GPL/Apache byte-exakt, Hashes + Marker, kein „später" | `check_licenses.py` |
 | SPDX-Header | First-Party-Quellen deklarieren Lizenz + Copyright | `check_licenses.py` |
-| Logo-Artefakte | SVG-Text == Generator, Raster-Abweichung ≤ 2 % | `render_logo.py --check` |
+| Logo-Artefakte | SVG-Text == Generator (Farbe + Mono), Raster-Abweichung ≤ 2 % | `render_logo.py --check` |
 | bTheme-Katalog | Felder == gepinnte Upstream-DNA | `extract_btheme.py --check` |
 | Theme-Mapping | jeder Pfad existiert, `required` vollständig, Header aktuell | `map_btheme.py --check` |
 

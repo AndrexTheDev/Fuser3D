@@ -90,9 +90,60 @@ class PaletteTest(unittest.TestCase):
             self.assertIn(value.lower(), allowed, f"{role} is not a token colour: {value}")
 
     def test_every_face_role_has_a_colour(self) -> None:
-        palette = rl.load_palette()
-        for face in rl.model_faces():
-            self.assertIn(face.role, palette, face.name)
+        for variant in ("color", "mono"):
+            palette = rl.load_palette(variant)
+            for face in rl.model_faces():
+                self.assertIn(face.role, palette, f"{variant}: {face.name}")
+
+    def test_unknown_variant_is_refused(self) -> None:
+        with self.assertRaises(ValueError):
+            rl.load_palette("sepia")
+
+
+class MonoVariantTest(unittest.TestCase):
+    """One ink, one tint of that ink - nothing that a single-colour print cannot do."""
+
+    def setUp(self) -> None:
+        self.palette = rl.load_palette("mono")
+        self.tokens = json.loads(rl.TOKENS.read_text(encoding="utf-8"))["color"]
+
+    def test_ink_is_the_darkest_token_colour(self) -> None:
+        ink = self.tokens["bg"]["base"]
+        for role in ("stone_light", "stone", "stone_dark", "point"):
+            self.assertEqual(self.palette[role], ink, role)
+
+    def test_cut_face_is_a_tint_of_the_ink(self) -> None:
+        tint = self.palette["cut_face"]
+        self.assertRegex(tint, r"^rgba\(\d+,\d+,\d+,[0-9.]+\)$")
+        raw_ink = self.tokens["bg"]["base"].lstrip("#")
+        self.assertIn(f"rgba({int(raw_ink[0:2], 16)},{int(raw_ink[2:4], 16)},", tint)
+        alpha = float(tint.rstrip(")").split(",")[-1])
+        self.assertAlmostEqual(alpha, rl.MONO_INK_TINT, places=3)
+
+    def test_tint_has_no_whitespace(self) -> None:
+        # ImageMagick's draw parser splits on whitespace; a space silently produces a solid
+        # second colour instead of a tint.
+        self.assertNotIn(" ", self.palette["cut_face"])
+
+    def test_svg_carries_exactly_two_fills(self) -> None:
+        svg = rl.build_svg("mono")
+        fills = set()
+        for chunk in svg.split('fill="')[1:]:
+            fills.add(chunk.split('"', 1)[0])
+        self.assertEqual(len(fills), 2, fills)
+        self.assertIn(self.tokens["bg"]["base"], fills)
+
+    def test_geometry_is_identical_to_the_colour_variant(self) -> None:
+        def polygons(svg: str) -> list[str]:
+            root = ET.fromstring(svg)
+            ns = "{http://www.w3.org/2000/svg}"
+            return [element.get("points") for element in root.findall(f".//{ns}polygon")]
+
+        self.assertEqual(polygons(rl.build_svg("color")), polygons(rl.build_svg("mono")))
+
+    def test_variant_is_marked_in_the_svg(self) -> None:
+        self.assertIn('data-variant="mono"', rl.build_svg("mono"))
+        self.assertIn('data-variant="color"', rl.build_svg("color"))
 
 
 def _linear(channel: int) -> float:
@@ -158,11 +209,12 @@ class SvgTest(unittest.TestCase):
             self.assertNotIn(forbidden, svg)
 
     def test_svg_uses_only_palette_colours(self) -> None:
-        svg = rl.build_svg()
-        palette = {v.lower() for v in rl.load_palette().values()}
-        for chunk in svg.split('fill="')[1:]:
-            colour = chunk.split('"', 1)[0].lower()
-            self.assertIn(colour, palette)
+        for variant in ("color", "mono"):
+            svg = rl.build_svg(variant)
+            palette = {v.lower() for v in rl.load_palette(variant).values()}
+            for chunk in svg.split('fill="')[1:]:
+                colour = chunk.split('"', 1)[0].lower()
+                self.assertIn(colour, palette, variant)
 
     def test_output_is_deterministic(self) -> None:
         self.assertEqual(rl.build_svg(), rl.build_svg())
@@ -230,30 +282,37 @@ class RasterDriftTest(unittest.TestCase):
 
 class CheckModeTest(unittest.TestCase):
     def _patch_paths(self, tmp: Path) -> None:
-        self._saved = (rl.SVG_OUT, rl.PNG_OUT, rl.ICO_OUT)
+        self._saved = (rl.SVG_OUT, rl.PNG_OUT, rl.ICO_OUT, rl.MONO_SVG_OUT, rl.MONO_PNG_OUT)
         rl.SVG_OUT = tmp / "mark.svg"
         rl.PNG_OUT = tmp / "mark.png"
         rl.ICO_OUT = tmp / "app.ico"
+        rl.MONO_SVG_OUT = tmp / "mark-mono.svg"
+        rl.MONO_PNG_OUT = tmp / "mark-mono.png"
 
     def _restore(self) -> None:
-        rl.SVG_OUT, rl.PNG_OUT, rl.ICO_OUT = self._saved
+        (rl.SVG_OUT, rl.PNG_OUT, rl.ICO_OUT, rl.MONO_SVG_OUT, rl.MONO_PNG_OUT) = self._saved
 
     def test_check_detects_stale_and_missing_artifacts(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp = Path(tmpdir)
             self._patch_paths(tmp)
+            tmp.mkdir(exist_ok=True)
             try:
                 self.assertEqual(rl.main(["--check"]), 1, "missing artifacts must fail")
 
                 rl.SVG_OUT.write_text("<!doctype html>", encoding="utf-8")
                 rl.PNG_OUT.write_bytes(b"x")
                 rl.ICO_OUT.write_bytes(b"x")
+                rl.MONO_SVG_OUT.write_text("<svg/>", encoding="utf-8")
+                rl.MONO_PNG_OUT.write_bytes(b"x")
                 self.assertEqual(rl.main(["--check"]), 1, "stale svg must fail")
 
-                rl.SVG_OUT.write_text(rl.build_svg(), encoding="utf-8")
+                rl.SVG_OUT.write_text(rl.build_svg("color"), encoding="utf-8")
+                rl.MONO_SVG_OUT.write_text(rl.build_svg("mono"), encoding="utf-8")
                 if rl.shutil.which("convert") or rl.shutil.which("magick"):
                     # Real artifacts, so the raster-drift stage has something to compare.
                     rl.render_png(rl.PNG_OUT, 512, background=False)
+                    rl.render_png(rl.MONO_PNG_OUT, 512, background=False, variant="mono")
                     rl.write_ico(tmp)
                 self.assertEqual(rl.main(["--check"]), 0)
             finally:

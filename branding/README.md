@@ -5,6 +5,7 @@
 | `logo-konzept.png` | Früher Entwurf (Konzept, KI-generiert) — nur noch Stil-Referenz |
 | `logo/sculper-mark.svg` | **Finales Zeichen**, generiert aus `tools/branding/render_logo.py` |
 | `logo/sculper-mark.png` | 512 × 512, transparenter Grund — aus derselben Geometrie gerendert |
+| `logo/sculper-mark-mono.svg`, `.png` | Ein-Tinten-Fassung für Druck, Stempel, Gravur |
 | `logo/sculper-appicon.ico` | App-Icon-Satz 16–256 px, inkl. vereinfachter Kleinformat-Fassung |
 | [`logo-spezifikation.md`](logo-spezifikation.md) | Geometrie, Farben, Schutzraum, Varianten, Verbote, Rechtliches |
 | [`theme/tokens.json`](theme/tokens.json) | Design-Tokens (single source of truth) |
@@ -27,7 +28,8 @@ Meißel den Block trifft.*
 - [x] Konzept ausgewählt
 - [x] **Vektor-Fassung** (SVG) + PNG + ICO-Satz, generiert aus einer Geometrie-Quelle
 - [x] Kontrast-, Determinismus- und Drift-Gate (`render_logo.py --check`, 20 Tests)
-- [ ] Monochrom- und Hell-Variante
+- [x] Monochrom-Fassung (eine Tinte, geprüft)
+- [ ] Hell-Variante in Vollfarbe
 - [ ] Wortmarke
 - [ ] Markenrecherche + anwaltliche Freigabe (Gate G1)
 

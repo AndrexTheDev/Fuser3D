@@ -32,8 +32,12 @@ Generator abweicht. Es gibt keine handgezeichnete Datei, die abdriften könnte.
 | Schlag | 45°-Fase, Ebene `x + z = 1,78` — entfernt die obere rechte Kante |
 | Sichtbare Flächen | Deckfläche, linke Fläche, rechte Fläche, **Fase** (grün) |
 | Malreihenfolge | nach `x+y+z` des Flächenschwerpunkts, hinten → vorn (automatisch) |
-| Kontaktpunkt | auf der Schlaglinie `(0,78 | 0,5 | 1,0)`, Kreis r = 4,2 % der Breite |
+| Kontaktpunkt | auf der Fase, leicht innerhalb des Bands `(0,88 | 0,5 | 0,90)`, Kreis r = 4,2 % der Breite |
 | Kanten | scharf, keine Rundungen |
+
+**Warum der Punkt im Band liegt und nicht auf der Kante:** Ein Punkt auf der Schlaglinie
+verschwindet in der Monochrom-Fassung zur Hälfte — schwarz auf schwarz. Im Band ist er von der
+Schnittfläche umgeben und funktioniert in beiden Fassungen.
 
 **Warum Fase statt „drei Schnitte":** Der frühe Entwurf sah drei Facetten mit Fugen vor. Beim
 Test bei 16 px verschwanden die Fugen zu Matsch. Eine einzige breite Fase erzeugt genau **zwei**
@@ -73,9 +77,14 @@ kodiert (`ContrastTest`), also keine Absichtserklärung, sondern eine Prüfung.
 | Primär, transparent | `logo/sculper-mark.svg` (Vektor) | **erzeugt** |
 | Primär, transparent | `logo/sculper-mark.png` (512 × 512) | **erzeugt** |
 | App-Icon mit Kachel | `logo/sculper-appicon.ico` (16/24/32/48/64/128/256 px) | **erzeugt** |
-| Auf hellem Grund | `logo/sculper-mark-light.svg` | offen |
-| Monochrom | `logo/sculper-mark-mono.svg` | offen |
+| Monochrom (1 Farbe) | `logo/sculper-mark-mono.svg`, `logo/sculper-mark-mono.png` | **erzeugt** |
+| Auf hellem Grund (Vollfarbe) | `logo/sculper-mark-light.svg` | offen |
 | Wortmarke | `logo/sculper-wordmark.svg` | offen (§5) |
+
+**Monochrom-Regel (kodiert):** eine Tinte — der dunkelste Token-Wert (`bg/base`) — plus eine
+45-%-Deckkraft derselben Tinte für die Fase. Kein zweiter Farbton, damit ein Einfarben-Druck
+(Stempel, Gravur, Prägung) exakt reproduzierbar ist. Die Geometrie ist identisch zur farbigen
+Fassung (Test `MonoVariantTest`): gleiche Polygone, gleiche Punkte, nur andere Füllungen.
 
 **Kleinformat-Regel (kodiert):** unter 40 px zeichnet der Generator eine vereinfachte Fassung —
 Block als *eine* grüne Silhouette (konvexe Hülle des Festkörpers), Fase als heller Streifen,
@@ -121,6 +130,6 @@ Werkzeug, nicht auf einer Versionsnummer. Auf hellem Grund: `#0B0F0E` und `#4E7C
 - [x] Kontrast ≥ 3 : 1 für informative Teile (Test `ContrastTest`)
 - [x] SVG ohne eingebettete Raster, ohne Filter, ohne Text (Test `SvgTest`)
 - [x] Vektor und Raster aus einer Quelle (`render_logo.py --check` im CI)
-- [ ] Ohne Gelb noch als Marke erkennbar (Monochrom-Variante offen)
+- [x] Ohne Gelb noch als Marke erkennbar (Monochrom-Fassung erzeugt und geprüft)
 - [ ] Keine Ähnlichkeit mit bestehenden 3D-Software-Logos (Blender, Maya, 3ds Max, C4D, Houdini)
 - [ ] Anwaltliche Freigabe (G1)
