@@ -49,7 +49,8 @@ Perf-Kurzlauf. Nächtlich: Soak, Fuzzing, vollständige Perf-Matrix, Vulkan-Vali
 | Presets | `CMakePresets.json` == Brand + Lock | `bootstrap.py --write-presets` + `diff` |
 | Doku-Links | relative Links auflösbar | `check_links.py` |
 | SPDX | Header in allen Tool-Dateien | `git ls-files` + `grep` |
-| C++-Kern | 2.818 Checks (Governor 99, Geräteklassifikation 43, Residency 60, PSO-Cache 76, Theme-Zuordnung 1.168, Theme-Writer 1.372), `-Werror` | `make -C sculper/tests test` |
+| C++-Kern | 2.896 Checks (Governor 99, Geräteklassifikation 43, Residency 60, PSO-Cache 76, Headless-Gerät 78, Theme-Zuordnung 1.168, Theme-Writer 1.372), `-Werror` | `make -C sculper/tests test` |
+| Headless-Gerät | Handles werden bei Eviction tot statt baumelnd, Pinning führt zur Ablehnung mit Grund, Budget aus der Geräteklasse, deterministische Statistik | `test_null_device` |
 | PSO-Cache | Treffer nur für fertige Pipelines, LRU ohne laufende Kompilierung, Blob deterministisch und versioniert | `test_pso_cache` |
 | Residency | LRU/Priorität/Größe in dieser Reihenfolge, Pinning, Ablehnung vor jeder Eviction, feste Tabelle, Determinismus | `test_residency` |
 | Geräteklassen | die vier Laborgeräte aus Dokument 04 §5.1 fallen in T0/T1/T2 wie dokumentiert; Safe Mode für OpenGL-only, < 512 MB und Quirk-Treiber | `test_device_profile` |

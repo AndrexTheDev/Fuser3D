@@ -118,7 +118,9 @@ PLAN: tuple[Milestone, ...] = (
     Milestone("M3", "Sculper RHI + Residency", 16, 5, [
         Deliverable("Residency-Buchhaltung", 5.0, ("sculper/core/residency.h",)),
         Deliverable("Geräteklassifikation + Safe Mode", 3.0, ("sculper/core/device_profile.h",)),
-        Deliverable("RHI-Abstraktion", 10.0, ("sculper/rhi/device.h",)),
+        Deliverable("RHI-Kontrakt + Headless-Backend", 10.0, (
+            "sculper/rhi/device.h", "sculper/rhi/null_device.cc",
+        )),
         Deliverable("Vulkan-Backend", 20.0, ("sculper/rhi/vulkan/device_vulkan.cc",)),
         Deliverable("D3D12-Backend", 20.0, ("sculper/rhi/d3d12/device_d3d12.cc",)),
         Deliverable("GL-Fallback", 6.0, ("sculper/rhi/gl/device_gl.cc",)),

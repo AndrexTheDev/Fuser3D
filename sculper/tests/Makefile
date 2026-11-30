@@ -54,14 +54,20 @@ $(BUILD)/test_residency: test_residency.cc $(CORE)/residency.cc $(CORE)/residenc
 $(BUILD)/test_pso_cache: test_pso_cache.cc $(RHI)/pso_cache.cc $(RHI)/pso_cache.h | $(BUILD)
 	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_pso_cache.cc $(RHI)/pso_cache.cc
 
+# The headless device is where residency and the pipeline cache meet. It draws nothing, which is
+# exactly why it can run on every machine in CI and why the numbers are comparable between runs.
+$(BUILD)/test_null_device: test_null_device.cc $(RHI)/null_device.cc $(RHI)/device.cc $(RHI)/pso_cache.cc $(CORE)/residency.cc $(CORE)/device_profile.cc | $(BUILD)
+	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_null_device.cc $(RHI)/null_device.cc $(RHI)/device.cc $(RHI)/pso_cache.cc $(CORE)/residency.cc $(CORE)/device_profile.cc
+
 $(BUILD)/governor_sim: governor_sim.cc $(CORE)/quality_governor.cc | $(BUILD)
 	$(CXX) $(CXXFLAGS) -o $@ governor_sim.cc $(CORE)/quality_governor.cc
 
-test: $(BUILD)/test_quality_governor $(BUILD)/test_device_profile $(BUILD)/test_residency $(BUILD)/test_pso_cache $(BUILD)/test_btheme_assignments $(BUILD)/test_btheme_offsets $(BUILD)/test_btheme_writer
+test: $(BUILD)/test_quality_governor $(BUILD)/test_device_profile $(BUILD)/test_residency $(BUILD)/test_pso_cache $(BUILD)/test_null_device $(BUILD)/test_btheme_assignments $(BUILD)/test_btheme_offsets $(BUILD)/test_btheme_writer
 	./$(BUILD)/test_quality_governor
 	./$(BUILD)/test_device_profile
 	./$(BUILD)/test_residency
 	./$(BUILD)/test_pso_cache
+	./$(BUILD)/test_null_device
 	./$(BUILD)/test_btheme_assignments
 	./$(BUILD)/test_btheme_offsets
 	./$(BUILD)/test_btheme_writer

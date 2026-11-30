@@ -96,6 +96,17 @@ class Device {
 } // namespace sculper::rhi
 ```
 
+Der Vertrag selbst steht in [`sculper/rhi/device.h`](../sculper/rhi/device.h): undurchsichtige
+Handles (0 = ungültig), Deskriptoren, `DeviceCaps`, Prioritätsbänder. Die erste Implementierung ist
+[`sculper/rhi/null_device.cc`](../sculper/rhi/null_device.cc) — ein **Headless-Backend**, das nichts
+zeichnet, aber Residency und PSO-Cache genauso bedient wie ein echtes Gerät. Damit läuft alles oberhalb
+der RHI (Frame-Graph, Benchmarks, Vergabetests) schon jetzt in CI, deterministisch und ohne GPU; wenn
+Vulkan und D3D12 dazukommen, implementieren sie denselben Header und die Tests bleiben stehen.
+
+Zwei Details, die dort bewusst so sind: Eviction macht Handles **tot statt baumelnd** (nach jeder
+Anfrage wird die Live-Liste gegen die Residency-Tabelle abgeglichen), und `Priority::Pinned` pinnt
+die Ressource wirklich — eine Überbuchung endet dann als Ablehnung mit Grund, nicht als Thrashing.
+
 ### 2.3 Residency-Manager (der wichtigste Unterschied zu Blender)
 
 ```

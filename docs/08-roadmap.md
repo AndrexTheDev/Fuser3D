@@ -33,27 +33,27 @@ genannten Dateien existieren. Kein Selbsteinschätzen, kein „fast fertig".
 
 | ID | Meilenstein | Gewicht (Personenwochen) | davon belegt | Anteil |
 | --- | --- | --- | --- | --- |
-| M0 | Research & Architektur | 6 | 6.0 | **100,0 %** |
-| M1 | Fork-Bootstrap & Rebrand | 18 | 5.0 | **27,8 %** |
-| M2 | Kompatibilitäts- & Perf-Harness | 32 | 12.0 | **37,5 %** |
-| M3 | Sculper RHI + Residency | 80 | 18.0 | **22,5 %** |
-| M4 | Sculper Graph + Quality-Governor | 60 | 8.0 | **13,3 %** |
-| M5 | Sculper Geometry + Shading v1 | 140 | 0.0 | **0,0 %** |
-| M6 | Sculper Shell (UI-Draw) | 120 | 8.0 | **6,7 %** |
-| M7 | Plugin-Host, Installer, Signierung | 70 | 18.0 | **25,7 %** |
-| M8 | Parity-Hardening & 1.0 LTS | 96 | 0.0 | **0,0 %** |
-| | **gesamt** | **622** | **75,0** | **12,1 %** |
+| M0 | Research & Architektur | 6 | 6,0 | **100,0 %** |
+| M1 | Fork-Bootstrap & Rebrand | 18 | 5,0 | **27,8 %** |
+| M2 | Kompatibilitäts- & Perf-Harness | 32 | 12,0 | **37,5 %** |
+| M3 | Sculper RHI + Residency | 80 | 28,0 | **35,0 %** |
+| M4 | Sculper Graph + Quality-Governor | 60 | 8,0 | **13,3 %** |
+| M5 | Sculper Geometry + Shading v1 | 140 | 0,0 | **0,0 %** |
+| M6 | Sculper Shell (UI-Draw) | 120 | 8,0 | **6,7 %** |
+| M7 | Plugin-Host, Installer, Signierung | 70 | 18,0 | **25,7 %** |
+| M8 | Parity-Hardening & 1.0 LTS | 96 | 0,0 | **0,0 %** |
+| | **gesamt** | **622** | **85,0** | **13,7 %** |
 
 Aktualisieren: `python3 tools/docs/progress.py` (Tabelle) bzw. `--json`. `--check` schlägt fehl,
 sobald die Gewichte eines Meilensteins nicht mehr zu Wochen × Team passen — dann ist entweder die
 Roadmap oder die Schätzung falsch, und beides muss entschieden werden.
 
-**Was die Zahl bedeutet:** etwa 12 % des beschriebenen Aufwands sind durch
+**Was die Zahl bedeutet:** etwa 14 % des beschriebenen Aufwands sind durch
 Artefakte belegt. Der Löwenanteil davon ist Werkzeug- und Vertragsarbeit (M0 vollständig, M2 zur
 Hälfte über die Paritätstore); die Anwendung selbst — Fork-Build, RHI, Graph, Geometrie, Shell —
 existiert noch nicht. **Was sie nicht bedeutet:** nichts über Codequalität, nichts über die
 Rechtsprüfung G1, nichts über die Richtigkeit des Plans. Ein Projekt in dieser Phase ist zu
-12 % fertig und zu 100 % spezifiziert; das ist der ehrliche Satz.
+14 % fertig und zu 100 % spezifiziert; das ist der ehrliche Satz.
 
 Die drei größten offenen Blöcke sind auch die drei größten Risiken: der **Fork-Build** (M1, 13
 Personenwochen unbelegt), die **RHI mit zwei Backends** (M3, 56 Personenwochen) und die
