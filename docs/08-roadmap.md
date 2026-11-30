@@ -45,14 +45,18 @@ Prüfung.
 | --- | --- | --- |
 | `brand/brand.json` + `tools/rebrand/rebrand.py` | fertig, 18 Tests | auf `vendor/blender` anwenden, `--check --strict-binary` als Gate |
 | `tools/theme/gen_theme.py` → `theme_tokens.h` | fertig, 20 Tests | `map_btheme.py` gegen echten Exporter, Icon-Atlas |
-| `tools/build/bootstrap.py` + `CMakePresets.json` | fertig, 20 Tests | Upstream-Tag/Commit auflösen, `deps.lock.json` vollständig pinnen |
+| `tools/build/bootstrap.py` + `CMakePresets.json` | fertig, 31 Tests | Windows-Build durchführen |
+| `tools/build/upstream.lock.json` | **aufgelöst:** Blender `v5.2.5` = `5f2fd03c…` | Subtree-Import, Upstream-Sync-Prozess |
+| `tools/build/deps.lock.json` + `pin_deps.py` | **fertig:** 7/7 Pakete mit `sha256` gepinnt, `--verify` grün | Windows-Binär-Deps (SVN-`lib/`) ergänzen |
+| `sculper/core/quality_governor` | **fertig:** 99 Checks + Simulation | Anbindung an echte Frame-Statistik (M4) |
 | `tools/compat/sdna_hash.py` | fertig, 19 Tests | Referenz-Build erzeugen, `sdna/ref-5.2.json` einchecken |
 | `.github/workflows/quality.yml` | fertig | Windows-Build-Job, sccache, Artefakte |
 
 **Arbeit:**
-1. Upstream pinnen: `git ls-remote --tags`, Commit in `tools/build/upstream.lock.json` eintragen,
-   `vendor/blender` als git subtree; Dependencies in `deps.lock.json` vollständig mit `sha256`
-   hinterlegen (Gate: `--plan-deps` muss grün sein).
+1. ~~Upstream pinnen~~ **erledigt:** `upstream.lock.json` zeigt auf `v5.2.5`
+   (`5f2fd03c4701bff02694e06c861d9a4658155710`, LTS bis 2028-07), alle 7 Dependencies sind in
+   `deps.lock.json` mit `sha256` gepinnt (`--verify-deps` grün, `--strict` verlangt zusätzlich
+   `release-asset`-Herkunft). Offen: `vendor/blender` als Subtree, Windows-Binär-Deps.
 2. Rebranding anwenden (Dokument 11): `sculper.exe`, Splash, About, Pfade (`%APPDATA%\Sculper`),
    Fenstertitel, Datei-Assoziation; `.blend`-Endung bleibt unverändert.
 3. Theme „Sculper Dark" über `bTheme`-Mapping (Dokument 05 §9) — Feldnamen aus einem Export des
@@ -94,7 +98,9 @@ PSO-Cache mit Vorwärmen, Safe-Mode-Renderer, GPU-Timing/Instrumentierung, Featu
 ### M4 — Sculper Graph + Quality-Governor (12 Wochen, 5 Personen)
 **Exit:** p95-Framezeit bleibt in allen Interaktionsszenen unter Budget; UI-Thread blockiert nie
 > 8 ms (gemessen über 30-min-Session); Determinismus-Test grün (gleiche Szene → gleicher
-Evaluierungs-Hash); Governor oszilliert nicht (max. 1 Stufenwechsel/500 ms).
+Evaluierungs-Hash); Governor oszilliert nicht — belegt durch `sculper/tests/governor_sim.cc`:
+max. 4 Stufenwechsel pro 10 s, 500 ms Cooldown beim Senken, 2500 ms beim Heben, kein Pumpen in
+der adversarischen Pendel-Szene.
 
 ### M5 — Sculper Geometry + Shading v1 (20 Wochen, 7 Personen)
 **Exit:** 5 Mio. Tri @ 30 fps auf T0; Cluster-LOD ohne sichtbares Popping (visueller Test + SSIM);

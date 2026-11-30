@@ -108,35 +108,90 @@ nächtlich auf dem T0-Runner (Dokument 10).
 
 ## 4. Der Regelkreis: Adaptive Quality Governor
 
-```
-        ┌────────────────────────────────────────────────────────────┐
-        │ FrameStats: gpu_ms, cpu_ms, present_ms, vram_used, temp?    │
-        └───────────────┬────────────────────────────────────────────┘
-                        ▼
-        Ziel p95 ≤ target_ms (16.6 / 33.3 / 50 je Geräteklasse)
-                        │
-     ┌──────────────────┴───────────────────┐
-     │ zu langsam?                          │ zu schnell (seit > 2 s)?
-     ▼                                      ▼
-  Stufe senken:                        Stufe heben (max. 1/Sekunde)
-   1. render_scale 100 → 85 → 75 → 67 → 50 %
-   2. Schattenatlas halbieren
-   3. LOD-Bias +0.5
-   4. Probe-Rate halbieren
-   5. TAA-Samples halbieren
-   6. Ray-Budget halbieren (EEVEE-Pfad)
-                                        │
-                        ┌───────────────▼───────────────┐
-                        │ Hysterese: 250 ms Totzeit,    │
-                        │ max. 1 Änderung/500 ms,       │
-                        │ Nutzer-Override „Feste Qualität"│
-                        └───────────────────────────────┘
-```
+Implementiert in `sculper/core/quality_governor.h` / `.cc`, geprüft durch
+`sculper/tests/test_quality_governor.cc` (99 Checks) und `sculper/tests/governor_sim.cc`
+(Szenario-Simulation). Der Regler ist der Grund, warum Sculper auf einem Laptop mit
+integrierter Grafik *benutzbar* ist, ohne dass der Nutzer Slider suchen muss.
 
-Wichtig: Der Regler ändert **nur Qualitätsparameter**, nie Semantik oder Ausgabe. Ein Render
-(`F12`) läuft immer mit den eingestellten (vollen) Qualitätsparametern — der Regler gilt nur für
-den interaktiven Viewport. Das ist die entscheidende Trennung: **Interaktivität wird adaptiv,
-das Ergebnis bleibt deterministisch.**
+### 4.1 Warum eine Leiter und keine fünf Regler
+
+Fünf unabhängige Regler (Render-Scale, Schatten, LOD, Probes, TAA) erzeugen kombinatorisches
+Schwingen: jeder senkt den Druck des anderen, jeder reagiert auf dessen Wirkung. Deshalb gibt
+es **sechs kohärente Stufen**, die nur gemeinsam geschaltet werden:
+
+| Stufe | Render-Scale | Schattenatlas | LOD-Bias | Probe/N | TAA | Ray-Budget | GPU-Last |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 0 (voll) | 1,00 | 4096 | 0,0 | 1 | 8 | 1,00 | 1,00 |
+| 1 | 0,85 | 3072 | +0,5 | 2 | 6 | 0,75 | 0,78 |
+| 2 | 0,75 | 2048 | +1,0 | 2 | 4 | 0,50 | 0,61 |
+| 3 | 0,67 | 1536 | +1,5 | 3 | 4 | 0,35 | 0,48 |
+| 4 | 0,58 | 1024 | +2,0 | 4 | 2 | 0,25 | 0,37 |
+| 5 (Boden) | 0,50 | 512 | +2,5 | 8 | 2 | 0,15 | 0,29 |
+
+Die Stufen sind monoton: Render-Scale, Atlas und TAA fallen, LOD-Bias steigt. Das ist als
+Test kodiert (`test_ladder_is_monotonic`), damit niemand beim Nachjustieren versehentlich eine
+Stufe *teurer* macht als die vorherige.
+
+### 4.2 Die vier Bremsen
+
+Der eigentliche Aufwand liegt nicht im Senken der Qualität, sondern im **Nicht-Schwingen**:
+
+1. **Rohwert-Counter, EWMA als Wächter.** „Zu langsam" wird auf dem *ungemittelten*
+   Frame-Kostenwert gezählt (3 Frames in Folge nötig). Ein Zwei-Frame-Spike (Shader-Compile,
+   OS-Scheduler) wird damit nicht zur „Entwicklung". Das Hochschalten verlangt zusätzlich,
+   dass auch der geglättete Wert unter der Schwelle liegt — sonst schaukelt sich der Regler an
+   einem einzelnen Ausreißer hoch.
+2. **Asymmetrische Cooldowns.** Runter: 500 ms (Sicherheit). Hoch: 2500 ms (Komfort) — eine
+   Szene, die zwischen dichtem und leerem Bereich pendelt, darf das Bild nicht alle zwei
+   Sekunden umschalten.
+3. **Änderungsbudget.** Maximal 4 Wechsel pro gleitendem 10-s-Fenster (gemessen auf der
+   simulierten Frame-Uhr, nicht auf Wanduhr — ein pausiertes Fenster sammelt keine
+   Gratis-Wechsel). Notfall-Ausnahme: bei mehr als 2× Budget darf trotzdem gesenkt werden,
+   weil Ruckeln schlimmer ist als ein Qualitätssprung.
+4. **VRAM-Vorrang.** Ab 90 % Speicherbudget wird sofort gesenkt (ohne Hysterese — das ist kein
+   Weichheits-, sondern ein Allokationsproblem), danach getaktet mit 250 ms pro weiterer Stufe,
+   damit ein einzelner Frame nicht die ganze Leiter kollabieren lässt. Hochschalten ist
+   gesperrt, bis der Verbrauch unter 75 % fällt.
+
+### 4.3 Was der Regler nie tut
+
+* Er ändert **keine Semantik**: keine Objekte, keine Materialien, keine Ausgabe.
+* Er gilt **nur für den interaktiven Viewport**. `F12` und Exporte laufen immer mit den vollen
+  Einstellungen. Interaktivität ist adaptiv, das Ergebnis deterministisch.
+* Er ist **deterministisch**: gleiche Frame-Zeitfolge rein, gleiche Stufenfolge raus
+  (`test_deterministic`). Das macht Support-Fälle reproduzierbar.
+* Er allokiert nicht, wirft nicht, macht kein I/O in `observe()` — die Funktion läuft einmal
+  pro Frame.
+
+### 4.4 Gemessene Ergebnisse der Simulation
+
+Modell: `frame = max(cpu, gpu × Stufenlast) + present`, 60 Hz, Ziel 16,6 ms. Die Simulation
+prüft die *Entscheidungen*, nicht die GPU — echte Zahlen kommen aus dem Hardware-Lab (§5).
+Reproduzierbar mit `make -C sculper/tests sim`.
+
+| Szenario | Endstufe | p95 | stabil nach | Wechsel | davon VRAM |
+| --- | --- | --- | --- | --- | --- |
+| leichte Szene (6 ms GPU) | 0 | 7,0 ms | — | 0 | 0 |
+| mittlere Szene (11 ms) | 0 | 12,0 ms | — | 0 | 0 |
+| schwere Szene (30 ms) | 3 | 15,6 ms | 1,05 s | 3 | 0 |
+| sehr schwere Szene (90 ms) | 5 (Boden) | 27,3 ms | 0,82 s | 5 | 0 |
+| Thermal-Rampe +2 %/s | 3 | 15,8 ms | 46,2 s | 3 | 0 |
+| VRAM-Flut +2 %/s | 5 (Boden) | 7,0 ms | 33,4 s | 5 | 5 |
+| pendelnde Last (3 s/3 s) | 1–2 | 16,6 ms | — | 11 / 40 s | 0 |
+
+Lesart: Der Regler trifft in allen Fällen innerhalb von ~1 s eine stabile Stufe; die
+„Thermal-Rampe" zeigt das gewünschte Nachführen (3 Wechsel über 46 s), die pendelnde Last das
+Dämpfungsziel (11 Wechsel in 40 s statt dutzender). Zwei Szenarien enden am Boden — das ist
+korrekt und wird als „Szene zu schwer für dieses Gerät" ausgewiesen, nicht als Reglerfehler:
+bei 90 ms GPU-Last und bei dauerhaftem Speicherdruck gibt es keine Qualitätsstufe, die 60 fps
+liefert.
+
+### 4.5 Offen bis M2
+
+* Anbindung an die echte Frame-Statistik (`GPUQuery`-Ring, Present-Timing) statt Modellwerten.
+* Nutzer-Override „Feste Qualität" (Regler pausiert) und ein Overlay, das Stufe + Grund anzeigt.
+* Geräteklassen: Ziel 33,3 ms für 30-Hz-Modus auf schwächsten Geräten, 50 ms im
+  Batterie-/Hintergrundmodus.
 
 ## 5. Messmethodik
 

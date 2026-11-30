@@ -7,8 +7,10 @@
 > Status: **M0 abgeschlossen, M1-Werkzeuge laufen an.** Das Repository enthält den vollständigen
 > Forschungs-, Architektur- und Umsetzungsplan (Dokumente 00–11) sowie die ersten Werkzeuge, die
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
-> SDNA-Konformanz (77 Unit-Tests, CI-Gates in `.github/workflows/quality.yml`). Es enthält **noch
-> keinen Produktionscode** — die Anwendung selbst entsteht ab M1 auf Basis von Blender 5.2 LTS.
+> SDNA-Konformanz (88 Python-Tests, 99 C++-Checks, CI-Gates in `.github/workflows/quality.yml`).
+> Der erste Produktionscode steht: der **Adaptive Quality Governor** in [`sculper/core/`](sculper/)
+> (baut und testet ohne den Upstream-Baum). Die Anwendung selbst entsteht ab M1 auf Basis von
+> Blender 5.2 LTS.
 
 ---
 
@@ -52,6 +54,9 @@ Maschinenlesbare Artefakte:
 - [`bench/budgets.yaml`](bench/budgets.yaml) — Performance-SLOs als CI-Vertrag
 - [`branding/theme/tokens.json`](branding/theme/tokens.json) — Design-Tokens (single source of truth)
 - [`tools/compat/sdna_hash.py`](tools/compat/sdna_hash.py) — SDNA-Konformanzprüfer für `.blend`-Dateien
+- [`tools/build/upstream.lock.json`](tools/build/upstream.lock.json) — gepinnter Upstream (Blender `v5.2.5`, `5f2fd03c…`)
+- [`tools/build/deps.lock.json`](tools/build/deps.lock.json) — 7 Dependencies mit `sha256` und Herkunftsqualität
+- [`sculper/core/quality_governor.h`](sculper/core/quality_governor.h) — Frame-Budget-Regler (C++20, header-dokumentiert)
 
 ## Die vier Leitentscheidungen
 
