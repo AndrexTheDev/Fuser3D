@@ -33,6 +33,11 @@ jobs:
       - name: Committed outlines match the vendored font
         run: .toolchain/venv/bin/python tools/branding/extract_wordmark_glyphs.py --check
 
+      # The compressed reference needs zstandard, which only this job installs; the other jobs
+      # skip those tests. Running them here means the default save format is covered on every push.
+      - name: Real .blend reference, including the zstd container
+        run: .toolchain/venv/bin/python -m unittest discover -s tools/compat -t tools/compat -v
+
   # The core is the part that builds without the upstream Blender tree - so it is the part that
   # must build everywhere. Windows is not a formality here: it is the release platform.
   core:
