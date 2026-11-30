@@ -38,6 +38,14 @@ jobs:
       - name: Real .blend reference, including the zstd container
         run: .toolchain/venv/bin/python -m unittest discover -s tools/compat -t tools/compat -v
 
+      # Same reason as above, two other dependencies: the release workflow lint needs a YAML
+      # parser, the golden-image metric needs numpy and Pillow. The offline "gates" job skips
+      # both suites rather than pretending they passed.
+      - name: Release workflow lint and golden-image metric
+        run: |
+          .toolchain/venv/bin/python -m unittest discover -s tools/packaging -t tools/packaging -v
+          .toolchain/venv/bin/python -m unittest discover -s tools/bench -t tools/bench -v
+
   # The core is the part that builds without the upstream Blender tree - so it is the part that
   # must build everywhere. Windows is not a formality here: it is the release platform.
   core:

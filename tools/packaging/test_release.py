@@ -11,9 +11,12 @@ import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 
-import yaml
-
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+try:
+    import yaml
+except ImportError:  # pragma: no cover - the offline job runs without PyYAML
+    yaml = None
 
 import release  # noqa: E402
 
@@ -105,6 +108,8 @@ class ExitCodeTest(unittest.TestCase):
         self.assertNotEqual(release.MISSING_ARTIFACTS, release.NO_CERTIFICATE)
 
 
+@unittest.skipUnless(yaml is not None, "PyYAML not installed - the job that installs the "
+                                        "toolchain runs this lint")
 class WorkflowTest(unittest.TestCase):
     """The workflow is configuration, so it gets linted instead of trusted."""
 
@@ -159,12 +164,19 @@ class WorkflowTest(unittest.TestCase):
         self.assertIn("upload-artifact", uses)
 
     def test_every_referenced_script_exists(self) -> None:
-        for job in self.jobs.values():
-            for step in job["steps"]:
-                command = str(step.get("run", ""))
-                for token in command.split():
-                    if token.startswith("tools/") and token.endswith(".py"):
-                        self.assertTrue((ROOT / token).is_file(), token)
+        # Applies to every workflow, not just this one: a renamed tool that nobody updated in the
+        # YAML is a gate that silently stopped gating.
+        for workflow in sorted((ROOT / ".github/workflows").glob("*.yml")):
+            document = yaml.safe_load(workflow.read_text(encoding="utf-8")) or {}
+            for name, job in (document.get("jobs") or {}).items():
+                for step in job.get("steps") or []:
+                    command = str(step.get("run", ""))
+                    for token in command.split():
+                        cleaned = token.strip("\"'")
+                        if cleaned.startswith("tools/") and cleaned.endswith(".py"):
+                            self.assertTrue(
+                                (ROOT / cleaned).is_file(), f"{workflow.name}: {name}: {cleaned}"
+                            )
 
 
 if __name__ == "__main__":

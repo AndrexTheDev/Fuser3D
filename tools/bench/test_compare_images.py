@@ -11,12 +11,23 @@ import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 
-import numpy as np
-from PIL import Image
-
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import compare_images as gate  # noqa: E402
+# The offline CI job has no numpy and no Pillow; the job that installs the pinned toolchain does.
+# Skipping with the reason beats importing a module that is not there and calling it a failure.
+try:
+    import numpy as np
+    from PIL import Image
+
+    import compare_images as gate  # noqa: E402
+
+    PIXELS = True
+    WHY = ""
+except ImportError as error:  # pragma: no cover - exercised by the offline job
+    PIXELS = False
+    WHY = str(error)
+
+requires_pixels = unittest.skipUnless(PIXELS, f"numpy/Pillow not installed ({WHY})")
 
 
 def gradient(width: int = 64, height: int = 32, offset: int = 0) -> np.ndarray:
@@ -32,6 +43,7 @@ def write_png(path: Path, image: np.ndarray) -> None:
     Image.fromarray(image.astype(np.uint8), mode="RGB").save(path)
 
 
+@requires_pixels
 class SsimTest(unittest.TestCase):
     def test_identical_images_score_one(self) -> None:
         image = gradient()
@@ -79,6 +91,7 @@ class SsimTest(unittest.TestCase):
         self.assertTrue(np.isfinite(gate.ssim(tiny, tiny)))
 
 
+@requires_pixels
 class CompareTest(unittest.TestCase):
     def test_a_single_step_difference_is_fine(self) -> None:
         reference = gradient()
@@ -119,6 +132,7 @@ class CompareTest(unittest.TestCase):
         self.assertAlmostEqual(result.differing, 1 / reference.shape[0], places=6)
 
 
+@requires_pixels
 class ManifestTest(unittest.TestCase):
     def _manifest(self, text: str) -> Path:
         path = Path(tempfile.mkdtemp(prefix="golden-")) / "golden.yaml"
@@ -153,6 +167,7 @@ class ManifestTest(unittest.TestCase):
         self.assertTrue(all(entry.reference.startswith("bench/golden/") for entry in entries))
 
 
+@requires_pixels
 class RunTest(unittest.TestCase):
     def _entry(self, root: Path, name: str, ssim: float = 0.9999) -> gate.Entry:
         reference = root / "ref" / f"{name}.png"
@@ -175,6 +190,7 @@ class RunTest(unittest.TestCase):
         self.assertTrue(comparisons[0].ok)
 
 
+@requires_pixels
 class CommandLineTest(unittest.TestCase):
     def _run(self, arguments: list[str]) -> tuple[int, str]:
         buffer = io.StringIO()
