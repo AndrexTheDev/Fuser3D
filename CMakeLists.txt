@@ -1,0 +1,85 @@
+# SPDX-FileCopyrightText: 2026 the Sculper contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Core-only build. This is deliberately *not* the Blender build: it compiles the parts of
+# Sculper that exist without the upstream tree (the quality governor, the generated theme
+# tables), so they can be built and tested on any machine with a C++20 compiler - Linux, macOS,
+# Windows, a CI runner with nothing installed but CMake.
+#
+# The full application build stays in the upstream CMake tree; this file is the floor beneath
+# it. If a change breaks C++20 or the generated headers, it breaks here first.
+#
+#   cmake -S . -B build -G Ninja
+#   cmake --build build
+#   ctest --test-dir build --output-on-failure
+
+cmake_minimum_required(VERSION 3.24)
+
+project(SculperCore LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE RelWithDebInfo CACHE STRING "Build type" FORCE)
+endif()
+
+option(SCULPER_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" ON)
+
+# Warnings are part of the contract, not a preference: the code that survives a -Wconversion
+# build does not quietly truncate frame budgets to ints.
+add_library(sculper_warnings INTERFACE)
+if(MSVC)
+  target_compile_options(sculper_warnings INTERFACE /W4 /permissive-)
+  if(SCULPER_WARNINGS_AS_ERRORS)
+    target_compile_options(sculper_warnings INTERFACE /WX)
+  endif()
+else()
+  target_compile_options(sculper_warnings INTERFACE -Wall -Wextra -Wpedantic -Wshadow)
+  if(SCULPER_WARNINGS_AS_ERRORS)
+    target_compile_options(sculper_warnings INTERFACE -Werror)
+  endif()
+endif()
+
+add_library(sculper_core STATIC
+  sculper/core/quality_governor.cc
+)
+target_include_directories(sculper_core PUBLIC include)
+target_link_libraries(sculper_core PUBLIC sculper_warnings)
+
+enable_testing()
+
+# Tests live next to the code they test (sculper/tests) and are registered here.
+function(sculper_test name)
+  add_executable(${name} sculper/tests/${name}.cc)
+  target_link_libraries(${name} PRIVATE sculper_core)
+  # The tests resolve repository-relative paths (the theme payload, for instance), so they run
+  # from the directory they were written for rather than from the build tree.
+  add_test(NAME ${name} COMMAND ${name})
+  set_tests_properties(${name} PROPERTIES
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/sculper/tests")
+endfunction()
+
+sculper_test(test_quality_governor)
+sculper_test(test_btheme_assignments)
+
+# The offsets test compares generated constants with Blender's own DNA header, which is vendored
+# rather than built. Compiling it here means the check runs on every platform, not just Linux.
+add_executable(test_btheme_offsets sculper/tests/test_btheme_offsets.cc)
+# No warnings-as-errors here: this translation unit includes Blender's DNA header, and its
+# warnings are upstream's to fix. Our own code keeps the strict flags.
+target_link_libraries(test_btheme_offsets PRIVATE sculper_warnings)
+set_source_files_properties(sculper/tests/test_btheme_offsets.cc PROPERTIES COMPILE_OPTIONS
+  "$<$<CXX_COMPILER_ID:GNU,Clang>:-Wno-error>")
+target_include_directories(test_btheme_offsets PRIVATE
+  include
+  sdna/upstream
+)
+add_test(NAME test_btheme_offsets COMMAND test_btheme_offsets)
+set_tests_properties(test_btheme_offsets PROPERTIES
+  WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/sculper/tests")
+
+# The governor simulation is a benchmark harness, not a test: it prints a budget report.
+add_executable(governor_sim sculper/tests/governor_sim.cc)
+target_link_libraries(governor_sim PRIVATE sculper_core)

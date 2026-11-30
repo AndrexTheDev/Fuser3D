@@ -33,6 +33,27 @@ jobs:
       - name: Committed outlines match the vendored font
         run: .toolchain/venv/bin/python tools/branding/extract_wordmark_glyphs.py --check
 
+  # The core is the part that builds without the upstream Blender tree - so it is the part that
+  # must build everywhere. Windows is not a formality here: it is the release platform.
+  core:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -S . -B build -DSCULPER_WARNINGS_AS_ERRORS=ON
+
+      - name: Build
+        run: cmake --build build --config Release
+
+      - name: Test
+        shell: bash
+        run: ctest --test-dir build -C Release --output-on-failure
+
   gates:
     runs-on: ubuntu-latest
     steps:
@@ -112,8 +133,9 @@ jobs:
           done
           exit $missing
 
-  cpp-core:
-    name: C++ core (quality governor)
+  # The documented offline path: no CMake, no network, just a compiler and make.
+  cpp-core-make:
+    name: C++ core via make (no CMake)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

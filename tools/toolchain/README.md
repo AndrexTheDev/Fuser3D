@@ -43,6 +43,20 @@ erledigt: Beide kommen aus PyPI als Wheels und liegen nach `bootstrap.sh` im Ven
 `cmake -S . -B build -G Ninja` ist damit möglich, sobald der Baum es zulässt — ohne
 Systempakete, ohne root.
 
+## Wofür CMake jetzt gebraucht wird
+
+`CMakeLists.txt` im Wurzelverzeichnis baut den Kern (Quality Governor, generierte Theme-Tabellen
+und die drei Tests) ohne den Upstream-Baum — auf Linux, Windows und macOS:
+
+```bash
+eval "$(tools/toolchain/bootstrap.sh --env)"
+cmake -S . -B build -G Ninja
+cmake --build build
+ctest --test-dir build --output-on-failure
+```
+
+Der Make-Pfad (`make -C sculper/tests test`) bleibt für Umgebungen ohne CMake.
+
 ## Was diese Runner sonst noch können
 
 Für die Planung relevant, damit keine Aufgabe als „geht hier nicht" abgelegt wird, obwohl sie
