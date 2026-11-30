@@ -229,8 +229,15 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    *einer* Rundung statt drei (26 px vs. 25 px bei 125 %), und `split()` mit
    Restverteilung, damit Spalten exakt aufgehen. Die Monitorwahl folgt Windows: größte
    Schnittfläche, Gleichstand an den zuerst eingetragenen Monitor (1.397 Checks über alle sieben
-   Stufen). *Nicht vorhanden:* die Reaktion auf Monitorwechsel und das Neu-Layout der Editoren
-   — 9 der 15 Wochen.
+   Stufen). Dazu `sculper/shell/scaling_reflow.{h,cc}`: der Plan für den Monitorwechsel. Die
+   **logische** Größe überlebt (800×600 logisch bleibt 800×600, bei 200 % also 1600×1200 Geräte-),
+   die Hysterese verhindert, dass ein Fenster an der Grenze bei 51 zu 49 % das Layout mehrfach pro
+   Sekunde neu baut, ein zu großes Fenster wird ans Zielgerät geklemmt (`clamped`), ein sonst
+   unerreichbares zurückgeholt (`moved`), und `plan(plan(x))` liefert nachweislich „nichts zu tun" —
+   sonst löst der eigene `SetWindowPos` den nächsten Reflow aus. Der Anteil wird dabei an der
+   **sichtbaren** Fensterfläche gemessen, nicht am ganzen Rechteck: sonst ändert ein geklemmtes
+   Fenster seinen Anteil und löst einen zweiten Reflow aus (genau das hat der Test gefunden).
+   *Nicht vorhanden:* das Neu-Layout der Editoren beim Skalierungswechsel — 5 der 15 Wochen.
 
 **Exit:** Idle-CPU ≈ 0 (kein Redraw ohne Ereignis); 120-Hz-Display flüssig; alle Editoren
 migriert (Outliner, Properties, 3D-Viewport-Overlays, Node-Editoren, Timeline) mit

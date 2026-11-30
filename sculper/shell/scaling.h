@@ -158,6 +158,19 @@ class MonitorScales {
   /// added first (stable, so two runs agree); 0.0 when the window touches no monitor at all.
   float scale_for(const Rect& window) const;
 
+  /// The monitor with the largest intersection and how much of the window it covers in percent
+  /// (0-100). nullptr when the window touches no monitor.
+  ///
+  /// The share exists because "which monitor wins" is not enough for a window being dragged across
+  /// a boundary: at 51 against 49 percent the answer flips with every pixel of movement, and every
+  /// flip is a full re-layout plus a re-rasterisation of the text.
+  ///
+  /// The percentage is relative to the *visible* part of the window (the sum of its intersections
+  /// with all monitors), not to the whole rectangle. The difference matters for a window that is
+  /// half off the edge of the desktop: judging it by its invisible half would keep a window on a
+  /// coarse monitor although every pixel of it that is on screen sits on a dense one.
+  const Monitor* best_for(const Rect& window, std::int32_t* share_percent = nullptr) const;
+
  private:
   Monitor monitors_[kMaxMonitors]{};
   std::uint32_t size_ = 0;

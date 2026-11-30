@@ -178,8 +178,10 @@ PLAN: tuple[Milestone, ...] = (
         Deliverable("DPI-Skalierung: Kern (Faktoren, Snap, Verteilung, Monitore)", 6.0, (
             "sculper/shell/scaling.h", "sculper/tests/test_scaling.cc",
         )),
-        Deliverable("DPI-Skalierung: Per-Monitor-Wechsel + Re-Layout aller Editoren", 9.0,
-                    ("sculper/shell/scaling_reflow.h",)),
+        Deliverable("DPI-Skalierung: Per-Monitor-Wechsel (Plan, Hysterese, Klemmung)", 4.0,
+                    ("sculper/shell/scaling_reflow.h", "sculper/tests/test_reflow.cc")),
+        Deliverable("DPI-Skalierung: Neu-Layout aller Editoren beim Skalierungswechsel", 5.0,
+                    ("sculper/shell/editors/reflow_draw.cc",)),
     ]),
     Milestone("M7", "Plugin-Host, Installer, Signierung", 14, 5, [
         Deliverable("MSIX-Identität + Assets", 7.0, (

@@ -223,9 +223,10 @@ float MonitorScales::scale_at(const Point& device_point) const {
   return 0.0f;
 }
 
-float MonitorScales::scale_for(const Rect& window) const {
-  std::int32_t best_area = 0;
-  std::int32_t best_dpi = 0;
+const Monitor* MonitorScales::best_for(const Rect& window, std::int32_t* share_percent) const {
+  std::int64_t best_area = 0;
+  std::int64_t visible_area = 0;
+  const Monitor* best = nullptr;
   for (std::uint32_t index = 0; index < size_; ++index) {
     const Rect& bounds = monitors_[index].bounds;
     const std::int32_t left = window.x > bounds.x ? window.x : bounds.x;
@@ -233,14 +234,25 @@ float MonitorScales::scale_for(const Rect& window) const {
     const std::int32_t right = window.right() < bounds.right() ? window.right() : bounds.right();
     const std::int32_t bottom = window.bottom() < bounds.bottom() ? window.bottom() : bounds.bottom();
     if (right <= left || bottom <= top) continue;
-    const std::int32_t area = (right - left) * (bottom - top);
+    const std::int64_t area = static_cast<std::int64_t>(right - left) * (bottom - top);
+    visible_area += area;
     // Strictly greater: a tie keeps the monitor added first, so the answer is stable between runs.
     if (area > best_area) {
       best_area = area;
-      best_dpi = monitors_[index].dpi;
+      best = &monitors_[index];
     }
   }
-  return best_dpi == 0 ? 0.0f : scale_from_dpi(best_dpi, 1.0f);
+  if (share_percent != nullptr) {
+    *share_percent = (best == nullptr || visible_area <= 0)
+                         ? 0
+                         : static_cast<std::int32_t>(best_area * 100 / visible_area);
+  }
+  return best;
+}
+
+float MonitorScales::scale_for(const Rect& window) const {
+  const Monitor* best = best_for(window, nullptr);
+  return best == nullptr ? 0.0f : scale_from_dpi(best->dpi, 1.0f);
 }
 
 }  // namespace sculper::shell
