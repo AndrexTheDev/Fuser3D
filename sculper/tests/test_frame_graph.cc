@@ -208,6 +208,28 @@ void test_duplicate_reads_do_not_duplicate_edges() {
   graph.add_output(2);
   CHECK(graph.build());
   CHECK(graph.order().size() == 2u);
+  CHECK(graph.reads(b).size() == 1u);   // the duplicate did not become a second edge
+  CHECK(graph.writes(b).size() == 1u);
+}
+
+/// The submitter needs the edges back to check access declarations against them, so the graph has
+/// to expose what it was told - in declaration order, and nothing for a pass that does not exist.
+void test_edges_are_readable_after_the_build() {
+  std::printf("the edges are part of the answer\n");
+  FrameGraph graph;
+  const PassIndex pass = graph.add_pass("pass");
+  graph.write(pass, 4);
+  graph.read(pass, 3);
+  graph.read(pass, 2);
+  graph.add_output(4);
+  CHECK(graph.build());
+  CHECK(graph.writes(pass).size() == 1u);
+  CHECK(graph.writes(pass)[0] == 4u);
+  CHECK(graph.reads(pass).size() == 2u);
+  CHECK(graph.reads(pass)[0] == 3u);
+  CHECK(graph.reads(pass)[1] == 2u);
+  CHECK(graph.reads(99).empty());
+  CHECK(graph.writes(99).empty());
 }
 
 void test_two_independent_branches_keep_declaration_order() {
@@ -270,6 +292,7 @@ int main() {
   test_a_resource_out_of_range_is_refused();
   test_invalid_ids_are_ignored_at_declaration();
   test_duplicate_reads_do_not_duplicate_edges();
+  test_edges_are_readable_after_the_build();
   test_two_independent_branches_keep_declaration_order();
   test_the_same_graph_builds_identically_twice();
   test_clear_resets_everything();

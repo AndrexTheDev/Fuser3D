@@ -78,6 +78,12 @@ class FrameGraph {
   /// True when `pass` survived culling (meaningful after build()).
   bool executes(PassIndex pass) const;
 
+  /// The edges `pass` declared, in declaration order. Empty for a pass index that does not exist.
+  /// The submitter needs them to check that every access it is given matches what the graph was
+  /// built from - a mismatch would produce a barrier for a use that never happens.
+  const std::vector<ResourceId>& reads(PassIndex pass) const;
+  const std::vector<ResourceId>& writes(PassIndex pass) const;
+
   void clear();
 
  private:

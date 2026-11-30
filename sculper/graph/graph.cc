@@ -57,6 +57,16 @@ bool FrameGraph::executes(PassIndex pass) const {
   return pass < passes_.size() && passes_[pass].needed;
 }
 
+const std::vector<ResourceId>& FrameGraph::reads(PassIndex pass) const {
+  static const std::vector<ResourceId> empty;
+  return pass < passes_.size() ? passes_[pass].reads : empty;
+}
+
+const std::vector<ResourceId>& FrameGraph::writes(PassIndex pass) const {
+  static const std::vector<ResourceId> empty;
+  return pass < passes_.size() ? passes_[pass].writes : empty;
+}
+
 void FrameGraph::clear() {
   passes_.clear();
   outputs_.clear();

@@ -45,6 +45,7 @@ SOURCES = [
     "sculper/graph/graph.cc",
     "sculper/graph/execute.cc",
     "sculper/graph/transient.cc",
+    "sculper/graph/submit.cc",
     "sculper/rhi/device.cc",
     "sculper/rhi/pso_cache.cc",
     "sculper/rhi/null_device.cc",
