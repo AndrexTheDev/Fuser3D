@@ -65,6 +65,13 @@ STUB_LIBS = (
     "libcuda.so.1", "libnvidia-ml.so.1",
 )
 
+# bpy declares these in its metadata (see `requires_dist` on PyPI). Installing the wheel by
+# unpacking it — which is what happens here — skips them, and the result is subtle: `import bpy`
+# works, but Blender's own add-on machinery dies later on a missing `cattrs`, and numpy is simply
+# absent. They are fetched as wheels for cp313 and unzipped next to the module.
+BPY_DEPENDENCIES = ("cattrs", "cython", "numpy<3.0,>=2.2", "requests", "zstandard")
+WHEEL_PLATFORMS = ("manylinux_2_17_x86_64", "manylinux_2_28_x86_64", "manylinux2014_x86_64")
+
 # Python's own symbols come from the interpreter, never from a stub: faking them would turn a
 # missing ABI into a crash somewhere else.
 PYTHON_SYMBOL = re.compile(r"^_?Py")
@@ -205,10 +212,47 @@ def ensure_stubs(target: Path = TARGET) -> tuple[Path, int]:
 
 
 def environment(target: Path = TARGET) -> dict[str, str]:
+    site = target / "site"
+    pythonpath = f"{site}:{target}" if site.is_dir() else str(target)
     return {
         "LD_LIBRARY_PATH": f"{target / 'stubs'}:{target / 'bpy' / 'lib'}",
-        "PYTHONPATH": str(target),
+        "PYTHONPATH": pythonpath,
     }
+
+
+def pip_command() -> list[str]:
+    """Prefer the toolchain venv's pip, fall back to whatever interpreter runs us."""
+    candidate = ROOT / ".toolchain" / "venv" / "bin" / "pip"
+    if candidate.is_file():
+        return [str(candidate)]
+    return [sys.executable, "-m", "pip"]
+
+
+def install_dependencies(target: Path = TARGET) -> Path:
+    """Download bpy's declared dependencies as cp313 wheels and unzip them into `site/`."""
+    site = target / "site"
+    wheels = target / "wheels"
+    if site.is_dir() and (site / "numpy").is_dir():
+        print(f"{display(site)} already populated")
+        return site
+    wheels.mkdir(parents=True, exist_ok=True)
+    command = [
+        *pip_command(), "download", "--only-binary", ":all:",
+        "--python-version", "3.13", "--implementation", "cp", "--abi", "cp313",
+        "-d", str(wheels),
+    ]
+    for platform in WHEEL_PLATFORMS:
+        command.extend(["--platform", platform])
+    command.extend(BPY_DEPENDENCIES)
+    print(f"downloading bpy dependencies ({', '.join(BPY_DEPENDENCIES)})")
+    completed = subprocess.run(command, capture_output=True, text=True)
+    if completed.returncode != 0:
+        raise PrepareError(f"pip download failed: {completed.stderr.strip()[-400:]}")
+    site.mkdir(parents=True, exist_ok=True)
+    for wheel in sorted(wheels.glob("*.whl")):
+        with zipfile.ZipFile(wheel) as archive:
+            archive.extractall(site)
+    return site
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -242,6 +286,7 @@ def main(argv: list[str] | None = None) -> int:
         wheel = download(args.target)
         unpack(wheel, args.target)
         ensure_stubs(args.target)
+        install_dependencies(args.target)
     except (PrepareError, OSError, urllib.error.URLError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2

@@ -11,7 +11,9 @@ Python-Modul von PyPI**.
 | Schritt | Warum |
 | --- | --- |
 | `bpy==5.2.5` als Wheel von PyPI, per sha256 gepinnt | Es ist genau die Version, gegen die das Projekt konform sein will (`sdna/upstream`, `tools/build/upstream.lock.json`). |
-| CPython **3.13** aus dem Quelltext (`codeload.github.com`) | Das Wheel ist `cp313`. Ein fertiger Standalone-Interpreter wäre einfacher, liegt aber auf `release-assets.githubusercontent.com` — nicht in der erlaubten Host-Liste. Ein Quellbau mit `./configure && make -j2` dauert wenige Minuten. |
+| CPython **3.13** aus dem Quelltext (`codeload.github.com`), gebaut nach `.toolchain/python313` | Das Wheel ist `cp313`. Ein fertiger Standalone-Interpreter wäre einfacher, liegt aber auf `release-assets.githubusercontent.com` — nicht in der erlaubten Host-Liste. Der Bau dauert auf zwei Kernen ~6 Minuten; `build_python.py` macht ihn reproduzierbar. |
+| zlib-Extension selbst kompiliert | Der Container hat `libz.so.1`, aber keinen `zlib.h` — CPython baute also ohne zlib: kein `gzip`, kein `zipfile`, und Blenders eigenes Add-on-Modul scheitert beim Installieren aus einer `.zip`. Statt den Interpreter neu zu bauen, wird das eine C-Modul gegen ein selbst gebautes zlib kompiliert (`build_python.py`). |
+| bpy-Abhängigkeiten (`cattrs`, `numpy`, `requests`, `zstandard`, `cython`) als cp313-Wheels | Das Wheel per Hand zu entpacken überspringt seine `requires_dist`. Ergebnis wäre: `import bpy` läuft, aber `numpy` fehlt und Blenders Add-on-Verwaltung stirbt später an `cattrs`. |
 | Stub-Bibliotheken für fehlende X11/GL-Bibliotheken (`stub_libs.py`) | Das Wheel linkt gegen `libX11`, `libXi`, `libXfixes`, `libXrender`, `libxkbcommon`, `libGL`, `libEGL`, `libpulse`, `libasound`, `libXt`, `libcuda`. Im Container fehlen die meisten, `apt` hat kein Netz, root ist zwar da, hilft aber nicht. Die Stubs erfüllen die `NEEDED`-Einträge des Loaders; im Hintergrundmodus wird keine dieser Funktionen aufgerufen. |
 | `make_reference.py` erzeugt `.blend` + Fingerprint | Der eigentliche Zweck; siehe unten. |
 
@@ -49,29 +51,54 @@ Blenders SDNA exakt die Größe, die unser gcc-Probe aus den vendorten Headern g
 ## Selbst nachvollziehen
 
 ```bash
-# 1) Interpreter (einmalig, ~8 min auf zwei Kernen)
-curl -sSL -o /tmp/cpython.tar.gz \
-  https://codeload.github.com/python/cpython/tar.gz/refs/tags/v3.13.18
-tar xzf /tmp/cpython.tar.gz -C /tmp && cd /tmp/cpython-3.13.18
-./configure --prefix=/tmp/py313 --without-ensurepip --disable-test-modules && make -j2 && make install
+# 1) Interpreter bauen (einmalig, ~6 min auf zwei Kernen), inklusive zlib-Modul
+python3 tools/compat/headless/build_python.py
 
-# 2) Wheel + Stubs (gepinnt, hash-geprüft)
+# Was das Skript im Quellbaum tut, falls man es von Hand nachvollziehen will
+# (im entpackten cpython-3.13.18/, danach zlibmodule.c gegen eine selbst gebaute libz):
+./configure --prefix=.toolchain/python313 --without-ensurepip --disable-test-modules
+make -j2 && make install
+
+# 2) Wheel, Abhängigkeiten und Stubs (gepinnt, hash-geprüft, ~1 min)
 python3 tools/compat/headless/stub_libs.py --prepare
 
-# 3) Referenz erzeugen
-LD_LIBRARY_PATH=.toolchain/bpy/stubs:.toolchain/bpy/bpy/lib \
-PYTHONPATH=.toolchain/bpy \
-/tmp/py313/bin/python3.13 tools/compat/make_reference.py
+# 3) Umgebung setzen und die Referenzen erzeugen
+eval "$(python3 tools/compat/headless/stub_libs.py --print-env)"
+.toolchain/python313/bin/python3.13 tools/compat/make_reference.py      # .blend + SDNA
+.toolchain/python313/bin/python3.13 tools/compat/bpy_surface.py         # bpy-API-Dump
+
+# 4) Prüfen (im CI der eigentliche Gate)
+.toolchain/python313/bin/python3.13 tools/compat/bpy_surface.py --check
+python3 tools/compat/sdna_hash.py build/bin/sculper.blend --expect sdna/ref-5.2.json
 ```
+
+`--summary` und `--check` schreiben nichts; nur der Aufruf ohne Aktion erzeugt die Datei neu.
 
 `stub_libs.py --prepare` lädt das Wheel (sha256 aus der Tabelle im Skript), entpackt es nach
 `.toolchain/bpy/` und erzeugt die Stubs, indem es `ldd -r` auf das Blender-Modul anwendet und so
 lange Symbole ergänzt, bis nichts mehr fehlt. Auf einem Rechner mit vollständigen X11/GL-Bibliotheken
 ist der Stub-Schritt ein No-op — dann bleibt nur `pip install bpy==5.2.5`.
 
+## Der `bpy`-API-Dump
+
+`sdna/bpy-api-5.2.json` (1,8 MB) beschreibt, was ein Add-on vorfindet: 46 Module, 4.171 Klassen,
+18.601 Properties, 1.344 Enums, 2.837 Funktionen/Operatoren — Namen, Property-Typen, Signaturen,
+Enum-Einträge und der *Typ* von Konstanten (nicht ihr Wert: `bpy.app.version` ändert sich mit der
+Upstream-Version, das ist erwartet).
+
+Zwei Entscheidungen halten die Datei klein und die Diffs lesbar:
+
+- **Nur selbst deklarierte Member.** RNA liefert auf jeder Klasse auch alle geerbten Properties;
+  `ShaderNodeMath` wiederholt damit jeden `Node`-Property, und über 4.000 Klassen wird daraus ein
+  35-MB-Dump. Geerbte Einträge stehen einmal dort, wo sie definiert sind.
+- **`bpy.ops` wird explizit gelaufen.** `dir(bpy.ops)` zeigt nur Kategorien; die Operatoren samt
+  ihrer RNA-Argumente sind die Fläche, gegen die Add-ons am häufigsten brechen.
+
 ## Warum das im Repository liegt
 
-Der Interpreter und das Wheel sind ~900 MB und gehören nicht in Git; die Rezeptur gehört sehr
-wohl hinein. Ohne sie wäre die Referenzdatei ein Artefakt ohne Herkunft — und die nächste Session
+Interpreter und Wheel sind zusammen über 2 GB und gehören nicht in Git; die Rezeptur gehört sehr
+wohl hinein. Nebenbei: `.toolchain/` überlebt eine Sitzung nicht zwangsläufig (Snapshot-Grenzen) —
+eine frühere Fassung baute den Interpreter nach `/tmp`, und die nächste Sitzung fand ein leeres
+Verzeichnis. Beides ist jetzt eine Frage von zwei Befehlen, nicht von Nachdenken. Ohne sie wäre die Referenzdatei ein Artefakt ohne Herkunft — und die nächste Session
 würde dieselben Sackgassen noch einmal ablaufen (LFS, Quellbau von Blender, `apt` ohne Netz,
 einzelner zstd-Frame).
