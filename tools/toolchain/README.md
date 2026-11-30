@@ -20,6 +20,36 @@ die vorherige braucht. Danach laufen zwei echte Prüfungen (`import zlib, gzip, 
 `import bpy, numpy`), denn „Verzeichnis existiert" ist kein Beweis: genau so sah der Zustand aus,
 in dem `import bpy` lief und Blenders Add-on-Verwaltung später an `cattrs` starb.
 
+## Was ein Schritt beweisen muss
+
+`restore.py` prüft nicht mehr, ob eine Datei existiert, sondern ob sie funktioniert: jeder
+`Step` hat ein `verify`-Kommando, das mit dem zuständigen Interpreter läuft. Der Grund stand
+zweimal hintereinander im Log:
+
+1. `.toolchain/python313/bin/python3.13` war da, aber ohne `zlib` gebaut — der nächste Schritt
+   scheiterte dann beim Entpacken eines Wheels statt beim Namen des Problems.
+2. `.toolchain/bpy/bpy` war ein **leeres Verzeichnis** aus dem abgebrochenen Entpacken. Ein
+   leerer Ordner mit diesem Namen importiert als *Namespace-Paket*: `import bpy` meldet Erfolg,
+   obwohl nichts dahintersteht. Deshalb fragt der Schritt `bpy.app` **und** `numpy` ab — die
+   Abhängigkeit, die in der Wheel-Metadaten steht und beim Entpacken von Hand verlorengeht.
+
+Der erste Lauf mit funktionierendem `bpy` hat dann sofort einen echten Fehler gefunden:
+`make_reference.py` verglich `file_format_version` auf der Fingerprint-JSON (die den Schlüssel
+gar nicht hat) gegen die Metadaten (die ihn hat) und meldete für jedes gute Paar ein Problem.
+Nach dem Fix (`compare_variants` nimmt beide Hälften) erzeugt ein neu gebauter Referenzstand
+denselben Fingerprint wie der eingecheckte: `structure_hash` `b6a57c27…`, `layout_hash`
+`5dae3051…`, 5271/1137/993 Namen/Typen/Structs. Das ist der Beweis, dass `sdna/ref-5.2.json`
+nicht geraten, sondern reproduzierbar ist — ausführbar mit:
+
+```bash
+eval "$(python3 tools/compat/headless/stub_libs.py --print-env)"
+.toolchain/python313/bin/python3.13 tools/compat/make_reference.py \
+    --blend /tmp/refcheck.blend --json /tmp/refcheck.json
+```
+
+Die Zahlen von heute: 589 Python-Tests in zehn Werkzeug-Verzeichnissen, alle grün (49 Toolchain,
+109 Compat inklusive der sieben neuen `compare_variants`-Tests).
+
 ## Nach einem Reset
 
 Zwei Dinge verschwinden, obwohl ihre Rezepte bleiben:
