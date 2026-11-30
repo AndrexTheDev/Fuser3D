@@ -66,6 +66,7 @@ Perf-Kurzlauf. Nächtlich: Soak, Fuzzing, vollständige Perf-Matrix, Vulkan-Vali
 | Cross-Build | Windows x64 + ARM64 als PE32+ aus Linux gebaut und geprüft (Maschinentyp, Subsystem) | `cross_compile.py --check` |
 | Performance-Vertrag | `budgets.yaml` ist gültiges YAML, 15 Budgets mit eindeutigen IDs, existierenden Szenen/Tiers, `ceiling > budget`, Toleranz in [0, 50] | `check_budgets.py --check` |
 | Budget-Parser | eigener YAML-Teilparser liefert dasselbe wie PyYAML auf der echten Datei | `test_check_budgets.PyyamlAgreementTest` |
+| Doku-Befehle | jeder Befehl in den Handbüchern zeigt auf ein existierendes Programm; geplante Pfade stehen mit Meilenstein und Begründung in `docs/planned-paths.txt`, erledigte Einträge sind ein Fehler | `check_paths.py` |
 | Bench-Harness | Frame-Protokoll, Nearest-Rank-Perzentile, Median-p95-Auswahl, Absturz/Timeout, Ende-zu-Ende bis zum Gate — gegen eine Stub-Anwendung | `test_run_bench` |
 | bTheme-Katalog | Felder == gepinnte Upstream-DNA | `extract_btheme.py --check` |
 | Theme-Mapping | jeder Pfad existiert, `required` vollständig, Header aktuell | `map_btheme.py --check` |

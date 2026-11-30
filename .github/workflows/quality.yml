@@ -84,7 +84,7 @@ jobs:
       - name: Tool self-tests
         run: |
           set -e
-          for dir in tools/rebrand tools/theme tools/build tools/compat tools/legal tools/branding tools/packaging tools/toolchain tools/bench; do
+          for dir in tools/rebrand tools/theme tools/build tools/compat tools/legal tools/branding tools/packaging tools/toolchain tools/bench tools/docs; do
             echo "::group::$dir"
             python -m unittest discover -s "$dir" -v
             echo "::endgroup::"
@@ -143,6 +143,9 @@ jobs:
 
       - name: Documentation links
         run: python tools/docs/check_links.py
+
+      - name: Commands in the documentation point at programs that exist
+        run: python tools/docs/check_paths.py
 
       - name: SPDX headers in tooling
         run: |
