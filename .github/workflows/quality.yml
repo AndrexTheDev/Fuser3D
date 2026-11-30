@@ -112,8 +112,25 @@ jobs:
         with:
           python-version: "3.12"
 
+      # Failures are re-emitted as annotations. A unittest log is hundreds of lines of noise
+      # around three lines of answer, and the answer is the only part anyone reads - on the PR page
+      # it shows up as a comment on the change instead of inside a collapsed log.
       - name: ${{ matrix.dir }}
-        run: python -m unittest discover -s "${{ matrix.dir }}" -v
+        shell: bash
+        run: |
+          set +e
+          python -m unittest discover -s "${{ matrix.dir }}" -v > /tmp/out.log 2>&1
+          status=$?
+          cat /tmp/out.log
+          if [ $status -ne 0 ]; then
+            grep -E "^(FAIL|ERROR):" /tmp/out.log | while IFS= read -r line; do
+              echo "::error title=${{ matrix.dir }}::$line"
+            done
+            tail -30 /tmp/out.log | while IFS= read -r line; do
+              echo "::error title=${{ matrix.dir }} (tail)::$line"
+            done
+          fi
+          exit $status
 
   gates:
     runs-on: ubuntu-latest
