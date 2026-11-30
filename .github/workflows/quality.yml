@@ -2,8 +2,8 @@
 #
 # These jobs are cheap and run on every push. They encode the rules that are easy to
 # break by accident: brand consistency, generated-artifact drift, link rot, unit tests.
-# Performance and parity gates (bench/, sdna/) need a reference build and a GPU runner;
-# they are added in M2 and are intentionally absent here.
+# The performance contract (bench/budgets.yaml) is validated here; measuring against it needs
+# the application and a GPU runner, which is M3. DNA parity needs a reference Blender build.
 
 name: quality
 
@@ -84,7 +84,7 @@ jobs:
       - name: Tool self-tests
         run: |
           set -e
-          for dir in tools/rebrand tools/theme tools/build tools/compat tools/legal tools/branding tools/packaging tools/toolchain; do
+          for dir in tools/rebrand tools/theme tools/build tools/compat tools/legal tools/branding tools/packaging tools/toolchain tools/bench; do
             echo "::group::$dir"
             python -m unittest discover -s "$dir" -v
             echo "::endgroup::"
@@ -129,6 +129,11 @@ jobs:
         run: |
           python tools/build/bootstrap.py --write-presets --presets-out /tmp/CMakePresets.json
           diff -u CMakePresets.json /tmp/CMakePresets.json
+
+      - name: Performance budget contract holds up
+        run: |
+          python bench/check_budgets.py --check
+          python bench/check_budgets.py --report
 
       - name: License texts (byte-exact, hashed, no deferral)
         run: python tools/legal/check_licenses.py

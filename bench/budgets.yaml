@@ -37,7 +37,7 @@ scenes:
   city_5m:      { tris: 5000000, objects: 4000, notes: "Draw-Call- und Instancing-Test" }
   textures_4k:  { tris: 200000, objects: 50, textures_mb: 3200, notes: "VRAM/Streaming" }
   sculpt_1m:    { tris: 1000000, objects: 1, notes: "Multires, Pinselstrich" }
-  shading_heavy:{ materials: 150, lights: 40, notes: "PSO-Cache, Cluster-Lighting" }
+  shading_heavy: { materials: 150, lights: 40, notes: "PSO-Cache, Cluster-Lighting" }
   anim_rig:     { bones: 200, keyframes: 5000, notes: "Graph-Latenz" }
   io_100mb:     { file_mb: 100, notes: "Laden/Speichern" }
 

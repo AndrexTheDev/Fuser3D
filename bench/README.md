@@ -3,38 +3,75 @@
 Alles, was Performance behauptet, wird hier gemessen. `budgets.yaml` ist der Vertrag,
 dieses Verzeichnis die Umsetzung.
 
-## Struktur (Zielzustand M2)
+## Struktur
 
 ```
 bench/
-  budgets.yaml              # SLOs (Quelle der Wahrheit, im Repo)
-  scenes/                   # Szenen-Korpus (git-lfs oder extern, nie im Git-Ballast)
-    default.blend
-    grid_1m.blend
-    city_5m.blend
-    textures_4k.blend
-    sculpt_1m.blend
-    shading_heavy.blend
-    anim_rig.blend
-    io_100mb.blend
-  baseline/<tier>/*.json    # Referenzwerte pro Tier und Szene, eingecheckt
-  results/                  # Messlaeufe (ignoriert)
-  run_bench.py              # Orchestrierung: Szenen x Tier x Wiederholungen
-  check_budgets.py          # Vergleich Ist/Soll -> Exit-Code fuer CI
+  budgets.yaml              # SLOs (Quelle der Wahrheit, im Repo)            [existiert]
+  check_budgets.py          # Vergleich Ist/Soll -> Exit-Code fuer CI          [existiert]
+  scenes/                   # Szenen-Korpus (extern, nie im Git-Ballast)       [M2]
+  baseline/<tier>/*.json    # Referenzwerte pro Tier und Szene, eingecheckt    [M3]
+  results/                  # Messlaeufe (ignoriert)                          [M3]
+  run_bench.py              # Orchestrierung: Szenen x Tier x Wiederholungen  [M2, siehe unten]
 ```
 
-## Aufruf (geplant, M2)
+Was **heute** schon läuft, ist der Vertrag: `check_budgets.py` validiert `budgets.yaml` bei jedem
+Push und vergleicht Messergebnisse gegen ihn. Was noch fehlt, ist der Erzeuger der Messungen —
+`run_bench.py` orchestriert die Anwendung, und die Anwendung gibt es noch nicht. Ein
+`run_bench.py` ohne Anwendung wäre ein Skript, das Zahlen erfindet.
+
+## Aufruf
 
 ```bash
-# Einzelszene, direkt in der Anwendung
-sculper --background --bench bench/scenes/grid_1m.blend --frames 600 --out bench/results/t0.json
+# Vertrag pruefen (CI, braucht keine Hardware, keine Abhaengigkeiten)
+python3 bench/check_budgets.py --check
 
-# Kompletter Lauf fuer ein Tier, 3 Wiederholungen, Median + p95
-python bench/run_bench.py --tier T0 --repeats 3
+# Alle Budgets als Tabelle
+python3 bench/check_budgets.py --report
 
-# CI-Gate: Ist gegen budgets.yaml pruefen
-python bench/check_budgets.py --results bench/results/t0.json --budgets bench/budgets.yaml
+# Messergebnis gegen den Vertrag pruefen
+python3 bench/check_budgets.py --results bench/results/t0.json
+python3 bench/check_budgets.py --results bench/results/t0.json --baseline bench/baseline/T0/nightly.json
+python3 bench/check_budgets.py --results bench/results/t0.json --strict   # "ueber Ziel" = Fehler
 ```
+
+Geplant fuer M2, sobald die Anwendung laeuft:
+
+```bash
+sculper --background --bench bench/scenes/grid_1m.blend --frames 600 --out bench/results/t0.json
+python bench/run_bench.py --tier T0 --repeats 3
+```
+
+## Was `check_budgets.py` entscheidet
+
+| Lage der Messung | Ausgabe | Exit |
+|---|---|---|
+| `<= budget` | `ok` | 0 |
+| `> budget`, `<= ceiling` | `WARN` | 0, mit `--strict` 1 |
+| `> ceiling` | `FAIL` | 1 |
+| Regression gegen `--baseline` ueber `tolerance_pct` | `FAIL` | 1 |
+| Metrik im Ergebnis nicht enthalten | `----` (nicht gemessen) | 0 |
+| Ergebnis nennt Tier/Szene ohne Budget | Fehler | 2 |
+
+Ein fehlender Messwert ist **kein** bestandener Test: er wird als „nicht gemessen" ausgewiesen,
+damit ein unvollstaendiger Lauf nicht als gruen durchgeht.
+
+`tolerance_pct: 0` heisst „keine Regression erlaubt" und steht genau bei den Metriken, bei denen
+eine Verschlechterung ein Defekt ist (VRAM-Residenz, Allokationen im Hot Path). `budget: 0` ist
+ein gueltiges Ziel — „null Allokationen pro Frame" ist die staerkste Aussage, die ein Budget
+treffen kann; der `ceiling` erlaubt trotzdem einen kleinen Spielraum.
+
+## Warum ein eigener YAML-Parser
+
+Die CI-Gates laufen mit dem System-Interpreter, und der hat kein PyYAML. Statt eine Abhaengigkeit
+nachzuziehen, parst `tools/bench/yaml_subset.py` genau die Teilmenge, die `budgets.yaml` benutzt
+(Abbildungen, Listen, Flow-Collections, Kommentare) und **lehnt alles andere ab**, statt es zu
+raten. `tools/bench/test_check_budgets.py` vergleicht das Ergebnis mit PyYAML aus der
+Toolchain-Venv — beide Parser muessen auf der echten Datei dasselbe liefern.
+
+Dieser Test hat beim ersten Lauf sofort einen Fehler in dieser Datei gefunden:
+`shading_heavy:{ ... }` ohne Leerzeichen nach dem Doppelpunkt. PyYAML verweigert diese Zeile,
+ein nachsichtiger Parser liest sie. Genau deshalb steht der Vergleich im Test.
 
 ## Messregeln
 

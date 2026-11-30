@@ -13,7 +13,8 @@ automatisch geprüft wird, auf welcher Hardware, und was als Release gilt.
 | Python-Tests | Blenders `tests/python` + `bpy`-API-Diff | 10–25 min | jeder Commit |
 | Paritätstests | SDNA-Hash, Datei-Roundtrips, Exporter-Golden-Files | 30–60 min | jeder Commit |
 | Golden Images | alle Editoren, SSIM-Vergleich | 20 min (GPU-Runner) | jeder Commit |
-| Performance-SLOs | `bench/budgets.yaml` | 25 min (T0-Runner) | jeder Commit + nächtlich vollständig |
+| Performance-Vertrag | `bench/budgets.yaml` gegen `check_budgets.py` (ohne Hardware) | < 1 s | jeder Commit |
+| Performance-SLOs (Messung) | Szenen × Tier auf Referenzhardware | 25 min (T0-Runner) | nächtlich + pro Release-PR |
 | Soak/Stabilität | 8-h-Session, Leck-/Crash-Prüfung | nächtlich | wöchentlich bewertet |
 | Fuzzing | `.blend`, glTF, FBX, OBJ-Parser | kontinuierlich | Findings = Bug |
 | Manuell/Explorativ | Bedienfluss, Usability | pro Release | Release-Gate |
@@ -63,6 +64,8 @@ Perf-Kurzlauf. Nächtlich: Soak, Fuzzing, vollständige Perf-Matrix, Vulkan-Vali
 | Core-Build | `cmake` + `ctest` auf Linux, Windows und macOS; alle `test_*.cc` registriert | Matrix-Job `core` |
 | Core-Build (offline) | `make -C sculper/tests test` ohne CMake | Job `cpp-core-make` |
 | Cross-Build | Windows x64 + ARM64 als PE32+ aus Linux gebaut und geprüft (Maschinentyp, Subsystem) | `cross_compile.py --check` |
+| Performance-Vertrag | `budgets.yaml` ist gültiges YAML, 15 Budgets mit eindeutigen IDs, existierenden Szenen/Tiers, `ceiling > budget`, Toleranz in [0, 50] | `check_budgets.py --check` |
+| Budget-Parser | eigener YAML-Teilparser liefert dasselbe wie PyYAML auf der echten Datei | `test_check_budgets.PyyamlAgreementTest` |
 | bTheme-Katalog | Felder == gepinnte Upstream-DNA | `extract_btheme.py --check` |
 | Theme-Mapping | jeder Pfad existiert, `required` vollständig, Header aktuell | `map_btheme.py --check` |
 
@@ -95,6 +98,15 @@ Perf-Kurzlauf. Nächtlich: Soak, Fuzzing, vollständige Perf-Matrix, Vulkan-Vali
 
 ## 5. Performance-Gates
 
+- Der **Vertrag** (`bench/budgets.yaml`) wird bei jedem Push geprüft: `bench/check_budgets.py
+  --check` validiert IDs, Szenen- und Tier-Verweise, `ceiling > budget`, Toleranzbereich. Das
+  braucht keine Hardware und läuft im Job `gates`.
+- Die **Messung** gegen den Vertrag ist ein zweiter, getrennter Schritt: `check_budgets.py
+  --results <datei.json> [--baseline <alt.json>] [--strict]`. Ergebnis über `ceiling` = rot,
+  über `budget` = gelb (mit `--strict` rot), Regression über `tolerance_pct` = rot.
+  Ein Messwert, der im Ergebnis fehlt, gilt als **nicht gemessen**, nicht als bestanden.
+- Der Erzeuger der Messungen (`bench/run_bench.py`) hängt an der Anwendung und kommt in M2/M3;
+  ohne Anwendung gäbe es nur erfundene Zahlen.
 - Baselines in `bench/baseline/<tier>/<scene>.json`, erzeugt auf der Referenz-Hardware.
 - Regression > Toleranz (`budgets.yaml`) → Build rot, mit automatischem Tracy-Capture als
   Artefakt und Link im PR.
