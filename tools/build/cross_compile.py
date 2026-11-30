@@ -48,6 +48,7 @@ SOURCES = [
     "sculper/graph/submit.cc",
     "sculper/graph/schedule.cc",
     "sculper/graph/async_frame.cc",
+    "sculper/app/overlay.cc",
     "sculper/rhi/device.cc",
     "sculper/rhi/pso_cache.cc",
     "sculper/rhi/null_device.cc",

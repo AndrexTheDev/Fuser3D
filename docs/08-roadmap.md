@@ -37,23 +37,24 @@ genannten Dateien existieren. Kein Selbsteinschätzen, kein „fast fertig".
 | M1 | Fork-Bootstrap & Rebrand | 18 | 5,0 | **27,8 %** |
 | M2 | Kompatibilitäts- & Perf-Harness | 32 | 12,0 | **37,5 %** |
 | M3 | Sculper RHI + Residency | 80 | 28,0 | **35,0 %** |
-| M4 | Sculper Graph + Quality-Governor | 60 | 55,0 | **91,7 %** |
+| M4 | Sculper Graph + Quality-Governor | 60 | 60,0 | **100,0 %** |
 | M5 | Sculper Geometry + Shading v1 | 140 | 0,0 | **0,0 %** |
 | M6 | Sculper Shell (UI-Draw) | 120 | 8,0 | **6,7 %** |
 | M7 | Plugin-Host, Installer, Signierung | 70 | 18,0 | **25,7 %** |
 | M8 | Parity-Hardening & 1.0 LTS | 96 | 0,0 | **0,0 %** |
-| | **gesamt** | **622** | **132,0** | **21,2 %** |
+| | **gesamt** | **622** | **137,0** | **22,0 %** |
 
 Aktualisieren: `python3 tools/docs/progress.py` (Tabelle) bzw. `--json`. `--check` schlägt fehl,
 sobald die Gewichte eines Meilensteins nicht mehr zu Wochen × Team passen — dann ist entweder die
 Roadmap oder die Schätzung falsch, und beides muss entschieden werden.
 
-**Was die Zahl bedeutet:** etwa 21 % des beschriebenen Aufwands sind durch
-Artefakte belegt. Der Löwenanteil davon ist Werkzeug- und Vertragsarbeit (M0 vollständig, M2 zur
-Hälfte über die Paritätstore); die Anwendung selbst — Fork-Build, RHI, Graph, Geometrie, Shell —
-existiert noch nicht. **Was sie nicht bedeutet:** nichts über Codequalität, nichts über die
-Rechtsprüfung G1, nichts über die Richtigkeit des Plans. Ein Projekt in dieser Phase ist zu
-21 % fertig und zu 100 % spezifiziert; das ist der ehrliche Satz.
+**Was die Zahl bedeutet:** etwa 22 % des beschriebenen Aufwands sind durch
+Artefakte belegt. M0 und M4 sind vollständig (Dokumente, Werkzeuge, Graph, Governor, Overlay),
+M2 zur Hälfte über die Paritätstore; **was fehlt, sind die echten Backends** (Vulkan, D3D12, GL —
+M3 zu 35 %), der Fork-Build (M1), Geometrie/Shading (M5) und die Shell (M6). **Was sie nicht
+bedeutet:** nichts über Codequalität, nichts über die Rechtsprüfung G1, nichts über die
+Richtigkeit des Plans. Ein Projekt in dieser Phase ist zu 22 % fertig und zu 100 % spezifiziert;
+das ist der ehrliche Satz.
 
 Die drei größten offenen Blöcke sind auch die drei größten Risiken: der **Fork-Build** (M1, 13
 Personenwochen unbelegt), die **RHI mit zwei Backends** (M3, 56 Personenwochen) und die

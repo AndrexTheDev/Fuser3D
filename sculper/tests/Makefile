@@ -92,10 +92,15 @@ $(BUILD)/test_schedule: test_schedule.cc $(GRAPH)/schedule.cc $(GRAPH)/schedule.
 $(BUILD)/test_async_frame: test_async_frame.cc $(GRAPH)/async_frame.cc $(GRAPH)/async_frame.h | $(BUILD)
 	$(CXX) $(CXXFLAGS) $(THREADS) -I$(INCLUDE) -o $@ test_async_frame.cc $(GRAPH)/async_frame.cc
 
+# The overlay is text: what each detail level prints, the percentile window, and that a long number
+# truncates instead of writing past the line.
+$(BUILD)/test_overlay: test_overlay.cc ../app/overlay.cc ../app/overlay.h $(CORE)/device_profile.cc $(RHI)/device.cc | $(BUILD)
+	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_overlay.cc ../app/overlay.cc $(CORE)/device_profile.cc $(RHI)/device.cc
+
 $(BUILD)/governor_sim: governor_sim.cc $(CORE)/quality_governor.cc | $(BUILD)
 	$(CXX) $(CXXFLAGS) -o $@ governor_sim.cc $(CORE)/quality_governor.cc
 
-test: $(BUILD)/test_quality_governor $(BUILD)/test_device_profile $(BUILD)/test_residency $(BUILD)/test_pso_cache $(BUILD)/test_null_device $(BUILD)/test_frame_graph $(BUILD)/test_barriers $(BUILD)/test_transients $(BUILD)/test_submit $(BUILD)/test_schedule $(BUILD)/test_async_frame $(BUILD)/test_btheme_assignments $(BUILD)/test_btheme_offsets $(BUILD)/test_btheme_writer
+test: $(BUILD)/test_quality_governor $(BUILD)/test_device_profile $(BUILD)/test_residency $(BUILD)/test_pso_cache $(BUILD)/test_null_device $(BUILD)/test_frame_graph $(BUILD)/test_barriers $(BUILD)/test_transients $(BUILD)/test_submit $(BUILD)/test_schedule $(BUILD)/test_async_frame $(BUILD)/test_overlay $(BUILD)/test_btheme_assignments $(BUILD)/test_btheme_offsets $(BUILD)/test_btheme_writer
 	./$(BUILD)/test_quality_governor
 	./$(BUILD)/test_device_profile
 	./$(BUILD)/test_residency
@@ -107,6 +112,7 @@ test: $(BUILD)/test_quality_governor $(BUILD)/test_device_profile $(BUILD)/test_
 	./$(BUILD)/test_submit
 	./$(BUILD)/test_schedule
 	./$(BUILD)/test_async_frame
+	./$(BUILD)/test_overlay
 	./$(BUILD)/test_btheme_assignments
 	./$(BUILD)/test_btheme_offsets
 	./$(BUILD)/test_btheme_writer
