@@ -9,6 +9,7 @@ CXX      ?= g++
 CXXFLAGS ?= -std=c++20 -O2 -Wall -Wextra -Wpedantic -Werror -Wshadow -Wconversion
 CORE      = ../core
 RHI       = ../rhi
+GRAPH     = ../graph
 INCLUDE   = ../../include
 BUILD     = build
 
@@ -59,15 +60,21 @@ $(BUILD)/test_pso_cache: test_pso_cache.cc $(RHI)/pso_cache.cc $(RHI)/pso_cache.
 $(BUILD)/test_null_device: test_null_device.cc $(RHI)/null_device.cc $(RHI)/device.cc $(RHI)/pso_cache.cc $(CORE)/residency.cc $(CORE)/device_profile.cc | $(BUILD)
 	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_null_device.cc $(RHI)/null_device.cc $(RHI)/device.cc $(RHI)/pso_cache.cc $(CORE)/residency.cc $(CORE)/device_profile.cc
 
+# Order, culling and refusal rules of the frame graph. No GPU, no passes that draw: what runs and
+# in which order is decided here, and that decision is what the latency budget depends on.
+$(BUILD)/test_frame_graph: test_frame_graph.cc $(GRAPH)/graph.cc $(GRAPH)/graph.h | $(BUILD)
+	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_frame_graph.cc $(GRAPH)/graph.cc
+
 $(BUILD)/governor_sim: governor_sim.cc $(CORE)/quality_governor.cc | $(BUILD)
 	$(CXX) $(CXXFLAGS) -o $@ governor_sim.cc $(CORE)/quality_governor.cc
 
-test: $(BUILD)/test_quality_governor $(BUILD)/test_device_profile $(BUILD)/test_residency $(BUILD)/test_pso_cache $(BUILD)/test_null_device $(BUILD)/test_btheme_assignments $(BUILD)/test_btheme_offsets $(BUILD)/test_btheme_writer
+test: $(BUILD)/test_quality_governor $(BUILD)/test_device_profile $(BUILD)/test_residency $(BUILD)/test_pso_cache $(BUILD)/test_null_device $(BUILD)/test_frame_graph $(BUILD)/test_btheme_assignments $(BUILD)/test_btheme_offsets $(BUILD)/test_btheme_writer
 	./$(BUILD)/test_quality_governor
 	./$(BUILD)/test_device_profile
 	./$(BUILD)/test_residency
 	./$(BUILD)/test_pso_cache
 	./$(BUILD)/test_null_device
+	./$(BUILD)/test_frame_graph
 	./$(BUILD)/test_btheme_assignments
 	./$(BUILD)/test_btheme_offsets
 	./$(BUILD)/test_btheme_writer

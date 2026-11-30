@@ -42,6 +42,7 @@ SOURCES = [
     "sculper/core/quality_governor.cc",
     "sculper/core/device_profile.cc",
     "sculper/core/residency.cc",
+    "sculper/graph/graph.cc",
     "sculper/rhi/device.cc",
     "sculper/rhi/pso_cache.cc",
     "sculper/rhi/null_device.cc",

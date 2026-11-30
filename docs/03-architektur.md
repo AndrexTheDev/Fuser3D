@@ -144,6 +144,19 @@ Buchhaltung ohne GPU, mit den Regeln oben als Code:
 
 ## 3. Sculper Graph — Evaluierung mit Frame-Budget
 
+Der erste Teil davon steht in [`sculper/graph/graph.h`](../sculper/graph/graph.h): Kanten werden
+**deklariert** (ein Pass sagt, was er liest und schreibt), nicht zur Laufzeit entdeckt. Darauf
+laufen drei Entscheidungen, die alle ohne GPU prüfbar sind:
+
+| Entscheidung | Regel | Warum |
+| --- | --- | --- |
+| **Culling** | Rückwärts-Fixpunkt: ein Pass bleibt, wenn er eine Ausgabe schreibt oder etwas, das ein bleibender Pass liest | ein unsichtbarer View-Layer oder ein zugeklappter Editor kostet dann *nichts*, statt wenig |
+| **Reihenfolge** | Kahn mit deterministischem Tie-Break nach Deklarationsindex | zwei Builds derselben Anwendung müssen dieselbe Pass-Reihenfolge submitten, sonst ist ein Frame-Capture nicht reproduzierbar |
+| **Ablehnung** | Zyklus, zwei Schreiber auf einer Ressource, keine Ausgabe, leerer Graph | ein Graph, der stillschweigend nichts tut, ist schlimmer als keiner |
+
+Noch nicht umgesetzt (und deshalb auch nicht in der Fortschrittsschätzung): die eigentliche
+Pass-Ausführung mit Barrieren, transienten Ressourcen und Aliasing.
+
 ### 3.1 Zielkonflikt
 
 Blenders Depsgraph optimiert **Durchsatz**: alle markierten Knoten abarbeiten, dann zeichnen.

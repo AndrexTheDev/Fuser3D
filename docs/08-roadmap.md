@@ -37,12 +37,12 @@ genannten Dateien existieren. Kein Selbsteinschätzen, kein „fast fertig".
 | M1 | Fork-Bootstrap & Rebrand | 18 | 5,0 | **27,8 %** |
 | M2 | Kompatibilitäts- & Perf-Harness | 32 | 12,0 | **37,5 %** |
 | M3 | Sculper RHI + Residency | 80 | 28,0 | **35,0 %** |
-| M4 | Sculper Graph + Quality-Governor | 60 | 8,0 | **13,3 %** |
+| M4 | Sculper Graph + Quality-Governor | 60 | 16,0 | **26,7 %** |
 | M5 | Sculper Geometry + Shading v1 | 140 | 0,0 | **0,0 %** |
 | M6 | Sculper Shell (UI-Draw) | 120 | 8,0 | **6,7 %** |
 | M7 | Plugin-Host, Installer, Signierung | 70 | 18,0 | **25,7 %** |
 | M8 | Parity-Hardening & 1.0 LTS | 96 | 0,0 | **0,0 %** |
-| | **gesamt** | **622** | **85,0** | **13,7 %** |
+| | **gesamt** | **622** | **93,0** | **15,0 %** |
 
 Aktualisieren: `python3 tools/docs/progress.py` (Tabelle) bzw. `--json`. `--check` schlägt fehl,
 sobald die Gewichte eines Meilensteins nicht mehr zu Wochen × Team passen — dann ist entweder die
