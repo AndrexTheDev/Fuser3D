@@ -12,6 +12,7 @@
  "scenes": {
   "animated": {
    "purpose": "keyframes and interpolation types",
+   "environment": "ctypes shim: this Python has no _ctypes, Draco/meshopt are not exercised",
    "scene": {
     "stats": {
      "faces": 6,
@@ -22,6 +23,50 @@
     }
    },
    "formats": {
+    "glb": {
+     "counts": {
+      "buffer_bytes": 1032,
+      "json_chunk": 1616
+     },
+     "notes": [
+      "JSON keys sorted, floats at 6 decimals",
+      "asset.generator replaced"
+     ],
+     "raw_sizes": {
+      "scene.glb": 2676
+     },
+     "sha256": {
+      "scene.glb": "933ed7355f9686e689903d2f614d8b9487ebbf30264687bbac48f90f3fa86d2d"
+     },
+     "sizes": {
+      "scene.glb": 3396
+     }
+    },
+    "gltf": {
+     "counts": {
+      "accessors": 6,
+      "buffer_bytes": 1032,
+      "meshes": 1,
+      "nodes": 1
+     },
+     "notes": [
+      "JSON keys sorted, floats at 6 decimals",
+      "asset.generator replaced",
+      "buffer uri replaced by its index"
+     ],
+     "raw_sizes": {
+      "scene.bin": 1032,
+      "scene.gltf": 2353
+     },
+     "sha256": {
+      "buffer0.bin": "45ad4a68e4e44dcbdd615c5d78dabb3886df9123d31f241430514e0c25382922",
+      "scene.gltf": "14439abba5257bb1f30c4badb5de9a517075d0c25f5d26bb4f5718fdc71b5008"
+     },
+     "sizes": {
+      "buffer0.bin": 1032,
+      "scene.gltf": 2358
+     }
+    },
     "obj": {
      "counts": {
       "faces": 6,
@@ -80,14 +125,11 @@
       "scene.stl": 684
      }
     }
-   },
-   "pending": {
-    "glb": "this Python is built without _ctypes",
-    "gltf": "this Python is built without _ctypes"
    }
   },
   "dense": {
    "purpose": "buffers larger than one chunk, index types, vertex order",
+   "environment": "ctypes shim: this Python has no _ctypes, Draco/meshopt are not exercised",
    "scene": {
     "stats": {
      "faces": 1024,
@@ -96,6 +138,50 @@
     }
    },
    "formats": {
+    "glb": {
+     "counts": {
+      "buffer_bytes": 47136,
+      "json_chunk": 1124
+     },
+     "notes": [
+      "JSON keys sorted, floats at 6 decimals",
+      "asset.generator replaced"
+     ],
+     "raw_sizes": {
+      "scene.glb": 48288
+     },
+     "sha256": {
+      "scene.glb": "42553463f4f9a40b50a699aea850d33421e10c2ced4b253dac53dd5f5b30b61c"
+     },
+     "sizes": {
+      "scene.glb": 48724
+     }
+    },
+    "gltf": {
+     "counts": {
+      "accessors": 4,
+      "buffer_bytes": 47136,
+      "meshes": 1,
+      "nodes": 1
+     },
+     "notes": [
+      "JSON keys sorted, floats at 6 decimals",
+      "asset.generator replaced",
+      "buffer uri replaced by its index"
+     ],
+     "raw_sizes": {
+      "scene.bin": 47136,
+      "scene.gltf": 1596
+     },
+     "sha256": {
+      "buffer0.bin": "aa3112eabfa0e5e9fb54f965d1c668c1c438b425ff25313ccb1883d63058c8ab",
+      "scene.gltf": "431d92efe514c78269b1fe76b39b7855ee2583c20ecd7993ff23b694d26a6cde"
+     },
+     "sizes": {
+      "buffer0.bin": 47136,
+      "scene.gltf": 1582
+     }
+    },
     "obj": {
      "counts": {
       "faces": 1024,
@@ -155,14 +241,11 @@
       "scene.stl": 102484
      }
     }
-   },
-   "pending": {
-    "glb": "this Python is built without _ctypes",
-    "gltf": "this Python is built without _ctypes"
    }
   },
   "simple": {
    "purpose": "geometry, one material, the smallest export that still means something",
+   "environment": "ctypes shim: this Python has no _ctypes, Draco/meshopt are not exercised",
    "scene": {
     "stats": {
      "faces": 6,
@@ -171,6 +254,50 @@
     }
    },
    "formats": {
+    "glb": {
+     "counts": {
+      "buffer_bytes": 648,
+      "json_chunk": 964
+     },
+     "notes": [
+      "JSON keys sorted, floats at 6 decimals",
+      "asset.generator replaced"
+     ],
+     "raw_sizes": {
+      "scene.glb": 1640
+     },
+     "sha256": {
+      "scene.glb": "6fe1c55e9302069cfaaf4f13d3723aa3c068141a64bc45a3eb7c93a52b95ce10"
+     },
+     "sizes": {
+      "scene.glb": 2012
+     }
+    },
+    "gltf": {
+     "counts": {
+      "accessors": 3,
+      "buffer_bytes": 648,
+      "meshes": 1,
+      "nodes": 1
+     },
+     "notes": [
+      "JSON keys sorted, floats at 6 decimals",
+      "asset.generator replaced",
+      "buffer uri replaced by its index"
+     ],
+     "raw_sizes": {
+      "scene.bin": 648,
+      "scene.gltf": 1384
+     },
+     "sha256": {
+      "buffer0.bin": "f8606866c587fbacec799ac36dbab82e94f3584d03e15fdf4227d1ac6d741904",
+      "scene.gltf": "c22b1f1d88552ab32b199e1a655f43f2a2c9dc29f12c8b849ed7d47430e74925"
+     },
+     "sizes": {
+      "buffer0.bin": 648,
+      "scene.gltf": 1360
+     }
+    },
     "obj": {
      "counts": {
       "faces": 6,
@@ -229,14 +356,11 @@
       "scene.stl": 684
      }
     }
-   },
-   "pending": {
-    "glb": "this Python is built without _ctypes",
-    "gltf": "this Python is built without _ctypes"
    }
   },
   "nested": {
    "purpose": "hierarchy depth and transform composition",
+   "environment": "ctypes shim: this Python has no _ctypes, Draco/meshopt are not exercised",
    "scene": {
     "stats": {
      "depth": 4,
@@ -246,6 +370,50 @@
     }
    },
    "formats": {
+    "glb": {
+     "counts": {
+      "buffer_bytes": 648,
+      "json_chunk": 1348
+     },
+     "notes": [
+      "JSON keys sorted, floats at 6 decimals",
+      "asset.generator replaced"
+     ],
+     "raw_sizes": {
+      "scene.glb": 2024
+     },
+     "sha256": {
+      "scene.glb": "fa0fd62e1bc6c88cacf6b6cd484aca89093b33f09635c8bbfa5bde2d7f14348b"
+     },
+     "sizes": {
+      "scene.glb": 2564
+     }
+    },
+    "gltf": {
+     "counts": {
+      "accessors": 3,
+      "buffer_bytes": 648,
+      "meshes": 1,
+      "nodes": 4
+     },
+     "notes": [
+      "JSON keys sorted, floats at 6 decimals",
+      "asset.generator replaced",
+      "buffer uri replaced by its index"
+     ],
+     "raw_sizes": {
+      "scene.bin": 648,
+      "scene.gltf": 2007
+     },
+     "sha256": {
+      "buffer0.bin": "18f4c6e96f92989a9be948592bf140864216a07e8dee60a974ce2f35b7d75960",
+      "scene.gltf": "c7f7c09bcd92d60c8cadfab22880d25f67f8b27d6669b199ae852fe45b6b99e9"
+     },
+     "sizes": {
+      "buffer0.bin": 648,
+      "scene.gltf": 1910
+     }
+    },
     "obj": {
      "counts": {
       "faces": 6,
@@ -304,14 +472,11 @@
       "scene.stl": 684
      }
     }
-   },
-   "pending": {
-    "glb": "this Python is built without _ctypes",
-    "gltf": "this Python is built without _ctypes"
    }
   },
   "shape-keys": {
    "purpose": "shape keys and whether the format supports them",
+   "environment": "ctypes shim: this Python has no _ctypes, Draco/meshopt are not exercised",
    "scene": {
     "stats": {
      "faces": 6,
@@ -321,6 +486,50 @@
     }
    },
    "formats": {
+    "glb": {
+     "counts": {
+      "buffer_bytes": 1256,
+      "json_chunk": 1888
+     },
+     "notes": [
+      "JSON keys sorted, floats at 6 decimals",
+      "asset.generator replaced"
+     ],
+     "raw_sizes": {
+      "scene.glb": 3172
+     },
+     "sha256": {
+      "scene.glb": "a92c553b609e098cb265ffc5398d1a29eabe9457587714682b82972f15a5ef61"
+     },
+     "sizes": {
+      "scene.glb": 4116
+     }
+    },
+    "gltf": {
+     "counts": {
+      "accessors": 7,
+      "buffer_bytes": 1256,
+      "meshes": 1,
+      "nodes": 1
+     },
+     "notes": [
+      "JSON keys sorted, floats at 6 decimals",
+      "asset.generator replaced",
+      "buffer uri replaced by its index"
+     ],
+     "raw_sizes": {
+      "scene.bin": 1256,
+      "scene.gltf": 2819
+     },
+     "sha256": {
+      "buffer0.bin": "c6e8c7996612d123d167ccff59d0a72b35f830888a343b29440764b76c6d71f3",
+      "scene.gltf": "4e2bf14a79297d5d3c397a417a3ab182969f631c2603c0efef89709122126f63"
+     },
+     "sizes": {
+      "buffer0.bin": 1256,
+      "scene.gltf": 2854
+     }
+    },
     "obj": {
      "counts": {
       "faces": 6,
@@ -379,14 +588,11 @@
       "scene.stl": 684
      }
     }
-   },
-   "pending": {
-    "glb": "this Python is built without _ctypes",
-    "gltf": "this Python is built without _ctypes"
    }
   },
   "materials": {
    "purpose": "several materials on one mesh with per-face assignment",
+   "environment": "ctypes shim: this Python has no _ctypes, Draco/meshopt are not exercised",
    "scene": {
     "stats": {
      "faces": 6,
@@ -396,6 +602,50 @@
     }
    },
    "formats": {
+    "glb": {
+     "counts": {
+      "buffer_bytes": 648,
+      "json_chunk": 2136
+     },
+     "notes": [
+      "JSON keys sorted, floats at 6 decimals",
+      "asset.generator replaced"
+     ],
+     "raw_sizes": {
+      "scene.glb": 2812
+     },
+     "sha256": {
+      "scene.glb": "e06f5c06912d8233fb227f42ff983b61ec8af4601fd25affbb7209b22c9d5342"
+     },
+     "sizes": {
+      "scene.glb": 3864
+     }
+    },
+    "gltf": {
+     "counts": {
+      "accessors": 9,
+      "buffer_bytes": 648,
+      "meshes": 1,
+      "nodes": 1
+     },
+     "notes": [
+      "JSON keys sorted, floats at 6 decimals",
+      "asset.generator replaced",
+      "buffer uri replaced by its index"
+     ],
+     "raw_sizes": {
+      "scene.bin": 648,
+      "scene.gltf": 3133
+     },
+     "sha256": {
+      "buffer0.bin": "1c4d6aa50806b3eff68d374537a266ef6228906855eb31506919481473cddf00",
+      "scene.gltf": "9c875831467e7ea07db5e6d9161ea1ccebd19a9a0a718ccace39953cdcdecb6c"
+     },
+     "sizes": {
+      "buffer0.bin": 648,
+      "scene.gltf": 3212
+     }
+    },
     "obj": {
      "counts": {
       "faces": 6,
@@ -454,14 +704,11 @@
       "scene.stl": 684
      }
     }
-   },
-   "pending": {
-    "glb": "this Python is built without _ctypes",
-    "gltf": "this Python is built without _ctypes"
    }
   },
   "uv-sets": {
    "purpose": "more than one UV layer",
+   "environment": "ctypes shim: this Python has no _ctypes, Draco/meshopt are not exercised",
    "scene": {
     "stats": {
      "faces": 1,
@@ -471,6 +718,50 @@
     }
    },
    "formats": {
+    "glb": {
+     "counts": {
+      "buffer_bytes": 172,
+      "json_chunk": 1160
+     },
+     "notes": [
+      "JSON keys sorted, floats at 6 decimals",
+      "asset.generator replaced"
+     ],
+     "raw_sizes": {
+      "scene.glb": 1360
+     },
+     "sha256": {
+      "scene.glb": "8b3b07597363f1f2bc820077ca73f41fdfbb2c0c968533bfcc018a27e5a8df0b"
+     },
+     "sizes": {
+      "scene.glb": 1912
+     }
+    },
+    "gltf": {
+     "counts": {
+      "accessors": 5,
+      "buffer_bytes": 172,
+      "meshes": 1,
+      "nodes": 1
+     },
+     "notes": [
+      "JSON keys sorted, floats at 6 decimals",
+      "asset.generator replaced",
+      "buffer uri replaced by its index"
+     ],
+     "raw_sizes": {
+      "scene.bin": 172,
+      "scene.gltf": 1680
+     },
+     "sha256": {
+      "buffer0.bin": "6a79eef21e9b6591897866fb1923ef046cf737f90de8a4678eee828bd917524e",
+      "scene.gltf": "9adc8539a3b25dbdb7d7a23f9a9e647aa8a19063f3ca687a4122809998d2843b"
+     },
+     "sizes": {
+      "buffer0.bin": 172,
+      "scene.gltf": 1735
+     }
+    },
     "obj": {
      "counts": {
       "faces": 1,
@@ -530,14 +821,11 @@
       "scene.stl": 184
      }
     }
-   },
-   "pending": {
-    "glb": "this Python is built without _ctypes",
-    "gltf": "this Python is built without _ctypes"
    }
   },
   "attributes": {
    "purpose": "custom attributes and custom properties",
+   "environment": "ctypes shim: this Python has no _ctypes, Draco/meshopt are not exercised",
    "scene": {
     "stats": {
      "attributes": 2,
@@ -547,6 +835,50 @@
     }
    },
    "formats": {
+    "glb": {
+     "counts": {
+      "buffer_bytes": 648,
+      "json_chunk": 972
+     },
+     "notes": [
+      "JSON keys sorted, floats at 6 decimals",
+      "asset.generator replaced"
+     ],
+     "raw_sizes": {
+      "scene.glb": 1648
+     },
+     "sha256": {
+      "scene.glb": "b9424323c202684ae329423149d25aea8d1e9a47d2cee10adc06258ba643bc3a"
+     },
+     "sizes": {
+      "scene.glb": 2020
+     }
+    },
+    "gltf": {
+     "counts": {
+      "accessors": 3,
+      "buffer_bytes": 648,
+      "meshes": 1,
+      "nodes": 1
+     },
+     "notes": [
+      "JSON keys sorted, floats at 6 decimals",
+      "asset.generator replaced",
+      "buffer uri replaced by its index"
+     ],
+     "raw_sizes": {
+      "scene.bin": 648,
+      "scene.gltf": 1391
+     },
+     "sha256": {
+      "buffer0.bin": "f8606866c587fbacec799ac36dbab82e94f3584d03e15fdf4227d1ac6d741904",
+      "scene.gltf": "0ee928583c35fb055db5fdf29418d52bba1660b90e06642b97f6166faf91294e"
+     },
+     "sizes": {
+      "buffer0.bin": 648,
+      "scene.gltf": 1368
+     }
+    },
     "obj": {
      "counts": {
       "faces": 6,
@@ -605,14 +937,11 @@
       "scene.stl": 684
      }
     }
-   },
-   "pending": {
-    "glb": "this Python is built without _ctypes",
-    "gltf": "this Python is built without _ctypes"
    }
   },
   "unicode": {
    "purpose": "non-ASCII names in every place a name appears",
+   "environment": "ctypes shim: this Python has no _ctypes, Draco/meshopt are not exercised",
    "scene": {
     "stats": {
      "faces": 6,
@@ -622,6 +951,50 @@
     }
    },
    "formats": {
+    "glb": {
+     "counts": {
+      "buffer_bytes": 648,
+      "json_chunk": 1012
+     },
+     "notes": [
+      "JSON keys sorted, floats at 6 decimals",
+      "asset.generator replaced"
+     ],
+     "raw_sizes": {
+      "scene.glb": 1688
+     },
+     "sha256": {
+      "scene.glb": "2cc137b69872cbd8394fdde2542f78f1f3edc22c112b86b99aebc697b91e31a4"
+     },
+     "sizes": {
+      "scene.glb": 2040
+     }
+    },
+    "gltf": {
+     "counts": {
+      "accessors": 3,
+      "buffer_bytes": 648,
+      "meshes": 1,
+      "nodes": 1
+     },
+     "notes": [
+      "JSON keys sorted, floats at 6 decimals",
+      "asset.generator replaced",
+      "buffer uri replaced by its index"
+     ],
+     "raw_sizes": {
+      "scene.bin": 648,
+      "scene.gltf": 1432
+     },
+     "sha256": {
+      "buffer0.bin": "f8606866c587fbacec799ac36dbab82e94f3584d03e15fdf4227d1ac6d741904",
+      "scene.gltf": "b46178e7aad2f9c285199761a6c925f65a2ca01de72fe006ae34cb661ba1a189"
+     },
+     "sizes": {
+      "buffer0.bin": 648,
+      "scene.gltf": 1388
+     }
+    },
     "obj": {
      "counts": {
       "faces": 6,
@@ -680,10 +1053,6 @@
       "scene.stl": 684
      }
     }
-   },
-   "pending": {
-    "glb": "this Python is built without _ctypes",
-    "gltf": "this Python is built without _ctypes"
    }
   }
  }

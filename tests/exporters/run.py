@@ -202,17 +202,18 @@ def main(argv: list[str] | None = None) -> int:
         for scene, result in measured.items():
             golden.setdefault("scenes", {})[scene] = {
                 "purpose": scenes.PURPOSE.get(scene, ""),
+                "environment": result.get("environment", "") or None,
                 "scene": {"stats": result.get("scene_stats", {})},
                 "formats": {fmt: {key: value for key, value in data.items()
-                                  if key in ("sha256", "sizes", "notes", "counts", "raw_sizes")}
-                            for fmt, data in result["formats"].items() if "error" not in data
-                            and "environment" not in data},
+                                  if key in ("sha256", "sizes", "notes", "counts", "raw_sizes",
+                                             "environment")}
+                            for fmt, data in result["formats"].items() if "error" not in data},
             }
         for scene, result in measured.items():
             for fmt, data in result["formats"].items():
                 if "error" in data:
                     golden["scenes"][scene].setdefault("errors", {})[fmt] = data["error"]
-                elif "environment" in data:
+                elif "environment" in data and "sha256" not in data:
                     # Never drop a hash that another interpreter could produce. The CI job has
                     # a complete CPython and writes the glTF entries; a local --write would
                     # otherwise delete them and the next CI run would call that "not in the
@@ -228,7 +229,7 @@ def main(argv: list[str] | None = None) -> int:
             for fmt, data in result["formats"].items():
                 if "error" in data:
                     golden["scenes"][scene].setdefault("errors", {})[fmt] = data["error"]
-                elif "environment" in data:
+                elif "environment" in data and "sha256" not in data:
                     # Never drop a hash that another interpreter could produce. The CI job has
                     # a complete CPython and writes the glTF entries; a local --write would
                     # otherwise delete them and the next CI run would call that "not in the

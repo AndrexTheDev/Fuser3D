@@ -42,6 +42,29 @@ ADDONS = {"gltf": "io_scene_gltf2", "glb": "io_scene_gltf2"}
 #: same distinction the add-on corpus draws: record it, do not blame the format.
 ENVIRONMENT_GAPS = ("_ctypes", "_ssl", "_sqlite3")
 
+#: The glTF exporter does `from ctypes import *` at module level, for Draco and meshopt, and
+#: uses it only inside those code paths. This interpreter has no `_ctypes` (no libffi headers in
+#: the container the toolchain is built in), so the import fails before a single byte is
+#: written - for a compression feature none of these scenes enables. The shim is a module with
+#: an empty `__all__`: nothing is emulated, and if Draco or meshopt were switched on the call
+#: would fail loudly instead of pretending. The provenance is recorded in `golden.json`, so a
+#: hash produced this way never looks like one produced by a complete interpreter.
+CTYPES_SHIM_NOTE = "ctypes shim: this Python has no _ctypes, Draco/meshopt are not exercised"
+
+
+def install_ctypes_shim() -> str:
+    """Return the provenance note if a shim was needed, "" if the real module exists."""
+    import types
+
+    try:
+        import ctypes  # noqa: F401
+        return ""
+    except ImportError:
+        module = types.ModuleType("ctypes")
+        module.__all__ = []
+        sys.modules["ctypes"] = module
+        return CTYPES_SHIM_NOTE
+
 
 def _operator(name: str):
     import bpy
@@ -78,6 +101,11 @@ def measure(scene: str, out: Path, formats: list[str]) -> dict:
                            "message": str(exception),
                            "traceback": traceback.format_exc(limit=4)[-1200:]}
         return result
+
+    # Recorded once per scene: the shim is a property of the interpreter this export ran in,
+    # not of a format. OBJ, STL and PLY never touch ctypes, and pretending they were affected
+    # would make the provenance field meaningless.
+    result["environment"] = install_ctypes_shim()
 
     for fmt in formats:
         directory = out / scene / fmt
@@ -121,6 +149,7 @@ def measure(scene: str, out: Path, formats: list[str]) -> dict:
             "counts": dict(sorted(canonical.counts.items())),
             "raw_sizes": {name: len(data) for name, data in sorted(payload.items())},
         }
+
     return result
 
 

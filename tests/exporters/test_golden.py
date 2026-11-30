@@ -68,12 +68,24 @@ class GoldenFileTest(unittest.TestCase):
                 with self.subTest(scene=name, format=fmt):
                     self.assertTrue(data["notes"], "no notes: nothing was canonicalised?")
 
-    def test_unmeasurable_formats_explain_themselves(self):
+    def test_a_shimmed_interpreter_says_so(self):
+        # Every hash in this file came from an interpreter without `_ctypes`, where the glTF
+        # exporter needs a module it never calls. That is recorded per scene - a golden hash
+        # whose provenance is invisible is a hash somebody will argue about later.
         for name, scene in self.golden["scenes"].items():
-            for fmt, reason in scene.get("pending", {}).items():
+            environment = scene.get("environment")
+            if environment:
+                with self.subTest(scene=name):
+                    self.assertIn("ctypes shim", environment)
+
+    def test_gltf_is_measured_after_all(self):
+        # The first version of this file had glTF as "pending" because the interpreter cannot
+        # import ctypes. The exporter only needs the *name* to exist, so the promise "5 formats"
+        # is kept rather than documented away.
+        for name, scene in self.golden["scenes"].items():
+            for fmt in ("gltf", "glb"):
                 with self.subTest(scene=name, format=fmt):
-                    self.assertGreater(len(reason), 20)
-                    self.assertIn("_ctypes", reason)
+                    self.assertIn("sha256", scene["formats"][fmt])
 
     def test_the_corpus_grew_with_a_feature_not_a_copy(self):
         purposes = [scene["purpose"] for scene in self.golden["scenes"].values()]
