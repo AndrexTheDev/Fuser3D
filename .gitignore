@@ -4,6 +4,10 @@ build_*/
 out/
 dist/
 install/
+
+# ...but our tooling and generated theme artifacts are source, not output
+!tools/build/
+!branding/theme/dist/
 *.exe
 *.dll
 *.pdb
