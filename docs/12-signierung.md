@@ -105,6 +105,24 @@ HSM-Dienst oder einen selbstgehosteten Runner mit Token braucht.
 - **Gate:** `python tools/packaging/msix.py --check` und `signtool verify /pa` laufen im
   Release-Job; ein unsigniertes oder falsch signiertes Paket darf den Job nicht verlassen.
 
+Der Job steht: [`.github/workflows/release.yml`](../.github/workflows/release.yml), ausgelöst durch
+Tags (`v*`) oder manuell. Er hat zwei Stufen:
+
+1. **`preflight`** (Linux) — prüft, was *vor* dem Signieren stimmen muss: Manifest gegen Identität,
+   Publisher parst und die PFN ist stabil, Lizenztexte vollständig, Release-Checkliste. Danach
+   `tools/packaging/release.py --check`, das die Artefakte und das Zertifikat prüft und dabei
+   **zwei verschiedene Exit-Codes** benutzt: `1` = „noch nichts gebaut", `2` = „gebaut, aber kein
+   Zertifikat". Ein einzelner Fehlercode hätte im Log so ausgesehen wie ein kaputter Build.
+2. **`sign`** (Windows) — schreibt das Zertifikat aus dem Secret in das Temp-Verzeichnis des
+   Runners, vergleicht das Subject mit dem Publisher, signiert erst die Binärdateien und dann das
+   Paket, verifiziert mit `signtool verify /pa` und lädt das signierte Paket hoch. Ohne Secret
+   bricht der Job mit einer Erklärung ab, statt ein unsigniertes Paket zu veröffentlichen.
+
+Das Zertifikat ist **nie** eine Datei im Repository: Secret → base64 → Temp-Datei → am Ende
+gelöscht. Die Workflow-Datei selbst wird getestet (`tools/packaging/test_release.py`): Trigger nur
+auf Tags, `preflight` vor `sign`, `verify` vorhanden, keine Zertifikatsdaten im Klartext, und jeder
+referenzierte Skriptpfad existiert.
+
 ## 6. Was nach der ersten Auslieferung passiert
 
 - **SmartScreen-Reputation** ist an das Zertifikat und die Datei-Hashes gebunden. Neue
@@ -129,7 +147,8 @@ HSM-Dienst oder einen selbstgehosteten Runner mit Token braucht.
 | Kosten eines Subject-Wechsels | abschätzbar (`sign.py --what-if "CN=…"` zeigt die neue PFN) |
 | Zertifikat beschafft | **offen** — Rechtsträger-Entscheidung nötig |
 | Subject in `identity.json` final | **offen** — folgt aus dem Zertifikat |
-| Signierschritt in CI | **offen** — braucht Secret/Token; der Befehlsplan steht, der Job nicht |
+| Signierschritt in CI | **vorhanden** (`release.yml`, `preflight` + `sign`, per Test geprüft) — aktiv, sobald Zertifikat als Secret liegt |
+| Release-Preflight | **vorhanden** (`release.py --check`): Artefakte und Zertifikat, mit unterscheidbaren Exit-Codes |
 
 Die Reihenfolge ist bewusst so: Alles, was ohne Zertifikat entscheidbar ist, ist entschieden;
 was übrig bleibt, ist eine Beschaffung, kein Entwicklungsproblem.

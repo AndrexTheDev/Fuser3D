@@ -37,9 +37,11 @@ Perf-Kurzlauf. Nächtlich: Soak, Fuzzing, vollständige Perf-Matrix, Vulkan-Vali
 
 | Job | Prüft | Werkzeug |
 | --- | --- | --- |
-| Tool self-tests | 509 Python-Tests der Werkzeuge | `unittest discover` |
+| Tool self-tests | 531 Python-Tests der Werkzeuge | `unittest discover` |
 | Umgebungsrezept | venv, CPython 3.13 (mit zlib), `bpy`-Wheel + Abhängigkeiten vorhanden und importierbar | `restore.py --check` |
 | Namensverfügbarkeit | PyPI/npm/GitHub: frei/vergeben/unbekannt je Kandidat (Netz, nicht im CI-Gate) | `check_names.py` |
+| Release-Preflight | Artefakte vorhanden, Zertifikat konfiguriert, Checkliste vollständig (Tag-Job) | `release.py --check` / `--plan` |
+| Release-Workflow | Trigger nur auf Tags, `preflight` vor `sign`, `verify` vorhanden, keine Zertifikate im Klartext | `test_release.WorkflowTest` |
 | Brand consistency | kein Altname in Text/Binärdateien | `rebrand.py --check --strict-binary` |
 | Theme artifacts | Header/JSON == Tokens | `gen_theme.py --check` |
 | Presets | `CMakePresets.json` == Brand + Lock | `bootstrap.py --write-presets` + `diff` |
