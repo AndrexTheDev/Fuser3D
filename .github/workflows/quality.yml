@@ -1,0 +1,58 @@
+# Sculper quality gates (Phase 0/1)
+#
+# These jobs are cheap and run on every push. They encode the rules that are easy to
+# break by accident: brand consistency, generated-artifact drift, link rot, unit tests.
+# Performance and parity gates (bench/, sdna/) need a reference build and a GPU runner;
+# they are added in M2 and are intentionally absent here.
+
+name: quality
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+jobs:
+  gates:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Tool self-tests
+        run: |
+          set -e
+          for dir in tools/rebrand tools/theme tools/build tools/compat; do
+            echo "::group::$dir"
+            python -m unittest discover -s "$dir" -v
+            echo "::endgroup::"
+          done
+
+      - name: Brand consistency (no legacy names, incl. binaries)
+        run: python tools/rebrand/rebrand.py --check --strict-binary
+
+      - name: Theme artifacts match tokens
+        run: python tools/theme/gen_theme.py --check
+
+      - name: CMake presets match upstream lock
+        run: |
+          python tools/build/bootstrap.py --write-presets --presets-out /tmp/CMakePresets.json
+          diff -u CMakePresets.json /tmp/CMakePresets.json
+
+      - name: Documentation links
+        run: python tools/docs/check_links.py
+
+      - name: SPDX headers in tooling
+        run: |
+          set -e
+          missing=0
+          for f in $(git ls-files 'tools/**/*.py'); do
+            if ! head -5 "$f" | grep -q "SPDX-License-Identifier"; then
+              echo "missing SPDX header: $f"
+              missing=1
+            fi
+          done
+          exit $missing

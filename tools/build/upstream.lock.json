@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "meta": {
+    "note": "Pins the upstream Blender version Sculper derives from. Resolving tag->commit requires network access and is part of M1; until then 'pending' is explicit, not hidden.",
+    "updated": "2026-11-30"
+  },
+  "upstream": {
+    "repo": "https://projects.blender.org/blender/blender.git",
+    "mirror": "https://github.com/blender/blender.git",
+    "tag": "v5.2-lts-pending",
+    "commit": "pending: git ls-remote --tags <repo> 'v5.2*' in M1",
+    "license": "GPL-2.0-or-later upstream; Sculper distributes binaries as GPL-3.0-or-later",
+    "vendor_path": "vendor/blender",
+    "sync_policy": "quarterly merge, monthly bugfix follow; patch budget <= 40 files (docs/02)",
+    "bootstrap_steps": [
+      "git clone --depth 1 --branch <tag> <repo> vendor/blender   (or: git subtree add)",
+      "python tools/build/bootstrap.py --write-presets              (regenerates CMakePresets.json)",
+      "python tools/build/bootstrap.py --plan-deps                  (must be fully pinned first)",
+      "cmake --preset win64-relwithdebinfo",
+      "cmake --build --preset build-relwithdebinfo"
+    ]
+  }
+}
