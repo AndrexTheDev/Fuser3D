@@ -40,3 +40,10 @@ pyyaml==6.0.4
 # (tools/compat/sdna_hash.py) needs this to open an ordinary file from the pinned version at all;
 # without it, the reader says so instead of failing with "not a .blend file".
 zstandard==0.24.0
+
+# --- golden images ---------------------------------------------------------
+# The render gate compares against a reference with SSIM, which needs pixels and arithmetic.
+# Pillow decodes PNG; numpy does the windowed statistics. Both are binary wheels, so the
+# --only-binary rule in bootstrap.sh still holds.
+numpy==2.3.5
+pillow==12.0.0

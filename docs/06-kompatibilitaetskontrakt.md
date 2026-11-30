@@ -18,7 +18,7 @@ wichtigste Dokument des Projekts: Es verwandelt ein Versprechen in ausführbare 
 | **Extensions** | `blender_manifest.toml` akzeptiert, Repo-Protokoll kompatibel | End-to-End gegen lokalen Testserver | wöchentlich |
 | **RenderEngines** | `bpy.types.RenderEngine` unverändert (Sync/Draw/Pass) | Dummy-Engine + echte Engine (LuxCore-Blender) | pro Release |
 | **Exporte** | glTF, FBX, USD, Alembic, OBJ, PLY, STL: gleiche Bytes (bis auf Zeitstempel/Metadaten) | Golden-File-Korpus, Hash-Vergleich | jeder Commit |
-| **Bilder/Video** | gleiche Formate, gleiche Standardwerte, gleiche Farbpipeline | Render-Vergleich (SSIM ≥ 0,9999 für identische Seeds) | pro Release |
+| **Bilder/Video** | gleiche Formate, gleiche Standardwerte, gleiche Farbpipeline | Render-Vergleich (SSIM ≥ 0,9999 für identische Seeds), Metrik: `tools/bench/compare_images.py` | pro Release |
 | **CLI** | gleiche Argumente, gleiche Exit-Codes, gleiche Ausgabe-Semantik | CLI-Konformanzsuite | jeder Commit |
 | **Keymaps** | identische Standard-Keymaps | automatischer Diff der Keymap-Dumps | jeder Commit |
 | **Node-Systeme** | gleiche Node-IDs, Socket-Identifier, Versionierung | Laden der Node-Asset-Bundles + Geometrie-Nodes-Tests | pro Release |

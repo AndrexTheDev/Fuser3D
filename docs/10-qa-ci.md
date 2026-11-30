@@ -12,7 +12,7 @@ automatisch geprüft wird, auf welcher Hardware, und was als Release gilt.
 | Unit-Tests (C++, gtest) | Sculper-Module, Algorithmen, Parser | < 3 min | jeder Commit |
 | Python-Tests | Blenders `tests/python` + `bpy`-API-Diff | 10–25 min | jeder Commit |
 | Paritätstests | SDNA-Hash, Datei-Roundtrips, Exporter-Golden-Files | 30–60 min | jeder Commit |
-| Golden Images | alle Editoren, SSIM-Vergleich | 20 min (GPU-Runner) | jeder Commit |
+| Golden Images | alle Editoren, SSIM-Vergleich (`bench/golden.yaml`, 10 Referenzen) | 20 min (GPU-Runner) | jeder Commit |
 | Performance-Vertrag | `bench/budgets.yaml` gegen `check_budgets.py` (ohne Hardware) | < 1 s | jeder Commit |
 | Performance-SLOs (Messung) | Szenen × Tier auf Referenzhardware | 25 min (T0-Runner) | nächtlich + pro Release-PR |
 | Soak/Stabilität | 8-h-Session, Leck-/Crash-Prüfung | nächtlich | wöchentlich bewertet |
@@ -37,11 +37,12 @@ Perf-Kurzlauf. Nächtlich: Soak, Fuzzing, vollständige Perf-Matrix, Vulkan-Vali
 
 | Job | Prüft | Werkzeug |
 | --- | --- | --- |
-| Tool self-tests | 531 Python-Tests der Werkzeuge | `unittest discover` |
+| Tool self-tests | 555 Python-Tests der Werkzeuge | `unittest discover` |
 | Umgebungsrezept | venv, CPython 3.13 (mit zlib), `bpy`-Wheel + Abhängigkeiten vorhanden und importierbar | `restore.py --check` |
 | Namensverfügbarkeit | PyPI/npm/GitHub: frei/vergeben/unbekannt je Kandidat (Netz, nicht im CI-Gate) | `check_names.py` |
 | Release-Preflight | Artefakte vorhanden, Zertifikat konfiguriert, Checkliste vollständig (Tag-Job) | `release.py --check` / `--plan` |
 | Release-Workflow | Trigger nur auf Tags, `preflight` vor `sign`, `verify` vorhanden, keine Zertifikate im Klartext | `test_release.WorkflowTest` |
+| Golden-Image-Metrik | SSIM-Definition (Luma, Gauß-Fenster 7, σ 1,5), Toleranzen aus `bench/golden.yaml`, „pending" ≠ grün | `compare_images.py` / `test_compare_images` |
 | Brand consistency | kein Altname in Text/Binärdateien | `rebrand.py --check --strict-binary` |
 | Theme artifacts | Header/JSON == Tokens | `gen_theme.py --check` |
 | Presets | `CMakePresets.json` == Brand + Lock | `bootstrap.py --write-presets` + `diff` |
