@@ -9,7 +9,7 @@
 > `tools/docs/progress.py`). Das Repository enthält den vollständigen
 > Forschungs-, Architektur- und Umsetzungsplan (Dokumente 00–11) sowie die ersten Werkzeuge, die
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
-> SDNA-Konformanz, Performance-Vertrag (694 Python-Tests, 3.732 C++-Checks, CI-Gates in
+> SDNA-Konformanz, Performance-Vertrag (720 Python-Tests, 3.732 C++-Checks, CI-Gates in
 > `.github/workflows/quality.yml`).
 > Der erste Produktionscode steht: der **Adaptive Quality Governor** in [`sculper/core/`](sculper/)
 > (baut und testet ohne den Upstream-Baum). Die Anwendung selbst entsteht ab M1 auf Basis von

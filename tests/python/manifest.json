@@ -1,0 +1,200 @@
+{
+ "schema": 1,
+ "upstream": {
+  "repo": "blender/blender",
+  "tag": "v5.2.5",
+  "commit": "5f2fd03c4701bff02694e06c861d9a4658155710"
+ },
+ "note": "Blender's own Python tests, pinned to one git blob each. `expect` is a claim about this file at this commit on this Blender build; `needs-harness` means the script is driven by Blender's CMake runner and cannot run without the source tree. Every red expectation has a reason, because a skip without one is how a suite stops being run.",
+ "entries": [
+  {
+   "path": "bl_pyapi_text.py",
+   "kind": "test",
+   "blob": "c2d05be48e381c9574d7336c8c058d9ed1b7ce3c",
+   "bytes": 2216,
+   "expect": "passes",
+   "covers": "bpy.data.texts and the Text API"
+  },
+  {
+   "path": "bl_rna_accessors.py",
+   "kind": "test",
+   "blob": "536e753aa307a5293f0dfb30f31a0d241baf362e",
+   "bytes": 3313,
+   "expect": "passes",
+   "covers": "RNA get/set through the generic accessors"
+  },
+  {
+   "path": "bl_pyapi_prop.py",
+   "kind": "test",
+   "blob": "b938f50b99423d01a4aa011d502227768b5ac781",
+   "bytes": 22068,
+   "expect": "passes",
+   "covers": "ID property types and their coercions"
+  },
+  {
+   "path": "bl_pyapi_prop_array.py",
+   "kind": "test",
+   "blob": "6058cc36c6022c4537ece8de86cfe11cebc5f8ad",
+   "bytes": 35145,
+   "expect": "passes",
+   "covers": "ID property arrays: length, slicing, growth"
+  },
+  {
+   "path": "bl_id_management.py",
+   "kind": "test",
+   "blob": "f7030951d6924fa3b3e6e3ed6164f925cc59d88d",
+   "bytes": 9543,
+   "expect": "passes",
+   "covers": "ID create/remove and library bookkeeping"
+  },
+  {
+   "path": "bl_keymap_validate.py",
+   "kind": "test",
+   "blob": "043cd2f93023c525efeac4c21fb95e3d85b14552",
+   "bytes": 12534,
+   "expect": "passes",
+   "covers": "every keymap item resolves to a real operator"
+  },
+  {
+   "path": "bl_keymap_completeness.py",
+   "kind": "test",
+   "blob": "0c50d0d65edaa3faae1dcf05396cdc5465a3bfae",
+   "bytes": 2542,
+   "expect": "passes",
+   "covers": "every operator is reachable from a keymap"
+  },
+  {
+   "path": "bl_pyapi_bpy_utils_units.py",
+   "kind": "test",
+   "blob": "3fefd1269a41cb504d151505142876a84417dd5d",
+   "bytes": 5694,
+   "expect": "passes",
+   "covers": "bpy.utils.units: all categories and formats"
+  },
+  {
+   "path": "bl_rna_paths.py",
+   "kind": "test",
+   "blob": "3cbe2840a2cfb06623ca3c3d2c7dbfac49be17c9",
+   "bytes": 6091,
+   "expect": "passes",
+   "covers": "RNA paths are generated and resolved consistently"
+  },
+  {
+   "path": "bl_rna_defaults.py",
+   "kind": "test",
+   "blob": "d42597a1e59c94f1fdbe0cbadb78c6369288acf0",
+   "bytes": 5668,
+   "expect": "reports",
+   "covers": "RNA default values against the table in the file",
+   "reason": "285 'Error' lines on the reference build itself - the expectation table in the file is older than the properties: 50 x session_uid (runtime-only, 0 expected), 49 x id_type (the table assumes every ID shares Action's enum) and stale enums such as CurveMapping.clip_max_x being 1.0 where the table says 0.0",
+   "observed": "Error (total): 285"
+  },
+  {
+   "path": "rna_array.py",
+   "kind": "test",
+   "blob": "f1c2785a9247b79915d6b6cb07cda0d4314a8e80",
+   "bytes": 9466,
+   "expect": "fails",
+   "covers": "RNA array properties, the old way",
+   "reason": "needs bpy.data.test, a data-block that does not exist in 5.2: the file was written for an older RNA array layout and never ran on 5.x"
+  },
+  {
+   "path": "bl_load_addons.py",
+   "kind": "test",
+   "blob": "7b082d7c3c778c1ed9d392b5e089ac069bc874d3",
+   "bytes": 3570,
+   "expect": "passes",
+   "covers": "all bundled add-ons, twice",
+   "reason": "enable/disable every bundled add-on twice; locally skipped because ui_translate needs _ctypes, which this Python lacks - the CI runner has it"
+  },
+  {
+   "path": "bl_bundled_modules.py",
+   "kind": "test",
+   "blob": "f96d3f7262bde69109fecd5fd71365540646c6c7",
+   "bytes": 1227,
+   "expect": "passes",
+   "covers": "the bundled CPython module set",
+   "reason": "imports every Python module Blender bundles (bz2, lzma, ssl, ...); locally skipped for the same reason"
+  },
+  {
+   "path": "bl_rna_manual_reference.py",
+   "kind": "test",
+   "blob": "5ce0c42a34083519e2c1c6f97b73738d0fe60dfc",
+   "bytes": 6037,
+   "expect": "needs-harness",
+   "covers": "documentation links of RNA properties",
+   "reason": "walks 4.668 doc URLs against a local manual build; without LOCAL_PREFIX it only counts them. Needs the manual tree, not the application"
+  },
+  {
+   "path": "bl_global_undo.py",
+   "kind": "test",
+   "blob": "4343010685479ce06de5a87bef717fe407218259",
+   "bytes": 8400,
+   "expect": "needs-harness",
+   "covers": "undo across library-linked files",
+   "reason": "requires --src-testdir/--output-dir and the .blend assets from the source tree; Blender's CMake runner supplies them"
+  },
+  {
+   "path": "io_gltf_export_test.py",
+   "kind": "test",
+   "blob": "bb6fc96da6915e08554abf208dbaaf7324088830",
+   "bytes": 2642,
+   "expect": "needs-harness",
+   "covers": "glTF export of the asset corpus",
+   "reason": "requires --testdir/--outdir and the glTF asset corpus from git-lfs"
+  },
+  {
+   "path": "bl_imbuf_load.py",
+   "kind": "test",
+   "blob": "9fdf5f4e0a31e1817facd0fdfac75ea87b23b461",
+   "bytes": 6451,
+   "expect": "needs-harness",
+   "covers": "image loading across all formats",
+   "reason": "requires --src-testdir and --oiiotool to compare against a reference image tool"
+  },
+  {
+   "path": "bl_blendfile_header.py",
+   "kind": "test",
+   "blob": "356a8f8cccec76d77ea2a40d58ced882a0b78adb",
+   "bytes": 6335,
+   "expect": "needs-harness",
+   "covers": "reading the header of every .blend version",
+   "reason": "requires --testdir with .blend files of every historical version"
+  },
+  {
+   "path": "bl_test.py",
+   "kind": "helper",
+   "blob": "3fe089c41bbd9d588d91632e80b8e11999e4f47e",
+   "bytes": 4280,
+   "covers": "imported by the tests above"
+  },
+  {
+   "path": "bl_blendfile_utils.py",
+   "kind": "helper",
+   "blob": "b2fb5d9744cad50bccc1657e1d18699ebf6fae77",
+   "bytes": 8640,
+   "covers": "imported by the tests above"
+  },
+  {
+   "path": "io_gltf_utils.py",
+   "kind": "helper",
+   "blob": "c64074ccccdaff1351c2ff73e353a4f7fdf2dc9f",
+   "bytes": 11537,
+   "covers": "imported by the tests above"
+  },
+  {
+   "path": "modules/colored_print.py",
+   "kind": "helper",
+   "blob": "a14413eca998e911221aff0b63873082381cd803",
+   "bytes": 1259,
+   "covers": "imported by the tests above"
+  },
+  {
+   "path": "modules/test_utils.py",
+   "kind": "helper",
+   "blob": "f11edd0bc9dd8e0c412aef5bc18a484228da1fd3",
+   "bytes": 2603,
+   "covers": "imported by the tests above"
+  }
+ ]
+}

@@ -140,10 +140,32 @@ jobs:
           fi
           exit $status
 
+      # Blender's own tests, pinned by git blob. This runner has the complete CPython the
+      # container lacks, so the two files that need `_ctypes` and `_bz2` are measured here
+      # instead of being skipped everywhere.
+      - name: Blender's Python tests (pinned subset)
+        shell: bash
+        run: |
+          set +e
+          python tests/python/fetch.py > /tmp/fetch.log 2>&1 && \
+            python tests/python/run.py --report /tmp/python-tests.json > /tmp/pytests.log 2>&1
+          status=$?
+          cat /tmp/fetch.log /tmp/pytests.log
+          if [ $status -ne 0 ]; then
+            grep -E "^(FAIL|manifest:|tests/python:)" /tmp/pytests.log /tmp/fetch.log | head -20 | sed -e 's/%/%25/g' | while IFS= read -r line; do
+              echo "::error title=upstream python tests::$line"
+            done
+            tail -15 /tmp/pytests.log | sed -e 's/%/%25/g' | while IFS= read -r line; do
+              echo "::error title=upstream python tests (tail)::$line"
+            done
+          fi
+          exit $status
+
       - name: Self-tests of the corpus tooling
         run: |
           python -m unittest discover -s tests/addons -t tests/addons -v
           python -m unittest discover -s tests/exporters -t tests/exporters -v
+          python -m unittest discover -s tests/python -t tests/python -v
 
   # The core is the part that builds without the upstream Blender tree - so it is the part that
   # must build everywhere. Windows is not a formality here: it is the release platform.
