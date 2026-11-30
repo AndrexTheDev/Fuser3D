@@ -8,6 +8,7 @@
 CXX      ?= g++
 CXXFLAGS ?= -std=c++20 -O2 -Wall -Wextra -Wpedantic -Werror -Wshadow -Wconversion
 CORE      = ../core
+RHI       = ../rhi
 INCLUDE   = ../../include
 BUILD     = build
 
@@ -47,13 +48,20 @@ $(BUILD)/test_btheme_writer: test_btheme_writer.cc $(CORE)/btheme_writer.cc $(IN
 $(BUILD)/test_residency: test_residency.cc $(CORE)/residency.cc $(CORE)/residency.h $(CORE)/device_profile.h | $(BUILD)
 	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_residency.cc $(CORE)/residency.cc
 
+# The pipeline cache is a table and a state machine; the driver half (creating the pipeline) is
+# not here. That is the point: eviction, deferral and the persistent blob can be tested on a
+# machine that cannot compile a single shader.
+$(BUILD)/test_pso_cache: test_pso_cache.cc $(RHI)/pso_cache.cc $(RHI)/pso_cache.h | $(BUILD)
+	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_pso_cache.cc $(RHI)/pso_cache.cc
+
 $(BUILD)/governor_sim: governor_sim.cc $(CORE)/quality_governor.cc | $(BUILD)
 	$(CXX) $(CXXFLAGS) -o $@ governor_sim.cc $(CORE)/quality_governor.cc
 
-test: $(BUILD)/test_quality_governor $(BUILD)/test_device_profile $(BUILD)/test_residency $(BUILD)/test_btheme_assignments $(BUILD)/test_btheme_offsets $(BUILD)/test_btheme_writer
+test: $(BUILD)/test_quality_governor $(BUILD)/test_device_profile $(BUILD)/test_residency $(BUILD)/test_pso_cache $(BUILD)/test_btheme_assignments $(BUILD)/test_btheme_offsets $(BUILD)/test_btheme_writer
 	./$(BUILD)/test_quality_governor
 	./$(BUILD)/test_device_profile
 	./$(BUILD)/test_residency
+	./$(BUILD)/test_pso_cache
 	./$(BUILD)/test_btheme_assignments
 	./$(BUILD)/test_btheme_offsets
 	./$(BUILD)/test_btheme_writer

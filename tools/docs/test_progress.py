@@ -96,6 +96,14 @@ class ProbeTest(unittest.TestCase):
         expected = 100.0 * summary["done_weight"] / summary["total_weight"]
         self.assertAlmostEqual(summary["percent"], expected, places=1)
 
+    def test_probes_name_files_not_directories(self) -> None:
+        # A directory probe is a false positive waiting to happen: creating `sculper/rhi/` for one
+        # file would have marked "RHI abstraction" as done. Every probe names a file.
+        for milestone in progress.PLAN:
+            for item in milestone.deliverables:
+                for probe in item.probes:
+                    self.assertIn(".", Path(probe).name, f"{milestone.id}: {probe}")
+
     def test_every_deliverable_explains_what_proves_it(self) -> None:
         for milestone in progress.PLAN:
             for item in milestone.deliverables:

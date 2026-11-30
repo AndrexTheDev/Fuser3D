@@ -4,12 +4,12 @@
 
 **Eine performante, iGPU-first 3D-Suite für Windows — funktional deckungsgleich mit Blender, architektonisch neu gebaut.**
 
-> Status: **M0 abgeschlossen, M1-Werkzeuge laufen an — belegter Stand: 10.5 % des
+> Status: **M0 abgeschlossen, M1-Werkzeuge laufen an — belegter Stand: 12,1 % des
 > Aufwands** (Herleitung in [Dokument 08, §1.1](docs/08-roadmap.md), berechnet von
 > `tools/docs/progress.py`). Das Repository enthält den vollständigen
 > Forschungs-, Architektur- und Umsetzungsplan (Dokumente 00–11) sowie die ersten Werkzeuge, die
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
-> SDNA-Konformanz, Performance-Vertrag (572 Python-Tests, 2.742 C++-Checks, CI-Gates in
+> SDNA-Konformanz, Performance-Vertrag (573 Python-Tests, 2.818 C++-Checks, CI-Gates in
 > `.github/workflows/quality.yml`).
 > Der erste Produktionscode steht: der **Adaptive Quality Governor** in [`sculper/core/`](sculper/)
 > (baut und testet ohne den Upstream-Baum). Die Anwendung selbst entsteht ab M1 auf Basis von
@@ -67,6 +67,7 @@ Maschinenlesbare Artefakte:
 - [`sculper/core/quality_governor.h`](sculper/core/quality_governor.h) — Frame-Budget-Regler (C++20, header-dokumentiert)
 - [`sculper/core/device_profile.h`](sculper/core/device_profile.h) — Geräteklassifikation T0/T1/T2, Safe Mode, Feature-Freigaben
 - [`sculper/core/residency.h`](sculper/core/residency.h) — VRAM-Budget, Eviction-Rangfolge, „nie OOM" als Ablehnung mit Grund
+- [`sculper/rhi/pso_cache.h`](sculper/rhi/pso_cache.h) — Pipeline-Cache: Zustandsmaschine, LRU ohne laufende Kompilierung, deterministischer Blob
 - [`licenses/licenses.lock.json`](licenses/licenses.lock.json) — GPL-3.0- und Apache-2.0-Volltext, byte-exakt mit Herkunft und SHA-256
 - [`sdna/btheme-5.2.json`](sdna/btheme-5.2.json) — alle 3.564 `bTheme`-Felder, geparst aus der gepinnten Upstream-DNA
 - [`sdna/layout-theme-5.2.5-lp64.json`](sdna/layout-theme-5.2.5-lp64.json) — gemessene Byte-Offsets (19 Strukturen, 405 Felder, gcc)

@@ -232,6 +232,18 @@ Semantik, unterschiedliche Aufbereitungstiefe.
 - **Fixer Surface-ABI:** Node-Graph → einheitlicher „Surface-IL"-Block; das vermeidet
   Permutations-Explosion (Hauptursache der Kompilier-Ruckler) und erlaubt einen PSO-Cache mit
   ≤ 200 Pipelines im Standardfall.
+
+Die Buchhaltung dieses Caches steht in [`sculper/rhi/pso_cache.h`](../sculper/rhi/pso_cache.h) —
+bewusst ohne Treiber, damit Eviction, Vertagung und der persistente Blob auf einer Maschine ohne
+GPU prüfbar sind:
+
+| Entscheidung | Grund |
+| --- | --- |
+| eigener Hash über benannte Felder | `std::hash` über eine Struktur hasht Padding; identische Pipelines wären dann je nach Build ein oder zwei Einträge |
+| Zustandsmaschine statt Flag | `Pending`/`Compiling`/`Ready`/`Failed`; ein Treffer ist nur `Ready`, und `Failed` wird gemerkt statt jeden Frame neu versucht |
+| Eviction verschont `Compiling` | sonst verschwindet Arbeit, die ein Compiler gerade zurückgeben will |
+| voller Tisch aus Compilern → Handle 0 | die Anfrage wird auf den nächsten Frame vertagt, statt Arbeit zu stehlen |
+| Blob deterministisch, versioniert, feldweise | zwei Läufe desselben Builds erzeugen dieselben Bytes; nur `Ready` wird geschrieben |
 - **Adaptive Quality Governor** regelt pro Frame: interne Renderauflösung (50–100 %),
   Schattenatlas 512–4096, Probe-Update-Rate, Ray-Budget, LOD-Bias, TAA-Sample-Zahl.
   Ziel: p95-Framezeit ≤ Budget, mit Hysterese gegen Oszillation.
