@@ -72,7 +72,9 @@ Maschinenlesbare Artefakte:
 - [`branding/theme/btheme-map.json`](branding/theme/btheme-map.json) — Token → `bTheme`-Feld (194 Felder, geprüft)
 - [`branding/wordmark/glyphs.json`](branding/wordmark/glyphs.json) — gepinnte Inter-Umrisse für die Wortmarke (OFL 1.1)
 - [`packaging/msix/AppxManifest.xml`](packaging/msix/AppxManifest.xml) — MSIX-Identität, geprüft gegen `identity.json`
-- [`tools/toolchain/requirements.txt`](tools/toolchain/requirements.txt) — exakt gepinnte Werkzeugumgebung (`fonttools`, `cmake`, `ninja`, …)
+- [`tools/toolchain/requirements.txt`](tools/toolchain/requirements.txt) — exakt gepinnte Werkzeugumgebung (`fonttools`, `cmake`, `ninja`, `numpy`, `pillow`, …)
+- [`sdna/bpy-api-5.2.json`](sdna/bpy-api-5.2.json) — die `bpy`-Oberfläche, die ein Add-on vorfindet (46 Module, 4.171 Klassen, 18.601 Properties)
+- [`bench/golden.yaml`](bench/golden.yaml) — die zehn Bilder des Render-/Layout-Gates, mit Toleranzen und Status "pending"
 - [`branding/wordmark/fonts/FONT.json`](branding/wordmark/fonts/FONT.json) — die vendorte Inter-Datei, aus der die Wortmarke stammt
 
 ## Werkzeuge benutzen
@@ -94,6 +96,12 @@ python3 tools/build/cross_compile.py --check
 Die Umgebung selbst ist flüchtig, das Rezept ist es nicht: `tools/toolchain/requirements.txt`
 ist exakt gepinnt, `bootstrap.sh` baut daraus in Sekunden eine lauffähige Umgebung — auch
 `cmake` und `ninja`, die vorher als „fehlt in der Sandbox" galten.
+
+Wenn eine Sitzung bei null anfängt (kein `.toolchain/`, Interpreter und `bpy`-Wheel weg), ist
+`python3 tools/toolchain/restore.py` der eine Befehl: venv, CPython 3.13 mit zlib, `bpy`-Wheel
+samt Abhängigkeiten — und danach zwei echte Import-Prüfungen statt eines „Verzeichnis existiert".
+Das Rezept dafür steht in [`tools/toolchain/README.md`](tools/toolchain/README.md), inklusive
+dem Fall, dass ein Checkout auf seinen Basis-Commit zurückgefallen ist.
 
 ## Die vier Leitentscheidungen
 
