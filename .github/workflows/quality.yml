@@ -11,6 +11,16 @@ on:
   push:
     branches: ["**"]
   pull_request:
+  # Regenerating the exporter goldens has to happen somewhere with a complete CPython: the
+  # container's self-built interpreter has no `_ctypes`, and the glTF exporter imports `ctypes`
+  # for Draco. `tests/exporters/run.py --write` on this runner, artifact uploaded, committed by
+  # hand - a gate that rewrites its own golden file is a gate that agrees with last night.
+  workflow_dispatch:
+    inputs:
+      write_goldens:
+        description: "regenerate tests/exporters/golden.json here and upload it"
+        type: boolean
+        default: false
 
 jobs:
   # Separate job on purpose: this one installs packages from PyPI, and a mirror hiccup must
@@ -97,10 +107,23 @@ jobs:
           fi
           exit $status
 
+      - name: Regenerate the exporter goldens
+        if: inputs.write_goldens
+        run: python tests/exporters/run.py --write
+
+      - name: Upload the regenerated golden file
+        if: inputs.write_goldens
+        uses: actions/upload-artifact@v4
+        with:
+          name: golden
+          path: tests/exporters/golden.json
+          retention-days: 7
+
       # The other half of the compatibility claim: the bytes the reference Blender writes when it
       # exports. OBJ, STL and PLY are measured here; glTF and GLB need a complete CPython, which
       # this runner has and the container the toolchain is built in does not.
       - name: Exporter golden files
+        if: ${{ !inputs.write_goldens }}
         shell: bash
         run: |
           set +e
