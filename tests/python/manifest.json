@@ -112,9 +112,9 @@
    "kind": "test",
    "blob": "f96d3f7262bde69109fecd5fd71365540646c6c7",
    "bytes": 1227,
-   "expect": "passes",
+   "expect": "needs-harness",
    "covers": "the bundled CPython module set",
-   "reason": "imports every Python module Blender bundles (bz2, lzma, ssl, ...); locally skipped for the same reason"
+   "reason": "tests the bundled Python distribution, not the API: bz2, ssl, certifi, fastjsonschema, docutils, pxr, MaterialX, OpenImageIO. A bpy wheel is a different bundle - it ships numpy, requests and cattrs, and neither VFX modules nor the interpreter extensions. Needs the full build"
   },
   {
    "path": "bl_rna_manual_reference.py",

@@ -51,11 +51,14 @@ Was das Ergebnis konkret heißt (Stand heute, 18 Dateien):
   festgeschrieben: 286 heißt, dass sich die Defaults geändert haben.
 - **1 × `fails`: `rna_array`** — braucht `bpy.data.test`, einen Datenblock, den es in 5.2 nicht
   mehr gibt. Die Datei ist für ein älteres RNA-Array-Layout geschrieben und lief nie auf 5.x.
-- **2 × `environment`** — `bl_load_addons` (scheitert an `ui_translate`, das `_ctypes` braucht)
-  und `bl_bundled_modules` (braucht `_bz2`). Beides Eigenschaften des selbstgebauten CPython,
-  nicht der Dateien; der CI-Läufer hat sie und misst dort.
-- **5 × `needs-harness`** — `bl_global_undo`, `io_gltf_export_test`, `bl_imbuf_load`,
-  `bl_blendfile_header`, `bl_rna_manual_reference`.
+- **1 × `environment`** — `bl_load_addons` scheitert hier an `ui_translate`, das `_ctypes`
+  braucht; der CI-Läufer hat es und die Datei läuft dort durch (gemessen, nicht gehofft).
+- **6 × `needs-harness`** — `bl_global_undo`, `io_gltf_export_test`, `bl_imbuf_load`,
+  `bl_blendfile_header`, `bl_rna_manual_reference` und `bl_bundled_modules`. Die letzte ist die
+  lehrreichste: sie importiert die *mitgelieferte Python-Distribution* (bz2, ssl, certifi,
+  fastjsonschema, docutils, `pxr`, MaterialX, OpenImageIO). Ein `bpy`-Wheel ist ein anderes
+  Bündel — es bringt numpy, requests und cattrs mit, aber keine VFX-Module. Das ist kein Fehler
+  der Datei und keiner des Forks, sondern eine andere Frage.
 
 ## Was der Harness nachbaut — und warum das keine Bequemlichkeit ist
 
