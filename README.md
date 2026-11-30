@@ -7,7 +7,7 @@
 > Status: **M0 abgeschlossen, M1-Werkzeuge laufen an.** Das Repository enthält den vollständigen
 > Forschungs-, Architektur- und Umsetzungsplan (Dokumente 00–11) sowie die ersten Werkzeuge, die
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
-> SDNA-Konformanz (193 Python-Tests, 1.267 C++-Checks, CI-Gates in `.github/workflows/quality.yml`).
+> SDNA-Konformanz (212 Python-Tests, 1.267 C++-Checks, CI-Gates in `.github/workflows/quality.yml`).
 > Der erste Produktionscode steht: der **Adaptive Quality Governor** in [`sculper/core/`](sculper/)
 > (baut und testet ohne den Upstream-Baum). Die Anwendung selbst entsteht ab M1 auf Basis von
 > Blender 5.2 LTS.
@@ -47,6 +47,7 @@ geht deshalb den Weg: **Kompatibilitätskern erben, Perfomance-Substrat ersetzen
 | [09 — Risikoregister](docs/09-risiken.md) | Risiken, Frühwarnindikatoren, Gegenmaßnahmen |
 | [10 — QA & CI](docs/10-qa-ci.md) | Gates, Hardware-Lab, Golden Files, Determinismus |
 | [11 — Rebranding](docs/11-rebranding.md) | Runbook: wie die gesamte Anwendung systematisch auf „Sculper" umgestellt wird |
+| [12 — Signierung](docs/12-signierung.md) | Runbook: Zertifikat, MSIX-Identity, Package Family Name, SmartScreen |
 | [Branding](branding/README.md) | Logo, Logo-Spezifikation, Theme-Tokens |
 
 Maschinenlesbare Artefakte:
@@ -61,6 +62,7 @@ Maschinenlesbare Artefakte:
 - [`sdna/btheme-5.2.json`](sdna/btheme-5.2.json) — alle 3.564 `bTheme`-Felder, geparst aus der gepinnten Upstream-DNA
 - [`branding/theme/btheme-map.json`](branding/theme/btheme-map.json) — Token → `bTheme`-Feld (194 Felder, geprüft)
 - [`branding/wordmark/glyphs.json`](branding/wordmark/glyphs.json) — gepinnte Inter-Umrisse für die Wortmarke (OFL 1.1)
+- [`packaging/msix/AppxManifest.xml`](packaging/msix/AppxManifest.xml) — MSIX-Identität, geprüft gegen `identity.json`
 
 ## Die vier Leitentscheidungen
 

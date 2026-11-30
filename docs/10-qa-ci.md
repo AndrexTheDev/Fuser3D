@@ -49,6 +49,8 @@ Perf-Kurzlauf. Nächtlich: Soak, Fuzzing, vollständige Perf-Matrix, Vulkan-Vali
 | SPDX-Header | First-Party-Quellen deklarieren Lizenz + Copyright | `check_licenses.py` |
 | Logo-Artefakte | SVG-Text == Generator (Farbe + Mono), Raster-Abweichung ≤ 1 % | `render_logo.py --check` |
 | Wortmarke | SVG == Generator, Glyphen-Herkunft gepinnt, Abweichung ≤ 1 % | `render_wordmark.py --check` |
+| MSIX-Identität | Manifest == `identity.json`, `runFullTrust`, `.blend`, 7 Kacheln in Sollmaßen | `msix.py --check` |
+| MSIX-Kacheln | Maße exakt, Raster-Abweichung ≤ 1 % | `render_assets.py --check` |
 | bTheme-Katalog | Felder == gepinnte Upstream-DNA | `extract_btheme.py --check` |
 | Theme-Mapping | jeder Pfad existiert, `required` vollständig, Header aktuell | `map_btheme.py --check` |
 

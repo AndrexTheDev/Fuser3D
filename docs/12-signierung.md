@@ -1,0 +1,118 @@
+# 12 — Signierung und Vertrauen
+
+Code-Signing ist kein Verpackungsschritt, sondern der Moment, in dem Windows entscheidet, ob
+Sculper ein Programm ist oder eine Warnung. Dieses Runbook beschreibt, was zu beschaffen ist,
+in welcher Reihenfolge, und was danach schiefgehen kann.
+
+## 1. Die Kette verstehen
+
+```
+Zertifikat (Subject) ──> MSIX-Identity.Publisher ──> Package Family Name ──> Produktidentität
+        │                                                                          │
+        └──> Authenticode-Signatur ──> SmartScreen-Reputation ──> Vertrauen des Nutzers
+```
+
+Zwei Dinge hängen am Zertifikat, und beide sind teuer, wenn sie sich später ändern:
+
+- **Der Publisher-String im Manifest muss zeichengenau dem Zertifikats-Subject entsprechen.**
+  Sonst verweigert `signtool` die MSIX-Signatur (Fehler 0x800B0109) beziehungsweise Windows
+  installiert das Paket nicht.
+- **Die Package Family Name folgt aus dem Publisher.** Ein neues Zertifikat mit anderem
+  Subject ist für Windows ein anderes Produkt: keine Updates über die bestehende Installation,
+  Einstellungen der Nutzer bleiben im alten Container liegen. `tools/packaging/msix.py`
+  berechnet die PFN deshalb aus genau dem String, der im Manifest steht.
+
+## 2. Zertifikatstypen
+
+| Typ | Prüfung | Ausstellung | SmartScreen |
+| --- | --- | --- | --- |
+| **OV** (Organization Validation) | Gewerbenachweis, Telefonverifizierung | 3–10 Tage | Reputation startet bei null, wächst mit Downloads |
+| **EV** (Extended Validation) | zusätzlich Hardware-Token, strengere Identitätsprüfung | 1–3 Wochen, oft mit Token-Versand | sofortiges Vertrauen (Microsoft pflegt eine Allowlist der EV-Subjects) |
+| **Azure Trusted Signing** | Microsoft-Konto, Identitätsprüfung, kein Token | 1–3 Tage, aber Verfügbarkeit nach Land/EU eingeschränkt | kein EV-Vorteil, dafür kein Token-Handling |
+
+**Empfehlung:** EV, wenn Budget und Zeit es zulassen (≈ 400–700 €/Jahr, 1–3 Wochen), weil es
+das einzige ist, das die SmartScreen-Warnung sofort vermeidet. Sonst OV plus geplanter
+Reputationsaufbau: Die Warnung verschwindet erst nach einigen hundert bis tausenden Downloads
+ohne Negativsignale — bei einer 3D-Suite mit 300-MB-Download ist das ein realer Marketingposten,
+kein Fußnotenthema. Azure Trusted Signing ist die günstigste Option, aber die
+Länderverfügbarkeit und die Abhängigkeit von einem Cloud-Dienst müssen zur
+Datenschutz-Position passen (die Signatur selbst enthält keine Nutzerdaten).
+
+**Was nicht funktioniert:** selbstsignierte Zertifikate für Endnutzer. Sie sind für
+Entwicklung und Tests richtig, für Auslieferung wertlos — Windows zeigt dieselbe Warnung,
+nur mit schlechterem Ruf.
+
+## 3. Beschaffung, in dieser Reihenfolge
+
+1. **Rechtsträger klären.** Auf wen läuft das Zertifikat? Verein, Firma, Einzelperson? Das
+   Subject landet in der PFN, also in der Produktidentität — es muss zum Namen passen, unter
+   dem Sculper auftritt, und es ist die letzte Station, an der man das noch kostenlos ändern
+   kann.
+2. **Subject festlegen** und in `packaging/msix/identity.json` eintragen. Format wie von der
+   CA geliefert (`CN=…, O=…, C=…`), keine eigene Umsortierung: Die Zeichenkette muss
+   byte-gleich sein.
+3. **Zertifikat beantragen**, inklusive:
+   - Export als `.pfx` **oder** Hardware-Token (bei EV seit 2022 Pflicht),
+   - Passwort/Token-PIN,
+   - Zwischenzertifikate (die CA liefert sie als `.p7b`/`.cer`-Kette).
+4. **Zeitstempel-Dienst wählen** (`http://timestamp.digicert.com`,
+   `http://timestamp.sectigo.com`). Ohne Zeitstempel wird die Signatur ungültig, sobald das
+   Zertifikat abläuft — mit Zeitstempel bleibt sie gültig, solange der Zeitpunkt im
+   Gültigkeitsfenster lag.
+
+## 4. Signieren
+
+```powershell
+# Binärdateien zuerst (auch wenn MSIX sie enthält: signtool signiert das Paket, nicht dessen Inhalt)
+signtool sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 ^
+  /f cert.pfx /p "$env:PFX_PASSWORD" build\bin\sculper.exe build\bin\sculper-launcher.exe
+
+# Dann das Paket
+signtool sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 ^
+  /f cert.pfx /p "$env:PFX_PASSWORD" build\Sculper.msix
+
+# Prüfen, nicht hoffen
+signtool verify /pa /v build\Sculper.msix
+```
+
+Bei EV-Token ersetzt ein Zertifikats-Store-Verweis den `/f`-Pfad
+(`/sha1 <Thumbprint> /sm` bzw. `/n "Sculper"`), und die PIN wird interaktiv oder über einen
+HSM-Anbieter abgefragt — das ist der Grund, warum EV-Signierung in CI entweder einen
+HSM-Dienst oder einen selbstgehosteten Runner mit Token braucht.
+
+## 5. CI-Anbindung
+
+- **Secrets niemals im Repository.** `.pfx` und Passwort als CI-Secret, Zugriff auf
+  Release-Jobs beschränkt.
+- **Signieren nur auf Tags**, nicht auf jedem Push: Ein Zertifikat ist eine Zusage, und jede
+  signierte Datei ist eine Aussage über den Code darin.
+- **Reproduzierbarkeit:** Der Build muss vor der Signatur reproduzierbar sein, sonst ist nicht
+  nachvollziehbar, was signiert wurde. Das ist der eigentliche Grund für die gepinnten
+  Dependencies (siehe `licenses/licenses.lock.json`).
+- **Gate:** `python tools/packaging/msix.py --check` und `signtool verify /pa` laufen im
+  Release-Job; ein unsigniertes oder falsch signiertes Paket darf den Job nicht verlassen.
+
+## 6. Was nach der ersten Auslieferung passiert
+
+- **SmartScreen-Reputation** ist an das Zertifikat und die Datei-Hashes gebunden. Neue
+  Releases starten nicht bei null, aber große Sprünge (neuer Installer-Typ, neuer Name)
+  setzen sie zurück.
+- **Ablauf:** Das Zertifikat läuft nach 1–3 Jahren ab. Verlängerung beim selben Subject
+  erhält die PFN. **Neues Subject = neue PFN** — deshalb steht der Subject-Wert an genau einer
+  Stelle im Repository.
+- **Widerruf:** Bei Kompromittierung bleibt nur Widerruf plus Neuausstellung; bereits
+  installierte Versionen funktionieren weiter, neue Signaturen brauchen das neue Zertifikat.
+
+## 7. Stand im Repository
+
+| Baustein | Status |
+| --- | --- |
+| MSIX-Manifest, Identität, Kacheln | vorhanden, geprüft (`msix.py --check`) |
+| PFN-Berechnung + Microsoft-Referenztest | vorhanden |
+| Signatur-Runbook (dieses Dokument) | vorhanden |
+| Zertifikat beschafft | **offen** — Rechtsträger-Entscheidung nötig |
+| Subject in `identity.json` final | **offen** — folgt aus dem Zertifikat |
+| Signierschritt in CI | **offen** — braucht Secret/Token |
+
+Die Reihenfolge ist bewusst so: Alles, was ohne Zertifikat entscheidbar ist, ist entschieden;
+was übrig bleibt, ist eine Beschaffung, kein Entwicklungsproblem.

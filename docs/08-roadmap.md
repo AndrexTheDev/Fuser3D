@@ -119,6 +119,12 @@ migriert (Outliner, Properties, 3D-Viewport-Overlays, Node-Editoren, Timeline) m
 Golden-Image-Parität; UI-Skalierung 100–250 % ohne Bruch; Lint „keine Literalfarben" grün.
 
 ### M7 — Plugin-Host, Installer, Signierung (14 Wochen, 5 Personen)
+Bereits vor M7 erledigt, weil es ohne Zertifikat entscheidbar ist: MSIX-Manifest mit
+`runFullTrust`, die sieben Kacheln (generiert aus der Logo-Geometrie), die berechnete Package
+Family Name samt Test gegen Microsofts Referenzwert, die Regel „Publisher == Zertifikats-Subject"
+und das Signier-Runbook ([12 — Signierung](12-signierung.md)). Offen bleibt die Beschaffung des
+Zertifikats; sie hängt an der Rechtsträger-Entscheidung, nicht an der Technik.
+
 **Exit:** Out-of-Process-Bridge mit < 2 ms/Call; 3 Pilot-Partner integriert; signierter Installer
 (Authenticode + Zeitstempel); Update-Kanäle (stable/beta/nightly); SmartScreen-Reputation
 aufgebaut; Crash-Reporting opt-in; DSGVO-Doku.

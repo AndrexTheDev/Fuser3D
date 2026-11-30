@@ -42,6 +42,11 @@ jobs:
           python tools/branding/render_logo.py --check
           python tools/branding/render_wordmark.py --check
 
+      - name: MSIX identity and tiles match the packaging config
+        run: |
+          python tools/packaging/msix.py --check
+          python tools/packaging/render_assets.py --check
+
       - name: bTheme field catalogue matches pinned DNA
         run: python tools/theme/extract_btheme.py --check
 
