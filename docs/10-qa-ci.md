@@ -203,6 +203,15 @@ der Regressionstest versteckt `zig` Absicht.
 - **Paritäts-Bugs** sind P0, wenn sie Daten beschädigen oder Dateien unlesbar machen.
 - **Kein Silent Failure:** Jede Degradation (LOD, Qualitätsstufe, Fallback-Renderer) wird sichtbar
   angezeigt und ist abschaltbar — Nutzer:innen müssen wissen, was das Programm tut.
+- **Kein Netz in Tests:** Ein Test, der eine echte Registry, einen echten DNS-Lookup oder eine
+  echte Uhrzeit braucht, ist kein Test, sondern eine Verfügbarkeitsmessung. Das Binden erfolgt
+  über eine austauschbare Funktion, die *beim Aufruf* nachgeschlagen wird (`prober if prober is
+  not None else probe`) — nicht über ein Default-Argument `prober=probe`, das die Live-Funktion
+  schon beim Import festnagelt. Genau daran ist `tools/legal` gescheitert: lokal grün (Netz da,
+  kein Rate-Limit), im CI rot alle paar Läufe, weil ein anonymer Runner von der GitHub-API 403
+  bekommt und jeder Kandidat zu `unknown` wird. Der Fehler sah nach Flakiness aus, war aber ein
+  Attrappen-Test. Ein Regressionstest stellt jetzt eine 503-Welt und verlangt Exit 1, ohne das
+  Netz zu berühren.
 
 ## 9. Werkzeuge
 
