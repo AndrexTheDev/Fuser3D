@@ -42,6 +42,8 @@ else()
   endif()
 endif()
 
+find_package(Threads REQUIRED)
+
 add_library(sculper_core STATIC
   sculper/core/quality_governor.cc
   sculper/core/device_profile.cc
@@ -51,13 +53,14 @@ add_library(sculper_core STATIC
   sculper/graph/transient.cc
   sculper/graph/submit.cc
   sculper/graph/schedule.cc
+  sculper/graph/async_frame.cc
   sculper/rhi/device.cc
   sculper/rhi/pso_cache.cc
   sculper/rhi/null_device.cc
   sculper/core/btheme_writer.cc
 )
 target_include_directories(sculper_core PUBLIC include)
-target_link_libraries(sculper_core PUBLIC sculper_warnings)
+target_link_libraries(sculper_core PUBLIC sculper_warnings Threads::Threads)
 
 enable_testing()
 
@@ -82,6 +85,7 @@ sculper_test(test_barriers)
 sculper_test(test_transients)
 sculper_test(test_submit)
 sculper_test(test_schedule)
+sculper_test(test_async_frame)
 sculper_test(test_btheme_assignments)
 sculper_test(test_btheme_writer)
 
