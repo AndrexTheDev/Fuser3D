@@ -82,7 +82,9 @@ def render_offsets(layout: dict, paths: list[str]) -> str:
         "",
         "#pragma once",
         "",
+        "#include <array>",
         "#include <cstddef>",
+        "#include <string_view>",
         "",
         "namespace sculper::theme::offsets {",
         "",
@@ -98,6 +100,35 @@ def render_offsets(layout: dict, paths: list[str]) -> str:
             f"{field['absolute_offset']};  // {path} ({field['type']}, {field['size']} B)"
         )
     lines += [
+        "",
+        "// Path -> offset, so a writer can walk the assignment table (which carries paths) and",
+        "// place each colour without knowing the structs at all.",
+        "struct BThemeField {",
+        "  std::string_view path;",
+        "  std::size_t offset;",
+        "};",
+        "",
+        f"inline constexpr std::array<BThemeField, {len(paths)}> kBThemeFields{{{{",
+    ]
+    for path in paths:
+        field = sdna_layout.resolve_path(layout, path)[-1]
+        lines.append(f'    {{"{path}", {field["absolute_offset"]}}},')
+    lines += [
+        "}};",
+        "",
+        "inline constexpr std::size_t kNpos = static_cast<std::size_t>(-1);",
+        "",
+        "// Linear search: 194 entries sorted by path, so this is a handful of string compares and",
+        "// only ever runs when the theme is assembled, not per frame.",
+        "constexpr std::size_t offset_of(std::string_view path)",
+        "{",
+        "  for (const BThemeField &field : kBThemeFields) {",
+        "    if (field.path == path) {",
+        "      return field.offset;",
+        "    }",
+        "  }",
+        "  return kNpos;",
+        "}",
         "",
         "}  // namespace sculper::theme::offsets",
         "",

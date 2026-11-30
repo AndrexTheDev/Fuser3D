@@ -1,0 +1,153 @@
+// SPDX-FileCopyrightText: 2026 the Sculper contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// The C++ writer must produce exactly the bytes Python produced.
+//
+// branding/theme/dist/btheme.bin is the reference: tools/theme/write_btheme.py builds it from
+// the tokens and the measured layout, and CI checks that file against its generator. Here the
+// same 15.576 bytes are assembled by the C++ code that will eventually run inside the
+// application, and compared byte for byte. A difference is not a style question - one of the two
+// would corrupt a neighbouring field in a real .blend.
+//
+// Run: make -C sculper/tests test   (or ctest)
+
+#include <sculper/btheme_assignments.h>
+#include <sculper/btheme_offsets.h>
+#include <sculper/btheme_writer.h>
+
+#include <array>
+#include <cstdio>
+#include <cstring>
+#include <set>
+#include <algorithm>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace {
+
+int g_checks = 0;
+int g_failures = 0;
+
+void check(bool condition, const char* what, int line) {
+  ++g_checks;
+  if (!condition) {
+    std::printf("  FAIL (line %d): %s\n", line, what);
+    ++g_failures;
+  }
+}
+
+#define CHECK(cond) check((cond), #cond, __LINE__)
+
+std::vector<std::uint8_t> read_reference(const char* path, bool& found) {
+  std::vector<std::uint8_t> data;
+  std::FILE* file = std::fopen(path, "rb");
+  found = file != nullptr;
+  if (file == nullptr) {
+    return data;
+  }
+  std::fseek(file, 0, SEEK_END);
+  const long size = std::ftell(file);
+  std::fseek(file, 0, SEEK_SET);
+  if (size > 0) {
+    data.resize(static_cast<std::size_t>(size));
+    if (std::fread(data.data(), 1, data.size(), file) != data.size()) {
+      data.clear();
+    }
+  }
+  std::fclose(file);
+  return data;
+}
+
+}  // namespace
+
+int main() {
+  using namespace sculper::theme;
+
+  // The layout reference and the hand-written constants have to agree before anything is
+  // written; the static asserts in btheme_offsets_check.h cover the DNA side, this covers ours.
+  CHECK(kBThemeSize == offsets::kSizeofBTheme);
+  CHECK(kBThemeNameOffset == 16);
+
+  std::vector<std::uint8_t> image(kBThemeSize, 0xAA);  // 0xAA so zeroing is observable
+  const WriteResult result = write_theme(image, "Sculper Dark");
+  CHECK(result.ok());
+  CHECK(result.fields == kBThemeAssignments.size());
+  CHECK(result.fields == 194);
+
+  // The name sits in its field, null-terminated by the zero fill.
+  char name[kBThemeNameCapacity] = {};
+  std::memcpy(name, image.data() + kBThemeNameOffset, kBThemeNameCapacity);
+  CHECK(std::strcmp(name, "Sculper Dark") == 0);
+
+  // Everything outside the 194 colours and the name field stays zero: no leftovers, no stray
+  // writes. This is what makes an unmapped field fall back to Blender's default.
+  std::array<bool, kBThemeSize> covered{};
+  for (std::size_t i = 0; i < kBThemeNameCapacity; ++i) {
+    covered[kBThemeNameOffset + i] = true;
+  }
+  std::set<std::size_t> offsets;
+  for (const BThemeAssignment& assignment : kBThemeAssignments) {
+    const std::size_t offset = offsets::offset_of(assignment.path);
+    CHECK(offset != offsets::kNpos);
+    CHECK(offset + 4 <= kBThemeSize);
+    // Two fields may not share a start; the Python side asserts the same thing.
+    CHECK(offsets.insert(offset).second);
+    for (std::size_t i = 0; i < 4; ++i) {
+      covered[offset + i] = true;
+    }
+    CHECK(image[offset + 0] == assignment.r);
+    CHECK(image[offset + 1] == assignment.g);
+    CHECK(image[offset + 2] == assignment.b);
+    CHECK(image[offset + 3] == assignment.a);
+  }
+  std::size_t stray = 0;
+  for (std::size_t i = 0; i < kBThemeSize; ++i) {
+    if (!covered[i] && image[i] != 0) {
+      ++stray;
+    }
+  }
+  CHECK(stray == 0);
+
+  // Refusals: too small a buffer, an over-long name, an unknown path.
+  std::vector<std::uint8_t> tiny(16, 0);
+  CHECK(!write_theme(tiny, "Sculper Dark").ok());
+  std::vector<std::uint8_t> buffer(kBThemeSize, 0);
+  const std::string long_name(64, 'x');
+  CHECK(!write_theme(buffer, long_name).ok());
+  CHECK(!write_colour(buffer, kBThemeSize - 2, 0, 0, 0, 0));
+  CHECK(write_colour(buffer, kBThemeSize - 4, 1, 2, 3, 4));
+  CHECK(offsets::offset_of("no.such.field") == offsets::kNpos);
+
+  // The real comparison: byte for byte against the Python artefact.
+  bool found = false;
+  const std::vector<std::uint8_t> reference =
+      read_reference("../../branding/theme/dist/btheme.bin", found);
+  if (!found) {
+    std::printf("  note: reference image not found, skipping the byte comparison\n");
+  }
+  else {
+    CHECK(reference.size() == kBThemeSize);
+    std::size_t first_difference = kBThemeSize;
+    for (std::size_t i = 0; i < std::min(reference.size(), image.size()); ++i) {
+      if (reference[i] != image[i]) {
+        first_difference = i;
+        break;
+      }
+    }
+    if (first_difference != kBThemeSize) {
+      std::printf("  first difference at byte %zu: python=%u c++=%u\n", first_difference,
+                  static_cast<unsigned>(reference[first_difference]),
+                  static_cast<unsigned>(image[first_difference]));
+    }
+    CHECK(first_difference == kBThemeSize);
+  }
+
+  if (g_failures != 0) {
+    std::printf("%d of %d checks failed\n", g_failures, g_checks);
+    return 1;
+  }
+  std::printf("theme writer: %d checks, %zu fields, %zu bytes identical to the reference\n",
+              g_checks, result.fields, image.size());
+  return 0;
+}

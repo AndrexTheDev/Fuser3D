@@ -13,7 +13,7 @@
 #include "DNA_theme_types.h"
 #include "sculper/btheme_offsets.h"
 
-// offsets header: b25932f248a45999...
+// offsets header: 9548498d3ba19136...
 
 static_assert(sizeof(blender::bTheme) == sculper::theme::offsets::kSizeofBTheme,
               "sizeof(bTheme) disagrees with the measured layout");

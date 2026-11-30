@@ -32,13 +32,19 @@ $(BUILD)/test_btheme_assignments: test_btheme_assignments.cc $(INCLUDE)/sculper/
 $(BUILD)/test_btheme_offsets: test_btheme_offsets.cc $(INCLUDE)/sculper/btheme_offsets_check.h $(INCLUDE)/sculper/btheme_offsets.h ../../sdna/upstream/DNA_theme_types.h | $(BUILD)
 	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -I../../sdna/upstream -o $@ test_btheme_offsets.cc
 
+# The C++ writer must reproduce branding/theme/dist/btheme.bin byte for byte; the reference is
+# built by tools/theme/write_btheme.py.
+$(BUILD)/test_btheme_writer: test_btheme_writer.cc $(CORE)/btheme_writer.cc $(INCLUDE)/sculper/btheme_writer.h $(INCLUDE)/sculper/btheme_offsets.h $(INCLUDE)/sculper/btheme_assignments.h | $(BUILD)
+	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_btheme_writer.cc $(CORE)/btheme_writer.cc
+
 $(BUILD)/governor_sim: governor_sim.cc $(CORE)/quality_governor.cc | $(BUILD)
 	$(CXX) $(CXXFLAGS) -o $@ governor_sim.cc $(CORE)/quality_governor.cc
 
-test: $(BUILD)/test_quality_governor $(BUILD)/test_btheme_assignments $(BUILD)/test_btheme_offsets
+test: $(BUILD)/test_quality_governor $(BUILD)/test_btheme_assignments $(BUILD)/test_btheme_offsets $(BUILD)/test_btheme_writer
 	./$(BUILD)/test_quality_governor
 	./$(BUILD)/test_btheme_assignments
 	./$(BUILD)/test_btheme_offsets
+	./$(BUILD)/test_btheme_writer
 
 sim: $(BUILD)/governor_sim
 	./$(BUILD)/governor_sim

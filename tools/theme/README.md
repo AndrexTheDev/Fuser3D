@@ -120,6 +120,22 @@ static_assert(offsetof(blender::bTheme, tui) + offsetof(blender::ThemeUI, wcol_r
 (Blender wickelt seine DNA-Header für C++ in `namespace blender` — die Prüfungen qualifizieren
 die Typen deshalb aus.)
 
+## Zwei Schreiber, ein Byte-Ergebnis
+
+`write_btheme.py` erzeugt die Referenzdatei; `sculper/core/btheme_writer.cc` erzeugt dieselben
+Bytes zur Laufzeit in der Anwendung. `test_btheme_writer.cc` vergleicht beide **byteweise** —
+15.576 Bytes, 194 Felder, keine Abweichung erlaubt:
+
+```
+theme writer: 1372 checks, 194 fields, 15576 bytes identical to the reference
+```
+
+Der Weg dorthin ist die generierte Pfad→Offset-Tabelle (`kBThemeFields` + `offset_of()`), damit
+der Writer die C-Strukturen nicht kennen muss: Er läuft die Zuweisungstabelle (Pfad + RGBA)
+durch und setzt jede Farbe an ihren gemessenen Offset. Alles außerhalb der 194 Farben und des
+Namensfelds bleibt null — nicht aus Zufall, sondern weil der Puffer vorher genullt wird und ein
+Test zählt, wie viele Bytes außerhalb der Felder ungleich null sind (Antwort: null).
+
 ## Abdeckung (Stand M1-Vorbereitung)
 
 194 von 3.251 Farbfeldern (6,0 %). Schwerpunkt: `tui` 62 %, `space_view3d` 10 %,

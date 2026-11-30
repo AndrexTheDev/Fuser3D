@@ -59,6 +59,7 @@ Perf-Kurzlauf. Nächtlich: Soak, Fuzzing, vollständige Perf-Matrix, Vulkan-Vali
 | Theme-Bytes | `btheme.bin` == Generator (15.576 B), Rücklesen ergibt die Token-Farben | `write_btheme.py --check` / `--verify` |
 | Theme-Offsets (C++) | 195 `static_assert`s gegen `offsetof()` auf der echten DNA | `test_btheme_offsets` |
 | Offset-Header | `btheme_offsets*.h` == Generator | `gen_offsets.py --check` |
+| Theme-Writer (C++) | `btheme_writer` erzeugt byte-identisch zu `btheme.bin` (15.576 B, 194 Felder) | `test_btheme_writer` |
 | Core-Build | `cmake` + `ctest` auf Linux, Windows und macOS; alle `test_*.cc` registriert | Matrix-Job `core` |
 | Core-Build (offline) | `make -C sculper/tests test` ohne CMake | Job `cpp-core-make` |
 | bTheme-Katalog | Felder == gepinnte Upstream-DNA | `extract_btheme.py --check` |
