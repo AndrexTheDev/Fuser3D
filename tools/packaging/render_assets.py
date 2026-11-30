@@ -25,6 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "branding"))
 
 import render_logo as rl  # noqa: E402  (path set up above)
 
+import msix  # noqa: E402
 from msix import ASSET_SIZES, IDENTITY_JSON, MSIX_DIR  # noqa: E402
 
 ASSETS_DIR = MSIX_DIR / "Assets"
@@ -48,14 +49,8 @@ TRANSPARENT = {"LockScreenLogo"}
 
 
 def png_size(path: Path) -> tuple[int, int] | None:
-    try:
-        parts = subprocess.run(
-            ["identify", "-format", "%w %h", str(path)],
-            capture_output=True, text=True, check=True,
-        ).stdout.split()
-        return int(parts[0]), int(parts[1])
-    except (OSError, subprocess.CalledProcessError, ValueError, IndexError):
-        return None
+    """Same reader as the gate uses, so the check and the renderer cannot disagree."""
+    return msix.png_size(path)
 
 
 def _convert() -> str:

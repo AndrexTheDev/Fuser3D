@@ -102,15 +102,30 @@ def load_manifest(path: Path = MANIFEST) -> ET.ElementTree:
     return ET.parse(path)
 
 
-def _png_size(path: Path) -> tuple[int, int] | None:
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+
+
+def png_size(path: Path) -> tuple[int, int] | None:
+    """Dimensions from the PNG header, or None when the file is not a PNG.
+
+    Eight bytes at a fixed offset, read here instead of shelled out to ImageMagick. A gate that
+    needs an external program to read a header reports "not a readable PNG" on a runner that
+    simply has no ImageMagick - which is exactly what happened on CI, where the seven committed
+    tiles are fine and the runner is not. It also makes the message mean what it says: the file is
+    not a PNG.
+    """
     try:
-        out = subprocess.run(
-            ["identify", "-format", "%w %h", str(path)],
-            capture_output=True, text=True, check=True,
-        ).stdout.split()
-        return int(out[0]), int(out[1])
-    except (OSError, subprocess.CalledProcessError, ValueError, IndexError):
+        with path.open("rb") as handle:
+            header = handle.read(24)
+    except OSError:
         return None
+    if len(header) < 24 or header[:8] != PNG_SIGNATURE or header[12:16] != b"IHDR":
+        return None
+    width = int.from_bytes(header[16:20], "big")
+    height = int.from_bytes(header[20:24], "big")
+    if width == 0 or height == 0:
+        return None
+    return width, height
 
 
 def validate(config: dict, ident: Identity, tree: ET.ElementTree) -> list[str]:
@@ -225,7 +240,7 @@ def validate(config: dict, ident: Identity, tree: ET.ElementTree) -> list[str]:
         if not path.is_file():
             problems.append(f"asset {name} is missing: {config['assets']['directory']}/{filename}")
             continue
-        size = _png_size(path)
+        size = png_size(path)
         if size is None:
             problems.append(f"asset {name} is not a readable PNG")
         elif expected_size and size != expected_size:

@@ -6,22 +6,43 @@ from __future__ import annotations
 
 import copy
 import json
-import shutil
-import subprocess
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
+import zlib
 from pathlib import Path
 
 import msix
 
-HAVE_IMAGEMAGICK = bool(shutil.which("convert") or shutil.which("magick"))
 
+def make_png(path: Path, width: int, height: int, colour: tuple[int, int, int] = (11, 15, 14)) -> None:
+    """Write a real PNG without ImageMagick.
 
-def make_png(path: Path, width: int, height: int) -> None:
-    subprocess.run(
-        ["convert", "-size", f"{width}x{height}", "xc:#0B0F0E", str(path)],
-        check=True, capture_output=True,
+    The gate only reads the header, but a test that proves "a wrong size is reported" should hand
+    the gate a file a browser could open - otherwise it proves the parser, not the check. Writing
+    the 30 lines that do that needed zlib, which Python has; the shelling out needed a program the
+    CI runner does not have, and the whole test silently skipped there.
+    """
+    raw = b"".join(b"\x00" + bytes(colour) * width for _ in range(height))  # filter 0 per row
+
+    def chunk(tag: bytes, payload: bytes) -> bytes:
+        return (
+            len(payload).to_bytes(4, "big")
+            + tag
+            + payload
+            + zlib.crc32(tag + payload).to_bytes(4, "big")
+        )
+
+    ihdr = (
+        width.to_bytes(4, "big")
+        + height.to_bytes(4, "big")
+        + bytes([8, 6, 0, 0, 0])  # 8 bit, RGBA, deflate, adaptive filter, no interlace
+    )
+    path.write_bytes(
+        msix.PNG_SIGNATURE
+        + chunk(b"IHDR", ihdr)
+        + chunk(b"IDAT", zlib.compress(raw))
+        + chunk(b"IEND", b"")
     )
 
 
@@ -143,12 +164,11 @@ class AssetTest(unittest.TestCase):
         for name, filename in self.config["assets"]["files"].items():
             path = asset_dir / filename
             self.assertTrue(path.is_file(), path)
-            self.assertEqual(msix._png_size(path), msix.ASSET_SIZES[name], name)
+            self.assertEqual(msix.png_size(path), msix.ASSET_SIZES[name], name)
 
     def test_every_asset_size_is_covered(self) -> None:
         self.assertEqual(set(self.config["assets"]["files"]), set(msix.ASSET_SIZES))
 
-    @unittest.skipUnless(HAVE_IMAGEMAGICK, "ImageMagick not installed")
     def test_missing_and_wrongly_sized_assets_are_reported(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             config = copy.deepcopy(self.config)
@@ -165,6 +185,49 @@ class AssetTest(unittest.TestCase):
             self.assertTrue(any("StoreLogo" in p and "missing" in p for p in problems), problems)
             self.assertTrue(any("Square150x150Logo" in p and "149x149" in p for p in problems), problems)
             self.assertTrue(all("Wide310x150Logo" not in p for p in problems), problems)
+
+
+class PngHeaderTest(unittest.TestCase):
+    """The header reader is the gate's whole opinion about an asset, so it gets its own tests."""
+
+    def test_reads_the_size_of_a_real_png(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "tile.png"
+            make_png(path, 44, 44)
+            self.assertEqual(msix.png_size(path), (44, 44))
+            make_png(path, 310, 150)
+            self.assertEqual(msix.png_size(path), (310, 150))
+
+    def test_a_file_that_is_not_a_png_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "jpeg.png"
+            path.write_bytes(b"\xff\xd8\xff\xe0" + b"\0" * 40)
+            self.assertIsNone(msix.png_size(path))
+
+    def test_a_truncated_header_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "cut.png"
+            make_png(path, 8, 8)
+            data = path.read_bytes()
+            path.write_bytes(data[:16])
+            self.assertIsNone(msix.png_size(path))
+
+    def test_a_zero_sized_image_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "empty.png"
+            header = (
+                msix.PNG_SIGNATURE
+                + (13).to_bytes(4, "big")
+                + b"IHDR"
+                + (0).to_bytes(4, "big")
+                + (0).to_bytes(4, "big")
+                + bytes([8, 6, 0, 0, 0])
+            )
+            path.write_bytes(header)
+            self.assertIsNone(msix.png_size(path))
+
+    def test_a_missing_file_is_refused(self) -> None:
+        self.assertIsNone(msix.png_size(Path("/nonexistent/tile.png")))
 
 
 class GateTest(unittest.TestCase):
