@@ -1,0 +1,2855 @@
+{
+  "schema": 1,
+  "comment": "Memory layout of the pinned theme DNA, measured by compiling a probe with gcc and reading sizeof/offsetof. Regenerate with tools/compat/sdna_layout.py.",
+  "abi": {
+    "model": "lp64",
+    "pointer_size": 8,
+    "endianness": "little",
+    "assumed_targets": [
+      "linux-x86_64",
+      "windows-x64",
+      "macos-arm64"
+    ]
+  },
+  "header": {
+    "file": "sdna/upstream/DNA_theme_types.h",
+    "sha256": "91092d705cfa0a00bfcaa2de24e37680ef577235066dc1a880ea33eca868d056",
+    "bytes": 16758,
+    "upstream": {
+      "project": "blender/blender",
+      "tag": "v5.2.5",
+      "commit": "5f2fd03c4701bff02694e06c861d9a4658155710",
+      "blob_sha1": "db33b9285eb23f7c00b0ab458dc7bcc85a67f723"
+    }
+  },
+  "structs": {
+    "ThemeCollectionColor": {
+      "size": 4,
+      "fields": [
+        {
+          "name": "color",
+          "type": "unsigned char",
+          "offset": 0,
+          "size": 4,
+          "array": 4
+        }
+      ]
+    },
+    "ThemeCommon": {
+      "size": 152,
+      "fields": [
+        {
+          "name": "anim",
+          "type": "ThemeCommonAnim",
+          "offset": 0,
+          "size": 96
+        },
+        {
+          "name": "curves",
+          "type": "ThemeCommonCurves",
+          "offset": 96,
+          "size": 52
+        },
+        {
+          "name": "_pad0",
+          "type": "char",
+          "offset": 148,
+          "size": 4,
+          "array": 4
+        }
+      ]
+    },
+    "ThemeCommonAnim": {
+      "size": 96,
+      "fields": [
+        {
+          "name": "playhead",
+          "type": "unsigned char",
+          "offset": 0,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "preview_range",
+          "type": "unsigned char",
+          "offset": 4,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "channels",
+          "type": "unsigned char",
+          "offset": 8,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "channels_sub",
+          "type": "unsigned char",
+          "offset": 12,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "channel_group",
+          "type": "unsigned char",
+          "offset": 16,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "channel_group_active",
+          "type": "unsigned char",
+          "offset": 20,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "channel",
+          "type": "unsigned char",
+          "offset": 24,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "channel_selected",
+          "type": "unsigned char",
+          "offset": 28,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "keyframe",
+          "type": "unsigned char",
+          "offset": 32,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "keyframe_extreme",
+          "type": "unsigned char",
+          "offset": 36,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "keyframe_breakdown",
+          "type": "unsigned char",
+          "offset": 40,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "keyframe_jitter",
+          "type": "unsigned char",
+          "offset": 44,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "keyframe_moving_hold",
+          "type": "unsigned char",
+          "offset": 48,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "keyframe_generated",
+          "type": "unsigned char",
+          "offset": 52,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "keyframe_selected",
+          "type": "unsigned char",
+          "offset": 56,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "keyframe_extreme_selected",
+          "type": "unsigned char",
+          "offset": 60,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "keyframe_breakdown_selected",
+          "type": "unsigned char",
+          "offset": 64,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "keyframe_jitter_selected",
+          "type": "unsigned char",
+          "offset": 68,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "keyframe_moving_hold_selected",
+          "type": "unsigned char",
+          "offset": 72,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "keyframe_generated_selected",
+          "type": "unsigned char",
+          "offset": 76,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "long_key",
+          "type": "unsigned char",
+          "offset": 80,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "long_key_selected",
+          "type": "unsigned char",
+          "offset": 84,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "scene_strip_range",
+          "type": "unsigned char",
+          "offset": 88,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "_pad0",
+          "type": "char",
+          "offset": 92,
+          "size": 4,
+          "array": 4
+        }
+      ]
+    },
+    "ThemeCommonCurves": {
+      "size": 52,
+      "fields": [
+        {
+          "name": "handle_free",
+          "type": "unsigned char",
+          "offset": 0,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "handle_auto",
+          "type": "unsigned char",
+          "offset": 4,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "handle_vect",
+          "type": "unsigned char",
+          "offset": 8,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "handle_align",
+          "type": "unsigned char",
+          "offset": 12,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "handle_auto_clamped",
+          "type": "unsigned char",
+          "offset": 16,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "handle_sel_free",
+          "type": "unsigned char",
+          "offset": 20,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "handle_sel_auto",
+          "type": "unsigned char",
+          "offset": 24,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "handle_sel_vect",
+          "type": "unsigned char",
+          "offset": 28,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "handle_sel_align",
+          "type": "unsigned char",
+          "offset": 32,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "handle_sel_auto_clamped",
+          "type": "unsigned char",
+          "offset": 36,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "handle_vertex",
+          "type": "unsigned char",
+          "offset": 40,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "handle_vertex_select",
+          "type": "unsigned char",
+          "offset": 44,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "handle_vertex_size",
+          "type": "unsigned char",
+          "offset": 48,
+          "size": 1
+        },
+        {
+          "name": "_pad0",
+          "type": "char",
+          "offset": 49,
+          "size": 3,
+          "array": 3
+        }
+      ]
+    },
+    "ThemeRegions": {
+      "size": 48,
+      "fields": [
+        {
+          "name": "asset_shelf",
+          "type": "ThemeRegionsAssetShelf",
+          "offset": 0,
+          "size": 8
+        },
+        {
+          "name": "channels",
+          "type": "ThemeRegionsChannels",
+          "offset": 8,
+          "size": 16
+        },
+        {
+          "name": "scrubbing",
+          "type": "ThemeRegionsScrubbing",
+          "offset": 24,
+          "size": 16
+        },
+        {
+          "name": "sidebars",
+          "type": "ThemeRegionsSidebars",
+          "offset": 40,
+          "size": 8
+        }
+      ]
+    },
+    "ThemeRegionsAssetShelf": {
+      "size": 8,
+      "fields": [
+        {
+          "name": "back",
+          "type": "unsigned char",
+          "offset": 0,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "header_back",
+          "type": "unsigned char",
+          "offset": 4,
+          "size": 4,
+          "array": 4
+        }
+      ]
+    },
+    "ThemeRegionsChannels": {
+      "size": 16,
+      "fields": [
+        {
+          "name": "back",
+          "type": "unsigned char",
+          "offset": 0,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "text",
+          "type": "unsigned char",
+          "offset": 4,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "text_selected",
+          "type": "unsigned char",
+          "offset": 8,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "_pad0",
+          "type": "char",
+          "offset": 12,
+          "size": 4,
+          "array": 4
+        }
+      ]
+    },
+    "ThemeRegionsScrubbing": {
+      "size": 16,
+      "fields": [
+        {
+          "name": "back",
+          "type": "unsigned char",
+          "offset": 0,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "text",
+          "type": "unsigned char",
+          "offset": 4,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "time_marker",
+          "type": "unsigned char",
+          "offset": 8,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "time_marker_selected",
+          "type": "unsigned char",
+          "offset": 12,
+          "size": 4,
+          "array": 4
+        }
+      ]
+    },
+    "ThemeRegionsSidebars": {
+      "size": 8,
+      "fields": [
+        {
+          "name": "back",
+          "type": "unsigned char",
+          "offset": 0,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "tab_back",
+          "type": "unsigned char",
+          "offset": 4,
+          "size": 4,
+          "array": 4
+        }
+      ]
+    },
+    "ThemeSpace": {
+      "size": 712,
+      "fields": [
+        {
+          "name": "back",
+          "type": "unsigned char",
+          "offset": 0,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "back_grad",
+          "type": "unsigned char",
+          "offset": 4,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "background_type",
+          "type": "char",
+          "offset": 8,
+          "size": 1
+        },
+        {
+          "name": "_pad0",
+          "type": "char",
+          "offset": 9,
+          "size": 3,
+          "array": 3
+        },
+        {
+          "name": "title",
+          "type": "unsigned char",
+          "offset": 12,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "text",
+          "type": "unsigned char",
+          "offset": 16,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "text_hi",
+          "type": "unsigned char",
+          "offset": 20,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "header",
+          "type": "unsigned char",
+          "offset": 24,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "header_title",
+          "type": "unsigned char",
+          "offset": 28,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "header_text",
+          "type": "unsigned char",
+          "offset": 32,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "header_text_hi",
+          "type": "unsigned char",
+          "offset": 36,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "shade1",
+          "type": "unsigned char",
+          "offset": 40,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "shade2",
+          "type": "unsigned char",
+          "offset": 44,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "hilite",
+          "type": "unsigned char",
+          "offset": 48,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "grid",
+          "type": "unsigned char",
+          "offset": 52,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "grid_major",
+          "type": "unsigned char",
+          "offset": 56,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "grid_axis_brightness",
+          "type": "float",
+          "offset": 60,
+          "size": 4
+        },
+        {
+          "name": "view_overlay",
+          "type": "unsigned char",
+          "offset": 64,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "wire",
+          "type": "unsigned char",
+          "offset": 68,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "wire_edit",
+          "type": "unsigned char",
+          "offset": 72,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "select",
+          "type": "unsigned char",
+          "offset": 76,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "lamp",
+          "type": "unsigned char",
+          "offset": 80,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "speaker",
+          "type": "unsigned char",
+          "offset": 84,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "empty",
+          "type": "unsigned char",
+          "offset": 88,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "camera",
+          "type": "unsigned char",
+          "offset": 92,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "active",
+          "type": "unsigned char",
+          "offset": 96,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "transform",
+          "type": "unsigned char",
+          "offset": 100,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "vertex",
+          "type": "unsigned char",
+          "offset": 104,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "vertex_select",
+          "type": "unsigned char",
+          "offset": 108,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "vertex_active",
+          "type": "unsigned char",
+          "offset": 112,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "vertex_unreferenced",
+          "type": "unsigned char",
+          "offset": 116,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "edge",
+          "type": "unsigned char",
+          "offset": 120,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "edge_select",
+          "type": "unsigned char",
+          "offset": 124,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "edge_mode_select",
+          "type": "unsigned char",
+          "offset": 128,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "face",
+          "type": "unsigned char",
+          "offset": 132,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "face_select",
+          "type": "unsigned char",
+          "offset": 136,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "face_mode_select",
+          "type": "unsigned char",
+          "offset": 140,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "face_retopology",
+          "type": "unsigned char",
+          "offset": 144,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "face_back",
+          "type": "unsigned char",
+          "offset": 148,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "face_front",
+          "type": "unsigned char",
+          "offset": 152,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "extra_edge_len",
+          "type": "unsigned char",
+          "offset": 156,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "extra_edge_angle",
+          "type": "unsigned char",
+          "offset": 160,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "extra_face_angle",
+          "type": "unsigned char",
+          "offset": 164,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "extra_face_area",
+          "type": "unsigned char",
+          "offset": 168,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "normal",
+          "type": "unsigned char",
+          "offset": 172,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "vertex_normal",
+          "type": "unsigned char",
+          "offset": 176,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "loop_normal",
+          "type": "unsigned char",
+          "offset": 180,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "bone_solid",
+          "type": "unsigned char",
+          "offset": 184,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "bone_pose",
+          "type": "unsigned char",
+          "offset": 188,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "bone_pose_active",
+          "type": "unsigned char",
+          "offset": 192,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "bone_locked_weight",
+          "type": "unsigned char",
+          "offset": 196,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "strip",
+          "type": "unsigned char",
+          "offset": 200,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "strip_select",
+          "type": "unsigned char",
+          "offset": 204,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "before_current_frame",
+          "type": "unsigned char",
+          "offset": 208,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "after_current_frame",
+          "type": "unsigned char",
+          "offset": 212,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "time_gp_keyframe",
+          "type": "unsigned char",
+          "offset": 216,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "bevel",
+          "type": "unsigned char",
+          "offset": 220,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "seam",
+          "type": "unsigned char",
+          "offset": 224,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "sharp",
+          "type": "unsigned char",
+          "offset": 228,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "crease",
+          "type": "unsigned char",
+          "offset": 232,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "freestyle",
+          "type": "unsigned char",
+          "offset": 236,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "nurb_uline",
+          "type": "unsigned char",
+          "offset": 240,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "nurb_vline",
+          "type": "unsigned char",
+          "offset": 244,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "nurb_sel_uline",
+          "type": "unsigned char",
+          "offset": 248,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "nurb_sel_vline",
+          "type": "unsigned char",
+          "offset": 252,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "anim_interpolation_linear",
+          "type": "unsigned char",
+          "offset": 256,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "anim_interpolation_constant",
+          "type": "unsigned char",
+          "offset": 260,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "anim_interpolation_other",
+          "type": "unsigned char",
+          "offset": 264,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "keyborder",
+          "type": "unsigned char",
+          "offset": 268,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "keyborder_select",
+          "type": "unsigned char",
+          "offset": 272,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "_pad4",
+          "type": "char",
+          "offset": 276,
+          "size": 3,
+          "array": 3
+        },
+        {
+          "name": "console_output",
+          "type": "unsigned char",
+          "offset": 279,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "console_input",
+          "type": "unsigned char",
+          "offset": 283,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "console_info",
+          "type": "unsigned char",
+          "offset": 287,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "console_error",
+          "type": "unsigned char",
+          "offset": 291,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "console_cursor",
+          "type": "unsigned char",
+          "offset": 295,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "console_select",
+          "type": "unsigned char",
+          "offset": 299,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "vertex_size",
+          "type": "unsigned char",
+          "offset": 303,
+          "size": 1
+        },
+        {
+          "name": "edge_width",
+          "type": "unsigned char",
+          "offset": 304,
+          "size": 1
+        },
+        {
+          "name": "outline_width",
+          "type": "unsigned char",
+          "offset": 305,
+          "size": 1
+        },
+        {
+          "name": "obcenter_dia",
+          "type": "unsigned char",
+          "offset": 306,
+          "size": 1
+        },
+        {
+          "name": "facedot_size",
+          "type": "unsigned char",
+          "offset": 307,
+          "size": 1
+        },
+        {
+          "name": "noodle_curving",
+          "type": "unsigned char",
+          "offset": 308,
+          "size": 1
+        },
+        {
+          "name": "grid_levels",
+          "type": "unsigned char",
+          "offset": 309,
+          "size": 1
+        },
+        {
+          "name": "_pad2",
+          "type": "char",
+          "offset": 310,
+          "size": 2,
+          "array": 2
+        },
+        {
+          "name": "dash_alpha",
+          "type": "float",
+          "offset": 312,
+          "size": 4
+        },
+        {
+          "name": "syntaxl",
+          "type": "unsigned char",
+          "offset": 316,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "syntaxs",
+          "type": "unsigned char",
+          "offset": 320,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "syntaxb",
+          "type": "unsigned char",
+          "offset": 324,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "syntaxn",
+          "type": "unsigned char",
+          "offset": 328,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "syntaxv",
+          "type": "unsigned char",
+          "offset": 332,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "syntaxc",
+          "type": "unsigned char",
+          "offset": 336,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "syntaxd",
+          "type": "unsigned char",
+          "offset": 340,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "syntaxr",
+          "type": "unsigned char",
+          "offset": 344,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "line_numbers",
+          "type": "unsigned char",
+          "offset": 348,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "node_outline",
+          "type": "unsigned char",
+          "offset": 352,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "nodeclass_output",
+          "type": "unsigned char",
+          "offset": 356,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "nodeclass_filter",
+          "type": "unsigned char",
+          "offset": 360,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "nodeclass_vector",
+          "type": "unsigned char",
+          "offset": 364,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "nodeclass_texture",
+          "type": "unsigned char",
+          "offset": 368,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "nodeclass_shader",
+          "type": "unsigned char",
+          "offset": 372,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "nodeclass_script",
+          "type": "unsigned char",
+          "offset": 376,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "nodeclass_geometry",
+          "type": "unsigned char",
+          "offset": 380,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "nodeclass_attribute",
+          "type": "unsigned char",
+          "offset": 384,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "node_zone_simulation",
+          "type": "unsigned char",
+          "offset": 388,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "node_zone_repeat",
+          "type": "unsigned char",
+          "offset": 392,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "node_zone_foreach_geometry_element",
+          "type": "unsigned char",
+          "offset": 396,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "node_zone_closure",
+          "type": "unsigned char",
+          "offset": 400,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "simulated_frames",
+          "type": "unsigned char",
+          "offset": 404,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "movie",
+          "type": "unsigned char",
+          "offset": 408,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "movieclip",
+          "type": "unsigned char",
+          "offset": 412,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "mask",
+          "type": "unsigned char",
+          "offset": 416,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "image",
+          "type": "unsigned char",
+          "offset": 420,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "scene",
+          "type": "unsigned char",
+          "offset": 424,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "audio",
+          "type": "unsigned char",
+          "offset": 428,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "effect",
+          "type": "unsigned char",
+          "offset": 432,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "transition",
+          "type": "unsigned char",
+          "offset": 436,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "meta",
+          "type": "unsigned char",
+          "offset": 440,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "text_strip",
+          "type": "unsigned char",
+          "offset": 444,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "color_strip",
+          "type": "unsigned char",
+          "offset": 448,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "active_strip",
+          "type": "unsigned char",
+          "offset": 452,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "selected_strip",
+          "type": "unsigned char",
+          "offset": 456,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "text_strip_cursor",
+          "type": "unsigned char",
+          "offset": 460,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "selected_text",
+          "type": "unsigned char",
+          "offset": 464,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "keyframe_scale_fac",
+          "type": "float",
+          "offset": 468,
+          "size": 4
+        },
+        {
+          "name": "editmesh_active",
+          "type": "unsigned char",
+          "offset": 472,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "_pad3",
+          "type": "char",
+          "offset": 476,
+          "size": 1,
+          "array": 1
+        },
+        {
+          "name": "clipping_border_3d",
+          "type": "unsigned char",
+          "offset": 477,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "marker_outline",
+          "type": "unsigned char",
+          "offset": 481,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "marker",
+          "type": "unsigned char",
+          "offset": 485,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "act_marker",
+          "type": "unsigned char",
+          "offset": 489,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "sel_marker",
+          "type": "unsigned char",
+          "offset": 493,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "dis_marker",
+          "type": "unsigned char",
+          "offset": 497,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "lock_marker",
+          "type": "unsigned char",
+          "offset": 501,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "bundle_solid",
+          "type": "unsigned char",
+          "offset": 505,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "path_before",
+          "type": "unsigned char",
+          "offset": 509,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "path_after",
+          "type": "unsigned char",
+          "offset": 513,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "path_keyframe_before",
+          "type": "unsigned char",
+          "offset": 517,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "path_keyframe_after",
+          "type": "unsigned char",
+          "offset": 521,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "camera_path",
+          "type": "unsigned char",
+          "offset": 525,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "camera_passepartout",
+          "type": "unsigned char",
+          "offset": 529,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "_pad1",
+          "type": "unsigned char",
+          "offset": 533,
+          "size": 2,
+          "array": 2
+        },
+        {
+          "name": "gp_wire_edit",
+          "type": "unsigned char",
+          "offset": 535,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "gp_vertex_size",
+          "type": "unsigned char",
+          "offset": 539,
+          "size": 1
+        },
+        {
+          "name": "gp_vertex",
+          "type": "unsigned char",
+          "offset": 540,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "gp_vertex_select",
+          "type": "unsigned char",
+          "offset": 544,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "_pad11",
+          "type": "char",
+          "offset": 548,
+          "size": 12,
+          "array": 12
+        },
+        {
+          "name": "preview_back",
+          "type": "unsigned char",
+          "offset": 560,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "preview_stitch_face",
+          "type": "unsigned char",
+          "offset": 564,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "preview_stitch_edge",
+          "type": "unsigned char",
+          "offset": 568,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "preview_stitch_vert",
+          "type": "unsigned char",
+          "offset": 572,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "preview_stitch_stitchable",
+          "type": "unsigned char",
+          "offset": 576,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "preview_stitch_unstitchable",
+          "type": "unsigned char",
+          "offset": 580,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "preview_stitch_active",
+          "type": "unsigned char",
+          "offset": 584,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "uv_shadow",
+          "type": "unsigned char",
+          "offset": 588,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "match",
+          "type": "unsigned char",
+          "offset": 592,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "selected_highlight",
+          "type": "unsigned char",
+          "offset": 596,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "selected_object",
+          "type": "unsigned char",
+          "offset": 600,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "active_object",
+          "type": "unsigned char",
+          "offset": 604,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "edited_object",
+          "type": "unsigned char",
+          "offset": 608,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "row_alternate",
+          "type": "unsigned char",
+          "offset": 612,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "skin_root",
+          "type": "unsigned char",
+          "offset": 616,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "anim_active",
+          "type": "unsigned char",
+          "offset": 620,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "anim_non_active",
+          "type": "unsigned char",
+          "offset": 624,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "nla_tweaking",
+          "type": "unsigned char",
+          "offset": 628,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "nla_tweakdupli",
+          "type": "unsigned char",
+          "offset": 632,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "nla_transition",
+          "type": "unsigned char",
+          "offset": 636,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "nla_transition_sel",
+          "type": "unsigned char",
+          "offset": 640,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "nla_meta",
+          "type": "unsigned char",
+          "offset": 644,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "nla_meta_sel",
+          "type": "unsigned char",
+          "offset": 648,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "nla_sound",
+          "type": "unsigned char",
+          "offset": 652,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "nla_sound_sel",
+          "type": "unsigned char",
+          "offset": 656,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "info_selected",
+          "type": "unsigned char",
+          "offset": 660,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "info_selected_text",
+          "type": "unsigned char",
+          "offset": 664,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "info_error_text",
+          "type": "unsigned char",
+          "offset": 668,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "info_warning_text",
+          "type": "unsigned char",
+          "offset": 672,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "info_info_text",
+          "type": "unsigned char",
+          "offset": 676,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "info_debug",
+          "type": "unsigned char",
+          "offset": 680,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "info_debug_text",
+          "type": "unsigned char",
+          "offset": 684,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "info_property",
+          "type": "unsigned char",
+          "offset": 688,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "info_property_text",
+          "type": "unsigned char",
+          "offset": 692,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "info_operator",
+          "type": "unsigned char",
+          "offset": 696,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "info_operator_text",
+          "type": "unsigned char",
+          "offset": 700,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "metadatabg",
+          "type": "unsigned char",
+          "offset": 704,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "metadatatext",
+          "type": "unsigned char",
+          "offset": 708,
+          "size": 4,
+          "array": 4
+        }
+      ]
+    },
+    "ThemeStripColor": {
+      "size": 4,
+      "fields": [
+        {
+          "name": "color",
+          "type": "unsigned char",
+          "offset": 0,
+          "size": 4,
+          "array": 4
+        }
+      ]
+    },
+    "ThemeUI": {
+      "size": 1064,
+      "fields": [
+        {
+          "name": "wcol_regular",
+          "type": "uiWidgetColors",
+          "offset": 0,
+          "size": 40
+        },
+        {
+          "name": "wcol_tool",
+          "type": "uiWidgetColors",
+          "offset": 40,
+          "size": 40
+        },
+        {
+          "name": "wcol_toolbar_item",
+          "type": "uiWidgetColors",
+          "offset": 80,
+          "size": 40
+        },
+        {
+          "name": "wcol_text",
+          "type": "uiWidgetColors",
+          "offset": 120,
+          "size": 40
+        },
+        {
+          "name": "wcol_radio",
+          "type": "uiWidgetColors",
+          "offset": 160,
+          "size": 40
+        },
+        {
+          "name": "wcol_option",
+          "type": "uiWidgetColors",
+          "offset": 200,
+          "size": 40
+        },
+        {
+          "name": "wcol_toggle",
+          "type": "uiWidgetColors",
+          "offset": 240,
+          "size": 40
+        },
+        {
+          "name": "wcol_num",
+          "type": "uiWidgetColors",
+          "offset": 280,
+          "size": 40
+        },
+        {
+          "name": "wcol_numslider",
+          "type": "uiWidgetColors",
+          "offset": 320,
+          "size": 40
+        },
+        {
+          "name": "wcol_tab",
+          "type": "uiWidgetColors",
+          "offset": 360,
+          "size": 40
+        },
+        {
+          "name": "wcol_curve",
+          "type": "uiWidgetColors",
+          "offset": 400,
+          "size": 40
+        },
+        {
+          "name": "wcol_menu",
+          "type": "uiWidgetColors",
+          "offset": 440,
+          "size": 40
+        },
+        {
+          "name": "wcol_pulldown",
+          "type": "uiWidgetColors",
+          "offset": 480,
+          "size": 40
+        },
+        {
+          "name": "wcol_menu_back",
+          "type": "uiWidgetColors",
+          "offset": 520,
+          "size": 40
+        },
+        {
+          "name": "wcol_menu_item",
+          "type": "uiWidgetColors",
+          "offset": 560,
+          "size": 40
+        },
+        {
+          "name": "wcol_tooltip",
+          "type": "uiWidgetColors",
+          "offset": 600,
+          "size": 40
+        },
+        {
+          "name": "wcol_box",
+          "type": "uiWidgetColors",
+          "offset": 640,
+          "size": 40
+        },
+        {
+          "name": "wcol_scroll",
+          "type": "uiWidgetColors",
+          "offset": 680,
+          "size": 40
+        },
+        {
+          "name": "wcol_progress",
+          "type": "uiWidgetColors",
+          "offset": 720,
+          "size": 40
+        },
+        {
+          "name": "wcol_list_item",
+          "type": "uiWidgetColors",
+          "offset": 760,
+          "size": 40
+        },
+        {
+          "name": "wcol_pie_menu",
+          "type": "uiWidgetColors",
+          "offset": 800,
+          "size": 40
+        },
+        {
+          "name": "wcol_state",
+          "type": "uiWidgetStateColors",
+          "offset": 840,
+          "size": 64
+        },
+        {
+          "name": "widget_emboss",
+          "type": "unsigned char",
+          "offset": 904,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "menu_shadow_fac",
+          "type": "float",
+          "offset": 908,
+          "size": 4
+        },
+        {
+          "name": "menu_shadow_width",
+          "type": "short",
+          "offset": 912,
+          "size": 2
+        },
+        {
+          "name": "editor_border",
+          "type": "unsigned char",
+          "offset": 914,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "editor_outline",
+          "type": "unsigned char",
+          "offset": 918,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "editor_outline_active",
+          "type": "unsigned char",
+          "offset": 922,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "transparent_checker_primary",
+          "type": "unsigned char",
+          "offset": 926,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "transparent_checker_secondary",
+          "type": "unsigned char",
+          "offset": 930,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "transparent_checker_size",
+          "type": "unsigned char",
+          "offset": 934,
+          "size": 1
+        },
+        {
+          "name": "link",
+          "type": "unsigned char",
+          "offset": 935,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "_pad1",
+          "type": "char",
+          "offset": 939,
+          "size": 1,
+          "array": 1
+        },
+        {
+          "name": "icon_alpha",
+          "type": "float",
+          "offset": 940,
+          "size": 4
+        },
+        {
+          "name": "icon_saturation",
+          "type": "float",
+          "offset": 944,
+          "size": 4
+        },
+        {
+          "name": "widget_text_cursor",
+          "type": "unsigned char",
+          "offset": 948,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "xaxis",
+          "type": "unsigned char",
+          "offset": 952,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "yaxis",
+          "type": "unsigned char",
+          "offset": 956,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "zaxis",
+          "type": "unsigned char",
+          "offset": 960,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "waxis",
+          "type": "unsigned char",
+          "offset": 964,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "gizmo_hi",
+          "type": "unsigned char",
+          "offset": 968,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "gizmo_primary",
+          "type": "unsigned char",
+          "offset": 972,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "gizmo_secondary",
+          "type": "unsigned char",
+          "offset": 976,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "gizmo_view_align",
+          "type": "unsigned char",
+          "offset": 980,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "gizmo_a",
+          "type": "unsigned char",
+          "offset": 984,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "gizmo_b",
+          "type": "unsigned char",
+          "offset": 988,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "icon_scene",
+          "type": "unsigned char",
+          "offset": 992,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "icon_collection",
+          "type": "unsigned char",
+          "offset": 996,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "icon_object",
+          "type": "unsigned char",
+          "offset": 1000,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "icon_object_data",
+          "type": "unsigned char",
+          "offset": 1004,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "icon_modifier",
+          "type": "unsigned char",
+          "offset": 1008,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "icon_shading",
+          "type": "unsigned char",
+          "offset": 1012,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "icon_folder",
+          "type": "unsigned char",
+          "offset": 1016,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "icon_autokey",
+          "type": "unsigned char",
+          "offset": 1020,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "_pad3",
+          "type": "char",
+          "offset": 1024,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "icon_border_intensity",
+          "type": "float",
+          "offset": 1028,
+          "size": 4
+        },
+        {
+          "name": "panel_roundness",
+          "type": "float",
+          "offset": 1032,
+          "size": 4
+        },
+        {
+          "name": "panel_header",
+          "type": "unsigned char",
+          "offset": 1036,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "panel_back",
+          "type": "unsigned char",
+          "offset": 1040,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "panel_sub_back",
+          "type": "unsigned char",
+          "offset": 1044,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "panel_outline",
+          "type": "unsigned char",
+          "offset": 1048,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "panel_title",
+          "type": "unsigned char",
+          "offset": 1052,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "panel_text",
+          "type": "unsigned char",
+          "offset": 1056,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "panel_active",
+          "type": "unsigned char",
+          "offset": 1060,
+          "size": 4,
+          "array": 4
+        }
+      ]
+    },
+    "ThemeWireColor": {
+      "size": 16,
+      "fields": [
+        {
+          "name": "solid",
+          "type": "unsigned char",
+          "offset": 0,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "select",
+          "type": "unsigned char",
+          "offset": 4,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "active",
+          "type": "unsigned char",
+          "offset": 8,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "flag",
+          "type": "short",
+          "offset": 12,
+          "size": 2
+        },
+        {
+          "name": "_pad0",
+          "type": "char",
+          "offset": 14,
+          "size": 2,
+          "array": 2
+        }
+      ]
+    },
+    "bTheme": {
+      "size": 15576,
+      "fields": [
+        {
+          "name": "next",
+          "type": "struct bTheme",
+          "offset": 0,
+          "size": 8,
+          "pointer": true
+        },
+        {
+          "name": "prev",
+          "type": "struct bTheme",
+          "offset": 8,
+          "size": 8,
+          "pointer": true
+        },
+        {
+          "name": "name",
+          "type": "char",
+          "offset": 16,
+          "size": 64,
+          "array": 64
+        },
+        {
+          "name": "filepath",
+          "type": "char",
+          "offset": 80,
+          "size": 1024,
+          "array": 1024
+        },
+        {
+          "name": "tui",
+          "type": "ThemeUI",
+          "offset": 1104,
+          "size": 1064
+        },
+        {
+          "name": "regions",
+          "type": "ThemeRegions",
+          "offset": 2168,
+          "size": 48
+        },
+        {
+          "name": "common",
+          "type": "ThemeCommon",
+          "offset": 2216,
+          "size": 152
+        },
+        {
+          "name": "space_properties",
+          "type": "ThemeSpace",
+          "offset": 2368,
+          "size": 712
+        },
+        {
+          "name": "space_view3d",
+          "type": "ThemeSpace",
+          "offset": 3080,
+          "size": 712
+        },
+        {
+          "name": "space_file",
+          "type": "ThemeSpace",
+          "offset": 3792,
+          "size": 712
+        },
+        {
+          "name": "space_graph",
+          "type": "ThemeSpace",
+          "offset": 4504,
+          "size": 712
+        },
+        {
+          "name": "space_info",
+          "type": "ThemeSpace",
+          "offset": 5216,
+          "size": 712
+        },
+        {
+          "name": "space_action",
+          "type": "ThemeSpace",
+          "offset": 5928,
+          "size": 712
+        },
+        {
+          "name": "space_nla",
+          "type": "ThemeSpace",
+          "offset": 6640,
+          "size": 712
+        },
+        {
+          "name": "space_sequencer",
+          "type": "ThemeSpace",
+          "offset": 7352,
+          "size": 712
+        },
+        {
+          "name": "space_image",
+          "type": "ThemeSpace",
+          "offset": 8064,
+          "size": 712
+        },
+        {
+          "name": "space_text",
+          "type": "ThemeSpace",
+          "offset": 8776,
+          "size": 712
+        },
+        {
+          "name": "space_outliner",
+          "type": "ThemeSpace",
+          "offset": 9488,
+          "size": 712
+        },
+        {
+          "name": "space_node",
+          "type": "ThemeSpace",
+          "offset": 10200,
+          "size": 712
+        },
+        {
+          "name": "space_preferences",
+          "type": "ThemeSpace",
+          "offset": 10912,
+          "size": 712
+        },
+        {
+          "name": "space_console",
+          "type": "ThemeSpace",
+          "offset": 11624,
+          "size": 712
+        },
+        {
+          "name": "space_clip",
+          "type": "ThemeSpace",
+          "offset": 12336,
+          "size": 712
+        },
+        {
+          "name": "space_topbar",
+          "type": "ThemeSpace",
+          "offset": 13048,
+          "size": 712
+        },
+        {
+          "name": "space_statusbar",
+          "type": "ThemeSpace",
+          "offset": 13760,
+          "size": 712
+        },
+        {
+          "name": "space_spreadsheet",
+          "type": "ThemeSpace",
+          "offset": 14472,
+          "size": 712
+        },
+        {
+          "name": "tarm",
+          "type": "ThemeWireColor",
+          "offset": 15184,
+          "size": 320,
+          "array": 20
+        },
+        {
+          "name": "collection_color",
+          "type": "ThemeCollectionColor",
+          "offset": 15504,
+          "size": 32,
+          "array": 8
+        },
+        {
+          "name": "strip_color",
+          "type": "ThemeStripColor",
+          "offset": 15536,
+          "size": 36,
+          "array": 9
+        },
+        {
+          "name": "active_theme_area",
+          "type": "int",
+          "offset": 15572,
+          "size": 4
+        }
+      ]
+    },
+    "uiFont": {
+      "size": 1048,
+      "fields": [
+        {
+          "name": "next",
+          "type": "struct uiFont",
+          "offset": 0,
+          "size": 8,
+          "pointer": true
+        },
+        {
+          "name": "prev",
+          "type": "struct uiFont",
+          "offset": 8,
+          "size": 8,
+          "pointer": true
+        },
+        {
+          "name": "filepath",
+          "type": "char",
+          "offset": 16,
+          "size": 1024,
+          "array": 1024
+        },
+        {
+          "name": "blf_id",
+          "type": "short",
+          "offset": 1040,
+          "size": 2
+        },
+        {
+          "name": "uifont_id",
+          "type": "short",
+          "offset": 1042,
+          "size": 2
+        }
+      ]
+    },
+    "uiFontStyle": {
+      "size": 32,
+      "fields": [
+        {
+          "name": "uifont_id",
+          "type": "short",
+          "offset": 0,
+          "size": 2
+        },
+        {
+          "name": "_pad1",
+          "type": "char",
+          "offset": 2,
+          "size": 2,
+          "array": 2
+        },
+        {
+          "name": "points",
+          "type": "float",
+          "offset": 4,
+          "size": 4
+        },
+        {
+          "name": "italic",
+          "type": "short",
+          "offset": 8,
+          "size": 2
+        },
+        {
+          "name": "bold",
+          "type": "short",
+          "offset": 10,
+          "size": 2
+        },
+        {
+          "name": "shadow",
+          "type": "short",
+          "offset": 12,
+          "size": 2
+        },
+        {
+          "name": "shadx",
+          "type": "short",
+          "offset": 14,
+          "size": 2
+        },
+        {
+          "name": "shady",
+          "type": "short",
+          "offset": 16,
+          "size": 2
+        },
+        {
+          "name": "_pad0",
+          "type": "char",
+          "offset": 18,
+          "size": 2,
+          "array": 2
+        },
+        {
+          "name": "shadowalpha",
+          "type": "float",
+          "offset": 20,
+          "size": 4
+        },
+        {
+          "name": "shadowcolor",
+          "type": "float",
+          "offset": 24,
+          "size": 4
+        },
+        {
+          "name": "character_weight",
+          "type": "int",
+          "offset": 28,
+          "size": 4
+        }
+      ]
+    },
+    "uiStyle": {
+      "size": 232,
+      "fields": [
+        {
+          "name": "next",
+          "type": "struct uiStyle",
+          "offset": 0,
+          "size": 8,
+          "pointer": true
+        },
+        {
+          "name": "prev",
+          "type": "struct uiStyle",
+          "offset": 8,
+          "size": 8,
+          "pointer": true
+        },
+        {
+          "name": "name",
+          "type": "char",
+          "offset": 16,
+          "size": 64,
+          "array": 64
+        },
+        {
+          "name": "paneltitle",
+          "type": "uiFontStyle",
+          "offset": 80,
+          "size": 32
+        },
+        {
+          "name": "grouplabel",
+          "type": "uiFontStyle",
+          "offset": 112,
+          "size": 32
+        },
+        {
+          "name": "widget",
+          "type": "uiFontStyle",
+          "offset": 144,
+          "size": 32
+        },
+        {
+          "name": "tooltip",
+          "type": "uiFontStyle",
+          "offset": 176,
+          "size": 32
+        },
+        {
+          "name": "panelzoom",
+          "type": "float",
+          "offset": 208,
+          "size": 4
+        },
+        {
+          "name": "minlabelchars",
+          "type": "short",
+          "offset": 212,
+          "size": 2
+        },
+        {
+          "name": "minwidgetchars",
+          "type": "short",
+          "offset": 214,
+          "size": 2
+        },
+        {
+          "name": "columnspace",
+          "type": "short",
+          "offset": 216,
+          "size": 2
+        },
+        {
+          "name": "templatespace",
+          "type": "short",
+          "offset": 218,
+          "size": 2
+        },
+        {
+          "name": "boxspace",
+          "type": "short",
+          "offset": 220,
+          "size": 2
+        },
+        {
+          "name": "buttonspacex",
+          "type": "short",
+          "offset": 222,
+          "size": 2
+        },
+        {
+          "name": "buttonspacey",
+          "type": "short",
+          "offset": 224,
+          "size": 2
+        },
+        {
+          "name": "panelspace",
+          "type": "short",
+          "offset": 226,
+          "size": 2
+        },
+        {
+          "name": "panelouter",
+          "type": "short",
+          "offset": 228,
+          "size": 2
+        },
+        {
+          "name": "_pad0",
+          "type": "char",
+          "offset": 230,
+          "size": 2,
+          "array": 2
+        }
+      ]
+    },
+    "uiWidgetColors": {
+      "size": 40,
+      "fields": [
+        {
+          "name": "outline",
+          "type": "unsigned char",
+          "offset": 0,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "outline_sel",
+          "type": "unsigned char",
+          "offset": 4,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "inner",
+          "type": "unsigned char",
+          "offset": 8,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "inner_sel",
+          "type": "unsigned char",
+          "offset": 12,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "item",
+          "type": "unsigned char",
+          "offset": 16,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "text",
+          "type": "unsigned char",
+          "offset": 20,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "text_sel",
+          "type": "unsigned char",
+          "offset": 24,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "shaded",
+          "type": "unsigned char",
+          "offset": 28,
+          "size": 1
+        },
+        {
+          "name": "_pad0",
+          "type": "char",
+          "offset": 29,
+          "size": 3,
+          "array": 3
+        },
+        {
+          "name": "shadetop",
+          "type": "short",
+          "offset": 32,
+          "size": 2
+        },
+        {
+          "name": "shadedown",
+          "type": "short",
+          "offset": 34,
+          "size": 2
+        },
+        {
+          "name": "roundness",
+          "type": "float",
+          "offset": 36,
+          "size": 4
+        }
+      ]
+    },
+    "uiWidgetStateColors": {
+      "size": 64,
+      "fields": [
+        {
+          "name": "error",
+          "type": "unsigned char",
+          "offset": 0,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "warning",
+          "type": "unsigned char",
+          "offset": 4,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "info",
+          "type": "unsigned char",
+          "offset": 8,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "success",
+          "type": "unsigned char",
+          "offset": 12,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "inner_anim",
+          "type": "unsigned char",
+          "offset": 16,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "inner_anim_sel",
+          "type": "unsigned char",
+          "offset": 20,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "inner_key",
+          "type": "unsigned char",
+          "offset": 24,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "inner_key_sel",
+          "type": "unsigned char",
+          "offset": 28,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "inner_driven",
+          "type": "unsigned char",
+          "offset": 32,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "inner_driven_sel",
+          "type": "unsigned char",
+          "offset": 36,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "inner_overridden",
+          "type": "unsigned char",
+          "offset": 40,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "inner_overridden_sel",
+          "type": "unsigned char",
+          "offset": 44,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "inner_changed",
+          "type": "unsigned char",
+          "offset": 48,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "inner_changed_sel",
+          "type": "unsigned char",
+          "offset": 52,
+          "size": 4,
+          "array": 4
+        },
+        {
+          "name": "blend",
+          "type": "float",
+          "offset": 56,
+          "size": 4
+        },
+        {
+          "name": "_pad0",
+          "type": "char",
+          "offset": 60,
+          "size": 4,
+          "array": 4
+        }
+      ]
+    }
+  }
+}

@@ -3,10 +3,39 @@
 Hier liegt pro Upstream-Version **ein** Referenz-Fingerprint der Datenlayouts:
 
 ```
-sdna/ref-5.2.json      erzeugt aus dem Referenz-Build von Blender 5.2 LTS (Gate in M2)
-sdna/btheme-5.2.json   Theme-Feldkatalog, generiert aus der gepinnten Upstream-DNA (siehe unten)
-sdna/upstream/         gepinnte Upstream-Header + Manifest (Herkunft, Commit, SHA-256)
+sdna/ref-5.2.json               Fingerprint, erzeugt aus einem Referenz-Build (Gate in M2, offen)
+sdna/btheme-5.2.json            Theme-Feldkatalog aus der gepinnten Upstream-DNA
+sdna/layout-theme-5.2.5-lp64.json  gemessenes Speicherlayout derselben DNA (gcc, sizeof/offsetof)
+sdna/upstream/                  gepinnte Upstream-Header + Manifest (Herkunft, Commit, SHA-256)
 ```
+
+Zwei Referenzen, zwei Fragen — der Unterschied ist wichtig:
+
+| Datei | Antwortet auf | Erzeugt von | Braucht |
+| --- | --- | --- | --- |
+| `btheme-5.2.json` | *welche* Felder existieren | Parser über den Header | nichts |
+| `layout-theme-5.2.5-lp64.json` | *wo* sie liegen (Byte-Offsets) | gcc über denselben Header | einen C-Compiler |
+
+Der Feldkatalog kann keine Offsets liefern: Die hängen von Alignment, Zeigergröße und Padding ab,
+und die einzige Autorität dafür ist ein Compiler, der den Header liest. Genau das tut
+[`../tools/compat/sdna_layout.py`](../tools/compat/sdna_layout.py): Es schreibt ein C-Programm mit
+`sizeof`/`offsetof` für jede Struktur und jedes Feld, kompiliert es, führt es aus und checkt das
+Ergebnis ein.
+
+```bash
+python tools/compat/sdna_layout.py                 # Referenz neu erzeugen
+python tools/compat/sdna_layout.py --check         # CI-Gate
+python tools/compat/sdna_layout.py --struct bTheme # 15.576 Bytes, 29 Felder
+python tools/compat/sdna_layout.py --path tui.wcol_regular.outline
+#   +  1104  bTheme.tui            (ThemeUI)
+#   +  1104  ThemeUI.wcol_regular  (uiWidgetColors)
+#   +  1104  uiWidgetColors.outline (unsigned char)
+```
+
+Warum das zählt: Ein Theme wird als rohe Bytes in die Struktur geschrieben. Ein um vier Byte
+verschobener Offset ist keine Fehlermeldung, sondern eine Statusleistenfarbe, die zehn Minuten
+später in einer Toolbar auftaucht. Die Referenz macht daraus eine Zahl, die vor dem Schreiben
+prüfbar ist — und `--check` prüft sie gegen den Compiler, nicht gegen die eigene Erwartung.
 
 ## Theme-Feldkatalog (`btheme-5.2.json`)
 
@@ -22,6 +51,15 @@ diesem Katalog ist jeder Feldpfad prüfbar, bevor irgendetwas gerendert wird.
 python tools/theme/extract_btheme.py --check    # Katalog == gepinnte DNA?
 python tools/theme/map_btheme.py --check        # Token-Mapping gültig und aktuell?
 ```
+
+## Was noch aus einem echten Build kommen muss
+
+`sdna/ref-5.2.json` braucht einen `.blend`-Container: Header, `BHead64`-Kette, `DNA1`-Block. Das
+Layout der Theme-Strukturen ist ohne Build messbar (siehe oben), die *Container*-Struktur nicht —
+dafür muss jemand einmal Blender starten. Der Parser dafür steht bereits
+([`../tools/compat/sdna_hash.py`](../tools/compat/sdna_hash.py), `read_blend()`), es fehlt nur die
+Datei. Ein selbstgebauter `.blend` wäre als Referenz wertlos: Er würde nur beweisen, dass unser
+eigener Parser zu unserem eigenen Schreiber passt.
 
 ## Erzeugen (M2, auf dem Referenz-Build)
 

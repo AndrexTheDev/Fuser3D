@@ -160,3 +160,17 @@ Wenn ein Zielkonflikt entsteht (z. B. „schöneres Exportformat" vs. Parität),
 | `sculper.*`-Namensraum | additive Features | keine |
 
 Alles andere ist ein Bug.
+
+## Theme-Bytes: das gemessene Layout
+
+Der Feldkatalog (`sdna/btheme-5.2.json`) sagt, welche Theme-Felder existieren; das gemessene
+Layout (`sdna/layout-theme-5.2.5-lp64.json`) sagt, an welchem Byte-Offset sie liegen — ermittelt
+von gcc über den gepinnten Upstream-Header (`sizeof`/`offsetof` für 19 Strukturen und 405 Felder).
+Ein Theme wird als rohe Bytes in `bTheme` geschrieben; ein falscher Offset ist kein Fehler,
+sondern eine Farbe an der falschen Stelle. Jeder der 194 gemappten Token-Pfade wird gegen dieses
+Layout aufgelöst, bevor irgendetwas geschrieben wird.
+
+```bash
+python tools/compat/sdna_layout.py --check
+python tools/compat/sdna_layout.py --path tui.wcol_regular.outline
+```

@@ -67,6 +67,9 @@ jobs:
           python tools/packaging/msix.py --check
           python tools/packaging/render_assets.py --check
 
+      - name: Theme layout reference matches a fresh compiler probe
+        run: python tools/compat/sdna_layout.py --check
+
       - name: bTheme field catalogue matches pinned DNA
         run: python tools/theme/extract_btheme.py --check
 

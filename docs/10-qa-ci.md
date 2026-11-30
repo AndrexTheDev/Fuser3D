@@ -53,6 +53,8 @@ Perf-Kurzlauf. Nächtlich: Soak, Fuzzing, vollständige Perf-Matrix, Vulkan-Vali
 | MSIX-Kacheln | Maße exakt, Raster-Abweichung ≤ 1 % | `render_assets.py --check` |
 | Wortmarken-Herkunft | `glyphs.json` == Neu-Extraktion aus der vendorten Inter-Datei | `extract_wordmark_glyphs.py --check` |
 | Toolchain | Pins == installierte Versionen, `cmake` bleibt 3.x | Job `provenance` + `test_toolchain.py` |
+| Theme-Layout | `layout-theme-…json` == frischer gcc-Probe (`sizeof`/`offsetof`), 19 Strukturen, 405 Felder | `sdna_layout.py --check` |
+| Theme-Mapping | jeder der 194 Pfade löst im gemessenen Layout auf | `test_sdna_layout.PathTest` |
 | bTheme-Katalog | Felder == gepinnte Upstream-DNA | `extract_btheme.py --check` |
 | Theme-Mapping | jeder Pfad existiert, `required` vollständig, Header aktuell | `map_btheme.py --check` |
 
