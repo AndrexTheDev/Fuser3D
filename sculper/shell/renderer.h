@@ -91,11 +91,17 @@ std::int64_t area(const Rect& rect);
 
 /// One drawable rectangle. `radius` rounds all four corners; it is clamped to half the shorter
 /// side, so an oversized radius is a pill, never a negative extent.
+///
+/// `source` is the atlas region to sample and `atlas` names the page; an empty `source` means a
+/// solid fill. Text and icons use the same item type as panels, which is the point of the atlas -
+/// one command stream, not a second renderer for glyphs.
 struct Item {
   Rect rect{};
   Rgba color{};
   std::uint16_t radius = 0;
   std::uint16_t layer = 0;
+  Rect source{};             ///< atlas region in pixels; empty = solid fill
+  std::uint32_t atlas = 0;   ///< atlas page id; 0 = none (solid)
   bool visible = true;
 };
 
@@ -207,15 +213,17 @@ class CommandSink {
 /// One quad in draw order. The item id is kept so a debugging backend can name what it drew.
 struct Quad {
   Rect rect{};
+  Rect source{};  ///< atlas region, empty for a solid fill
   Rgba color{};
   std::uint16_t radius = 0;
   std::uint16_t layer = 0;
+  std::uint32_t atlas = 0;
   ItemId item = kNoItem;
 };
 
-/// A run of quads a single draw call can cover: same colour, same corner radius, same layer,
-/// same scissor. `atlas` is 0 until text and icons arrive, and exists so their arrival does not
-/// change this struct.
+/// A run of quads a single draw call can cover: same atlas page, colour, corner radius, layer
+/// and scissor. The individual source rectangles differ inside a batch - that is exactly what an
+/// atlas is for - so `source` is a per-quad field and not part of the batch key.
 struct Batch {
   Rgba color{};
   std::uint16_t radius = 0;

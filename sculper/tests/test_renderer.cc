@@ -458,6 +458,70 @@ void test_submit_hands_every_batch_to_the_sink() {
   CHECK(sink.calls[1].color == kBlue);
 }
 
+Item sprite(const Rect& rect, const Rgba& color, std::uint32_t atlas, const Rect& source,
+            std::uint16_t layer = 0) {
+  Item item = rect_item(rect, color, layer);
+  item.atlas = atlas;
+  item.source = source;
+  return item;
+}
+
+void test_sprite_radius_is_ignored() {
+  ListFixture list;
+  Item glyph = sprite(box(0, 0, 6, 9), kRed, 1, box(64, 0, 6, 9));
+  glyph.radius = 8;
+  list.list.add(glyph);
+  PlanFixture fixture;
+  Damage damage;
+  damage.add_full(box(0, 0, 100, 100));
+  CHECK(sculper::shell::build(list.list, damage, box(0, 0, 100, 100), fixture.plan));
+  CHECK(fixture.plan.quads[0].radius == 0);
+  CHECK(fixture.plan.quads[0].atlas == 1);
+  CHECK(fixture.plan.quads[0].source == box(64, 0, 6, 9));
+}
+
+void test_glyphs_of_one_run_share_a_batch() {
+  ListFixture list;
+  for (int i = 0; i < 4; ++i) {
+    // Same atlas page and colour, four different source rectangles: one draw call.
+    list.list.add(sprite(box(i * 7, 0, 5, 9), kRed, 1, box(i * 6, 0, 5, 9)));
+  }
+  PlanFixture fixture;
+  Damage damage;
+  damage.add_full(box(0, 0, 100, 100));
+  CHECK(sculper::shell::build(list.list, damage, box(0, 0, 100, 100), fixture.plan));
+  CHECK(fixture.plan.stats.batches == 1);
+  CHECK(fixture.plan.batches[0].atlas == 1);
+  CHECK(fixture.plan.batches[0].count == 4);
+  CHECK(fixture.plan.quads[2].source == box(12, 0, 5, 9));
+}
+
+void test_atlas_pages_split_batches() {
+  ListFixture list;
+  list.list.add(sprite(box(0, 0, 5, 9), kRed, 1, box(0, 0, 5, 9)));
+  list.list.add(sprite(box(7, 0, 5, 9), kRed, 2, box(0, 0, 5, 9)));
+  PlanFixture fixture;
+  Damage damage;
+  damage.add_full(box(0, 0, 100, 100));
+  CHECK(sculper::shell::build(list.list, damage, box(0, 0, 100, 100), fixture.plan));
+  CHECK(fixture.plan.stats.batches == 2);
+  CHECK(fixture.plan.batches[0].atlas == 1);
+  CHECK(fixture.plan.batches[1].atlas == 2);
+}
+
+void test_solid_and_sprite_never_share_a_batch() {
+  ListFixture list;
+  list.list.add(rect_item(box(0, 0, 10, 10), kRed));
+  list.list.add(sprite(box(10, 0, 5, 9), kRed, 1, box(0, 0, 5, 9)));
+  list.list.add(rect_item(box(20, 0, 10, 10), kRed));
+  PlanFixture fixture;
+  Damage damage;
+  damage.add_full(box(0, 0, 100, 100));
+  CHECK(sculper::shell::build(list.list, damage, box(0, 0, 100, 100), fixture.plan));
+  CHECK(fixture.plan.stats.batches == 3);
+  CHECK(fixture.plan.batches[1].atlas == 1);
+}
+
 void test_stats_report_quad_bytes() {
   ListFixture list;
   list.list.add(rect_item(box(0, 0, 10, 10), kRed));
@@ -503,6 +567,10 @@ void run_all() {
   test_batch_limit_splits_long_runs();
   test_build_is_deterministic();
   test_submit_hands_every_batch_to_the_sink();
+  test_sprite_radius_is_ignored();
+  test_glyphs_of_one_run_share_a_batch();
+  test_atlas_pages_split_batches();
+  test_solid_and_sprite_never_share_a_batch();
   test_stats_report_quad_bytes();
   test_damage_outside_surface_is_ignored();
 }

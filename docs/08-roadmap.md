@@ -39,10 +39,10 @@ genannten Dateien existieren. Kein Selbsteinschätzen, kein „fast fertig".
 | M3 | Sculper RHI + Residency | 80 | 34,0 | **42,5 %** |
 | M4 | Sculper Graph + Quality-Governor | 60 | 60,0 | **100,0 %** |
 | M5 | Sculper Geometry + Shading v1 | 140 | 0,0 | **0,0 %** |
-| M6 | Sculper Shell (UI-Draw) | 120 | 28,0 | **23,3 %** |
+| M6 | Sculper Shell (UI-Draw) | 120 | 36,0 | **30,0 %** |
 | M7 | Plugin-Host, Installer, Signierung | 70 | 18,0 | **25,7 %** |
 | M8 | Parity-Hardening & 1.0 LTS | 96 | 0,0 | **0,0 %** |
-| | **gesamt** | **622** | **183,0** | **29,4 %** |
+| | **gesamt** | **622** | **191,0** | **30,7 %** |
 
 Aktualisieren: `python3 tools/docs/progress.py` (Tabelle) bzw. `--json`. `--check` schlägt fehl,
 sobald die Gewichte eines Meilensteins nicht mehr zu Wochen × Team passen — dann ist entweder die
@@ -192,6 +192,13 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
 2. Draw-Layer: die Editor-Codes (Outliner, Properties, 3D-Viewport-Overlays, Node-Editoren,
    Timeline) auf dieser Liste — braucht die Editor-Semantik des Compat Cores.
 3. Text/Fonts: SDF-Glyph-Atlas; Glyph-Runs erben den Batch-Schlüssel (`Batch::atlas` reserviert).
+   *Vorhanden:* `sculper/shell/text/font.{h,cc}` — UTF-8-Dekodierung, die bei kaputtem Input
+   genau ein Byte verbraucht und U+FFFD liefert (nie ein Lesezugriff über das Ende hinaus), ein
+   Shelf-Packer, der die Seite wechselt und dann **verweigert** statt zu evicten, und der
+   Umbruch: `\n` bricht hart, Space ist der bevorzugte Bruch, ein zu langes Wort wird zwischen
+   Glyphen gebrochen und ist deshalb *kein* Overflow — Overflow heißt „abgeschnitten".
+   `emit()` schreibt Glyphen als Sprites in die Display-Liste, ein Text ist ein Batch.
+   *Nicht vorhanden:* die Rasterisierung (TrueType-Tabellen → Bitmap/SDF) — 12 der 20 Wochen.
 4. Eingabe + Keymaps, DPI-Skalierung 100–250 %.
 
 **Exit:** Idle-CPU ≈ 0 (kein Redraw ohne Ereignis); 120-Hz-Display flüssig; alle Editoren

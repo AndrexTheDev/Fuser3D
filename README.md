@@ -5,14 +5,14 @@
 **Eine performante, iGPU-first 3D-Suite für Windows — funktional deckungsgleich mit Blender, architektonisch neu gebaut.**
 
 > Status: **M0, M2 und M4 abgeschlossen; M6 (Shell) läuft, M1 wartet auf die Build-Maschine —
-> belegter Stand: 29,4 % des Aufwands** (Herleitung in [Dokument 08, §1.1](docs/08-roadmap.md),
+> belegter Stand: 30,7 % des Aufwands** (Herleitung in [Dokument 08, §1.1](docs/08-roadmap.md),
 > berechnet von
 > `tools/docs/progress.py`). Das Repository enthält den vollständigen
 > Forschungs-, Architektur- und Umsetzungsplan (Dokumente 00–11) sowie die Werkzeuge, die
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
 > SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files und Blenders eigene
 > Python-Testsuite als gepinnte Teilmenge — zusammen ein Performance-Vertrag mit 769 Python-Tests,
-> 3.886 C++-Checks und CI-Gates in `.github/workflows/quality.yml`.
+> 4.023 C++-Checks und CI-Gates in `.github/workflows/quality.yml`.
 > Der erste Produktionscode steht: der **Adaptive Quality Governor** in [`sculper/core/`](sculper/)
 > (baut und testet ohne den Upstream-Baum). Die Anwendung selbst entsteht ab M1 auf Basis von
 > Blender 5.2 LTS. Die Paritätsprüfung hat ihre Referenzen: [`sdna/ref-5.2.blend`](sdna/) wurde von

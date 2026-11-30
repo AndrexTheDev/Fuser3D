@@ -65,7 +65,7 @@ einen Skip verwandeln.
 | Presets | `CMakePresets.json` == Brand + Lock | `bootstrap.py --write-presets` + `diff` |
 | Doku-Links | relative Links auflösbar | `check_links.py` |
 | SPDX | Header in allen Tool-Dateien | `git ls-files` + `grep` |
-| C++-Kern | 3.886 Checks (Governor 99, Geräteklassifikation 43, Residency 60, PSO-Cache 76, Headless-Gerät 78, Frame-Graph 62, Barrieren 113, Transienten 151, Submission 114, Scheduling 88, Frame-Pipeline 126, Overlay 83, GPU-Timing 99, Draw-Layer 154, Theme-Zuordnung 1.168, Theme-Writer 1.372), `-Werror` | `make -C sculper/tests test` |
+| C++-Kern | 4.023 Checks (Governor 99, Geräteklassifikation 43, Residency 60, PSO-Cache 76, Headless-Gerät 78, Frame-Graph 62, Barrieren 113, Transienten 151, Submission 114, Scheduling 88, Frame-Pipeline 126, Overlay 83, GPU-Timing 99, Draw-Layer 154, Text 137, Theme-Zuordnung 1.168, Theme-Writer 1.372), `-Werror` | `make -C sculper/tests test` |
 | Barrieren | Read-after-read kostenlos, Write-after-write synchronisiert, erster Gebrauch ohne Barriere, Zustand pro Ressource | `test_barriers` |
 | Frame-Graph | Abhängigkeitsreihenfolge unabhängig von der Deklaration, transitives Culling, Zyklus/Doppelschreiber/fehlende Ausgabe abgelehnt | `test_frame_graph` |
 | Headless-Gerät | Handles werden bei Eviction tot statt baumelnd, Pinning führt zur Ablehnung mit Grund, Budget aus der Geräteklasse, deterministische Statistik | `test_null_device` |

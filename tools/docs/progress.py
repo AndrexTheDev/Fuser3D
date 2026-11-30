@@ -155,7 +155,14 @@ PLAN: tuple[Milestone, ...] = (
                     ("sculper/shell/renderer.h", "sculper/shell/renderer.cc")),
         Deliverable("Draw-Layer: Editor-Codes (Outliner, Properties, Viewport, Nodes, Timeline)",
                     40.0, ("sculper/shell/editors/outliner_draw.cc",)),
-        Deliverable("Text/Fonts", 20.0, ("sculper/shell/text/font.h",)),
+        # Text/Fonts is split for the same reason as the draw layer: decoding, packing and line
+        # breaking are finished and proven, the rasteriser is not written at all. The 20 weeks
+        # stay the same; the credit follows the files.
+        Deliverable("Text/Fonts: UTF-8, Atlas-Packer, Umbruch + Ausrichtung", 8.0,
+                    ("sculper/shell/text/font.h", "sculper/shell/text/font.cc",
+                     "sculper/tests/test_text.cc")),
+        Deliverable("Text/Fonts: TrueType-Rasterisierung + Glyph-Cache", 12.0,
+                    ("sculper/shell/text/raster.h",)),
         Deliverable("Eingabe + Keymaps", 17.0, ("sculper/shell/input/keymap.h",)),
         Deliverable("DPI-Skalierung", 15.0, ("sculper/shell/scaling.h",)),
     ]),

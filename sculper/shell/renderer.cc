@@ -364,15 +364,19 @@ bool build(const DisplayList& list, const Damage& damage, const Rect& surface, P
       continue;
     }
     // A radius larger than half the shorter side is a pill, not a smaller rectangle: clamping
-    // here keeps the shader's `min` honest and the batch key canonical.
+    // here keeps the shader's `min` honest and the batch key canonical. A sprite has no corners
+    // to round, so its radius is forced to zero rather than left as a value nobody reads.
     const std::uint16_t longest =
         static_cast<std::uint16_t>(std::min(min32(item->rect.w, item->rect.h) / 2, 65535));
-    const std::uint16_t radius = item->radius > longest ? longest : item->radius;
+    std::uint16_t radius = item->radius > longest ? longest : item->radius;
+    if (!item->source.empty()) radius = 0;
     Quad& quad = plan.quads[plan.quad_count++];
     quad.rect = item->rect;
+    quad.source = item->source;
     quad.color = item->color;
     quad.radius = radius;
     quad.layer = item->layer;
+    quad.atlas = item->source.empty() ? 0 : item->atlas;
     quad.item = list.id_at(slot);
   }
 
@@ -388,7 +392,7 @@ bool build(const DisplayList& list, const Damage& damage, const Rect& surface, P
     const Quad& quad = plan.quads[i];
     const bool fresh = current == nullptr || quad.color != current->color ||
                        quad.radius != current->radius || quad.layer != current->layer ||
-                       current->count >= Plan::kMaxBatchQuads;
+                       quad.atlas != current->atlas || current->count >= Plan::kMaxBatchQuads;
     if (fresh) {
       if (plan.batch_count >= plan.batch_capacity) {
         plan.stats.refused += plan.quad_count - i;
@@ -399,7 +403,7 @@ bool build(const DisplayList& list, const Damage& damage, const Rect& surface, P
       current->color = quad.color;
       current->radius = quad.radius;
       current->layer = quad.layer;
-      current->atlas = 0;
+      current->atlas = quad.atlas;
       current->first = i;
       current->count = 0;
       current->scissor = Rect{};

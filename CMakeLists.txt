@@ -63,6 +63,9 @@ add_library(sculper_core STATIC
   # The Shell's draw layer is pure bookkeeping - rectangles, batching, damage - so it builds
   # everywhere, including the platforms without a GPU that this core build targets.
   sculper/shell/renderer.cc
+  # Text is the same kind of bookkeeping: UTF-8 decoding, atlas packing and line breaking are
+  # arithmetic over glyph metrics, and the metrics come from the font, not from a GPU.
+  sculper/shell/text/font.cc
 )
 target_include_directories(sculper_core PUBLIC include)
 target_link_libraries(sculper_core PUBLIC sculper_warnings Threads::Threads)
@@ -96,6 +99,7 @@ sculper_test(test_gpu_timing)
 sculper_test(test_btheme_assignments)
 sculper_test(test_btheme_writer)
 sculper_test(test_renderer)
+sculper_test(test_text)
 
 # The offsets test compares generated constants with Blender's own DNA header, which is vendored
 # rather than built. Compiling it here means the check runs on every platform, not just Linux.
