@@ -7,10 +7,24 @@ from __future__ import annotations
 import copy
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 import zlib
 from pathlib import Path
+from typing import ClassVar
 
 import msix
+
+
+def find_element(tree: ET.ElementTree[ET.Element[str]], path: str) -> ET.Element[str]:
+    """Look up a manifest element, or fail the test.
+
+    `Element.find` is typed as optional because a manifest may of course lack the element; every
+    caller here mutates the result, and a manifest without the element is `validate`'s business,
+    not the test's.
+    """
+    element = tree.getroot().find(path, msix.NS)
+    assert element is not None, f"the manifest has no {path} element"
+    return element
 
 
 def make_png(path: Path, width: int, height: int, colour: tuple[int, int, int] = (11, 15, 14)) -> None:
@@ -79,6 +93,10 @@ class PackageFamilyNameTest(unittest.TestCase):
 
 
 class ManifestTest(unittest.TestCase):
+    config: ClassVar[dict]
+    ident: ClassVar[msix.Identity]
+    tree: ClassVar[ET.ElementTree[ET.Element[str]]]
+
     @classmethod
     def setUpClass(cls) -> None:
         cls.config, cls.ident = msix.load_identity()
@@ -89,19 +107,19 @@ class ManifestTest(unittest.TestCase):
 
     def test_mismatched_name_is_reported(self) -> None:
         tree = msix.load_manifest()
-        tree.getroot().find("f:Identity", msix.NS).set("Name", "Sculper.Other")
+        find_element(tree, "f:Identity").set("Name", "Sculper.Other")
         problems = msix.validate(self.config, self.ident, tree)
         self.assertTrue(any("Identity Name" in p for p in problems), problems)
 
     def test_mismatched_publisher_is_reported(self) -> None:
         tree = msix.load_manifest()
-        tree.getroot().find("f:Identity", msix.NS).set("Publisher", "CN=Someone, C=DE")
+        find_element(tree, "f:Identity").set("Publisher", "CN=Someone, C=DE")
         problems = msix.validate(self.config, self.ident, tree)
         self.assertTrue(any("Publisher" in p for p in problems), problems)
 
     def test_store_revision_must_be_zero(self) -> None:
         tree = msix.load_manifest()
-        tree.getroot().find("f:Identity", msix.NS).set("Version", "0.1.0.7")
+        find_element(tree, "f:Identity").set("Version", "0.1.0.7")
         problems = msix.validate(self.config, self.ident, tree)
         self.assertTrue(any("revision" in p for p in problems), problems)
 
@@ -109,16 +127,16 @@ class ManifestTest(unittest.TestCase):
         ident = copy.copy(self.ident)
         ident = msix.Identity(ident.name, ident.publisher, "0.0.0.0", ident.architecture)
         tree = msix.load_manifest()
-        tree.getroot().find("f:Identity", msix.NS).set("Version", "0.0.0.0")
+        find_element(tree, "f:Identity").set("Version", "0.0.0.0")
         problems = msix.validate(self.config, ident, tree)
         self.assertTrue(any("0.0.0.0" in p for p in problems), problems)
 
     def test_blend_association_is_required(self) -> None:
         tree = msix.load_manifest()
-        file_type = tree.getroot().find(
+        file_type = find_element(
+            tree,
             "f:Applications/f:Application/f:Extensions/uap:Extension/"
             "uap:FileTypeAssociation/uap:SupportedFileTypes/uap:FileType",
-            msix.NS,
         )
         file_type.text = ".sculper"
         problems = msix.validate(self.config, self.ident, tree)
@@ -142,17 +160,20 @@ class ManifestTest(unittest.TestCase):
 
     def test_wrong_executable_is_reported(self) -> None:
         tree = msix.load_manifest()
-        app = tree.getroot().find("f:Applications/f:Application", msix.NS)
+        app = find_element(tree, "f:Applications/f:Application")
         app.set("Executable", "blender.exe")
         problems = msix.validate(self.config, self.ident, tree)
         self.assertTrue(any("Executable" in p for p in problems), problems)
 
     def test_minimum_windows_version_is_pinned(self) -> None:
-        family = self.tree.getroot().find("f:Dependencies/f:TargetDeviceFamily", msix.NS)
+        family = find_element(self.tree, "f:Dependencies/f:TargetDeviceFamily")
         self.assertEqual(family.get("MinVersion"), "10.0.19041.0")
 
 
 class AssetTest(unittest.TestCase):
+    config: ClassVar[dict]
+    ident: ClassVar[msix.Identity]
+
     @classmethod
     def setUpClass(cls) -> None:
         cls.config, cls.ident = msix.load_identity()

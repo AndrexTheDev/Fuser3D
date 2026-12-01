@@ -11,9 +11,10 @@
 > Forschungs-, Architektur- und Umsetzungsplan (Dokumente 00–11) sowie die Werkzeuge, die
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
 > SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files, Blenders eigene
-> Python-Testsuite und der Keymap-Abgleich — zusammen ein Performance-Vertrag mit 827
-> Python-Tests, 8.380 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 20 Jobs, darunter
-> ASan+UBSan+LSan, ein zweiter Compiler (clang), die Pyflakes-Regeln für Python, die
+> Python-Testsuite und der Keymap-Abgleich — zusammen ein Performance-Vertrag mit 873
+> Python-Tests, 8.380 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 21 Jobs, darunter
+> ASan+UBSan+LSan, ein zweiter Compiler (clang), die Pyflakes-Regeln für Python, mypy über alle
+> Werkzeuge (Produktionscode bei null Fehlern), die
 > SDNA-Parität gegen die Referenz und ein Gate, das die **hier genannten Zahlen** mit dem
 > vergleicht, was die Testbinaries tatsächlich ausgeben.
 > Der erste Produktionscode steht: der **Adaptive Quality Governor** in [`sculper/core/`](sculper/)

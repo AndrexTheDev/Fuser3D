@@ -46,7 +46,8 @@ class RecordingTest(unittest.TestCase):
         class Example:
             def public(self) -> None: ...
             def _private(self) -> None: ...
-            def __repr__(self) -> str: ...
+            def __repr__(self) -> str:
+                return "<Example>" 
 
         described = bpy_surface.describe_plain_class(Example)
         self.assertEqual(described["kind"], "plain")

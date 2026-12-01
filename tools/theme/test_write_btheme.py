@@ -17,6 +17,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import ClassVar
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -26,6 +27,14 @@ ROOT = wb.ROOT
 
 
 class ImageTest(unittest.TestCase):
+    # `setUpClass` assigns these, and mypy cannot see through that; declaring them as
+    # `ClassVar` is what makes the annotations part of the class rather than of one instance.
+    layout: ClassVar[dict]
+    image: ClassVar[bytes]
+    description: ClassVar[dict]
+    struct: ClassVar[dict]
+    fields: ClassVar[dict[str, dict]]
+
     @classmethod
     def setUpClass(cls) -> None:
         cls.layout = wb.load_layout()
@@ -82,6 +91,10 @@ class ImageTest(unittest.TestCase):
 
 
 class DecodeTest(unittest.TestCase):
+    layout: ClassVar[dict]
+    image: ClassVar[bytes]
+    description: ClassVar[dict]
+
     @classmethod
     def setUpClass(cls) -> None:
         cls.layout = wb.load_layout()

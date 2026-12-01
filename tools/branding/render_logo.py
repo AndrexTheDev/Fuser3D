@@ -478,11 +478,14 @@ def main(argv: list[str] | None = None) -> int:
                 return 1
 
             worst = 0.0
+            # Looked up once, and the guard above already returned when it is missing: hoisting it
+            # says so, instead of leaving a second failure mode in the loop.
+            convert = shutil.which("convert") or shutil.which("magick")
+            assert convert is not None, "the ImageMagick guard above returns when it is missing"
             for size in (16, 48, 256):
                 frame = tmp / f"icon-{size}.png"
                 render_png(frame, size, background=True)
                 extracted = tmp / f"committed-{size}.png"
-                convert = shutil.which("convert") or shutil.which("magick")
                 subprocess.run(
                     [convert, f"{ICO_OUT}[{ICO_SIZES.index(size)}]", str(extracted)], check=True
                 )
@@ -507,8 +510,10 @@ def main(argv: list[str] | None = None) -> int:
     MONO_SVG_OUT.write_text(mono_svg, encoding="utf-8")
     render_png(PNG_OUT, 512, background=False)
     render_png(MONO_PNG_OUT, 512, background=False, variant="mono")
-    with tempfile.TemporaryDirectory() as tmp:
-        write_ico(Path(tmp))
+    with tempfile.TemporaryDirectory() as tmpdir:
+        # Not `tmp`: that name is the `Path` the check branch uses for its frames, and binding a
+        # `str` to it here is exactly the sort of quiet shadowing this check found.
+        write_ico(Path(tmpdir))
     print(f"wrote {display(SVG_OUT)}")
     print(f"wrote {display(MONO_SVG_OUT)}")
     print(f"wrote {display(PNG_OUT)} (512x512, transparent)")

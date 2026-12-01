@@ -19,6 +19,7 @@ import zlib
 from unittest import mock
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, cast
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "bench" / "scenes"))
@@ -29,7 +30,7 @@ import scenes  # noqa: E402
 import yaml_subset  # noqa: E402
 
 REFERENCE = json.loads((ROOT / "bench" / "scenes" / "reference.json").read_text())
-BUDGETS = yaml_subset.loads((ROOT / "bench" / "budgets.yaml").read_text())
+BUDGETS = cast("dict[str, Any]", yaml_subset.loads((ROOT / "bench" / "budgets.yaml").read_text()))
 
 
 class BudgetTest(unittest.TestCase):

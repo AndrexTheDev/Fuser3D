@@ -21,6 +21,7 @@ import json
 import sys
 import unittest
 from pathlib import Path
+from typing import ClassVar
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -43,6 +44,11 @@ def have_zstandard() -> bool:
 
 
 class ReferenceFileTest(unittest.TestCase):
+    sdna: ClassVar[sdna_hash.Sdna]
+    meta: ClassVar[dict]
+    dump: ClassVar[dict]
+    reference: ClassVar[dict]
+
     @classmethod
     def setUpClass(cls) -> None:
         cls.sdna, cls.meta = sdna_hash.read_blend(BLEND)

@@ -41,6 +41,13 @@ pyyaml==6.0.4
 # that fails the build teaches people to add `noqa` instead of reading the diff.
 ruff==0.17.6
 
+# --- python types ----------------------------------------------------------
+# mypy is the type half of the warning contract: ruff finds names that are wrong, mypy finds uses
+# that are wrong. It reports on its own code base here - `tools/` - and the gate in
+# tools/quality/mypy_gate.py holds production modules at zero errors while freezing any test-side
+# debt in a baseline file, so the check starts green and stays honest.
+mypy==2.4.1
+
 # --- .blend files ----------------------------------------------------------
 # Blender's default save is zstd-compressed, in several concatenated frames. The SDNA reader
 # (tools/compat/sdna_hash.py) needs this to open an ordinary file from the pinned version at all;

@@ -16,6 +16,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from typing import ClassVar
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -27,6 +28,9 @@ HAVE_COMPILER = bool(shutil.which("gcc") or shutil.which("cc"))
 
 
 class ReferenceTest(unittest.TestCase):
+    reference: ClassVar[dict]
+    structs: ClassVar[dict]
+
     @classmethod
     def setUpClass(cls) -> None:
         cls.reference = layout.load_committed()
@@ -138,6 +142,8 @@ class ProbeTest(unittest.TestCase):
 
 
 class PathTest(unittest.TestCase):
+    reference: ClassVar[dict]
+
     @classmethod
     def setUpClass(cls) -> None:
         cls.reference = layout.load_committed()

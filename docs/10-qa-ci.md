@@ -49,7 +49,7 @@ einen Skip verwandeln.
 
 | Job | Prüft | Werkzeug |
 | --- | --- | --- |
-| Tool self-tests | 705 Python-Tests der Werkzeuge (zehn Verzeichnisse, als CI-Matrix je Verzeichnis) | `unittest discover` |
+| Tool self-tests | 751 Python-Tests der Werkzeuge (elf Verzeichnisse, als CI-Matrix je Verzeichnis) | `unittest discover` |
 | Keymap-Referenz | 280 Keymaps / 3.095 Bindings: frisch aus den Keymap-Daten des gepinnten `bpy`-Wheels gebaut und gegen `sdna/keymap-5.2.json` verglichen | `tools/compat/keymap_dump.py --check` |
 | Key-Vokabular | jeder der 137 Tastennamen aus Blenders Factory-Keymap hat eine Entsprechung im C++-Enum (Tabellenabgleich gegen `keymap.cc`) | `tools/compat/keymap_dump.py --coverage` |
 | Add-on-Korpus | 13 mitgelieferte Add-ons laden in `bpy==5.2.5` (nachts: 40, davon 27 gepinnte Dritt-Add-ons mit Tarball-sha256) | `tests/addons/run.py` |
@@ -66,10 +66,11 @@ einen Skip verwandeln.
 | Theme artifacts | Header/JSON == Tokens | `gen_theme.py --check` |
 | Presets | `CMakePresets.json` == Brand + Lock | `bootstrap.py --write-presets` + `diff` |
 | Doku-Links | relative Links auflösbar | `check_links.py` |
-| SPDX | Header in allen Quelldateien (`.py`, `.cc`, `.h`, `.sh`, `.yml`/`.yaml`, inkl. `tests/` und `.github/workflows/`), 143 Dateien | `tools/legal/check_licenses.py` |
+| SPDX | Header in allen Quelldateien (`.py`, `.cc`, `.h`, `.sh`, `.yml`/`.yaml`, inkl. `tests/` und `.github/workflows/`), 178 Dateien | `tools/legal/check_licenses.py` |
 | Herkunft | jede in einem Manifest gepinnte fremde Datei steht mit Pin + Hash im Register | `check_licenses.py` (`check_provenance`) |
 | Zahlen | die dokumentierten Check-Zahlen == das, was die Binaries ausgeben | `tools/docs/check_counts.py --check` |
 | Python-Richtigkeit | Pyflakes-Klasse (unbenutzte Namen, Neudefinitionen, Tippfehler in Namen) plus die Fehlerregeln B/PLE/PLW (verschluckter Exit-Status, überschriebene Schleifenvariable, stilles `zip`-Kürzen, `raise` ohne Ursache) — analog `-Werror`, weiterhin ohne Stilregeln | `ruff check --select F,E9,B,PLE,PLW` |
+| Typen | mypy über `tools/` (70 Module): Produktionsmodule müssen bei **0** Fehlern stehen, Testmodule dürfen nur Schulden tragen, die in `tools/quality/mypy_baseline.json` eingefroren sind — jede Erhöhung ist rot. Der Bestand fiel damit von 328 auf 0: 27 Fehler im Produktionscode (Instanzattribute, `Optional`-Werte, falsche Signaturen) und 301 in Tests, meist `cls.x`, das nur `setUpClass` setzt | `tools/quality/mypy_gate.py --check` |
 | Sanitizer | die C++-Suite unter ASan+UBSan+LSan, keine UB, kein Leck | `make -C sculper/tests test` mit `-fsanitize=address,undefined` |
 | Zweiter Compiler | dieselbe Suite mit `clang++` statt `g++`, dieselben Zahlen | `make -C sculper/tests test CXX=clang++` |
 | C++-Kern | 8.380 Checks (Governor 99, Geräteklassifikation 43, Residency 60, PSO-Cache 76, Headless-Gerät 78, Frame-Graph 62, Barrieren 113, Transienten 151, Submission 114, Scheduling 88, Frame-Pipeline 126, Overlay 83, GPU-Timing 99, Draw-Layer 186, Text 146, Eingabe/Keymaps 465, Eingabe/Gesten 93, Skalierung 1.397, Skalierung/Reflow 148, Eingabe/Plattform 324, Eingabe/IME 523, Eingabe/Tablet 111, Eingabe/3D-Maus 46, Eingabe/Standard-Keymaps 1.208, Theme-Zuordnung 1.168, Theme-Writer 1.373) | `make -C sculper/tests test` |
@@ -102,7 +103,7 @@ jetzt zu:**
    hätte genau die Warnungsklasse abgeschaltet, die den Fehler gefunden hat.
 
 **Und die Lehre daraus für die Sichtbarkeit:** Eine Job-Bezeichnung, die „Tool self-tests" heißt,
-verschweigt, welches der zehn Verzeichnisse gebrochen ist. Die Selbsttests laufen deshalb als
+verschweigt, welches der elf Verzeichnisse gebrochen ist. Die Selbsttests laufen deshalb als
 Matrix (ein Job je Verzeichnis), und fehlgeschlagene Tests sowie Compilerfehler werden als
 GitHub-Annotationen erneut ausgegeben (`::error title=…::…`) — die Antwort steht dann am Pull
 Request statt in einem Log.
@@ -247,6 +248,7 @@ make -C sculper/tests clean && make -C sculper/tests test CXX=clang++
 
 # Python: Richtigkeit (keine Einrückung, keine Formatierung) und die Suiten
 ruff check --select F,E9,B,PLE,PLW tools tests bench
+python3 tools/quality/mypy_gate.py --check           # --summary zeigt die Dateien, --write friert ein
 for d in tools/*/ tests/*/; do python3 -m unittest discover -s "$d" -t "$d" || break; done
 
 # Lizenz, Herkunft, Links, Zahlen, Verträge

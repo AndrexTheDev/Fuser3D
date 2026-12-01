@@ -14,6 +14,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import ClassVar
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -62,6 +63,9 @@ class TestIdentifiers(unittest.TestCase):
 
 
 class TestGenerate(unittest.TestCase):
+    header: ClassVar[str]
+    document: ClassVar[str]
+
     @classmethod
     def setUpClass(cls) -> None:
         cls.header, cls.document = gt.generate(copy.deepcopy(TOKENS), BRAND)

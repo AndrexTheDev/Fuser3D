@@ -160,7 +160,9 @@ def verify(target: Target, path: Path) -> list[str]:
         return problems
     if target.kind == "pe":
         info = pe_info(data)
-        if info["machine"] != target.machine:
+        if target.machine is None:
+            problems.append(f"{path.name}: {target.triple} declares no PE machine type")
+        elif info["machine"] != target.machine:
             problems.append(
                 f"{path.name}: machine 0x{info['machine']:04x}, expected "
                 f"0x{target.machine:04x} ({MACHINES.get(target.machine)})"

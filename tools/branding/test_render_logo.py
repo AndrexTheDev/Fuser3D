@@ -137,7 +137,11 @@ class MonoVariantTest(unittest.TestCase):
         def polygons(svg: str) -> list[str]:
             root = ET.fromstring(svg)
             ns = "{http://www.w3.org/2000/svg}"
-            return [element.get("points") for element in root.findall(f".//{ns}polygon")]
+            return [
+                points
+                for element in root.findall(f".//{ns}polygon")
+                if (points := element.get("points")) is not None
+            ]
 
         self.assertEqual(polygons(rl.build_svg("color")), polygons(rl.build_svg("mono")))
 

@@ -72,7 +72,7 @@ def load_layout(path: Path = LAYOUT) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def load_inputs() -> tuple[dict[str, tuple[int, int, int, int]], dict, dict]:
+def load_inputs() -> tuple[dict[str, str], dict, dict]:
     tokens, mapping, _spec = mapping_mod.load_inputs()
     assignments = mapping_mod.assignments(tokens, mapping)
     return tokens, mapping, dict(assignments)

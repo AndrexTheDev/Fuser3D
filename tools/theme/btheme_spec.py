@@ -184,11 +184,11 @@ def parse(text: str, *, root: str = "bTheme") -> Spec:
                         )
                     )
                 continue
-            match = DECL_RE.match(statement)
-            if not match:
+            declaration = DECL_RE.match(statement)
+            if not declaration:
                 raise ParseError(f"cannot parse declaration in {name}: {statement!r}")
-            type_name = " ".join(match.group("type").split())
-            for raw_decl in match.group("names").split(","):
+            type_name = " ".join(declaration.group("type").split())
+            for raw_decl in declaration.group("names").split(","):
                 decl = raw_decl.strip()
                 if not decl:
                     continue

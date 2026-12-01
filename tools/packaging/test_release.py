@@ -10,6 +10,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from typing import Any, ClassVar
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -113,6 +114,11 @@ class ExitCodeTest(unittest.TestCase):
 class WorkflowTest(unittest.TestCase):
     """The workflow is configuration, so it gets linted instead of trusted."""
 
+    workflow: ClassVar[dict]
+    # A YAML `on:` block is a mapping or a list depending on how many events it names.
+    triggers: ClassVar[Any]
+    jobs: ClassVar[dict]
+
     @classmethod
     def setUpClass(cls) -> None:
         cls.workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
@@ -138,6 +144,7 @@ class WorkflowTest(unittest.TestCase):
     def test_signing_needs_the_preflight_job(self) -> None:
         sign = self.jobs.get("sign")
         self.assertIsNotNone(sign, "there is no sign job")
+        assert sign is not None
         needs = sign["needs"]
         needs = [needs] if isinstance(needs, str) else needs
         self.assertIn("preflight", needs)

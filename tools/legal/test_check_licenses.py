@@ -14,6 +14,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 
 import check_licenses as cl
 
@@ -54,7 +55,9 @@ class RepoFixture:
         text = write(root / "licenses" / "GPL-3.0.txt", LICENSE_TEXT)
         digest = hashlib.sha256(text.read_bytes()).hexdigest()
         write(root / "tools" / "demo.py", SOURCE_WITH_SPDX)
-        self.manifest = {
+        # JSON-shaped on purpose: the fields are rewritten with different value types below
+        # (sizes, digests), so the fixture types them as `Any` rather than as the schema.
+        self.manifest: dict[str, Any] = {
             "schema": 1,
             "files": [
                 {

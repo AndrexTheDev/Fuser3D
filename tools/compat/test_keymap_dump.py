@@ -18,6 +18,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import ClassVar
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools" / "compat"))
@@ -26,6 +27,18 @@ import keymap_dump  # noqa: E402
 
 REFERENCE = ROOT / "sdna" / "keymap-5.2.json"
 BPY_ROOT = ROOT / ".toolchain" / "bpy"
+
+
+def shell_key_name(blender_key: str) -> str:
+    """The shell's name for a Blender key, or a failed test.
+
+    The dump and the reference use different spellings for the same physical key; this is the
+    translation the shell's own dump would have used.
+    """
+    for blender, ours in keymap_dump.KEY_ALIASES.items():
+        if blender == blender_key:
+            return ours
+    raise AssertionError(f"the shell has no name for {blender_key!r}")
 
 
 def have_data() -> bool:
@@ -110,7 +123,10 @@ class BuildDocumentTests(unittest.TestCase):
         self.assertEqual(binding["props"], [["a", 1.5], ["b", 2], ["data_path", "space_data.show_gizmo"]])
 
     def test_a_duplicate_keymap_name_is_an_error(self) -> None:
-        payload = [("Window", {}, {"items": []}), ("Window", {}, {"items": []})]
+        payload: list[tuple[str, dict, dict]] = [
+            ("Window", {}, {"items": []}),
+            ("Window", {}, {"items": []}),
+        ]
         with self.assertRaises(keymap_dump.KeymapError) as caught:
             keymap_dump.build_document(payload)
         self.assertIn("twice", str(caught.exception))
@@ -259,6 +275,8 @@ class VocabularyTests(unittest.TestCase):
 
 class ReferenceTests(unittest.TestCase):
     """Tests against the committed reference. They run everywhere - it is a file in the repo."""
+
+    document: ClassVar[dict]
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -452,12 +470,7 @@ class CppDumpTests(unittest.TestCase):
             bindings.append(
                 {
                     "op": binding["op"],
-                    "key": keymap_dump.blender_names()  # our name for this key
-                    and next(
-                        ours
-                        for blender, ours in keymap_dump.KEY_ALIASES.items()
-                        if blender == binding["key"]
-                    ),
+                    "key": shell_key_name(binding["key"]),
                     "value": binding.get("value", "PRESS"),
                     "mods": binding.get("mods", []),
                     "any": bool(binding.get("any")),

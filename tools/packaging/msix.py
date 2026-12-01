@@ -97,7 +97,7 @@ def load_identity(path: Path = IDENTITY_JSON) -> tuple[dict, Identity]:
     )
 
 
-def load_manifest(path: Path = MANIFEST) -> ET.ElementTree:
+def load_manifest(path: Path = MANIFEST) -> ET.ElementTree[ET.Element[str]]:
     return ET.parse(path)
 
 
@@ -127,7 +127,7 @@ def png_size(path: Path) -> tuple[int, int] | None:
     return width, height
 
 
-def validate(config: dict, ident: Identity, tree: ET.ElementTree) -> list[str]:
+def validate(config: dict, ident: Identity, tree: ET.ElementTree[ET.Element[str]]) -> list[str]:
     """Return a list of human-readable problems; empty means the package is coherent."""
     problems: list[str] = []
     root = tree.getroot()

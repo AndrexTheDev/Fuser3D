@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import tempfile
 import unittest
+from typing import ClassVar
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -20,6 +21,8 @@ import render_wordmark as rw
 
 
 class GlyphDataTest(unittest.TestCase):
+    data: ClassVar[dict]
+
     @classmethod
     def setUpClass(cls) -> None:
         cls.data = rw.load_glyphs()
@@ -90,6 +93,10 @@ class PathParserTest(unittest.TestCase):
 
 
 class LayoutTest(unittest.TestCase):
+    data: ClassVar[dict]
+    glyphs: ClassVar[list[rw.Glyph]]
+    lay: ClassVar[rw.Layout]
+
     @classmethod
     def setUpClass(cls) -> None:
         cls.data = rw.load_glyphs()

@@ -89,8 +89,10 @@ def find(tool: Tool) -> tuple[str | None, str]:
         for candidate in sorted(VENV.glob("lib/python*/site-packages/ziglang/zig")):
             if candidate.is_file():
                 return str(candidate), ""
-    for candidate in tool.binaries:
-        found = shutil.which(candidate)
+    # A separate name: `candidate` above is a `Path` from the zig lookup, and reusing it for a
+    # `str` from PATH is the kind of quiet confusion mypy exists to point out.
+    for name in tool.binaries:
+        found = shutil.which(name)
         if found:
             return found, ""
     if tool.name == "chromium":
@@ -159,7 +161,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", action="store_true", help="machine-readable output")
     args = parser.parse_args(argv)
 
-    rows = []
+    rows: list[dict[str, object]] = []
     for tool in TOOLS:
         path, _ = find(tool)
         rows.append(
@@ -174,7 +176,9 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     venv_python = VENV / "bin" / "python"
-    status = {
+    # The report is a JSON object with mixed values by nature; a `dict[str, object]` keeps the shape
+    # honest and the three reads below narrow with isinstance instead of trusting the dict.
+    status: dict[str, object] = {
         "python": sys.version.split()[0],
         "venv": str(VENV.relative_to(ROOT)) if venv_python.is_file() else None,
         "packages": python_packages(),
@@ -186,16 +190,18 @@ def main(argv: list[str] | None = None) -> int:
     else:
         print(f"python {status['python']}  venv {status['venv'] or 'missing (run tools/toolchain/bootstrap.sh)'}")
         print()
-        width = max(len(r["name"]) for r in rows)
+        width = max(len(str(row["name"])) for row in rows)
         for row in rows:
             mark = "ok  " if row["found"] else "--  "
-            version = row["version"] if row["found"] else row["purpose"]
+            version = str(row["version"] if row["found"] else row["purpose"])
             print(f"  {mark}{row['name']:<{width}}  {version[:60]}")
         print()
         packages = status["packages"]
-        print("  pinned python packages (venv): " + ", ".join(f"{k} {v}" for k, v in packages.items()))
+        if isinstance(packages, dict):
+            print("  pinned python packages (venv): "
+                  + ", ".join(f"{name} {version}" for name, version in packages.items()))
 
-    missing = {row["name"] for row in rows if not row["found"]}
+    missing = {str(row["name"]) for row in rows if not row["found"]}
     failures = []
     for requirement in args.require:
         if requirement in missing:

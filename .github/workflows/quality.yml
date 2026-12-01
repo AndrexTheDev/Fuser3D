@@ -55,6 +55,13 @@ jobs:
       - name: Python correctness (pyflakes + defect rules B/PLE/PLW)
         run: .toolchain/venv/bin/ruff check --select F,E9,B,PLE,PLW tools tests bench
 
+      # The type half of the same contract. Ruff finds names that are wrong; mypy finds uses that
+      # are wrong - an attribute `setUpClass` assigns, a value that may be `None`, a call with the
+      # wrong arguments. Production modules must be at zero; the baseline freezes test-side debt so
+      # the check could start green at 328 errors and be paid down instead of switched off.
+      - name: Python types (mypy, production at zero)
+        run: .toolchain/venv/bin/python tools/quality/mypy_gate.py --check --summary
+
       - name: Committed outlines match the vendored font
         run: .toolchain/venv/bin/python tools/branding/extract_wordmark_glyphs.py --check
 
@@ -311,6 +318,7 @@ jobs:
           - tools/toolchain
           - tools/bench
           - tools/docs
+          - tools/quality
     steps:
       - uses: actions/checkout@v4
 

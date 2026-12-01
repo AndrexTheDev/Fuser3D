@@ -16,6 +16,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import ClassVar
 
 ROOT = Path(__file__).resolve().parents[2]
 CMAKE = ROOT / "CMakeLists.txt"
@@ -30,6 +31,8 @@ def cmake_binary() -> str | None:
 
 
 class CmakeFileTest(unittest.TestCase):
+    text: ClassVar[str]
+
     @classmethod
     def setUpClass(cls) -> None:
         cls.text = CMAKE.read_text(encoding="utf-8")
@@ -83,23 +86,26 @@ class CmakeFileTest(unittest.TestCase):
 @unittest.skipUnless(cmake_binary(), "cmake not available")
 class ConfigureTest(unittest.TestCase):
     def test_configures_and_builds_the_core(self) -> None:
+        binary = cmake_binary()
+        if binary is None:
+            self.skipTest("cmake not available")
         with tempfile.TemporaryDirectory() as tmp:
             build = Path(tmp) / "build"
             configure = subprocess.run(
-                [cmake_binary(), "-S", str(ROOT), "-B", str(build), "-DSCULPER_WARNINGS_AS_ERRORS=ON"],
+                [binary, "-S", str(ROOT), "-B", str(build), "-DSCULPER_WARNINGS_AS_ERRORS=ON"],
                 capture_output=True, text=True, timeout=300,
                 check=False,
             )
             self.assertEqual(configure.returncode, 0, configure.stderr[-2000:])
 
             build_step = subprocess.run(
-                [cmake_binary(), "--build", str(build)],
+                [binary, "--build", str(build)],
                 capture_output=True, text=True, timeout=900,
                 check=False,
             )
             self.assertEqual(build_step.returncode, 0, build_step.stderr[-2000:])
 
-            ctest = shutil.which("ctest") or str(Path(cmake_binary()).with_name("ctest"))
+            ctest = shutil.which("ctest") or str(Path(binary).with_name("ctest"))
             if not Path(ctest).exists():
                 self.skipTest("ctest not available")
             run = subprocess.run(

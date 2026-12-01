@@ -58,7 +58,7 @@ def display(path: Path) -> str:
 
 
 def constant_name(path: str) -> str:
-    parts = []
+    parts: list[str] = []
     for segment in path.split("."):
         parts.extend(word for word in segment.split("_") if word)
     return "kOffset" + "".join(part[:1].upper() + part[1:] for part in parts)

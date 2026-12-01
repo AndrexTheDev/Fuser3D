@@ -14,6 +14,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import ClassVar
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -26,6 +27,8 @@ LOCK = json.loads((REPO_ROOT / "tools" / "build" / "upstream.lock.json").read_te
 
 
 class TestPresets(unittest.TestCase):
+    presets: ClassVar[dict]
+
     @classmethod
     def setUpClass(cls) -> None:
         cls.presets = bs.build_presets(BRAND, LOCK)

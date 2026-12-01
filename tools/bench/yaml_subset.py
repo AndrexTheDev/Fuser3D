@@ -144,7 +144,10 @@ class _FlowParser:
                 continue
             self.pos += 1
             if char == quote:
-                return parse_scalar(self.text[start:self.pos], where=self.where)
+                value = parse_scalar(self.text[start:self.pos], where=self.where)
+                # A quoted scalar is a string by construction; `parse_scalar` is shared with the
+                # bare path and therefore typed as `object`.
+                return value if isinstance(value, str) else str(value)
         raise YamlSubsetError(f"{self.where}: unterminated string")
 
     def bare(self) -> object:

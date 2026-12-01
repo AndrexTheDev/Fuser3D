@@ -108,8 +108,10 @@ def find_build_dir(explicit: Path | None) -> Path | None:
 def run_suite(binary: Path) -> Measured:
     try:
         completed = subprocess.run([str(binary)], capture_output=True, text=True, timeout=300, check=False)
-    except (OSError, subprocess.TimeoutExpired) as error:
-        return Measured(binary.name, None, error=str(error))
+    except (OSError, subprocess.TimeoutExpired) as failure:
+        # Not `error`: PEP 3110 deletes the name bound by `except ... as` at the end of the block,
+        # and the variable of the same name below is used after it.
+        return Measured(binary.name, None, error=str(failure))
     output = completed.stdout + completed.stderr
     matches = COUNT_PATTERN.findall(output)
     checks = int(matches[-1]) if matches else None
@@ -150,8 +152,14 @@ def de(number: int) -> str:
 
 def expected_row(measured: list[Measured]) -> str:
     by_name = {result.name: result.checks for result in measured}
-    parts = [f"{label} {de(by_name[name])}" for name, label in LABELS
-             if name not in NO_COUNT and by_name.get(name)]
+    # A loop rather than a comprehension: mypy does not narrow `by_name[name]` from a `.get()`
+    # check, and `de(None)` would be a crash waiting for the first suite that stops printing a count.
+    parts: list[str] = []
+    for name, label in LABELS:
+        checks = by_name.get(name)
+        if name in NO_COUNT or checks is None:
+            continue
+        parts.append(f"{label} {de(checks)}")
     return f"{de(sum(r.checks or 0 for r in measured))} Checks ({', '.join(parts)})"
 
 

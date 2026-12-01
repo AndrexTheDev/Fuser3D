@@ -15,6 +15,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from typing import ClassVar
 
 import btheme_spec as spec_mod
 
@@ -126,6 +127,9 @@ class RefusalTest(unittest.TestCase):
 
 class RealHeaderTest(unittest.TestCase):
     """The vendored upstream header must yield the inventory we ship."""
+
+    source: ClassVar[Path]
+    spec: ClassVar[spec_mod.Spec]
 
     @classmethod
     def setUpClass(cls) -> None:

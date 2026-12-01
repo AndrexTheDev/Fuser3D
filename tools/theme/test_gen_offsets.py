@@ -17,6 +17,7 @@ import re
 import sys
 import tempfile
 import unittest
+from typing import ClassVar
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -46,6 +47,11 @@ class NameTest(unittest.TestCase):
 
 
 class HeaderTest(unittest.TestCase):
+    offsets: ClassVar[str]
+    check: ClassVar[str]
+    layout: ClassVar[dict]
+    paths: ClassVar[list[str]]
+
     @classmethod
     def setUpClass(cls) -> None:
         cls.offsets, cls.check = go.build()

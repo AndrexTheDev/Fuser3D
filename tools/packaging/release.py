@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import os
+from collections.abc import Mapping
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -66,10 +67,11 @@ def artifacts(root: Path = ROOT, paths: tuple[str, ...] = ARTIFACTS) -> list[Art
     return found
 
 
-def certificate(environment: dict[str, str] | None = None) -> bool:
+def certificate(environment: Mapping[str, str] | None = None) -> bool:
     """True when the CI secret that carries the .pfx is set and not obviously empty."""
-    environment = os.environ if environment is None else environment
-    return bool(environment.get(CERTIFICATE_ENV, "").strip())
+    # `os.environ` is a `_Environ`, not a `dict`; `Mapping` is the interface we actually use.
+    variables: Mapping[str, str] = os.environ if environment is None else environment
+    return bool(variables.get(CERTIFICATE_ENV, "").strip())
 
 
 def plan(root: Path = ROOT, environment: dict[str, str] | None = None) -> list[str]:

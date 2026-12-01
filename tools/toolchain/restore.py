@@ -251,8 +251,10 @@ def history_warning(state: GitState | None) -> str | None:
         return None
     if not state.behind:
         return None
+    head = (state.head or "?")[:8]
+    remote = (state.remote or "?")[:8]
     return (
-        f"HEAD {state.head[:8]} is not origin/{state.branch} {state.remote[:8]} - the checkout "
+        f"HEAD {head} is not origin/{state.branch} {remote} - the checkout "
         "was reset. Fetch, back up uncommitted work, then `git reset --hard` "
         "(see tools/toolchain/README.md, 'Nach einem Reset')"
     )

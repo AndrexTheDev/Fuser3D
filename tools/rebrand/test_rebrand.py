@@ -13,6 +13,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import ClassVar
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -31,6 +32,9 @@ def make_brand(tmp: Path) -> rb.Brand:
 
 
 class TestRuleEngine(unittest.TestCase):
+    _tmp: ClassVar[tempfile.TemporaryDirectory[str]]
+    brand: ClassVar[rb.Brand]
+
     @classmethod
     def setUpClass(cls) -> None:
         cls._tmp = tempfile.TemporaryDirectory()

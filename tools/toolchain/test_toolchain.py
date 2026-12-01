@@ -62,7 +62,7 @@ class RequirementsTest(unittest.TestCase):
         self.assertEqual(
             set(pins()),
             {"fonttools", "brotli", "skia-pathops", "cmake", "ninja", "pyyaml", "ziglang",
-             "zstandard", "numpy", "pillow", "ruff"},
+             "zstandard", "numpy", "pillow", "ruff", "mypy"},
         )
 
     def test_cmake_stays_on_the_3_x_line(self) -> None:

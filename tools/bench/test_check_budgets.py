@@ -18,6 +18,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any, cast
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "bench"))
@@ -58,22 +59,22 @@ budgets:
 
 class SubsetParserTest(unittest.TestCase):
     def test_mappings_sequences_and_scalars(self) -> None:
-        data = yaml_subset.loads(MINIMAL)
+        data = cast("dict[str, Any]", yaml_subset.loads(MINIMAL))
         self.assertEqual(data["meta"]["schema"], 1)
-        self.assertEqual(data["tiens"] if False else data["tiers"]["T0"]["frame_target_ms"], 16.6)
+        self.assertEqual(data["tiers"]["T0"]["frame_target_ms"], 16.6)
         self.assertEqual(data["scenes"]["default"], {"tris": 1, "notes": "cube"})
         self.assertEqual(data["budgets"][0]["id"], "frame.idle")
 
     def test_comments_are_ignored(self) -> None:
-        data = yaml_subset.loads("a: 1  # trailing\n# whole line\nb: 'x' # more\n")
+        data = cast("dict[str, Any]", yaml_subset.loads("a: 1  # trailing\n# whole line\nb: 'x' # more\n"))
         self.assertEqual(data, {"a": 1, "b": "x"})
 
     def test_hash_inside_quotes_is_not_a_comment(self) -> None:
-        data = yaml_subset.loads('a: "value # not a comment"\n')
+        data = cast("dict[str, Any]", yaml_subset.loads('a: "value # not a comment"\n'))
         self.assertEqual(data["a"], "value # not a comment")
 
     def test_flow_collections_with_quoted_commas(self) -> None:
-        data = yaml_subset.loads('a: {x: 1, note: "a, b"}\nb: ["p", "q,r"]\n')
+        data = cast("dict[str, Any]", yaml_subset.loads('a: {x: 1, note: "a, b"}\nb: ["p", "q,r"]\n'))
         self.assertEqual(data["a"], {"x": 1, "note": "a, b"})
         self.assertEqual(data["b"], ["p", "q,r"])
 
@@ -214,7 +215,9 @@ class ResultsTest(unittest.TestCase):
     def test_within_budget(self) -> None:
         verdicts = cb.compare(self.result(), self.budgets)
         self.assertTrue(verdicts)
-        self.assertTrue(all(not v.failed) for v in verdicts)
+        # `all(...)` around a generator is always true; the generator belongs inside it, and
+        # when it was outside this assertion could never fail.
+        self.assertTrue(all(not v.failed for v in verdicts))
         self.assertTrue(any(v.state == "ok" for v in verdicts))
 
     def test_over_budget_is_a_warning_not_a_failure(self) -> None:

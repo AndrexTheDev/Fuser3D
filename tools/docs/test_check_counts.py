@@ -19,14 +19,18 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any, cast
 
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location(
     "check_counts", ROOT / "tools" / "docs" / "check_counts.py")
 assert SPEC and SPEC.loader
-check_counts = importlib.util.module_from_spec(SPEC)
-sys.modules["check_counts"] = check_counts
-SPEC.loader.exec_module(check_counts)
+module = importlib.util.module_from_spec(SPEC)
+sys.modules["check_counts"] = module
+SPEC.loader.exec_module(module)
+# A module loaded by hand is a `ModuleType` to a type checker, which knows none of its attributes;
+# the loader below is the annotation that says "this really is the gate module".
+check_counts = cast(Any, module)
 
 
 def write_script(path: Path, text: str) -> Path:

@@ -10,6 +10,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -46,6 +47,7 @@ class PlanTest(unittest.TestCase):
         # An empty directory called `bpy` imports as a namespace package, so a verify of
         # `import bpy` would report a half-unpacked wheel as ready.
         verify = next(step.verify for step in restore.STEPS if step.name == "bpy")
+        assert verify is not None, "the bpy step has no verification command"
         self.assertIn("numpy", verify[-1])
         self.assertIn("bpy.app", verify[-1])
 
@@ -105,7 +107,12 @@ class DescribeTest(unittest.TestCase):
     def test_describe_is_empty_when_nothing_is_missing(self) -> None:
         root = tree(restore.VENV_PYTHON, restore.PYTHON313, ".toolchain/bpy/bpy")
         original = restore.satisfied
-        restore.satisfied = lambda step, root_, runner=None: (root_ / step.probe).exists()
+        def fake_satisfied(step: restore.Step, root: Path = restore.ROOT, runner: Any = None) -> bool:
+            return (root / step.probe).exists()
+
+        # A module-level function is replaced by another function with the same signature; the
+        # parameters are named as `restore.satisfied` names them so callers may pass them by keyword.
+        restore.satisfied = fake_satisfied
         try:
             self.assertEqual(restore.describe(root), [])
         finally:
@@ -177,6 +184,7 @@ class GitStateTest(unittest.TestCase):
     def test_a_checkout_behind_its_remote_produces_a_warning_with_both_shas(self) -> None:
         warning = restore.history_warning(self.state("0715b010", "e1939287"))
         self.assertIsNotNone(warning)
+        assert warning is not None
         self.assertIn("0715b010", warning)
         self.assertIn("e1939287", warning)
         self.assertIn("reset --hard", warning)
@@ -199,6 +207,7 @@ class GitStateTest(unittest.TestCase):
 
         state = restore.git_state(tree(), run)
         self.assertIsNotNone(state)
+        assert state is not None  # narrows for the type checker, `assertIsNotNone` does not
         self.assertEqual(state.branch, "main")
         self.assertEqual(state.head, "1111111")
         self.assertEqual(state.remote, "2222222")
@@ -220,6 +229,7 @@ class GitStateTest(unittest.TestCase):
 
         state = restore.git_state(tree(), run)
         self.assertIsNotNone(state)
+        assert state is not None
         self.assertIsNone(state.remote)
 
 

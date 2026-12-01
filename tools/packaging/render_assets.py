@@ -121,7 +121,7 @@ def check() -> int:
         # Without ImageMagick the drift cannot be measured - and a gate that crashes because a
         # runner lacks a tool teaches people to ignore it. Say what was verified and what was not,
         # and verify the part that needs nothing: the images are real PNGs at the required sizes.
-        problems = check_sizes(config)
+        problems: list[str] = check_sizes(config)
         for problem in problems:
             print(f"error: {problem}")
         if problems:
@@ -132,7 +132,7 @@ def check() -> int:
         )
         return 0
 
-    problems: list[str] = []
+    problems = []
     worst = 0.0
     with tempfile.TemporaryDirectory() as tmp:
         for name, filename in config["assets"]["files"].items():

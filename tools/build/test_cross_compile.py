@@ -126,9 +126,12 @@ class TargetTest(unittest.TestCase):
         for target in cc.TARGETS:
             with tempfile.TemporaryDirectory() as tmp:
                 path = Path(tmp) / "image"
-                path.write_bytes(
-                    make_pe(machine=target.machine) if target.kind == "pe" else make_elf()
-                )
+                if target.kind == "pe":
+                    assert target.machine is not None, target.triple
+                    blob = make_pe(machine=target.machine)
+                else:
+                    blob = make_elf()
+                path.write_bytes(blob)
                 self.assertEqual(cc.verify(target, path), [], target.triple)
 
 
