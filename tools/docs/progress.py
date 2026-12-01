@@ -186,8 +186,10 @@ PLAN: tuple[Milestone, ...] = (
                     ("sculper/shell/input/platform_events.h", "sculper/tests/test_platform.cc")),
         Deliverable("Eingabemethoden (IME): Komposition, Kandidatenfenster, Dead Keys", 2.5,
                     ("sculper/shell/input/ime.h", "sculper/tests/test_ime.cc")),
-        Deliverable("Tablets, Stifte und 3D-Mäuse (NDOF): Druck, Neigung, Radierer", 2.5,
-                    ("sculper/shell/input/tablet.h",)),
+        Deliverable("Tablets, Stifte und 3D-Mäuse (NDOF): Druck, Neigung, Radierer", 2.5, (
+            "sculper/shell/input/tablet.h", "sculper/shell/input/ndof.h",
+            "sculper/tests/test_tablet.cc", "sculper/tests/test_ndof.cc",
+        )),
     ]),
     Milestone("M7", "Plugin-Host, Installer, Signierung", 14, 5, [
         Deliverable("MSIX-Identität + Assets", 7.0, (

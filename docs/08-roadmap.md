@@ -245,7 +245,21 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    unter dem Cursor, wenn Platz ist, sonst darüber, an der Kante zur Seite geschoben — ein
    Kandidatenfenster unterhalb eines 1440-px-Monitors ist unsichtbar, und ein unsichtbares IME
    schaltet der Nutzer ab. 523 Checks.
-   *Nicht vorhanden:* Tablets und Stifte (Druck, Neigung, Radierer) — 2,5 der 17 Wochen.
+   Dazu `sculper/shell/input/tablet.{h,cc}` und `ndof.{h,cc}` für Stifte und 3D-Mäuse. Druck wird je
+   Gerät normalisiert (Windows 0…1024, XI2 0…65535) und ist bei aufgelegtem Stift **nie Gewicht
+   null** — sonst ist der erste Millimeter jedes Strichs ein Pinsel mit Radius null und der Strich
+   beginnt sichtbar zu spät. Windows' Azimut/Altitude (Zehntelgrad) werden zu den zwei Neigungen, die
+   XI2 direkt schickt; wer sie verwechselt, macht aus einem nach vorn gelehnten Stift einen seitlich
+   gelehnten — sichtbar nur, wenn der Pinsel neigungsgesteuert ist, also genau dann, wenn es der
+   Künstler merkt. Der **Handballen wird verworfen, solange der Stift liegt**, und gezählt, weil
+   eine Verwerfung, die niemand sehen kann, von einem kaputten Tablet nicht zu unterscheiden ist; der
+   erste Testlauf fand hier einen echten Fehler (das *Loslassen* des Fingers wurde mitverworfen, das
+   Tablet war nach einer Berührung tot). Die 3D-Maus hat die umgekehrte Falle: ihre Dead Zone
+   **rechnet um statt abzuschneiden** (feine Bewegung springt nicht), und unterhalb von `idle` ist
+   eine Achse exakt null — eine ruhende SpaceMouse meldet kleine Werte, und ein Viewport, der bei
+   jeder Änderung neu zeichnet, kommt nie zur Ruhe. 157 Checks.
+   *Nicht vorhanden:* nichts aus diesem Block — die 17 Wochen Eingabe sind belegt bis auf das
+   Neu-Layout der Editoren, das bei der Skalierung fehlt.
 
    Für die DPI-Skalierung (100–250 %, Exit-Kriterium „ohne Bruch") steht `sculper/shell/scaling.{h,cc}`:
    die sieben Stufen mit Quantisierung, Rundung **halbe von der Null weg** (ein gespiegeltes Panel
