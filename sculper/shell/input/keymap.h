@@ -104,7 +104,11 @@ inline constexpr ModifierMask kShift = 1u << 0;
 inline constexpr ModifierMask kCtrl = 1u << 1;
 inline constexpr ModifierMask kAlt = 1u << 2;
 inline constexpr ModifierMask kOs = 1u << 3;  ///< Command on macOS, Windows key elsewhere.
-inline constexpr ModifierMask kAllModifiers = kShift | kCtrl | kAlt | kOs;
+/// Hyper: a fourth modifier Blender's factory keymaps use seven times (`hyper=True`), and a key a
+/// Windows keyboard does not have. It is a bit like the others so that "exactly these modifiers"
+/// keeps meaning what it says; X11 sets it from the Hyper keysym, Win32 never does.
+inline constexpr ModifierMask kHyper = 1u << 4;
+inline constexpr ModifierMask kAllModifiers = kShift | kCtrl | kAlt | kOs | kHyper;
 
 enum class EventKind : std::uint8_t {
   KeyPress,
@@ -159,6 +163,11 @@ struct Binding {
   ModifierMask mods = 0;      ///< exact match unless `any_mods` is set
   ModifierMask any_mods = 0;  ///< if non-zero: at least one of these bits must be held, the
                               ///< others are ignored (Ctrl+Shift+S fires a Ctrl-wildcard)
+  /// Ignore the modifiers completely, including the case where none is held. This is Blender's
+  /// `any=True`, and it is *not* `any_mods`: `any_mods` still requires one of its bits to be down,
+  /// while a gizmo binding with `any` has to fire for a bare click. 309 of Blender's factory
+  /// bindings use it, so a keymap that cannot express it cannot be compared with the reference.
+  bool any_modifiers = false;
   KeyValue value = KeyValue::Press;
   bool accepts_repeat = false;  ///< auto-repeat fires this binding again (rare: cursor keys)
   bool enabled = true;
@@ -177,6 +186,16 @@ class Keymap {
   Keymap& operator=(const Keymap&) = delete;
 
   std::string_view name() const { return name_; }
+  /// Where a keymap applies: Blender's `space_type` ("VIEW_3D", "OUTLINER", or "EMPTY" for the
+  /// global one) and `region_type` ("WINDOW", "UI", "PREVIEW", "TEMPORARY"). A `Window` keymap must
+  /// not fire in a text field, and a stack that does not know its scope cannot enforce that.
+  std::string_view space_type() const { return space_type_; }
+  std::string_view region_type() const { return region_type_; }
+  void set_scope(std::string_view space_type, std::string_view region_type) {
+    space_type_ = space_type;
+    region_type_ = region_type;
+  }
+
   std::uint32_t size() const { return size_; }
   std::uint32_t capacity() const { return capacity_; }
   std::uint32_t dropped() const { return dropped_; }
@@ -203,6 +222,8 @@ class Keymap {
 
  private:
   std::string_view name_;
+  std::string_view space_type_;
+  std::string_view region_type_;
   Binding* storage_;
   std::uint32_t capacity_;
   std::uint32_t size_ = 0;

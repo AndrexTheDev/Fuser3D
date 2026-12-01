@@ -12,7 +12,7 @@
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
 > SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files, Blenders eigene
 > Python-Testsuite und der Keymap-Abgleich — zusammen ein Performance-Vertrag mit 827
-> Python-Tests, 7.172 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 20 Jobs, darunter
+> Python-Tests, 8.380 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 20 Jobs, darunter
 > ASan+UBSan+LSan, ein zweiter Compiler (clang), die Pyflakes-Regeln für Python, die
 > SDNA-Parität gegen die Referenz und ein Gate, das die **hier genannten Zahlen** mit dem
 > vergleicht, was die Testbinaries tatsächlich ausgeben.
@@ -76,6 +76,7 @@ Maschinenlesbare Artefakte:
 - [`sculper/shell/input/dispatch.h`](sculper/shell/input/dispatch.h) — Gesten-Erkennung ohne Uhr im Matcher: Press sofort, Drag als zusätzliches Press, `CLICK` beim Loslassen, `DOUBLE_CLICK` nur beim genau zweiten Klick
 - [`sculper/shell/scaling.h`](sculper/shell/scaling.h) — UI-Skalierung 100–250 %: Kanten statt Größen runden (keine Nähte), sichtbare Haarlinien bleiben 1 px, Restverteilung ohne Lücke, Monitorwahl nach größter Schnittfläche
 - [`sculper/shell/input/ime.h`](sculper/shell/input/ime.h) — Eingabemethoden: Komposition (Enter schließt ab, Escape verwirft, sonst schluckt sie die Tastatur), Todes-Tasten aus 291 erzeugten Unicode-Paaren, Kandidatenfenster, das auf dem Monitor bleibt
+- [`sculper/shell/input/default_keymaps.h`](sculper/shell/input/default_keymaps.h) — Blenders 280 Factory-Keymaps / 3.095 Bindings als echte `Keymap`-Objekte, und ein JSON-Dump, der beweisbar identisch mit der Referenz ist (der Diff läuft über die Datenstrukturen der Shell, nicht über die Tabelle, aus der sie gebaut wurden)
 - [`sculper/shell/input/tablet.h`](sculper/shell/input/tablet.h) — Stift und Finger: Druck je Gerät normalisiert („unten" ist nie Gewicht null), Windows-Azimut/Altitude zu zwei Neigungen, Handballen wird verworfen statt modelliert
 - [`sculper/shell/input/ndof.h`](sculper/shell/input/ndof.h) — 3D-Maus: Dead Zone als Umrechnung statt Abschneiden, und ein ruhendes Gerät ist exakt null, damit der Viewport stehen bleibt
 - [`sculper/shell/input/platform_events.h`](sculper/shell/input/platform_events.h) — Win32-Nachrichten und X11-Events auf einen `Event`: Scan-Codes vs. Keysyms, NumLock, AltGr, Surrogatpaare, Uhr-Überlauf, Raststufen statt Rad-Nachrichten

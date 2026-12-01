@@ -258,6 +258,22 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    **rechnet um statt abzuschneiden** (feine Bewegung springt nicht), und unterhalb von `idle` ist
    eine Achse exakt null — eine ruhende SpaceMouse meldet kleine Werte, und ein Viewport, der bei
    jeder Änderung neu zeichnet, kommt nie zur Ruhe. 157 Checks.
+   Dazu die Standard-Keymaps selbst: `tools/compat/gen_default_keymaps.py` übersetzt
+   `sdna/keymap-5.2.json` in `sculper/shell/input/default_keymaps.inc` (3.095 Zeilen, `--check` ist
+   Teil der Python-Suite), `default_keymaps.{h,cc}` baut daraus **echte `Keymap`-Objekte** mit
+   fester Speicherhaltung, und `keymap_dump.{h,cc}` schreibt sie als JSON zurück. Der Diff läuft
+   damit über den Pfad, den die Shell wirklich benutzt — nicht über die Tabelle, aus der sie gebaut
+   wurde: `test_default_keymaps --dump` plus `keymap_dump.py --cpp` melden „keymaps identical:
+   280 keymaps, 3095 bindings". Drei Dinge fielen dabei auf und sind jetzt festgehalten:
+   **Hyper** ist ein echter Modifier (7 Bindings) und war nicht darstellbar — er ist ein fünftes
+   Bit; Blenders `any=True` (309 Bindings) heißt „ignoriere alle Modifikatoren", was unser
+   `any_mods` („mindestens eines davon") *nicht* ausdrückt — dafür gibt es `any_modifiers`; und
+   **109 Zeilen** der Referenz teilen sich Taste, Modifikatoren und Auslöser innerhalb einer Keymap
+   (3D View bindet HOME dreimal), weil Blender sie zur Laufzeit über `poll()` trennt — für unseren
+   „erster Treffer gewinnt"-Matcher ist das die offene Stelle, und sie ist als Zahl fixiert, damit
+   sie nicht unbemerkt wächst. Die Zahlen sind keine Schätzung: 183 Keymaps passen auf den
+   `VIEW_3D`/`WINDOW`-Kontext, deshalb ist die Registry (280) von dem Stapel (16) getrennt, den
+   `default_stack_for()` für einen Editor baut — globales `Window` zuerst.
    *Nicht vorhanden:* nichts aus diesem Block — die 17 Wochen Eingabe sind belegt bis auf das
    Neu-Layout der Editoren, das bei der Skalierung fehlt.
 

@@ -91,6 +91,10 @@ add_library(sculper_core STATIC
   # Units and thresholds, which is what a test can prove without the hardware.
   sculper/shell/input/tablet.cc
   sculper/shell/input/ndof.cc
+  # The factory keymaps (generated from sdna/keymap-5.2.json) and the JSON dump the reference diff
+  # runs on. Both are data paths: fixed storage, no allocation while an event is dispatched.
+  sculper/shell/input/default_keymaps.cc
+  sculper/shell/input/keymap_dump.cc
 )
 target_include_directories(sculper_core PUBLIC include)
 target_link_libraries(sculper_core PUBLIC sculper_warnings Threads::Threads)
@@ -133,6 +137,7 @@ sculper_test(test_platform)
 sculper_test(test_ime)
 sculper_test(test_tablet)
 sculper_test(test_ndof)
+sculper_test(test_default_keymaps)
 
 # The offsets test compares generated constants with Blender's own DNA header, which is vendored
 # rather than built. Compiling it here means the check runs on every platform, not just Linux.

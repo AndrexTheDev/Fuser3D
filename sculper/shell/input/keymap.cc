@@ -148,6 +148,12 @@ bool matches(const Binding& binding, const Event& event) {
       return false;  // a keyboard event carries a keyboard key; refuse the mixed pairs outright
     }
   }
+  if (binding.any_modifiers) {
+    // Blender's `any=True`: the modifiers are not part of the match at all, so a bare click fires a
+    // wildcard binding and so does Ctrl+Shift+click. This is deliberately not `any_mods`, which
+    // still requires one of its bits to be held.
+    return true;
+  }
   if (binding.any_mods != 0) {
     // At least one of the wildcard bits must be held; everything else about the modifiers is
     // ignored, which is what makes a wildcard a wildcard instead of a second kind of exact match.
@@ -200,7 +206,7 @@ std::uint32_t Keymap::duplicates() const {
       const Binding& now = storage_[index];
       const Binding& before = storage_[earlier];
       if (now.key == before.key && now.mods == before.mods && now.any_mods == before.any_mods &&
-          now.value == before.value) {
+          now.any_modifiers == before.any_modifiers && now.value == before.value) {
         ++count;
         break;
       }
@@ -215,7 +221,8 @@ bool Keymap::operator==(const Keymap& other) const {
     const Binding& left = storage_[index];
     const Binding& right = other.storage_[index];
     if (left.key != right.key || left.mods != right.mods || left.any_mods != right.any_mods ||
-        left.value != right.value || left.accepts_repeat != right.accepts_repeat ||
+        left.any_modifiers != right.any_modifiers || left.value != right.value ||
+        left.accepts_repeat != right.accepts_repeat ||
         left.enabled != right.enabled || left.op != right.op || left.args != right.args) {
       return false;
     }
@@ -302,7 +309,9 @@ std::size_t format_binding(const Binding& binding, char* buffer, std::size_t cap
   if ((binding.mods & kAlt) != 0) used = append(buffer, capacity, used, "Alt+");
   if ((binding.mods & kOs) != 0) used = append(buffer, capacity, used, "Os+");
   if ((binding.mods & kShift) != 0) used = append(buffer, capacity, used, "Shift+");
-  if (binding.any_mods != 0) used = append(buffer, capacity, used, "Any+");
+  if (binding.any_modifiers) used = append(buffer, capacity, used, "Any+");
+  else if (binding.any_mods != 0) used = append(buffer, capacity, used, "Any+");
+  if ((binding.mods & kHyper) != 0) used = append(buffer, capacity, used, "Hyper+");
   used = append(buffer, capacity, used, key_name(binding.key));
   if (binding.value != KeyValue::Press) {
     used = append(buffer, capacity, used, "(");

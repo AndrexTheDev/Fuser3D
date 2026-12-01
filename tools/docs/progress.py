@@ -166,10 +166,17 @@ PLAN: tuple[Milestone, ...] = (
         # Split like the draw layer and the text stack: the keymap *mechanism* is finished and
         # verified against the reference, the platform event sources are not written at all. The
         # 17 weeks stay the same; the credit follows the files.
-        Deliverable("Eingabe + Keymaps: Kern (Events, Matching, Stack, Gesten, Dump-Abgleich)", 8.0, (
+        Deliverable("Eingabe + Keymaps: Kern (Events, Matching, Stack, Gesten)", 5.0, (
             "sculper/shell/input/keymap.h", "sculper/shell/input/dispatch.h",
             "sculper/tests/test_keymap.cc", "sculper/tests/test_dispatch.cc",
-            "sdna/keymap-5.2.json", "tools/compat/keymap_dump.py",
+        )),
+        # The other 3 weeks of the original 8: the factory keymaps themselves and the dump that
+        # proves they are Blender's. Split out because "the mechanism exists" and "the data is
+        # identical to the reference" are two different claims, and only the second can be diffed.
+        Deliverable("Eingabe + Keymaps: Standard-Keymaps + Dump-Abgleich", 3.0, (
+            "sculper/shell/input/default_keymaps.h", "sculper/shell/input/keymap_dump.h",
+            "sculper/tests/test_default_keymaps.cc", "sdna/keymap-5.2.json",
+            "tools/compat/keymap_dump.py", "tools/compat/gen_default_keymaps.py",
         )),
         # Split like the others: the arithmetic is finished and proven at all seven scales, the
         # per-monitor switch and the re-layout of every editor are not written. 15 weeks stay 15.

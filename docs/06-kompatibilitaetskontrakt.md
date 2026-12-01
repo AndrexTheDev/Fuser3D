@@ -20,7 +20,7 @@ wichtigste Dokument des Projekts: Es verwandelt ein Versprechen in ausführbare 
 | **Exporte** | glTF, FBX, USD, Alembic, OBJ, PLY, STL: gleiche Bytes (bis auf Zeitstempel/Metadaten) | Golden-File-Korpus, Hash-Vergleich | jeder Commit |
 | **Bilder/Video** | gleiche Formate, gleiche Standardwerte, gleiche Farbpipeline | Render-Vergleich (SSIM ≥ 0,9999 für identische Seeds), Metrik: `tools/bench/compare_images.py` | pro Release |
 | **CLI** | gleiche Argumente, gleiche Exit-Codes, gleiche Ausgabe-Semantik | CLI-Konformanzsuite | jeder Commit |
-| **Keymaps** | identische Standard-Keymaps | automatischer Diff der Keymap-Dumps: `tools/compat/keymap_dump.py --check` vergleicht 280 Keymaps / 3.095 Bindings gegen `sdna/keymap-5.2.json`, `--coverage` prüft die 137 Tastennamen gegen das C++-Vokabular | jeder Commit |
+| **Keymaps** | identische Standard-Keymaps | der Diff läuft jetzt in **beide** Richtungen: `tools/compat/keymap_dump.py --check` prüft die Referenz gegen Blender, `gen_default_keymaps.py --check` prüft die generierte Tabelle gegen die Referenz, und `keymap_dump.py --cpp` vergleicht einen Dump, den die Shell aus ihren **eigenen** `Keymap`-Objekten geschrieben hat (`test_default_keymaps --dump`) — Ergebnis: 280 Keymaps / 3.095 Bindings identisch. `--coverage` prüft die 137 Tastennamen gegen das C++-Vokabular | jeder Commit |
 | **Node-Systeme** | gleiche Node-IDs, Socket-Identifier, Versionierung | Laden der Node-Asset-Bundles + Geometrie-Nodes-Tests | pro Release |
 
 **Regel:** Jede Zeile hat einen Owner, einen Test und ein Gate. Was nicht geprüft wird, ist nicht

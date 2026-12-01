@@ -262,6 +262,17 @@ jobs:
         shell: bash
         run: ctest --test-dir build -C Release --output-on-failure
 
+      # The promise in document 06, checked as a gate rather than as a paragraph: the shell dumps
+      # the keymaps it actually holds - its own Keymap objects, not the table they were built from -
+      # and the dump is compared with the pinned reference. A binding the shell cannot represent, a
+      # binding dropped for want of capacity, or a property lost on the way shows up here.
+      - name: Keymaps identical to the reference
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        run: |
+          ./build/test_default_keymaps --dump "$RUNNER_TEMP/keymaps-cpp.json"
+          python3 tools/compat/keymap_dump.py --cpp "$RUNNER_TEMP/keymaps-cpp.json"
+
   # Windows is the release platform. This job proves the core compiles under the Windows ABI
   # from Linux - no SDK, no runner with Windows, no excuses about "cannot check locally".
   cross:

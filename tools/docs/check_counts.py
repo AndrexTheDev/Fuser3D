@@ -64,6 +64,7 @@ LABELS: tuple[tuple[str, str], ...] = (
     ("test_ime", "Eingabe/IME"),
     ("test_tablet", "Eingabe/Tablet"),
     ("test_ndof", "Eingabe/3D-Maus"),
+    ("test_default_keymaps", "Eingabe/Standard-Keymaps"),
     ("test_btheme_assignments", "Theme-Zuordnung"),
     ("test_btheme_writer", "Theme-Writer"),
 )

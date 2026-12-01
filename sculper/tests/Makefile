@@ -47,6 +47,10 @@ $(BUILD)/test_keymap: test_keymap.cc $(SHELLDIR)/input/keymap.cc $(SHELLDIR)/inp
 $(BUILD)/test_scaling: test_scaling.cc $(SHELLDIR)/scaling.cc $(SHELLDIR)/scaling.h $(SHELLDIR)/renderer.h | $(BUILD)
 	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_scaling.cc $(SHELLDIR)/scaling.cc
 
+$(BUILD)/test_default_keymaps: test_default_keymaps.cc $(SHELLDIR)/input/default_keymaps.cc $(SHELLDIR)/input/default_keymaps.h $(SHELLDIR)/input/default_keymaps.inc $(SHELLDIR)/input/keymap_dump.cc $(SHELLDIR)/input/keymap_dump.h $(SHELLDIR)/input/keymap.cc $(SHELLDIR)/input/keymap.h | $(BUILD)
+	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_default_keymaps.cc $(SHELLDIR)/input/default_keymaps.cc $(SHELLDIR)/input/keymap_dump.cc $(SHELLDIR)/input/keymap.cc
+
+# The factory keymaps and their JSON dump: the diff against sdna/keymap-5.2.json runs on this.
 $(BUILD)/test_tablet: test_tablet.cc $(SHELLDIR)/input/tablet.cc $(SHELLDIR)/input/tablet.h $(SHELLDIR)/input/platform_events.h $(SHELLDIR)/scaling.cc $(SHELLDIR)/scaling.h $(SHELLDIR)/input/keymap.cc | $(BUILD)
 	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_tablet.cc $(SHELLDIR)/input/tablet.cc $(SHELLDIR)/input/platform_events.cc $(SHELLDIR)/input/keymap.cc $(SHELLDIR)/scaling.cc
 
@@ -145,7 +149,7 @@ $(BUILD)/test_gpu_timing: test_gpu_timing.cc $(RHI)/gpu_timing.cc $(RHI)/gpu_tim
 $(BUILD)/governor_sim: governor_sim.cc $(CORE)/quality_governor.cc | $(BUILD)
 	$(CXX) $(CXXFLAGS) -o $@ governor_sim.cc $(CORE)/quality_governor.cc
 
-test: $(BUILD)/test_quality_governor $(BUILD)/test_device_profile $(BUILD)/test_residency $(BUILD)/test_pso_cache $(BUILD)/test_null_device $(BUILD)/test_frame_graph $(BUILD)/test_barriers $(BUILD)/test_transients $(BUILD)/test_submit $(BUILD)/test_schedule $(BUILD)/test_async_frame $(BUILD)/test_overlay $(BUILD)/test_gpu_timing $(BUILD)/test_renderer $(BUILD)/test_text $(BUILD)/test_btheme_assignments $(BUILD)/test_btheme_offsets $(BUILD)/test_btheme_writer $(BUILD)/test_keymap $(BUILD)/test_dispatch $(BUILD)/test_scaling $(BUILD)/test_reflow $(BUILD)/test_platform $(BUILD)/test_ime $(BUILD)/test_tablet $(BUILD)/test_ndof
+test: $(BUILD)/test_quality_governor $(BUILD)/test_device_profile $(BUILD)/test_residency $(BUILD)/test_pso_cache $(BUILD)/test_null_device $(BUILD)/test_frame_graph $(BUILD)/test_barriers $(BUILD)/test_transients $(BUILD)/test_submit $(BUILD)/test_schedule $(BUILD)/test_async_frame $(BUILD)/test_overlay $(BUILD)/test_gpu_timing $(BUILD)/test_renderer $(BUILD)/test_text $(BUILD)/test_btheme_assignments $(BUILD)/test_btheme_offsets $(BUILD)/test_btheme_writer $(BUILD)/test_keymap $(BUILD)/test_dispatch $(BUILD)/test_scaling $(BUILD)/test_reflow $(BUILD)/test_platform $(BUILD)/test_ime $(BUILD)/test_tablet $(BUILD)/test_ndof $(BUILD)/test_default_keymaps
 	./$(BUILD)/test_quality_governor
 	./$(BUILD)/test_device_profile
 	./$(BUILD)/test_residency
@@ -169,6 +173,7 @@ test: $(BUILD)/test_quality_governor $(BUILD)/test_device_profile $(BUILD)/test_
 	./$(BUILD)/test_ime
 	./$(BUILD)/test_tablet
 	./$(BUILD)/test_ndof
+	./$(BUILD)/test_default_keymaps
 	./$(BUILD)/test_btheme_assignments
 	./$(BUILD)/test_btheme_offsets
 	./$(BUILD)/test_btheme_writer

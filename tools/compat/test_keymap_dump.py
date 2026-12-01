@@ -360,5 +360,140 @@ class CommandLineTests(unittest.TestCase):
         self.assertIn("error:", err)
 
 
+class CppDumpTests(unittest.TestCase):
+    """The other direction: a dump the shell wrote itself, compared with the reference.
+
+    These run without Blender: they build the documents in memory, which is what makes it possible
+    to test the *conversion* - the part that can be wrong - separately from the two producers.
+    """
+
+    def shell_binding(self, **overrides):
+        binding = {
+            "op": "wm.save_as_mainfile",
+            "key": "S",
+            "value": "PRESS",
+            "mods": ["ctrl"],
+            "any": False,
+            "any_mods": [],
+            "repeat": False,
+            "hyper": False,
+            "enabled": True,
+        }
+        binding.update(overrides)
+        return binding
+
+    def shell_document(self, bindings, name="Window", space="EMPTY", region="WINDOW"):
+        return {
+            "schema": 1,
+            "producer": "test",
+            "keymaps": {name: {"space_type": space, "region_type": region, "bindings": bindings}},
+        }
+
+    def test_the_key_names_translate_both_ways(self) -> None:
+        inverse = keymap_dump.blender_names()
+        self.assertEqual(inverse["LMB"], "LEFTMOUSE")
+        self.assertEqual(inverse["Backquote"], "ACCENT_GRAVE")
+        self.assertEqual(inverse["Esc"], "ESC")
+        self.assertEqual(inverse["0"], "ZERO")
+        self.assertEqual(inverse["F1"], "F1")
+        # A one-to-one mapping, or the conversion would have to guess.
+        self.assertEqual(len(set(inverse.values())), len(inverse))
+        for blender, ours in keymap_dump.KEY_ALIASES.items():
+            self.assertEqual(inverse[ours], blender)
+
+    def test_a_binding_survives_the_conversion(self) -> None:
+        document = self.shell_document(
+            [self.shell_binding(args='[["check_existing",true]]')]
+        )
+        converted, problems = keymap_dump.from_cpp_dump(document)
+        self.assertEqual(problems["unknown_keys"], [])
+        binding = converted["keymaps"]["Window"]["bindings"][0]
+        self.assertEqual(binding["key"], "S")
+        self.assertEqual(binding["mods"], ["ctrl"])
+        self.assertEqual(binding["props"], [["check_existing", True]])
+        self.assertFalse(binding["any"])
+        self.assertEqual(converted["keymaps"]["Window"]["space_type"], "EMPTY")
+
+    def test_a_wildcard_binding_is_not_a_wildcard_mask(self) -> None:
+        document = self.shell_document([self.shell_binding(key="LMB", mods=[], any=True)])
+        converted, _ = keymap_dump.from_cpp_dump(document)
+        binding = converted["keymaps"]["Window"]["bindings"][0]
+        self.assertTrue(binding["any"])
+        self.assertEqual(binding["mods"], [])
+        self.assertEqual(binding["key"], "LEFTMOUSE")
+
+    def test_what_the_schema_cannot_hold_is_reported(self) -> None:
+        document = self.shell_document(
+            [
+                self.shell_binding(any_mods=["ctrl"]),
+                self.shell_binding(op="wm.undo", enabled=False),
+                self.shell_binding(op="wm.redo", key="NotAKey"),
+            ]
+        )
+        _, problems = keymap_dump.from_cpp_dump(document)
+        self.assertEqual(len(problems["any_mods"]), 1)
+        self.assertEqual(len(problems["disabled"]), 1)
+        self.assertEqual(len(problems["unknown_keys"]), 1)
+        ok, lines = keymap_dump.compare_with_reference(document, {"keymaps": {}, "totals": {}})
+        self.assertFalse(ok)
+        self.assertIn("cannot express", "\n".join(lines))
+
+    def test_broken_properties_are_an_error(self) -> None:
+        document = self.shell_document([self.shell_binding(args="not json")])
+        with self.assertRaises(keymap_dump.KeymapError):
+            keymap_dump.from_cpp_dump(document)
+
+    def test_an_identical_document_compares_equal(self) -> None:
+        reference = json.loads(REFERENCE.read_text(encoding="utf-8"))
+        # Round-trip the reference itself through the shell's dump shape: this is the same check the
+        # real gate runs, without needing a compiler.
+        bindings = []
+        for binding in reference["keymaps"]["Window"]["bindings"]:
+            bindings.append(
+                {
+                    "op": binding["op"],
+                    "key": keymap_dump.blender_names()  # our name for this key
+                    and next(
+                        ours
+                        for blender, ours in keymap_dump.KEY_ALIASES.items()
+                        if blender == binding["key"]
+                    ),
+                    "value": binding.get("value", "PRESS"),
+                    "mods": binding.get("mods", []),
+                    "any": bool(binding.get("any")),
+                    "any_mods": [],
+                    "repeat": bool(binding.get("repeat")),
+                    "hyper": bool(binding.get("hyper")),
+                    "enabled": True,
+                    **({"args": json.dumps(binding["props"], separators=(",", ":"))}
+                       if binding.get("props") else {}),
+                }
+            )
+        document = self.shell_document(
+            bindings,
+            name="Window",
+            space=reference["keymaps"]["Window"]["space_type"],
+            region=reference["keymaps"]["Window"]["region_type"],
+        )
+        converted, problems = keymap_dump.from_cpp_dump(document)
+        self.assertEqual(problems["unknown_keys"], [])
+        result = keymap_dump.diff(
+            {"keymaps": {"Window": reference["keymaps"]["Window"]}},
+            converted,
+        )
+        self.assertTrue(result["equal"], keymap_dump.render_diff(result))
+
+    def test_a_changed_binding_is_a_difference(self) -> None:
+        reference = json.loads(REFERENCE.read_text(encoding="utf-8"))
+        document = self.shell_document(
+            [self.shell_binding(op="wm.undo", key="Z", mods=["ctrl"])],
+            name="Window",
+            space="EMPTY",
+        )
+        ok, lines = keymap_dump.compare_with_reference(document, reference)
+        self.assertFalse(ok)
+        self.assertIn("keymaps differ", "\n".join(lines))
+
+
 if __name__ == "__main__":
     unittest.main()

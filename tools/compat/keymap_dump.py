@@ -427,6 +427,96 @@ def names_unknown_to_cpp(document: dict, *,
     return unknown
 
 
+# ---------------------------------------------------------------------------------------------
+# The other direction: a dump written by the shell itself
+# ---------------------------------------------------------------------------------------------
+
+# Our dump prints Sculper's own names for the keys; the reference keeps Blender's. This is the
+# inverse of `KEY_ALIASES`, and it has to be a function rather than a literal because a name that
+# both sides spell the same way (`F1`, `A`) maps to itself.
+def blender_names() -> dict[str, str]:
+    """Sculper's key name -> Blender's, the inverse of `KEY_ALIASES`."""
+    inverse: dict[str, str] = {}
+    for blender, ours in KEY_ALIASES.items():
+        if ours in inverse and inverse[ours] != blender:
+            raise KeymapError(f"two Blender keys are called {ours!r}: {inverse[ours]}, {blender}")
+        inverse[ours] = blender
+    return inverse
+
+
+def from_cpp_dump(document: dict) -> tuple[dict, dict]:
+    """Turn a `keymap_dump.cc` document into the reference schema.
+
+    The C++ side writes what its matcher actually holds - our key names, our modifier bits, the
+    operator properties as opaque JSON text - and this is where it becomes comparable with
+    `sdna/keymap-5.2.json`. Deliberately strict: a key name or a modifier we cannot translate is an
+    error, not something to skip, because a silently skipped binding is a shortcut that stops
+    working without anybody noticing.
+
+    Returns the document and a report of what could not be represented (`any_mods` has no
+    counterpart in Blender's schema, and disabled bindings do not exist there).
+    """
+    inverse = blender_names()
+    problems: dict[str, list[str]] = {"unknown_keys": [], "any_mods": [], "disabled": []}
+    keymaps: dict[str, dict] = {}
+    for name, keymap in document.get("keymaps", {}).items():
+        bindings = []
+        for binding in keymap.get("bindings", []):
+            ours = binding.get("key")
+            if ours not in inverse:
+                problems["unknown_keys"].append(f"{name}: {ours}")
+                continue
+            record = {
+                "op": binding["op"],
+                "key": inverse[ours],
+                "value": binding.get("value", "PRESS"),
+                "mods": [field for field in MODIFIER_FIELDS if field in binding.get("mods", [])],
+                "any": bool(binding.get("any")),
+                "repeat": bool(binding.get("repeat")),
+                "hyper": bool(binding.get("hyper")),
+            }
+            props = binding.get("args")
+            if props:
+                try:
+                    record["props"] = json.loads(props)
+                except json.JSONDecodeError as error:
+                    raise KeymapError(f"{name}: args are not JSON ({error})") from None
+            if binding.get("any_mods"):
+                problems["any_mods"].append(f"{name}: {binding['any_mods']}")
+            if binding.get("enabled") is False:
+                problems["disabled"].append(f"{name}: {binding['op']}")
+            bindings.append(record)
+        keymaps[name] = {
+            "space_type": keymap.get("space_type", "EMPTY"),
+            "region_type": keymap.get("region_type", "WINDOW"),
+            "bindings": bindings,
+        }
+    result = {
+        "schema": SCHEMA,
+        "meta": {"producer": "keymap_dump.cc", "source": document.get("producer", "")},
+        "keymaps": keymaps,
+        "totals": totals_of({"keymaps": keymaps}),
+    }
+    return result, problems
+
+
+def compare_with_reference(cpp_document: dict, reference: dict) -> tuple[bool, list[str]]:
+    """The check document 06 promises: the shell's own keymaps against Blender's."""
+    converted, problems = from_cpp_dump(cpp_document)
+    lines: list[str] = []
+    result = diff(reference, converted)
+    if not result["equal"]:
+        lines.append(render_diff(result))
+    for kind, entries in problems.items():
+        if entries:
+            lines.append(f"{len(entries)} binding(s) the reference schema cannot express ({kind}):")
+            lines.extend(f"  {entry}" for entry in entries[:10])
+    if converted["totals"]["bindings"] != reference.get("totals", {}).get("bindings"):
+        lines.append(f"binding count differs: ours {converted['totals']['bindings']}, "
+                     f"reference {reference.get('totals', {}).get('bindings')}")
+    return not lines, lines
+
+
 def load_document(path: Path) -> dict:
     try:
         return json.loads(path.read_text(encoding="utf-8"))
@@ -444,11 +534,23 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--coverage", action="store_true",
                         help="key names the C++ vocabulary cannot express")
     parser.add_argument("--diff", nargs=2, metavar=("OLD", "NEW"), help="compare two dumps")
+    parser.add_argument("--cpp", type=Path, metavar="DUMP",
+                        help="compare a dump written by keymap_dump.cc (sculper --dump) with the "
+                             "reference")
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
     parser.add_argument("--bpy-root", type=Path, default=DEFAULT_BPY)
     arguments = parser.parse_args(argv)
 
     try:
+        if arguments.cpp:
+            reference = load_document(arguments.out)
+            ok, lines = compare_with_reference(load_document(arguments.cpp), reference)
+            if not ok:
+                print("\n".join(lines))
+                return 1
+            print(f"keymaps identical: {len(reference['keymaps'])} keymaps, "
+                  f"{reference['totals']['bindings']} bindings, written by the shell itself")
+            return 0
         if arguments.diff:
             result = diff(load_document(Path(arguments.diff[0])), load_document(Path(arguments.diff[1])))
             print(render_diff(result))
