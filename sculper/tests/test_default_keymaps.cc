@@ -20,6 +20,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -434,15 +435,17 @@ int main(int argc, char** argv) {
       std::printf("dump did not fit\n");
       return 1;
     }
-    std::FILE* file = std::fopen(argv[2], "wb");
-    if (file == nullptr) {
+    // `std::fopen` is a deprecation warning on MSVC and this file builds with warnings as errors on
+    // three platforms; a stream is the portable spelling of "write these bytes".
+    std::ofstream file(argv[2], std::ios::binary | std::ios::trunc);
+    if (!file) {
       std::printf("cannot open %s\n", argv[2]);
       return 1;
     }
-    const std::size_t written = std::fwrite(text.data(), 1, text.size(), file);
-    std::fclose(file);
-    std::printf("wrote: %s (%zu bytes)\n", argv[2], written);
-    return written == text.size() ? 0 : 1;
+    file.write(text.data(), static_cast<std::streamsize>(text.size()));
+    file.close();
+    std::printf("wrote: %s (%zu bytes)\n", argv[2], text.size());
+    return file ? 0 : 1;
   }
   std::printf("shell input default keymaps\n");
   run_all();
