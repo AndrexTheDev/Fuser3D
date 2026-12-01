@@ -79,6 +79,9 @@ add_library(sculper_core STATIC
   # UI scaling: factors, pixel snapping, remainder distribution. Arithmetic, so it builds
   # and is verified without a display, a DPI query or a GPU.
   sculper/shell/scaling.cc
+  # The editor relayout: the five editors' chrome at any scale, plus the damage a scale change
+  # implies. Arithmetic over logical rectangles, so it builds without a window system.
+  sculper/shell/editors/reflow_draw.cc
   # The reflow decision: what happens to a window when the monitor under it changes its
   # scale. Also arithmetic - the hysteresis and the clamping are testable without a window.
   sculper/shell/scaling_reflow.cc
@@ -133,6 +136,7 @@ sculper_test(test_keymap)
 sculper_test(test_dispatch)
 sculper_test(test_scaling)
 sculper_test(test_reflow)
+sculper_test(test_editor_layout)
 sculper_test(test_platform)
 sculper_test(test_ime)
 sculper_test(test_tablet)

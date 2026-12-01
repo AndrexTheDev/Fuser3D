@@ -254,6 +254,114 @@ def weight_mismatches(path: Path = ROADMAP) -> list[str]:
     return problems
 
 
+# The §1.1 table in the roadmap. Writing it by hand is how it said 30,7 % while the tool said 35,9 %:
+# a claimed number that no run produces is a number that rots. `--write` derives the rows from the
+# plan and `--check` compares them, so the table is a measurement and not a memory.
+TABLE_ROW = re.compile(
+    r"^\|\s*(M\d)\s*\|\s*(?P<title>[^|]+?)\s*\|\s*(?P<weight>\d+)\s*\|\s*"
+    r"(?P<done>[\d,]+)\s*\|\s*\*\*(?P<percent>[\d,]+)\s*%\*\*\s*\|$"
+)
+TABLE_TOTAL = re.compile(
+    r"^\|\s*\|\s*\*\*gesamt\*\*\s*\|\s*\*\*(?P<weight>\d+)\*\*\s*\|\s*"
+    r"\*\*(?P<done>[\d,]+)\*\*\s*\|\s*\*\*(?P<percent>[\d,]+)\s*%\*\*\s*\|$"
+)
+
+
+def german(value: float, places: int = 1) -> str:
+    """German decimal comma, because the table sits in a German document."""
+    return f"{value:.{places}f}".replace(".", ",")
+
+
+def parse_documented(line: str) -> tuple[float, float, float] | None:
+    """(weight, done, percent) from a §1.1 row, or None for a line that is not one."""
+    match = TABLE_TOTAL.match(line)
+    if match:
+        return (float(match.group("weight")), float(match.group("done").replace(",", ".")),
+                float(match.group("percent").replace(",", ".")))
+    match = TABLE_ROW.match(line)
+    if match:
+        return (float(match.group("weight")), float(match.group("done").replace(",", ".")),
+                float(match.group("percent").replace(",", ".")))
+    return None
+
+
+def documented_table(path: Path = ROADMAP) -> tuple[dict[str, tuple[float, float, float]],
+                                                     tuple[float, float, float] | None]:
+    """What the roadmap's §1.1 table claims: per milestone and for the total."""
+    per_milestone: dict[str, tuple[float, float, float]] = {}
+    total: tuple[float, float, float] | None = None
+    for line in path.read_text(encoding="utf-8").splitlines():
+        values = parse_documented(line)
+        if values is None:
+            continue
+        match = TABLE_ROW.match(line)
+        if match:
+            per_milestone[match.group(1)] = values
+        else:
+            total = values
+    return per_milestone, total
+
+
+def table_drift(path: Path = ROADMAP, summary: dict | None = None) -> list[str]:
+    """Rows of the §1.1 table that disagree with a fresh computation."""
+    claimed, claimed_total = documented_table(path)
+    measured = summary if summary is not None else summarise()
+    problems: list[str] = []
+    for milestone in measured["milestones"]:
+        row = claimed.get(milestone["id"])
+        if row is None:
+            problems.append(f"{milestone['id']}: missing from the §1.1 table")
+            continue
+        weight, done, percent = row
+        if weight != milestone["weight"]:
+            problems.append(f"{milestone['id']}: table says weight {weight:g}, "
+                            f"the plan says {milestone['weight']:g}")
+        if abs(done - milestone["done"]) > 0.05 or abs(percent - milestone["percent"]) > 0.05:
+            problems.append(f"{milestone['id']}: table says {done:g} ({percent:g} %), "
+                            f"measured {milestone['done']:g} ({milestone['percent']:g} %)")
+    if claimed_total is None:
+        problems.append("the §1.1 table has no total row")
+    else:
+        weight, done, percent = claimed_total
+        if weight != measured["total_weight"]:
+            problems.append(f"total: table says weight {weight:g}, measured {measured['total_weight']:g}")
+        if abs(done - measured["done_weight"]) > 0.05 or abs(percent - measured["percent"]) > 0.05:
+            problems.append(f"total: table says {done:g} ({percent:g} %), "
+                            f"measured {measured['done_weight']:g} ({measured['percent']:g} %)")
+    return problems
+
+
+def write_table(path: Path = ROADMAP, summary: dict | None = None) -> list[str]:
+    """Rewrites the §1.1 rows from a fresh computation; returns the lines that changed."""
+    measured = summary if summary is not None else summarise()
+    by_id = {milestone["id"]: milestone for milestone in measured["milestones"]}
+    changed: list[str] = []
+    rows: list[str] = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        milestone_match = TABLE_ROW.match(line)
+        total_match = TABLE_TOTAL.match(line)
+        if milestone_match:
+            milestone = by_id.get(milestone_match.group(1))
+            if milestone is None:
+                rows.append(line)
+                continue
+            new = (f"| {milestone['id']} | {milestone['title']} | {milestone['weight']:.0f} | "
+                   f"{german(milestone['done'])} | **{german(milestone['percent'])} %** |")
+            if new != line:
+                changed.append(new)
+            rows.append(new)
+        elif total_match:
+            new = (f"| | **gesamt** | **{measured['total_weight']:.0f}** | "
+                   f"**{german(measured['done_weight'])}** | **{german(measured['percent'])} %** |")
+            if new != line:
+                changed.append(new)
+            rows.append(new)
+        else:
+            rows.append(line)
+    path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+    return changed
+
+
 def summarise(root: Path = ROOT) -> dict:
     milestones = []
     total_weight = 0.0
@@ -311,10 +419,21 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--json", action="store_true", help="machine-readable output")
     parser.add_argument("--check", action="store_true",
-                        help="verify that the estimate still matches the roadmap")
+                        help="verify that the estimate still matches the roadmap and the §1.1 table")
+    parser.add_argument("--write", action="store_true",
+                        help="rewrite the §1.1 table in the roadmap from a fresh computation")
     arguments = parser.parse_args(argv)
 
+    if arguments.write:
+        for line in write_table():
+            print(f"wrote: {line}")
+        print(f"§1.1 table matches the plan ({len(PLAN)} milestones, "
+              f"{summarise()['percent']:.1f} %)")
+        return 0
+
     problems = weight_mismatches()
+    if arguments.check:
+        problems.extend(table_drift())
     if arguments.check:
         for problem in problems:
             print(f"MISMATCH {problem}")

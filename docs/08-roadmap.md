@@ -39,25 +39,27 @@ genannten Dateien existieren. Kein Selbsteinschätzen, kein „fast fertig".
 | M3 | Sculper RHI + Residency | 80 | 34,0 | **42,5 %** |
 | M4 | Sculper Graph + Quality-Governor | 60 | 60,0 | **100,0 %** |
 | M5 | Sculper Geometry + Shading v1 | 140 | 0,0 | **0,0 %** |
-| M6 | Sculper Shell (UI-Draw) | 120 | 36,0 | **30,0 %** |
+| M6 | Sculper Shell (UI-Draw) | 120 | 68,0 | **56,7 %** |
 | M7 | Plugin-Host, Installer, Signierung | 70 | 18,0 | **25,7 %** |
 | M8 | Parity-Hardening & 1.0 LTS | 96 | 0,0 | **0,0 %** |
-| | **gesamt** | **622** | **191,0** | **30,7 %** |
+| | **gesamt** | **622** | **223,0** | **35,9 %** |
 
-Aktualisieren: `python3 tools/docs/progress.py` (Tabelle) bzw. `--json`. `--check` schlägt fehl,
-sobald die Gewichte eines Meilensteins nicht mehr zu Wochen × Team passen — dann ist entweder die
-Roadmap oder die Schätzung falsch, und beides muss entschieden werden.
+Aktualisieren: `python3 tools/docs/progress.py --write` schreibt die Tabelle oben aus dem Plan neu,
+`--json` gibt dieselben Zahlen maschinenlesbar aus. `--check` schlägt in zwei Fällen fehl: wenn die
+Gewichte eines Meilensteins nicht mehr zu Wochen × Team passen (dann ist entweder die Roadmap oder
+die Schätzung falsch, und beides muss entschieden werden), und wenn eine Zeile der Tabelle oben
+nicht das sagt, was ein frischer Lauf misst. Der zweite Fall stand hier lange: die Tabelle behauptete
+30,7 %, das Werkzeug rechnete 35,9 % — eine Zahl, die niemand ausrechnet, fault.
 
-**Was die Zahl bedeutet:** etwa 29 % des beschriebenen Aufwands sind durch
-Artefakte belegt. M0, M2 und M4 sind vollständig (Dokumente, Werkzeuge, Paritätstore,
-Add-on-Korpus, Exporter-Golden-Files, Blenders gepinnte Python-Tests, Szenen-Korpus; Graph,
-Governor, Overlay); die Shell hat ihren Zeichenkern (Befehlsliste, Batching, Damage — M6 zu
-23,3 %);
-**was fehlt, sind die echten Backends**
-(Vulkan, D3D12, GL — M3 zu 42,5 %), der Fork-Build (M1), Geometrie/Shading (M5) und die
-Editor-Codes der Shell (M6). **Was sie nicht bedeutet:** nichts über Codequalität, nichts über die
-Rechtsprüfung G1, nichts über die Richtigkeit des Plans. Ein Projekt in dieser Phase ist zu 29 %
-fertig und zu 100 % spezifiziert; das ist der ehrliche Satz.
+**Was die Zahl bedeutet:** der genannte Anteil des Aufwands ist durch Artefakte belegt — keine
+Schätzung, sondern die Summe der Zeilen darüber. M0, M2 und M4 sind vollständig (Dokumente,
+Werkzeuge, Paritätstore, Add-on-Korpus, Exporter-Golden-Files, Blenders gepinnte Python-Tests,
+Szenen-Korpus; Graph, Governor, Overlay). Die Shell hat Zeichenkern, Textumbruch, Skalierung,
+Eingabe samt Standard-Keymaps und das Neu-Layout der Editoren; **was fehlt, sind die echten
+Backends** (Vulkan, D3D12, GL), der Fork-Build, Geometrie/Shading und die Editor-Codes der Shell.
+**Was sie nicht bedeutet:** nichts über Codequalität, nichts über die Rechtsprüfung G1, nichts über
+die Richtigkeit des Plans. Ein Projekt in dieser Phase ist zu einem Drittel gebaut und zu 100 %
+spezifiziert; das ist der ehrliche Satz.
 
 Die drei größten offenen Blöcke sind auch die drei größten Risiken: der **Fork-Build** (M1, 13
 Personenwochen unbelegt), die **RHI mit zwei Backends** (M3, 46 Personenwochen) und die

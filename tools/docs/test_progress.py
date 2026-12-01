@@ -21,6 +21,53 @@ def empty_root() -> Path:
     return Path(tempfile.mkdtemp(prefix="progress-"))
 
 
+class TableTest(unittest.TestCase):
+    """The §1.1 table is a measurement, not a memory: `--write` derives it, `--check` compares it."""
+
+    def test_rows_are_parsed_with_the_german_decimal_comma(self) -> None:
+        values = progress.parse_documented("| M6 | Sculper Shell (UI-Draw) | 120 | 68,0 | **56,7 %** |")
+        self.assertEqual(values, (120.0, 68.0, 56.7))
+
+    def test_the_total_row_is_parsed_too(self) -> None:
+        values = progress.parse_documented("| | **gesamt** | **622** | **223,0** | **35,9 %** |")
+        self.assertEqual(values, (622.0, 223.0, 35.9))
+
+    def test_a_line_that_is_not_a_row_yields_nothing(self) -> None:
+        self.assertIsNone(progress.parse_documented("| ID | Meilenstein | Gewicht |"))
+        self.assertIsNone(progress.parse_documented("Ein Satz über Prozentzahlen."))
+
+    def test_the_committed_table_matches_a_fresh_run(self) -> None:
+        self.assertEqual(progress.table_drift(), [])
+
+    def test_a_stale_row_is_reported(self) -> None:
+        roadmap = Path(tempfile.mkdtemp(prefix="progress-table-")) / "08-roadmap.md"
+        roadmap.write_text(
+            "| M6 | Sculper Shell (UI-Draw) | 120 | 30,0 | **25,0 %** |\n"
+            "| | **gesamt** | **622** | **191,0** | **30,7 %** |\n",
+            encoding="utf-8")
+        problems = progress.table_drift(roadmap)
+        self.assertTrue(any("M6" in problem for problem in problems), problems)
+        self.assertTrue(any("total" in problem for problem in problems), problems)
+
+    def test_write_rewrites_the_rows_from_the_plan(self) -> None:
+        roadmap = Path(tempfile.mkdtemp(prefix="progress-write-")) / "08-roadmap.md"
+        roadmap.write_text(
+            "| M0 | Research & Architektur | 6 | 0,0 | **0,0 %** |\n"
+            "| | **gesamt** | **622** | **0,0** | **0,0 %** |\n",
+            encoding="utf-8")
+        changed = progress.write_table(roadmap)
+        self.assertEqual(len(changed), 2)
+        text = roadmap.read_text(encoding="utf-8")
+        self.assertIn("| M0 | Research & Architektur | 6 | 6,0 | **100,0 %** |", text)
+        self.assertIn("**622**", text)
+        claimed, total = progress.documented_table(roadmap)
+        self.assertEqual(claimed["M0"], (6.0, 6.0, 100.0))
+        self.assertIsNotNone(total)
+        # The fixture has two rows out of nine, so `table_drift` still reports the missing ones -
+        # that is the check working, not a failure of the writer.
+        self.assertTrue(any("M1: missing" in problem for problem in progress.table_drift(roadmap)))
+
+
 class RoadmapTest(unittest.TestCase):
     def test_the_roadmap_is_read_from_its_overview_table(self) -> None:
         roadmap = progress.roadmap_milestones()

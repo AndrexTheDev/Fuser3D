@@ -49,7 +49,7 @@ einen Skip verwandeln.
 
 | Job | Prüft | Werkzeug |
 | --- | --- | --- |
-| Tool self-tests | 751 Python-Tests der Werkzeuge (elf Verzeichnisse, als CI-Matrix je Verzeichnis) | `unittest discover` |
+| Tool self-tests | 757 Python-Tests der Werkzeuge (elf Verzeichnisse, als CI-Matrix je Verzeichnis) | `unittest discover` |
 | Keymap-Referenz | 280 Keymaps / 3.095 Bindings: frisch aus den Keymap-Daten des gepinnten `bpy`-Wheels gebaut und gegen `sdna/keymap-5.2.json` verglichen | `tools/compat/keymap_dump.py --check` |
 | Key-Vokabular | jeder der 137 Tastennamen aus Blenders Factory-Keymap hat eine Entsprechung im C++-Enum (Tabellenabgleich gegen `keymap.cc`) | `tools/compat/keymap_dump.py --coverage` |
 | Add-on-Korpus | 13 mitgelieferte Add-ons laden in `bpy==5.2.5` (nachts: 40, davon 27 gepinnte Dritt-Add-ons mit Tarball-sha256) | `tests/addons/run.py` |
@@ -57,7 +57,7 @@ einen Skip verwandeln.
 | Szenen-Korpus | 8 Szenen aus `bench/budgets.yaml` werden gebaut und gegen Plan + `reference.json` geprüft (Dreiecke, Objekte, Materialien, Lichter, Knochen, Keyframes, Bilddaten, Dateigröße); 2 davon mit Grund bei 1 % (3 GB RAM hier) | `bench/scenes/run.py` |
 | Exporter-Golden-Files | 9 Szenen × 5 Formate: kanonisierte Hashes der Referenz-Exporte, Abweichung mit Datei, Byte-Größe und Zählern; der glTF-Export läuft lokal mit `ctypes`-Shim, im CI ohne — dieselben Hashes, sonst rot | `tests/exporters/run.py` |
 | Umgebungsrezept | venv, CPython 3.13 (mit zlib), `bpy`-Wheel + Abhängigkeiten vorhanden und importierbar | `restore.py --check` |
-| Fortschrittsschätzung | Gewichte == Wochen × Team der Roadmap, jede Zeile an vorhandene Artefakte gebunden | `progress.py --check` |
+| Fortschrittsschätzung | Gewichte == Wochen × Team der Roadmap, jede Zeile an vorhandene Artefakte gebunden, **und** die §1.1-Tabelle ist genau das, was ein frischer Lauf misst (`--write` schreibt sie) | `progress.py --check` / `--write` |
 | Namensverfügbarkeit | PyPI/npm/GitHub: frei/vergeben/unbekannt je Kandidat (Netz, nicht im CI-Gate) | `check_names.py` |
 | Release-Preflight | Artefakte vorhanden, Zertifikat konfiguriert, Checkliste vollständig (Tag-Job) | `release.py --check` / `--plan` |
 | Release-Workflow | Trigger nur auf Tags, `preflight` vor `sign`, `verify` vorhanden, keine Zertifikate im Klartext | `test_release.WorkflowTest` |
@@ -66,14 +66,14 @@ einen Skip verwandeln.
 | Theme artifacts | Header/JSON == Tokens | `gen_theme.py --check` |
 | Presets | `CMakePresets.json` == Brand + Lock | `bootstrap.py --write-presets` + `diff` |
 | Doku-Links | relative Links auflösbar | `check_links.py` |
-| SPDX | Header in allen Quelldateien (`.py`, `.cc`, `.h`, `.sh`, `.yml`/`.yaml`, inkl. `tests/` und `.github/workflows/`), 178 Dateien | `tools/legal/check_licenses.py` |
+| SPDX | Header in allen Quelldateien (`.py`, `.cc`, `.h`, `.sh`, `.yml`/`.yaml`, inkl. `tests/` und `.github/workflows/`), 181 Dateien | `tools/legal/check_licenses.py` |
 | Herkunft | jede in einem Manifest gepinnte fremde Datei steht mit Pin + Hash im Register | `check_licenses.py` (`check_provenance`) |
 | Zahlen | die dokumentierten Check-Zahlen == das, was die Binaries ausgeben | `tools/docs/check_counts.py --check` |
 | Python-Richtigkeit | Pyflakes-Klasse (unbenutzte Namen, Neudefinitionen, Tippfehler in Namen) plus die Fehlerregeln B/PLE/PLW (verschluckter Exit-Status, überschriebene Schleifenvariable, stilles `zip`-Kürzen, `raise` ohne Ursache) — analog `-Werror`, weiterhin ohne Stilregeln | `ruff check --select F,E9,B,PLE,PLW` |
 | Typen | mypy über `tools/` (70 Module): Produktionsmodule müssen bei **0** Fehlern stehen, Testmodule dürfen nur Schulden tragen, die in `tools/quality/mypy_baseline.json` eingefroren sind — jede Erhöhung ist rot. Der Bestand fiel damit von 328 auf 0: 27 Fehler im Produktionscode (Instanzattribute, `Optional`-Werte, falsche Signaturen) und 301 in Tests, meist `cls.x`, das nur `setUpClass` setzt | `tools/quality/mypy_gate.py --check` |
 | Sanitizer | die C++-Suite unter ASan+UBSan+LSan, keine UB, kein Leck | `make -C sculper/tests test` mit `-fsanitize=address,undefined` |
 | Zweiter Compiler | dieselbe Suite mit `clang++` statt `g++`, dieselben Zahlen | `make -C sculper/tests test CXX=clang++` |
-| C++-Kern | 8.380 Checks (Governor 99, Geräteklassifikation 43, Residency 60, PSO-Cache 76, Headless-Gerät 78, Frame-Graph 62, Barrieren 113, Transienten 151, Submission 114, Scheduling 88, Frame-Pipeline 126, Overlay 83, GPU-Timing 99, Draw-Layer 186, Text 146, Eingabe/Keymaps 465, Eingabe/Gesten 93, Skalierung 1.397, Skalierung/Reflow 148, Eingabe/Plattform 324, Eingabe/IME 523, Eingabe/Tablet 111, Eingabe/3D-Maus 46, Eingabe/Standard-Keymaps 1.208, Theme-Zuordnung 1.168, Theme-Writer 1.373) | `make -C sculper/tests test` |
+| C++-Kern | 8.891 Checks (Governor 99, Geräteklassifikation 43, Residency 60, PSO-Cache 76, Headless-Gerät 78, Frame-Graph 62, Barrieren 113, Transienten 151, Submission 114, Scheduling 88, Frame-Pipeline 126, Overlay 83, GPU-Timing 99, Draw-Layer 186, Text 146, Eingabe/Keymaps 465, Eingabe/Gesten 93, Skalierung 1.397, Skalierung/Reflow 148, Skalierung/Editor-Layout 511, Eingabe/Plattform 324, Eingabe/IME 523, Eingabe/Tablet 111, Eingabe/3D-Maus 46, Eingabe/Standard-Keymaps 1.208, Theme-Zuordnung 1.168, Theme-Writer 1.373) | `make -C sculper/tests test` |
 | Barrieren | Read-after-read kostenlos, Write-after-write synchronisiert, erster Gebrauch ohne Barriere, Zustand pro Ressource | `test_barriers` |
 | Frame-Graph | Abhängigkeitsreihenfolge unabhängig von der Deklaration, transitives Culling, Zyklus/Doppelschreiber/fehlende Ausgabe abgelehnt | `test_frame_graph` |
 | Headless-Gerät | Handles werden bei Eviction tot statt baumelnd, Pinning führt zur Ablehnung mit Grund, Budget aus der Geräteklasse, deterministische Statistik | `test_null_device` |
@@ -144,6 +144,7 @@ der Regressionstest versteckt `zig` Absicht.
 | Bench-Harness | Frame-Protokoll, Nearest-Rank-Perzentile, Median-p95-Auswahl, Absturz/Timeout, Ende-zu-Ende bis zum Gate — gegen eine Stub-Anwendung | `test_run_bench` |
 | bTheme-Katalog | Felder == gepinnte Upstream-DNA | `extract_btheme.py --check` |
 | Theme-Mapping | jeder Pfad existiert, `required` vollständig, Header aktuell | `map_btheme.py --check` |
+| Editor-Layout | fünf Editoren × sieben Skalen: `Toolbar + Inhalt + Sidebar` ist die Außenbreite **exakt** (keine Naht zwischen Nachbarn), ein Ausflug über alle sieben Stufen und zurück ergibt dieselben Pixel — die inkrementelle Variante driftet nachweislich 33 → 40 statt 39 —, Seitenleiste fällt vor der Toolbar, die Haarlinie bleibt ≥ 1 px, und ein zweiter Relayout-Lauf mit denselben Argumenten erzeugt **keinen** Schaden | `test_editor_layout` |
 
 ## 3. Paritätstests im Detail
 

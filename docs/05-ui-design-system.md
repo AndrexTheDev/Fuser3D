@@ -154,7 +154,11 @@ Orientierung geben. Sie werden lediglich in Sättigung/Helligkeit an die dunkle 
 2. **Nicht nur Farbe:** Zustände immer zusätzlich durch Form/Linie/Icon unterscheidbar
    (aktiv vs. ausgewählt, Fehler vs. Warnung).
 3. **Fokus sichtbar:** 2-px-Ring, nie entfernt; vollständige Tastaturbedienung aller Dialoge.
-4. **Skalierung:** UI-Skalierung 100–250 % ohne Layoutbruch (Tokens sind skalenrelativ).
+4. **Skalierung:** UI-Skalierung 100–250 % ohne Layoutbruch (Tokens sind skalenrelativ). Das
+   Neu-Layout der Editoren rechnet aus dem logischen Rechteck und nie aus den letzten Pixeln
+   (`sculper/shell/editors/reflow_draw.h`): ein Ausflug 100 → 250 → 100 % landet exakt auf dem
+   Ausgangsbild, `Toolbar + Inhalt + Seitenleiste` ergibt die Außenbreite ohne Naht, und eine
+   Haarlinie von 0,4 Einheiten bleibt bei 100 % ein Pixel statt zu verschwinden.
 5. **Farbsehschwäche:** Grün/Gelb-Paar wird durch Helligkeit (Grün L≈78, Gelb L≈86) **und**
    Struktur unterschieden; zusätzlich `high_contrast`-Variante der Tokens.
 6. **Screenreader:** UI-Automation-Bridge als M7-Ziel (Blender hat keine; Sculper kann hier
@@ -208,7 +212,8 @@ Regeln:
 | Prüfung | Methode | Gate |
 | --- | --- | --- |
 | Kontrast | automatisch über Tokens (WCAG-Rechner in CI) | jeder Commit |
-| Layout-Bruch | Golden-Images aller Editoren bei 100/150/200 % Skalierung | M6+, SSIM ≥ 0,99 |
+| Layout-Bruch | Golden-Images aller Editoren bei 100/150/200 % Skalierung; die Rechtecke selbst
+prüft `test_editor_layout` (511 Checks) ohne Bild | M6+, SSIM ≥ 0,99 |
 | Farbkonsistenz | Lint: keine Literalfarben | jeder Commit |
 | Bedienbarkeit | 10-Aufgaben-Usability-Test mit 5 Blender-Nutzer:innen | vor v1.0 |
 | Parität | Tastenkürzel-Diff gegen Referenz-Blender (automatisch) | jeder Commit |
