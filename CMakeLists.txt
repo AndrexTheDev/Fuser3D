@@ -85,6 +85,8 @@ add_library(sculper_core STATIC
   # The platform seam: Win32 messages and X11 events become one `Event`. Pure functions over
   # structs the platform fills, which is what makes the translation testable without a window.
   sculper/shell/input/platform_events.cc
+  # Input methods: the composition state, dead keys and where the candidate list goes.
+  sculper/shell/input/ime.cc
 )
 target_include_directories(sculper_core PUBLIC include)
 target_link_libraries(sculper_core PUBLIC sculper_warnings Threads::Threads)
@@ -124,6 +126,7 @@ sculper_test(test_dispatch)
 sculper_test(test_scaling)
 sculper_test(test_reflow)
 sculper_test(test_platform)
+sculper_test(test_ime)
 
 # The offsets test compares generated constants with Blender's own DNA header, which is vendored
 # rather than built. Compiling it here means the check runs on every platform, not just Linux.

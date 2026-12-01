@@ -232,8 +232,20 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    Stufe, nicht vier); und Zeigerkoordinaten kommen in physischen Client-Pixeln und gehen durch
    denselben `Scaler`, der gezeichnet hat. 324 Checks, inklusive Zeigerkoordinaten bei 100/150/200/250 %
    und negativ („-101 px / 1,5 = -67").
-   *Nicht vorhanden:* IME (Komposition, Kandidatenfenster) und Tablets (Druck, Neigung, Radierer) —
-   5 der 17 Wochen.
+   Dazu `sculper/shell/input/ime.{h,cc}` für die Eingabemethoden. Die Regel, die zählt: **eine
+   offene Komposition schluckt die Tastatur.** Enter schließt ab, Escape verwirft, alles andere
+   gehört dem IME — sonst feuert das Tippen von „ni" in einer japanischen Komposition die Tasten N
+   und I, und in einem Modellierprogramm löscht das Objekte. Dazu die **Todes-Tasten** (X11 liefert
+   `dead_circumflex` und dann `e`; das `ê` zu bilden ist dort unsere Aufgabe, Windows liefert es
+   fertig), mit einer aus den Unicode-Daten **erzeugten** Tabelle von 291 Paaren — handgetippt hätte
+   ein falscher Eintrag still einen anderen Buchstaben erzeugt, was wie ein Schriftproblem aussieht
+   und deshalb nie gemeldet wird. Wo Unicode kein vorkomponiertes Zeichen hat, kommen beide
+   Tastenanschläge heraus (Basis, dann kombinierendes Zeichen), nie eine Erfindung; „^ dann
+   Leertaste" ergibt das Akzentzeichen allein. Und das **Kandidatenfenster** bleibt auf dem Monitor:
+   unter dem Cursor, wenn Platz ist, sonst darüber, an der Kante zur Seite geschoben — ein
+   Kandidatenfenster unterhalb eines 1440-px-Monitors ist unsichtbar, und ein unsichtbares IME
+   schaltet der Nutzer ab. 523 Checks.
+   *Nicht vorhanden:* Tablets und Stifte (Druck, Neigung, Radierer) — 2,5 der 17 Wochen.
 
    Für die DPI-Skalierung (100–250 %, Exit-Kriterium „ohne Bruch") steht `sculper/shell/scaling.{h,cc}`:
    die sieben Stufen mit Quantisierung, Rundung **halbe von der Null weg** (ein gespiegeltes Panel

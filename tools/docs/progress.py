@@ -185,7 +185,7 @@ PLAN: tuple[Milestone, ...] = (
         Deliverable("Plattform-Ereignisquellen: Win32/X11 auf den gemeinsamen Event-Typ", 4.0,
                     ("sculper/shell/input/platform_events.h", "sculper/tests/test_platform.cc")),
         Deliverable("Eingabemethoden (IME): Komposition, Kandidatenfenster, Dead Keys", 2.5,
-                    ("sculper/shell/input/ime.h",)),
+                    ("sculper/shell/input/ime.h", "sculper/tests/test_ime.cc")),
         Deliverable("Tablets, Stifte und 3D-Mäuse (NDOF): Druck, Neigung, Radierer", 2.5,
                     ("sculper/shell/input/tablet.h",)),
     ]),
