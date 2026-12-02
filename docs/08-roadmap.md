@@ -40,9 +40,9 @@ genannten Dateien existieren. Kein Selbsteinschätzen, kein „fast fertig".
 | M4 | Sculper Graph + Quality-Governor | 60 | 60,0 | **100,0 %** |
 | M5 | Sculper Geometry + Shading v1 | 140 | 85,0 | **60,7 %** |
 | M6 | Sculper Shell (UI-Draw) | 120 | 120,0 | **100,0 %** |
-| M7 | Plugin-Host, Installer, Signierung | 70 | 18,0 | **25,7 %** |
+| M7 | Plugin-Host, Installer, Signierung | 70 | 36,0 | **51,4 %** |
 | M8 | Parity-Hardening & 1.0 LTS | 96 | 0,0 | **0,0 %** |
-| | **gesamt** | **622** | **360,0** | **57,9 %** |
+| | **gesamt** | **622** | **378,0** | **60,8 %** |
 
 Aktualisieren: `python3 tools/docs/progress.py --write` schreibt die Tabelle oben aus dem Plan neu,
 `--json` gibt dieselben Zahlen maschinenlesbar aus. `--check` schlägt in zwei Fällen fehl: wenn die
@@ -536,6 +536,20 @@ Bereits vor M7 erledigt, weil es ohne Zertifikat entscheidbar ist: MSIX-Manifest
 Family Name samt Test gegen Microsofts Referenzwert, die Regel „Publisher == Zertifikats-Subject"
 und das Signier-Runbook ([12 — Signierung](12-signierung.md)). Offen bleibt die Beschaffung des
 Zertifikats; sie hängt an der Rechtsträger-Entscheidung, nicht an der Technik.
+
+Vom Plugin-Host steht die Hälfte, die ohne Prozess prüfbar ist (18 von 30 PW): das Protokoll
+(16-Byte-Frame, Magic „SCLP", sechs Typen, harte Längengrenze), die Verhandlung, die nur nach unten
+geht (1.0–1.3, sonst `version_skew` bzw. `major_mismatch`), Capability-Prüfung **vor** dem Senden, und
+die Call-Tabelle mit Ids aus Slot und Generation, damit die verspätete Antwort auf einen
+abgelaufenen Call nicht beim nächsten Besitzer des Slots landet. Die Zeit kommt als `now_ms` vom
+Aufrufer, damit „Timeout bei 101 ms" ein Test ist und kein Flake; im Call-Pfad alloziert nichts
+(Puffer und Tabelle werden im Konstruktor bemessen), eine volle Tabelle verweigert, und ein toter
+Transport lässt alle offenen Calls mit `kPluginGone` scheitern statt sie hängen zu lassen. Belegt ist
+das durch `test_plugins` (288 Checks), nicht durch eine Messung am echten Rohr.
+
+**Offen und nicht gezählt:** die Prozess-Bridge selbst (12 PW) — Kindprozess starten, Pipe führen,
+Watchdog, Sandbox — und mit ihr die Exit-Marke **< 2 ms/Call**, die ohne echtes Rohr und ohne
+Messhardware nicht belegbar ist.
 
 **Exit:** Out-of-Process-Bridge mit < 2 ms/Call; 3 Pilot-Partner integriert; signierter Installer
 (Authenticode + Zeitstempel); Update-Kanäle (stable/beta/nightly); SmartScreen-Reputation

@@ -106,6 +106,9 @@ add_library(sculper_core STATIC
   # The material model and the BRDF: linear-light parameters, the 64-byte uniform block and the
   # equations a shader has to mirror. Pure arithmetic - it builds and runs without a GPU.
   sculper/shading/material.cc
+  # The plugin protocol and the host's call table: the frame format, the capability check that
+  # happens before a send, and the call ids that keep a late answer away from the next caller.
+  sculper/plugins/host.cc
   # The Outliner's draw pass: a flat row model, a visible window computed with two divisions, and a
   # hit test that shares its arithmetic with the draw. No window, no GPU, no font file.
   sculper/shell/editors/outliner_draw.cc
@@ -160,6 +163,7 @@ sculper_test(test_pipeline)
 sculper_test(test_cluster)
 sculper_test(test_lod)
 sculper_test(test_shading)
+sculper_test(test_plugins)
 sculper_test(test_device_profile)
 sculper_test(test_residency)
 sculper_test(test_pso_cache)

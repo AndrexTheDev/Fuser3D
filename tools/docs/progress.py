@@ -295,7 +295,16 @@ PLAN: tuple[Milestone, ...] = (
             "tools/packaging/sign.py", "tools/packaging/release.py",
         )),
         Deliverable("Release-Job", 5.0, (".github/workflows/release.yml",)),
-        Deliverable("Plugin-Host (out-of-process)", 30.0, ("sculper/plugins/host.h",)),
+        # Split: the protocol, the call table and the refusals are arithmetic over bytes and are
+        # proven by a test with two arrays. The process boundary needs a real child, a real pipe and
+        # a watchdog, and it is not built here - so it does not count here.
+        Deliverable("Plugin-Protokoll + Call-Table", 18.0, (
+            "sculper/plugins/host.h", "sculper/plugins/host.cc",
+            "sculper/tests/test_plugins.cc",
+        )),
+        Deliverable("Plugin-Prozess-Bridge (Pipe, Watchdog, Sandbox)", 12.0, (
+            "sculper/plugins/bridge.cc",
+        )),
         Deliverable("Installer + Updater", 22.0, ("packaging/installer/setup.iss",)),
     ]),
     Milestone("M8", "Parity-Hardening & 1.0 LTS", 12, 8, [
