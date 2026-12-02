@@ -40,9 +40,9 @@ genannten Dateien existieren. Kein Selbsteinschätzen, kein „fast fertig".
 | M4 | Sculper Graph + Quality-Governor | 60 | 60,0 | **100,0 %** |
 | M5 | Sculper Geometry + Shading v1 | 140 | 85,0 | **60,7 %** |
 | M6 | Sculper Shell (UI-Draw) | 120 | 120,0 | **100,0 %** |
-| M7 | Plugin-Host, Installer, Signierung | 70 | 46,5 | **66,4 %** |
+| M7 | Plugin-Host, Installer, Signierung | 70 | 47,5 | **67,9 %** |
 | M8 | Parity-Hardening & 1.0 LTS | 96 | 0,0 | **0,0 %** |
-| | **gesamt** | **622** | **388,5** | **62,5 %** |
+| | **gesamt** | **622** | **389,5** | **62,6 %** |
 
 Aktualisieren: `python3 tools/docs/progress.py --write` schreibt die Tabelle oben aus dem Plan neu,
 `--json` gibt dieselben Zahlen maschinenlesbar aus. `--check` schlägt in zwei Fällen fehl: wenn die
@@ -555,6 +555,18 @@ mit), stdin-Schließen als höflicher Stopp mit Frist, dann `SIGTERM`, dann `SIG
 einen echten Kindprozess (`plugin_echo`), nicht gegen einen Mock: Manifest über die Leitung, Call
 hin und zurück, 200 Byte über ein 5-Byte-Budget reassembliert, `SIGKILL` mitten im Call.
 
+**Windows-Bridge, Named Pipes + Handle-Vererbung (1 PW, `named_pipe.cc`, 68 Checks derselben Suite
+auf dem Windows-Runner):** `CreateProcessW` mit zwei anonymen Rohren und einem **expliziten
+Handle-Listeneintrag** (`PROC_THREAD_ATTRIBUTE_HANDLE_LIST`) — drei Handles, nichts sonst; ein Kind,
+das jedes vererbbare Handle des Editors sieht, ist genau das Loch, das die Roadmap „Handle-Vererbung"
+nennt. Drei Unterschiede zu POSIX, jeder mit Folge: `CreateProcessW` meldet einen Startfehler
+**synchron**, also braucht Windows die Status-Pipe nicht, die auf POSIX `FD_CLOEXEC` heißt; anonymes
+Rohr kennt kein Overlapped-I/O, also fragt `receive` per `PeekNamedPipe`, wie viel schon da ist
+(nicht-blockierend bleibt nicht-blockierend, nur anders); und der Stopp hat eine Sprosse weniger —
+nach der Frist ist `TerminateProcess` das Ende, weil es für einen Prozess ohne Konsole kein `SIGTERM`
+gibt. `SpawnResult::limits_applied` sagt ausdrücklich, dass auf Windows **keine** Grenze gesetzt ist,
+statt sie stillschweigend zu glauben.
+
 **Gemessen:** der Median einer Call-Rundreise über das echte Rohr liegt auf dieser Maschine bei
 **~16–18 µs** (50 Calls nach einem Aufwärm-Call). Die Exit-Marke von 2 ms/Call wird damit um zwei
 Größenordnungen unterboten — als *Messung auf einer Maschine* und nicht als Release-Behauptung: der
@@ -574,15 +586,16 @@ beendet, neuer Prozess mit neuer PID, nächster Call kommt durch.
 Adressraum, CPU-Zeit, Dateigröße, Deskriptoren —, gesetzt im Kind zwischen `fork` und `exec`, soft
 gleich hard, damit ein Plugin sie nicht wieder hochsetzen kann. Getestet gegen ein Programm, das
 wirklich alloziert, wirklich schreibt, wirklich spinnt und wirklich Deskriptoren öffnet: 64 MiB unter
-32 MiB Adressraum scheitert (ohne Limit gelingt es — der Kontrollfall), 4 MiB Schreiben unter 1 MiB
-Budget endet bei exakt 1 MiB mit Code 43, 200 Deskriptoren unter Budget 32 scheitern, eine
-Endlosschleife wird nach 1 s CPU-Zeit beendet. Ende zu Ende: ein feindliches Plugin stirbt beim Call,
-der Host lebt, der Call endet mit `kPluginGone` statt mit einem Timeout.
+einem Budget von 256 MiB gelingen (ein Budget, das funktionierende Plugins bricht, ist ein Bugreport),
+1 GiB Reservierung scheitert, 4 MiB Schreiben unter 1 MiB Budget endet bei exakt 1 MiB mit Code 43,
+200 Deskriptoren unter Budget 32 scheitern, eine Endlosschleife wird nach 1 s CPU-Zeit beendet.
+Ende zu Ende: ein feindliches Plugin stirbt beim Call, der Host lebt, der Call endet mit
+`kPluginGone` statt mit einem Timeout.
 
-**Offen und nicht gezählt (1,5 PW):** die Win32-Bridge (Named Pipes, Handle-Vererbung, dieselben
-Zahlen als Job-Objekt; `pipe_transport_supported()` ist dort `false`) und die **Datei- und
-Netzwerk-Isolation** — ein Plugin kann weiterhin jede Datei lesen, die der Benutzer lesen darf, und
-Sockets öffnen. rlimits begrenzen den Preis eines Plugins, sie sperren es nicht ein.
+**Offen und nicht gezählt (0,5 PW):** dieselben Zahlen als **Job-Objekt** auf Windows (`sandbox_supported()`
+ist dort weiterhin `false`, `SpawnResult::limits_applied` sagt es dem Aufrufer) und die **Datei- und
+Netzwerk-Isolation** auf beiden Seiten — ein Plugin kann weiterhin jede Datei lesen, die der Benutzer
+lesen darf, und Sockets öffnen. rlimits begrenzen den Preis eines Plugins, sie sperren es nicht ein.
 
 **Exit:** Out-of-Process-Bridge mit < 2 ms/Call; 3 Pilot-Partner integriert; signierter Installer
 (Authenticode + Zeitstempel); Update-Kanäle (stable/beta/nightly); SmartScreen-Reputation

@@ -1,88 +1,33 @@
 // SPDX-FileCopyrightText: 2026 the Sculper contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// The POSIX implementation of the plugin pipe: fork, exec, two pipes, waitpid.
+// The plugin pipe: the portable link, and the POSIX transport under it.
 //
-// Windows gets the stub at the bottom: `pipe_transport_supported()` is false there, `spawn` explains
-// itself in its error string, and nothing pretends to work. A named-pipe bridge is a different file
-// with different failure modes (handle inheritance, job objects, the `runFullTrust` story), and it is
-// not written yet.
+// `PipePlugin` - start, handshake, pump, stop, restart - is the same on every platform: it talks to
+// a `Transport` and to a `Host`, and both of those are already portable. Only `PipeTransport` is the
+// operating system, so only `PipeTransport` is split: this file has the fork/exec implementation,
+// `named_pipe.cc` the CreateProcessW one. A reader who wonders what Windows does differently has one
+// file to open instead of a page of `#if`.
 
 #include "pipe.h"
 
-#include <cerrno>
-#include <cstring>
+#include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
 #if defined(_WIN32)
-
-namespace sculper::plugins {
-
-bool pipe_transport_supported() { return false; }
-
-SpawnResult PipeTransport::spawn(const char* program, const char* const* argv,
-                                 const SandboxLimits& limits) {
-  (void)program;
-  (void)argv;
-  (void)limits;
-  SpawnResult result;
-  result.error = "the plugin pipe is not implemented on Windows yet (named-pipe bridge is open)";
-  return result;
-}
-
-std::uint32_t PipeTransport::receive(std::uint8_t* out, std::uint32_t capacity) {
-  (void)out;
-  (void)capacity;
-  return 0;
-}
-
-bool PipeTransport::send(const std::uint8_t* bytes, std::uint32_t count) {
-  (void)bytes;
-  (void)count;
-  return false;
-}
-
-bool PipeTransport::alive() const { return false; }
-
-void PipeTransport::stop(std::uint32_t grace_ms) { (void)grace_ms; }
-
-PipeTransport::~PipeTransport() = default;
-
-PipePlugin::PipePlugin(std::string program, PluginManifest manifest, const HostLimits& limits,
-                       const SandboxLimits& sandbox)
-    : program_(std::move(program)), manifest_(manifest), limits_(limits), sandbox_(sandbox) {
-  (void)program_;
-  (void)manifest_;
-  (void)limits_;
-  (void)sandbox_;
-}
-
-PipePlugin::~PipePlugin() = default;
-
-bool PipePlugin::start() { return false; }
-void PipePlugin::stop() {}
-bool PipePlugin::alive() const { return false; }
-bool PipePlugin::ping() { return false; }
-std::uint32_t PipePlugin::pump(std::uint64_t now_ms, std::uint32_t byte_budget) {
-  (void)now_ms;
-  (void)byte_budget;
-  return 0;
-}
-std::uint64_t PipePlugin::last_frame_ms() const { return 0; }
-bool PipePlugin::busy() const { return false; }
-int PipePlugin::child_pid() const { return -1; }
-
-}  // namespace sculper::plugins
-
+#include <windows.h>
 #else
-
+#include <cerrno>
 #include <csignal>
+#include <cstring>
 #include <ctime>
 #include <fcntl.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#endif
 
 namespace sculper::plugins {
 namespace {
@@ -90,12 +35,18 @@ namespace {
 /// Sleeps without pulling in <thread>: this file is linked into the host, which has no business
 /// starting threads to wait for a process.
 void sleep_millis(std::uint32_t millis) {
+#if defined(_WIN32)
+  ::Sleep(static_cast<DWORD>(millis));
+#else
   struct timespec request;
   request.tv_sec = static_cast<time_t>(millis / 1000u);
   request.tv_nsec = static_cast<long>(millis % 1000u) * 1000000L;
   while (::nanosleep(&request, &request) != 0 && errno == EINTR) {
   }
+#endif
 }
+
+#if !defined(_WIN32)
 
 /// Waits up to `budget_ms` for the child to exit, in one-millisecond steps. Returns true when it is
 /// gone (and reaped), false when it is still there.
@@ -113,7 +64,11 @@ bool wait_for_exit(pid_t pid, std::uint32_t budget_ms, int* exit_code) {
   return false;
 }
 
+#endif  // !defined(_WIN32)
+
 }  // namespace
+
+#if !defined(_WIN32)
 
 bool pipe_transport_supported() { return true; }
 
@@ -219,6 +174,9 @@ SpawnResult PipeTransport::spawn(const char* program, const char* const* argv,
   transport->read_fd_ = from_child[0];
   transport->pid_ = static_cast<int>(pid);
   result.transport = std::move(transport);
+  // Everything the caller asked for is in force: either there was nothing to ask for, or the child
+  // applied it before it exec'd - a limit that failed would have refused the exec above.
+  result.limits_applied = true;
   return result;
 }
 
@@ -309,6 +267,12 @@ PipeTransport::~PipeTransport() {
   if (read_fd_ >= 0) ::close(read_fd_);
   if (write_fd_ >= 0) ::close(write_fd_);
 }
+
+#endif  // !defined(_WIN32)
+
+// ---------------------------------------------------------------------------------------------
+// The link the supervisor drives - identical on both platforms
+// ---------------------------------------------------------------------------------------------
 
 PipePlugin::PipePlugin(std::string program, PluginManifest manifest, const HostLimits& limits,
                        const SandboxLimits& sandbox)
@@ -405,5 +369,3 @@ bool PipePlugin::busy() const { return host_ != nullptr && host_->in_flight() > 
 int PipePlugin::child_pid() const { return transport_ != nullptr ? transport_->child_pid() : -1; }
 
 }  // namespace sculper::plugins
-
-#endif  // defined(_WIN32)

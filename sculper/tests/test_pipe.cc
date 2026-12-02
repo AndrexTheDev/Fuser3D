@@ -27,11 +27,15 @@
 #include <cstddef>
 
 #if defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+
 #include <io.h>
 #else
+#include <csignal>
 #include <sys/stat.h>
 #include <unistd.h>
-#include <csignal>
 #endif
 
 using sculper::plugins::CallId;
@@ -152,17 +156,40 @@ std::string env_value(const char* name) {
 std::string plugin_path(const char* argv0) {
   const std::string from_env = env_value("SCULPER_PLUGIN_ECHO");
   if (!from_env.empty()) return from_env;
-  std::vector<std::string> candidates = {"./plugin_echo", "./build/plugin_echo",
-                                         "../plugin_echo"};
+#if defined(_WIN32)
+  const std::string suffix = ".exe";
+#else
+  const std::string suffix;
+#endif
+  std::vector<std::string> candidates = {"./plugin_echo" + suffix, "./build/plugin_echo" + suffix,
+                                         "../plugin_echo" + suffix};
   if (argv0 != nullptr) {
     const std::string self(argv0);
     const std::size_t slash = self.find_last_of('/');
-    if (slash != std::string::npos) candidates.insert(candidates.begin(), self.substr(0, slash + 1) + "plugin_echo");
+    if (slash != std::string::npos) {
+      candidates.insert(candidates.begin(), self.substr(0, slash + 1) + "plugin_echo" + suffix);
+    }
   }
   for (const std::string& candidate : candidates) {
     if (executable(candidate)) return candidate;
   }
   return std::string();
+}
+
+/// Ends the child without a goodbye. The test needs a death in the middle of a call, and the shortest
+/// honest way to ask for one is the platform's own: SIGKILL on POSIX, TerminateProcess on Windows.
+bool terminate_child(PipeTransport& transport) {
+  const int pid = transport.child_pid();
+  if (pid <= 0) return false;
+#if defined(_WIN32)
+  HANDLE process = ::OpenProcess(PROCESS_TERMINATE, FALSE, static_cast<DWORD>(pid));
+  if (process == nullptr) return false;
+  const BOOL killed = ::TerminateProcess(process, 1);
+  ::CloseHandle(process);
+  return killed != FALSE;
+#else
+  return ::kill(pid, SIGKILL) == 0;
+#endif
 }
 
 SpawnResult start_plugin(const std::string& path) {
@@ -201,29 +228,24 @@ bool read_frame(PipeTransport& transport, FrameHeader* header, std::vector<std::
 // ---------------------------------------------------------------------------------------------
 
 void test_the_bridge_says_whether_it_can_start_a_process() {
-#if defined(_WIN32)
-  // On Windows the named-pipe bridge is not written; the honest answer is "no", not a stub that
-  // pretends.
-  CHECK(!pipe_transport_supported());
-  const SpawnResult result = start_plugin("plugin_echo");
-  CHECK(result.transport == nullptr);
-  CHECK(!result.error.empty());
-  std::printf("  note: the process bridge is POSIX-only in this build; %d checks ran\n", g_checks);
-#else
   CHECK(pipe_transport_supported());
 
-  // A program that does not exist must fail with the OS's words, not with a null dereference.
-  const SpawnResult missing = start_plugin("/nonexistent/sculper-plugin");
+  // A program that does not exist must fail with the OS's words, not with a null dereference. On
+  // POSIX that answer arrives through the status pipe (fork succeeded, exec did not); on Windows
+  // CreateProcessW returns it. Same claim, two mechanisms, one test.
+#if defined(_WIN32)
+  const std::string missing_path = "C:\\nonexistent\\sculper-plugin.exe";
+#else
+  const std::string missing_path = "/nonexistent/sculper-plugin";
+#endif
+  const SpawnResult missing = start_plugin(missing_path);
   CHECK(missing.transport == nullptr);
   CHECK(!missing.error.empty());
 
   const SpawnResult no_program = PipeTransport::spawn(nullptr, nullptr);
   CHECK(no_program.transport == nullptr);
   CHECK(!no_program.error.empty());
-#endif
 }
-
-#if !defined(_WIN32)
 
 void test_a_child_process_announces_itself_over_a_real_pipe() {
   const std::string path = plugin_path(g_argv0);
@@ -370,7 +392,7 @@ void test_a_plugin_that_dies_fails_its_calls_instead_of_hanging_them() {
   const std::vector<std::uint8_t> request = {1};
   const CallId call = host.call(RequestType::kAddMesh, request.data(), 1, now_ms());
   CHECK(call.valid());
-  ::kill(transport.child_pid(), SIGKILL);  // no goodbye, no reply, no clean shutdown
+  CHECK(terminate_child(transport));  // no goodbye, no reply, no clean shutdown
 
   CountingSink sink;
   const Clock::time_point deadline = Clock::now() + std::chrono::seconds(4);
@@ -438,17 +460,13 @@ void test_a_call_costs_less_than_two_milliseconds() {
   transport.stop(200);
 }
 
-#endif  // !defined(_WIN32)
-
 void run_all() {
   test_the_bridge_says_whether_it_can_start_a_process();
-#if !defined(_WIN32)
   test_a_child_process_announces_itself_over_a_real_pipe();
   test_a_call_round_trips_through_the_pipe();
   test_the_byte_budget_forces_real_partial_reads();
   test_a_plugin_that_dies_fails_its_calls_instead_of_hanging_them();
   test_a_call_costs_less_than_two_milliseconds();
-#endif
 }
 
 }  // namespace

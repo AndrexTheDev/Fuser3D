@@ -321,8 +321,16 @@ PLAN: tuple[Milestone, ...] = (
             "sculper/plugins/sandbox.h", "sculper/plugins/sandbox.cc",
             "sculper/tests/test_sandbox.cc", "sculper/tests/plugin_greedy.cc",
         )),
-        Deliverable("Plugin-Bridge Win32 + Datei-/Netz-Isolation", 1.5, (
-            "sculper/plugins/named_pipe.cc", "sculper/plugins/sandbox_win.cc",
+        # The Windows bridge is a file of its own and it is testable in the one way this machine can
+        # test it: it has to compile and link under the Windows ABI for two architectures, and the
+        # pipe suite runs on the Windows runner. What is *not* there is the second half of the item -
+        # the same numbers as a job object, and a plugin that may not read every file the user can
+        # read. That is 0.5 and it stays open.
+        Deliverable("Plugin-Bridge Win32 (Named Pipes, Handle-Vererbung)", 1.0, (
+            "sculper/plugins/named_pipe.cc",
+        )),
+        Deliverable("Job-Objekt-Zahlen + Datei-/Netz-Isolation", 0.5, (
+            "sculper/plugins/sandbox_win.cc",
         )),
         Deliverable("Installer + Updater", 22.0, ("packaging/installer/setup.iss",)),
     ]),

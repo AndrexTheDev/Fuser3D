@@ -5,10 +5,10 @@
 //
 // The second half of M7's plugin host. The first half - frames, the capability check, the call table
 // - is arithmetic over bytes and is tested against two arrays. This half is the operating system, so
-// it is tested against a real child process and a real pipe: fork, exec, read, write, waitpid. What
-// is *not* here, and is not claimed: a watchdog that survives a plugin which is alive but silent, and
-// a sandbox that limits what the plugin may touch. Those are named as open rather than faked with a
-// timeout.
+// it is tested against a real child process and a real pipe: fork, exec, read, write, waitpid on
+// POSIX, CreateProcessW and anonymous pipes on Windows. The two implementations share everything
+// above this file and nothing below it, which is why they live in two files: `pipe.cc` keeps the
+// portable link (`PipePlugin`) plus the POSIX transport, `named_pipe.cc` the Windows one.
 //
 // Three decisions worth the words:
 //
@@ -24,7 +24,9 @@
 //  * **Closing stdin is the polite stop.** A plugin that reads its protocol from stdin sees EOF and
 //    can shut down cleanly; only a plugin that ignores that gets a signal, and only after a grace
 //    period. The grace period is why a watchdog is still on the list - this is a stop, not a
-//    guarantee.
+//    guarantee. On Windows the ladder has one rung fewer: there is no SIGTERM for a process without
+//    a console, so the step after the grace period is TerminateProcess. Spelled out because "stop"
+//    meaning three different things on three platforms is how a shutdown bug survives review.
 
 #pragma once
 
@@ -39,9 +41,10 @@
 
 namespace sculper::plugins {
 
-/// Whether this build can start a child process at all. False on Windows, where the bridge is a
-/// named-pipe implementation that is not written yet: the caller has to ask before it offers plugins
-/// to the user, because "the menu entry is there but nothing happens" is worse than no entry.
+/// Whether this build can start a child process at all. True on POSIX and on Windows; it stays a
+/// question rather than a constant because the caller has to ask before it offers plugins to the
+/// user, and because there is still a platform on which the answer is "no" (a WASM or sandboxed
+/// build has no processes), and "the menu entry is there but nothing happens" is worse than no entry.
 bool pipe_transport_supported();
 
 class PipeTransport;
@@ -49,6 +52,11 @@ class PipeTransport;
 struct SpawnResult {
   std::unique_ptr<PipeTransport> transport;  ///< null when the spawn failed
   std::string error;                         ///< empty on success; the OS's own words otherwise
+  /// Whether the `limits` the caller asked for are in force. True when nothing was asked for. False
+  /// on Windows, where the equivalent is a job object that is not written yet - reported instead of
+  /// silently ignored, because a supervisor that believes in limits it does not have is worse off
+  /// than one that knows it has none.
+  bool limits_applied = false;
 };
 
 /// A plugin process with the protocol on its stdin and stdout. Its stderr is inherited, so its
@@ -65,6 +73,8 @@ class PipeTransport : public Transport {
   /// `limits` are applied in the child between fork and exec; if one cannot be applied the child
   /// refuses to exec and `SpawnResult::error` names the limit. That is deliberate: a plugin running
   /// without the limits its supervisor believed it had is worse than a plugin that did not start.
+  /// On Windows no limit can be applied yet - `SpawnResult::limits_applied` says so, and the caller
+  /// can ask `sandbox_supported()` before it promises anything.
   static SpawnResult spawn(const char* program, const char* const* argv,
                            const SandboxLimits& limits = SandboxLimits{});
 
@@ -73,7 +83,8 @@ class PipeTransport : public Transport {
   bool alive() const override;
 
   /// Closes the plugin's stdin, waits `grace_ms` for it to exit, then asks with SIGTERM, then kills.
-  /// Idempotent; the destructor calls it with a short grace period.
+  /// On Windows the last two steps are one: TerminateProcess. Idempotent; the destructor calls it
+  /// with a short grace period.
   void stop(std::uint32_t grace_ms);
 
   /// The process id, or -1 when nothing was started. For logs and tests, not for control flow.
@@ -89,8 +100,17 @@ class PipeTransport : public Transport {
  private:
   PipeTransport() = default;
 
+#if defined(_WIN32)
+  // Unnamed `HANDLE`s, kept as `void*` so that <windows.h> stays out of this header: every test and
+  // the host itself include it, and a header that drags in `min`/`max` macros is a header that
+  // breaks somebody else's build.
+  void* read_handle_ = nullptr;     ///< the plugin's stdout
+  void* write_handle_ = nullptr;    ///< the plugin's stdin
+  void* process_handle_ = nullptr;  ///< from CreateProcessW, for waiting, exiting and terminating
+#else
   int read_fd_ = -1;
   int write_fd_ = -1;
+#endif
   int pid_ = -1;
   mutable bool reaped_ = false;
   mutable int exit_code_ = -1;

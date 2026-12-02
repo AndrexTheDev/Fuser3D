@@ -181,9 +181,16 @@ class GateTest(unittest.TestCase):
             )
             self.assertEqual(code, 0, output)
             self.assertIn("ok", output)
-            built = list(Path(tmp).glob("*.exe"))
-            self.assertEqual(len(built), 1)
-            self.assertEqual(cc.pe_info(built[0].read_bytes())["machine"], 0x8664)
+            # Two programs per target now: the core, and the plugin bridge. The bridge is the one
+            # that matters here - a Windows build without a transport does not fail at runtime on
+            # somebody's machine, it fails to link, because the POSIX transport is compiled out.
+            built = sorted(Path(tmp).glob("*.exe"))
+            self.assertEqual(
+                [path.name for path in built],
+                ["plugin-bridge-x86_64_windows_gnu.exe", "sculper-core-x86_64_windows_gnu.exe"],
+            )
+            for path in built:
+                self.assertEqual(cc.pe_info(path.read_bytes())["machine"], 0x8664, path.name)
 
 
 @unittest.skipUnless(
@@ -204,6 +211,10 @@ class FullCrossBuildTest(unittest.TestCase):
             names = {path.name for path in Path(tmp).iterdir()}
         self.assertIn("sculper-core-x86_64_windows_gnu.exe", names)
         self.assertIn("sculper-core-aarch64_windows_gnu.exe", names)
+        # The plugin bridge links on both Windows architectures, which is the claim the Windows
+        # transport file exists to make.
+        self.assertIn("plugin-bridge-x86_64_windows_gnu.exe", names)
+        self.assertIn("plugin-bridge-aarch64_windows_gnu.exe", names)
 
 
 if __name__ == "__main__":

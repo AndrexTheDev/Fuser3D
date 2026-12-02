@@ -57,6 +57,22 @@ SOURCES = [
     "sculper/tests/test_quality_governor.cc",
 ]
 
+# The plugin bridge is the part of the tree that is *made* of platform calls, so it is the part where
+# "it builds for Windows" is worth something. It is a second program because it brings its own `main`
+# (the pipe test) and because a link error here is what a missing transport looks like: the POSIX
+# transport defines no symbols under `_WIN32`, so a Windows build without `named_pipe.cc` fails to
+# link instead of failing at runtime on a user's machine.
+PLUGIN_TESTS = [
+    "sculper/plugins/host.cc",
+    "sculper/plugins/sandbox.cc",
+    "sculper/tests/test_pipe.cc",
+]
+
+PLUGIN_TRANSPORT = {
+    "pe": "sculper/plugins/named_pipe.cc",
+    "elf": "sculper/plugins/pipe.cc",
+}
+
 # PE machine types, from the Windows headers.
 MACHINES = {
     0x8664: "x86-64",
@@ -133,23 +149,34 @@ def elf_info(data: bytes) -> dict:
     return {"machine": machine, "machine_name": {0x3E: "x86-64", 0xB7: "ARM64"}.get(machine, "?")}
 
 
-def build(target: Target, zig: str, out_dir: Path) -> Path:
-    out_dir.mkdir(parents=True, exist_ok=True)
-    output = out_dir / f"sculper-core-{target.name}{target.extension}"
-    command = [
-        zig, "c++",
-        "-target", target.triple,
-        "-std=c++20", "-O2", "-Wall", "-Wextra", "-Werror",
-        "-I", str(ROOT / "include"),
-        "-o", str(output),
-        *[str(ROOT / source) for source in SOURCES],
+def programs(target: Target) -> list[tuple[str, list[str]]]:
+    """The executables this target has to produce, and what goes into each."""
+    return [
+        ("sculper-core", SOURCES),
+        ("plugin-bridge", [*PLUGIN_TESTS, PLUGIN_TRANSPORT[target.kind]]),
     ]
-    result = subprocess.run(command, capture_output=True, text=True, cwd=ROOT, check=False)
-    if result.returncode != 0:
-        raise RuntimeError(
-            f"{target.triple} did not build:\n{result.stderr.strip()[:4000]}"
-        )
-    return output
+
+
+def build(target: Target, zig: str, out_dir: Path) -> tuple[Path, Path]:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    built: list[Path] = []
+    for name, sources in programs(target):
+        output = out_dir / f"{name}-{target.name}{target.extension}"
+        command = [
+            zig, "c++",
+            "-target", target.triple,
+            "-std=c++20", "-O2", "-Wall", "-Wextra", "-Werror",
+            "-I", str(ROOT / "include"),
+            "-o", str(output),
+            *[str(ROOT / source) for source in sources],
+        ]
+        result = subprocess.run(command, capture_output=True, text=True, cwd=ROOT, check=False)
+        if result.returncode != 0:
+            raise RuntimeError(
+                f"{target.triple} / {name} did not build:\n{result.stderr.strip()[:4000]}"
+            )
+        built.append(output)
+    return built[0], built[1]
 
 
 def verify(target: Target, path: Path) -> list[str]:
@@ -214,19 +241,19 @@ def main(argv: list[str] | None = None) -> int:
     failures: list[str] = []
     for target in selected:
         try:
-            path = build(target, zig, out_dir)
+            core, bridge = build(target, zig, out_dir)
         except RuntimeError as error:
             print(f"  {target.triple:<22} FAILED\n{error}")
             failures.append(target.triple)
             continue
-        problems = verify(target, path)
-        size = path.stat().st_size
+        problems = verify(target, core) + verify(target, bridge)
+        size = core.stat().st_size + bridge.stat().st_size
         if problems:
             failures.extend(problems)
             for problem in problems:
                 print(f"  {target.triple:<22} {problem}")
             continue
-        print(f"  {target.triple:<22} ok  {size:>8} bytes  {path.name}")
+        print(f"  {target.triple:<22} ok  {size:>8} bytes  {core.name} + {bridge.name}")
 
     if failures:
         print(f"\n{len(failures)} problem(s)", file=sys.stderr)

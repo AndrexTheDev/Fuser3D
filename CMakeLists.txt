@@ -109,8 +109,9 @@ add_library(sculper_core STATIC
   # The plugin protocol and the host's call table: the frame format, the capability check that
   # happens before a send, and the call ids that keep a late answer away from the next caller.
   sculper/plugins/host.cc
-  # The process boundary: a plugin runs as a child process on two pipes. POSIX here; the Windows
-  # named-pipe bridge is open and the stub says so instead of pretending.
+  # The process boundary: a plugin runs as a child process on two pipes. This is the portable link
+  # plus the POSIX transport (fork/exec); the Windows transport is `named_pipe.cc`, added below only
+  # where it exists, because handle lists and CreateProcessW are a different set of failure modes.
   sculper/plugins/pipe.cc
   # The watchdog: silence detection, backoff and quarantine for a plugin that is alive and has stopped
   # talking. The decisions are a state machine; the I/O lives behind `PluginLink`.
@@ -150,6 +151,14 @@ add_library(sculper_core STATIC
   sculper/shell/input/default_keymaps.cc
   sculper/shell/input/keymap_dump.cc
 )
+# Windows is the release platform, and "the release platform cannot start a plugin" was true for as
+# long as this file did not exist. The two transports are compiled one at a time - the split is in the
+# sources, not in an `#if` inside a single file, so a reader looking for one does not wade through the
+# other.
+if(WIN32)
+  target_sources(sculper_core PRIVATE sculper/plugins/named_pipe.cc)
+endif()
+
 target_include_directories(sculper_core PUBLIC include)
 target_link_libraries(sculper_core PUBLIC sculper_warnings Threads::Threads)
 

@@ -1,0 +1,353 @@
+// SPDX-FileCopyrightText: 2026 the Sculper contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// The Windows half of the process boundary: CreateProcessW, anonymous pipes, an inherited handle list.
+//
+// There is no `fork` here, and the first thing that follows from it is a simplification: on POSIX the
+// parent needs a third pipe with FD_CLOEXEC to find out whether `exec` succeeded, because `fork`
+// always succeeds and a failed `exec` is invisible afterwards. `CreateProcessW` reports the failure
+// itself, synchronously, with an error code - so on Windows "the program does not exist" is an answer
+// instead of a pipe to read.
+//
+// The second thing that follows is the risk. A child on Windows inherits every *inheritable* handle
+// the parent holds, which in an editor is a lot of handles it has no business seeing. The child
+// therefore gets an explicit `PROC_THREAD_ATTRIBUTE_HANDLE_LIST`: three handles, nothing else. That is
+// the whole of the "Handle-Vererbung" item in the roadmap, and it is the difference between a plugin
+// that can write into a log file the editor opened and one that cannot.
+//
+// The third thing is what is *not* here: limits. The POSIX transport applies rlimits between fork and
+// exec and refuses to start the plugin when it cannot; the Windows equivalent is a job object, which
+// is not written yet. `SpawnResult::limits_applied` reports that instead of hiding it, and a caller
+// that intends to rely on limits asks `sandbox_supported()` first.
+
+#if defined(_WIN32)
+
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "pipe.h"
+
+namespace sculper::plugins {
+namespace {
+
+/// The OS's own words for an error code, without the trailing newline Windows likes to add.
+std::string error_text(unsigned long code) {
+  char* buffer = nullptr;
+  const DWORD length = ::FormatMessageA(
+      FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
+      nullptr, code, 0, reinterpret_cast<char*>(&buffer), 0, nullptr);
+  std::string text = length > 0 && buffer != nullptr ? std::string(buffer, length)
+                                                     : "error " + std::to_string(code);
+  if (buffer != nullptr) ::LocalFree(buffer);
+  while (!text.empty() && (text.back() == '\r' || text.back() == '\n' || text.back() == ' ')) {
+    text.pop_back();
+  }
+  return text;
+}
+
+/// One argument, quoted the way the C runtime splits a command line again.
+///
+/// The rule is not "wrap it in quotes": a backslash before a quote has to be doubled, and a run of
+/// backslashes before the closing quote has to be doubled too, or an argument ending in a backslash
+/// - a Windows path, that is - swallows the quote and the plugin receives a different argv. This is
+/// the algorithm from the runtime's documentation, written out because getting it half right is
+/// invisible until somebody's path has a space in it.
+void append_quoted(std::string* out, const std::string& argument) {
+  if (!argument.empty() && argument.find_first_of(" \t\n\v\"") == std::string::npos) {
+    out->append(argument);
+    return;
+  }
+  out->push_back('"');
+  std::size_t backslashes = 0;
+  for (const char character : argument) {
+    if (character == '\\') {
+      ++backslashes;
+      continue;
+    }
+    if (character == '"') {
+      out->append(backslashes * 2 + 1, '\\');
+      out->push_back('"');
+      backslashes = 0;
+      continue;
+    }
+    out->append(backslashes, '\\');
+    backslashes = 0;
+    out->push_back(character);
+  }
+  out->append(backslashes * 2, '\\');
+  out->push_back('"');
+}
+
+/// UTF-8 in, UTF-16 out. The public API takes `const char*` because the rest of the project does; the
+/// Win32 call that starts a process wants wide characters, and a plugin path with an umlaut in it is
+/// a normal thing on this platform. Going through the ANSI code page here would work on the machine
+/// it was tested on and fail on the next one.
+std::wstring widen(const std::string& text) {
+  if (text.empty()) return std::wstring();
+  const int length = static_cast<int>(text.size());
+  const int needed = ::MultiByteToWideChar(CP_UTF8, 0, text.data(), length, nullptr, 0);
+  if (needed <= 0) return std::wstring();
+  std::wstring wide(static_cast<std::size_t>(needed), L'\0');
+  ::MultiByteToWideChar(CP_UTF8, 0, text.data(), length, wide.data(), needed);
+  return wide;
+}
+
+void close_handle(HANDLE* handle) {
+  if (*handle != nullptr) {
+    ::CloseHandle(*handle);
+    *handle = nullptr;
+  }
+}
+
+}  // namespace
+
+bool pipe_transport_supported() { return true; }
+
+SpawnResult PipeTransport::spawn(const char* program, const char* const* argv,
+                                 const SandboxLimits& limits) {
+  // Job objects are the Windows answer to rlimits and are not written yet; saying so is the point of
+  // `limits_applied` below. Silence here would let a supervisor believe in a limit it does not have.
+  (void)limits;
+
+  SpawnResult result;
+  if (program == nullptr || argv == nullptr) {
+    result.error = "no program to start";
+    return result;
+  }
+
+  SECURITY_ATTRIBUTES inheritable{};
+  inheritable.nLength = sizeof(inheritable);
+  inheritable.bInheritHandle = TRUE;
+  inheritable.lpSecurityDescriptor = nullptr;
+
+  HANDLE to_child_read = nullptr;
+  HANDLE to_child_write = nullptr;
+  HANDLE from_child_read = nullptr;
+  HANDLE from_child_write = nullptr;
+  if (::CreatePipe(&to_child_read, &to_child_write, &inheritable, 0) == FALSE) {
+    result.error = "CreatePipe: " + error_text(::GetLastError());
+    return result;
+  }
+  if (::CreatePipe(&from_child_read, &from_child_write, &inheritable, 0) == FALSE) {
+    result.error = "CreatePipe: " + error_text(::GetLastError());
+    close_handle(&to_child_read);
+    close_handle(&to_child_write);
+    return result;
+  }
+  // The child gets the two ends it should have and nothing else, so the host's ends stop being
+  // inheritable the moment they exist.
+  if (::SetHandleInformation(to_child_write, HANDLE_FLAG_INHERIT, 0) == FALSE ||
+      ::SetHandleInformation(from_child_read, HANDLE_FLAG_INHERIT, 0) == FALSE) {
+    result.error = "SetHandleInformation: " + error_text(::GetLastError());
+    close_handle(&to_child_read);
+    close_handle(&to_child_write);
+    close_handle(&from_child_read);
+    close_handle(&from_child_write);
+    return result;
+  }
+
+  // stderr stays the host's stderr - a plugin's diagnostics belong in the editor's log - but the
+  // handle the editor holds is usually not inheritable, so it is duplicated into one that is.
+  HANDLE child_stderr = nullptr;
+  if (::DuplicateHandle(::GetCurrentProcess(), ::GetStdHandle(STD_ERROR_HANDLE),
+                        ::GetCurrentProcess(), &child_stderr, 0, TRUE,
+                        DUPLICATE_SAME_ACCESS) == FALSE) {
+    child_stderr = nullptr;  // no stderr is survivable; a spawned process without stdin is not
+  }
+
+  std::string command_line;
+  for (std::size_t index = 0; argv[index] != nullptr; ++index) {
+    if (index > 0) command_line.push_back(' ');
+    append_quoted(&command_line, argv[index]);
+  }
+  if (command_line.empty()) append_quoted(&command_line, program);
+  std::wstring wide_command = widen(command_line);
+  if (wide_command.empty()) {
+    result.error = "the command line is not valid UTF-8";
+    close_handle(&to_child_read);
+    close_handle(&to_child_write);
+    close_handle(&from_child_read);
+    close_handle(&from_child_write);
+    close_handle(&child_stderr);
+    return result;
+  }
+
+  // The handle list: exactly the three the child needs. Without it, `bInheritHandles = TRUE` hands
+  // over everything the editor has open.
+  HANDLE inherited[] = {to_child_read, from_child_write,
+                        child_stderr != nullptr ? child_stderr : ::GetStdHandle(STD_ERROR_HANDLE)};
+  SIZE_T attribute_bytes = 0;
+  ::InitializeProcThreadAttributeList(nullptr, 1, 0, &attribute_bytes);
+  std::vector<unsigned char> attribute_storage(attribute_bytes);
+  auto* attributes = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attribute_storage.data());
+  if (::InitializeProcThreadAttributeList(attributes, 1, 0, &attribute_bytes) == FALSE) {
+    result.error = "InitializeProcThreadAttributeList: " + error_text(::GetLastError());
+    close_handle(&to_child_read);
+    close_handle(&to_child_write);
+    close_handle(&from_child_read);
+    close_handle(&from_child_write);
+    close_handle(&child_stderr);
+    return result;
+  }
+  const std::size_t inherited_count = child_stderr != nullptr ? 3 : 2;
+  if (::UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherited,
+                                  inherited_count * sizeof(HANDLE), nullptr, nullptr) == FALSE) {
+    result.error = "UpdateProcThreadAttribute: " + error_text(::GetLastError());
+    ::DeleteProcThreadAttributeList(attributes);
+    close_handle(&to_child_read);
+    close_handle(&to_child_write);
+    close_handle(&from_child_read);
+    close_handle(&from_child_write);
+    close_handle(&child_stderr);
+    return result;
+  }
+
+  STARTUPINFOEXW startup{};
+  startup.StartupInfo.cb = sizeof(startup);
+  startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+  startup.StartupInfo.hStdInput = to_child_read;
+  startup.StartupInfo.hStdOutput = from_child_write;
+  startup.StartupInfo.hStdError = child_stderr;
+  startup.lpAttributeList = attributes;
+
+  PROCESS_INFORMATION process{};
+  const BOOL started = ::CreateProcessW(nullptr, wide_command.data(), nullptr, nullptr, TRUE,
+                                        EXTENDED_STARTUPINFO_PRESENT, nullptr, nullptr,
+                                        &startup.StartupInfo, &process);
+  const DWORD spawn_error = ::GetLastError();
+  ::DeleteProcThreadAttributeList(attributes);
+  close_handle(&child_stderr);
+
+  // The child's ends are the child's now, whether it started or not.
+  close_handle(&to_child_read);
+  close_handle(&from_child_write);
+
+  if (started == FALSE) {
+    result.error = "CreateProcess: " + error_text(spawn_error);
+    close_handle(&to_child_write);
+    close_handle(&from_child_read);
+    return result;
+  }
+  close_handle(&process.hThread);  // only the process handle is useful: waiting, exiting, ending it
+
+  auto transport = std::unique_ptr<PipeTransport>(new PipeTransport());
+  transport->write_handle_ = to_child_write;
+  transport->read_handle_ = from_child_read;
+  transport->process_handle_ = process.hProcess;
+  transport->pid_ = static_cast<int>(process.dwProcessId);
+  result.limits_applied = false;  // nothing was applied, and the caller may rely on that sentence
+  result.transport = std::move(transport);
+  return result;
+}
+
+std::uint32_t PipeTransport::receive(std::uint8_t* out, std::uint32_t capacity) {
+  if (read_handle_ == nullptr || out == nullptr || capacity == 0) return 0;
+  HANDLE read_handle = static_cast<HANDLE>(read_handle_);
+  // Anonymous pipes have no overlapped I/O, so "would this block?" is answered by peeking: the byte
+  // count that is already there. Zero bytes is not end-of-file - the peek *fails* with
+  // ERROR_BROKEN_PIPE once every write end is closed, and that is the only reliable end.
+  DWORD available = 0;
+  if (::PeekNamedPipe(read_handle, nullptr, 0, nullptr, &available, nullptr) == FALSE) {
+    const DWORD code = ::GetLastError();
+    if (code == ERROR_BROKEN_PIPE || code == ERROR_PIPE_NOT_CONNECTED) {
+      eof_ = true;
+    }
+    return 0;  // any other failure is "nothing yet"; the caller's clock decides what that means
+  }
+  if (available == 0) return 0;
+  DWORD got = 0;
+  const DWORD want = available < static_cast<DWORD>(capacity) ? available
+                                                              : static_cast<DWORD>(capacity);
+  if (::ReadFile(read_handle, out, want, &got, nullptr) == FALSE) {
+    const DWORD code = ::GetLastError();
+    if (code == ERROR_BROKEN_PIPE || code == ERROR_PIPE_NOT_CONNECTED) eof_ = true;
+    return 0;
+  }
+  return static_cast<std::uint32_t>(got);
+}
+
+bool PipeTransport::send(const std::uint8_t* bytes, std::uint32_t count) {
+  if (write_handle_ == nullptr || (bytes == nullptr && count > 0)) return false;
+  HANDLE write_handle = static_cast<HANDLE>(write_handle_);
+  std::uint32_t sent = 0;
+  while (sent < count) {
+    DWORD written = 0;
+    const DWORD chunk = static_cast<DWORD>(count - sent);
+    if (::WriteFile(write_handle, bytes + sent, chunk, &written, nullptr) == FALSE) {
+      // ERROR_BROKEN_PIPE / ERROR_NO_DATA: the plugin closed its stdin or died. Same meaning as
+      // EPIPE on POSIX - the plugin is gone, and the call that was writing fails instead of
+      // hanging. The editor is not killed for it, because Windows has no SIGPIPE to kill it with.
+      const DWORD code = ::GetLastError();
+      if (code == ERROR_BROKEN_PIPE || code == ERROR_NO_DATA || code == ERROR_PIPE_NOT_CONNECTED) {
+        eof_ = true;
+      }
+      return false;
+    }
+    if (written == 0) return false;  // a zero-length write that "succeeded" would spin forever
+    sent += static_cast<std::uint32_t>(written);
+  }
+  return true;
+}
+
+bool PipeTransport::alive() const {
+  if (process_handle_ == nullptr || reaped_) return false;
+  HANDLE process_handle = static_cast<HANDLE>(process_handle_);
+  if (::WaitForSingleObject(process_handle, 0) == WAIT_OBJECT_0) {
+    DWORD code = 0;
+    reaped_ = true;
+    exit_code_ = ::GetExitCodeProcess(process_handle, &code) != FALSE ? static_cast<int>(code) : -1;
+    return false;
+  }
+  // Still running. If its stdout is already broken, it has stopped talking: no further frame will
+  // arrive, and the caller is told so without the process being called reaped.
+  return !eof_;
+}
+
+void PipeTransport::stop(std::uint32_t grace_ms) {
+  if (write_handle_ != nullptr) {
+    // Closing the child's stdin is the same polite request it is on POSIX: a plugin that reads to
+    // end-of-file sees the end and can exit cleanly.
+    HANDLE write_handle = static_cast<HANDLE>(write_handle_);
+    ::CloseHandle(write_handle);
+    write_handle_ = nullptr;
+  }
+  if (process_handle_ == nullptr || reaped_) {
+    close_handle(&read_handle_);
+    return;
+  }
+  HANDLE process_handle = static_cast<HANDLE>(process_handle_);
+  int code = -1;
+  if (::WaitForSingleObject(process_handle, grace_ms) == WAIT_OBJECT_0) {
+    DWORD exit_code = 0;
+    code = ::GetExitCodeProcess(process_handle, &exit_code) != FALSE ? static_cast<int>(exit_code)
+                                                                    : -1;
+  } else {
+    // One rung fewer than POSIX: there is no SIGTERM for a process that never had a console, so the
+    // step after the grace period is the end of the process, and the exit code says so (-1, as a
+    // signal-killed child reports on POSIX).
+    ::TerminateProcess(process_handle, 1);
+    ::WaitForSingleObject(process_handle, 5000);
+    code = -1;
+  }
+  reaped_ = true;
+  exit_code_ = code;
+  close_handle(&process_handle_);
+  close_handle(&read_handle_);
+}
+
+PipeTransport::~PipeTransport() {
+  stop(200);
+  close_handle(&read_handle_);
+  close_handle(&write_handle_);
+  close_handle(&process_handle_);
+}
+
+}  // namespace sculper::plugins
+
+#endif  // defined(_WIN32)
