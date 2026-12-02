@@ -100,6 +100,9 @@ add_library(sculper_core STATIC
   # The third editor code: the viewport's own furniture - header strip, axis gizmo, selection
   # cursor, object handles - with the hit test in the same order as the draw.
   sculper/shell/editors/viewport_draw.cc
+  # The fourth editor code: a canvas with a camera - pan, zoom, boxes, sockets and the curves
+  # between them. The projection is one function, and its inverse is tested against it.
+  sculper/shell/editors/nodes_draw.cc
   # The reflow decision: what happens to a window when the monitor under it changes its
   # scale. Also arithmetic - the hysteresis and the clamping are testable without a window.
   sculper/shell/scaling_reflow.cc
@@ -158,6 +161,7 @@ sculper_test(test_editor_layout)
 sculper_test(test_outliner)
 sculper_test(test_properties)
 sculper_test(test_viewport)
+sculper_test(test_nodes)
 sculper_test(test_raster)
 sculper_test(test_ttf_font)
 sculper_test(test_sdf)

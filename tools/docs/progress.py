@@ -180,8 +180,15 @@ PLAN: tuple[Milestone, ...] = (
             "sculper/shell/editors/viewport_draw.cc",
             "sculper/tests/test_viewport.cc",
         )),
-        Deliverable("Draw-Layer: Editor-Codes - Node-Editoren, Timeline", 12.0, (
+        # And once more: the node editor is the fourth of the five, and the first with a camera -
+        # pan, zoom, boxes, sockets and bezier links - which is why it takes 7 of the remaining 12
+        # weeks. The timeline keeps 5. 10 + 10 + 8 + 7 + 5 = 40, the editor codes do not move.
+        Deliverable("Draw-Layer: Editor-Codes - Node-Editor (Kamera, Sockets, Kurven)", 7.0, (
+            "sculper/shell/editors/nodes_draw.h",
             "sculper/shell/editors/nodes_draw.cc",
+            "sculper/tests/test_nodes.cc",
+        )),
+        Deliverable("Draw-Layer: Editor-Codes - Timeline", 5.0, (
             "sculper/shell/editors/timeline_draw.cc",
         )),
         # Text/Fonts is split for the same reason as the draw layer: decoding, packing and line

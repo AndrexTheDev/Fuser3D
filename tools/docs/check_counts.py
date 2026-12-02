@@ -64,6 +64,7 @@ LABELS: tuple[tuple[str, str], ...] = (
     ("test_outliner", "Outliner"),
     ("test_properties", "Properties"),
     ("test_viewport", "Viewport"),
+    ("test_nodes", "Nodes"),
     ("test_raster", "TrueType"),
     ("test_ttf_font", "Text/Font-Adapter"),
     ("test_sdf", "Text/SDF"),

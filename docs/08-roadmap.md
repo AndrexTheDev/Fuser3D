@@ -39,10 +39,10 @@ genannten Dateien existieren. Kein Selbsteinschätzen, kein „fast fertig".
 | M3 | Sculper RHI + Residency | 80 | 34,0 | **42,5 %** |
 | M4 | Sculper Graph + Quality-Governor | 60 | 60,0 | **100,0 %** |
 | M5 | Sculper Geometry + Shading v1 | 140 | 0,0 | **0,0 %** |
-| M6 | Sculper Shell (UI-Draw) | 120 | 108,0 | **90,0 %** |
+| M6 | Sculper Shell (UI-Draw) | 120 | 115,0 | **95,8 %** |
 | M7 | Plugin-Host, Installer, Signierung | 70 | 18,0 | **25,7 %** |
 | M8 | Parity-Hardening & 1.0 LTS | 96 | 0,0 | **0,0 %** |
-| | **gesamt** | **622** | **263,0** | **42,3 %** |
+| | **gesamt** | **622** | **270,0** | **43,4 %** |
 
 Aktualisieren: `python3 tools/docs/progress.py --write` schreibt die Tabelle oben aus dem Plan neu,
 `--json` gibt dieselben Zahlen maschinenlesbar aus. `--check` schlägt in zwei Fällen fehl: wenn die
@@ -57,13 +57,13 @@ bildet: eine Zahl, die niemand ausrechnet, fault.
 Schätzung, sondern die Summe der Zeilen darüber. M0, M2 und M4 sind vollständig (Dokumente,
 Werkzeuge, Paritätstore, Add-on-Korpus, Exporter-Golden-Files, Blenders gepinnte Python-Tests,
 Szenen-Korpus; Graph, Governor, Overlay). Die Shell hat Zeichenkern, Textumbruch, Skalierung,
-Eingabe samt Standard-Keymaps, das Neu-Layout der Editoren — und **drei der fünf Editor-Codes**
-(Outliner, Properties, Viewport) samt **TrueType-Leser**: Tabellen, Outlines, Flattening und eine
-Rasterung, die gegen nachrechenbare Flächen geprüft ist. Der komplette Textstapel steht:
+Eingabe samt Standard-Keymaps, das Neu-Layout der Editoren — und **vier der fünf Editor-Codes**
+(Outliner, Properties, Viewport, Nodes) samt **TrueType-Leser**: Tabellen, Outlines, Flattening und
+eine Rasterung, die gegen nachrechenbare Flächen geprüft ist. Der komplette Textstapel steht:
 Dekodierung, Packer, Umbruch, Rasteriser, Glyph-Cache und Distanzfeld. **Was fehlt, sind die
-echten Backends** (Vulkan, D3D12, GL), der Fork-Build, Geometrie/Shading und die zwei übrigen
-Editor-Codes (Node-Editoren, Timeline).
-Auffällig ist dabei, wie ungleich die 40 Wochen liegen: es sind die drei Editoren, deren Geometrie
+echten Backends** (Vulkan, D3D12, GL), der Fork-Build, Geometrie/Shading und der letzte
+Editor-Code (Timeline).
+Auffällig ist dabei, wie ungleich die 40 Wochen liegen: es sind die vier Editoren, deren Geometrie
 ohne GPU prüfbar ist, und sie zählen deshalb einzeln statt als Anzahl fertiger Dateien.
 **Was sie nicht bedeutet:** nichts über Codequalität, nichts über die Rechtsprüfung G1, nichts über
 die Richtigkeit des Plans. Ein Projekt in dieser Phase ist gut zu einem Drittel gebaut und zu
@@ -232,7 +232,22 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    außerhalb liegt, ist weg — nicht halb da), und verborgene Objekte sind weder gezeichnet noch
    klickbar. Die Trefferreihenfolge ist die Zeichenreihenfolge rückwärts, Gizmo zuerst: was oben
    liegt, gewinnt. 680 Checks über sieben Skalen.
-   *Nicht vorhanden:* Node-Editoren, Timeline — 12 der 40 Wochen.
+   *Vorhanden (neu):* `sculper/shell/editors/nodes_draw.{h,cc}` — 4 von 5 Editoren, und der erste
+   mit einer **Kamera**. Jeder Pixel ist die Projektion einer Canvas-Koordinate; `canvas_to_screen`
+   ist die einzige Stelle, die Pan, Zoom und Monitor-Skalierung kennt, und `screen_to_canvas` ist
+   ihre Umkehrung. Der Test prüft den Rundweg (in Pixeln, nicht in Canvas-Einheiten: bei 10 % Zoom
+   ist ein Pixel zwanzig Canvas-Einheiten), nicht ein Bild — „was ich ziehe, bleibt, wo ich es
+   hinlege" ist genau diese eine Eigenschaft. Ein Knoten ist Kopfzeile plus Zeilen, und der Körper
+   ist `2·Padding + Zeilen·row_height`: deshalb sitzen Sockets auf den Kanten (Eingänge links,
+   Ausgänge rechts, auf der Kante, nicht daneben) und ein zugeklappter Knoten hat **keine** Sockets,
+   weil er keine Zeilen hat. Der Punkt eines Sockets hat dieselbe Untergrenze wie ein Handle im
+   Viewport (2 px), weil ein Socket, der bei 10 % wegrundet, nicht gefunden und nicht gezogen werden
+   kann. Verbindungen sind kubische Bezier-Kurven mit waagerechten Tangenten — die Richtung ohne
+   Pfeil —, die dieser Renderer nur als Rechtecke zeichnen kann: `link_segments` überlappende Quads.
+   Die Bounds kommen aus dem Kontrollpolygon, nicht aus den Samples, damit sie auch für die
+   Tessellation des nächsten Frames gelten. Ein Raster, das unter 6 px Abstand oder über 4.096
+   Punkte liegt, wird **gar nicht** gezeichnet statt teuer und unleserlich. 4.936 Checks.
+   *Nicht vorhanden:* Timeline — 5 der 40 Wochen.
 3. Text/Fonts: SDF-Glyph-Atlas; Glyph-Runs erben den Batch-Schlüssel (`Batch::atlas` reserviert).
    **12 von 12 Wochen belegt** — der Posten ist vollständig, was als Nächstes fehlt, ist der Shader,
    der den Sampler liest (M3).
