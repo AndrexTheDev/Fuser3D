@@ -69,8 +69,8 @@ PLUGIN_TESTS = [
 ]
 
 PLUGIN_TRANSPORT = {
-    "pe": "sculper/plugins/named_pipe.cc",
-    "elf": "sculper/plugins/pipe.cc",
+    "pe": ["sculper/plugins/named_pipe.cc", "sculper/plugins/sandbox_win.cc"],
+    "elf": ["sculper/plugins/pipe.cc"],
 }
 
 # PE machine types, from the Windows headers.
@@ -153,7 +153,7 @@ def programs(target: Target) -> list[tuple[str, list[str]]]:
     """The executables this target has to produce, and what goes into each."""
     return [
         ("sculper-core", SOURCES),
-        ("plugin-bridge", [*PLUGIN_TESTS, PLUGIN_TRANSPORT[target.kind]]),
+        ("plugin-bridge", [*PLUGIN_TESTS, *PLUGIN_TRANSPORT[target.kind]]),
     ]
 
 

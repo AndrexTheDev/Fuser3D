@@ -5,7 +5,7 @@
 **Eine performante, iGPU-first 3D-Suite für Windows — funktional deckungsgleich mit Blender, architektonisch neu gebaut.**
 
 > Status: **M0, M2, M4 und M6 abgeschlossen; M5 (Geometrie + Shading) und M7 (Plugin-Host) laufen in
-> ihren CPU-prüfbaren Teilen, M1 wartet auf die Build-Maschine — belegter Stand: 62,6 % des Aufwands** (Herleitung in [Dokument 08, §1.1](docs/08-roadmap.md),
+> ihren CPU-prüfbaren Teilen, M1 wartet auf die Build-Maschine — belegter Stand: 62,7 % des Aufwands** (Herleitung in [Dokument 08, §1.1](docs/08-roadmap.md),
 > berechnet von
 > `tools/docs/progress.py`). Das Repository enthält den vollständigen
 > Forschungs-, Architektur- und Umsetzungsplan (Dokumente 00–11) sowie die Werkzeuge, die

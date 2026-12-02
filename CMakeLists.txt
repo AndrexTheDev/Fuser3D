@@ -116,8 +116,9 @@ add_library(sculper_core STATIC
   # The watchdog: silence detection, backoff and quarantine for a plugin that is alive and has stopped
   # talking. The decisions are a state machine; the I/O lives behind `PluginLink`.
   sculper/plugins/supervisor.cc
-  # The sandbox: rlimits applied to a plugin between fork and exec, so that a plugin which allocates,
-  # writes or spins without end dies alone. POSIX here; a Windows job object is open.
+  # The sandbox: the limits a plugin may cost. The same numbers on both platforms, enforced by two
+  # different mechanisms - rlimits set inside the child on POSIX, a job object on Windows
+  # (`sandbox_win.cc`). What Windows cannot express is reported, not implied.
   sculper/plugins/sandbox.cc
   # The Outliner's draw pass: a flat row model, a visible window computed with two divisions, and a
   # hit test that shares its arithmetic with the draw. No window, no GPU, no font file.
@@ -156,7 +157,7 @@ add_library(sculper_core STATIC
 # sources, not in an `#if` inside a single file, so a reader looking for one does not wade through the
 # other.
 if(WIN32)
-  target_sources(sculper_core PRIVATE sculper/plugins/named_pipe.cc)
+  target_sources(sculper_core PRIVATE sculper/plugins/named_pipe.cc sculper/plugins/sandbox_win.cc)
 endif()
 
 target_include_directories(sculper_core PUBLIC include)

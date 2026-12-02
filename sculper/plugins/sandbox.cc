@@ -83,17 +83,31 @@ const char* sandbox_limit_name(int index) {
 
 #if defined(_WIN32)
 
-bool sandbox_supported() { return false; }
+bool sandbox_supported() { return true; }
 
+// Nothing to do here on Windows: the limits are a job object, and a job has to exist *before* the
+// process does, so the transport applies it (`named_pipe.cc`) instead of the child applying it to
+// itself. Kept as a refusing function rather than a silent no-op, so a caller that reaches it learns
+// that it used the wrong mechanism.
 bool apply_sandbox(const SandboxLimits& limits, std::string* error) {
   (void)limits;
   if (error != nullptr) {
-    *error = "the sandbox is not implemented on Windows yet (job objects are open)";
+    *error = "rlimits are set inside the child on POSIX; on Windows the transport applies a job object";
   }
   return false;
 }
 
+bool sandbox_can_express(const SandboxLimits& limits) {
+  const SandboxLimits sane = limits.sane();
+  return sane.file_bytes == 0 && sane.open_files == 0;
+}
+
 #else
+
+bool sandbox_can_express(const SandboxLimits& limits) {
+  (void)limits;  // all four are rlimits: this platform can express every number the caller asks for
+  return true;
+}
 
 bool sandbox_supported() { return true; }
 

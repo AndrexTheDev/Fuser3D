@@ -25,7 +25,13 @@
 #include <string>
 #include <vector>
 
-#if !defined(_WIN32)
+#if defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+
+#include <io.h>
+#else
 #include <ctime>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -64,8 +70,10 @@ void check(bool condition, const std::string& what, int line) {
 
 #define CHECK(cond) check((cond), #cond, __LINE__)
 
+#if !defined(_WIN32)
 /// Whether this binary is built with a sanitizer. Both subtests that set an address-space or a
-/// descriptor limit are meaningless then - the sanitizer runtime needs both.
+/// descriptor limit are meaningless then - the sanitizer runtime needs both. (Windows has neither
+/// subtest, so the constant would be unused there.)
 #if defined(__SANITIZE_ADDRESS__)
 constexpr bool kSanitized = true;
 #elif defined(__has_feature)
@@ -77,6 +85,7 @@ constexpr bool kSanitized = false;
 #else
 constexpr bool kSanitized = false;
 #endif
+#endif  // !defined(_WIN32)
 
 // ---------------------------------------------------------------------------------------------
 // The policy
@@ -143,17 +152,19 @@ void test_nothing_limited_is_said_out_loud() {
   CHECK(std::strcmp(sandbox_limit_name(99), "unknown") == 0);
 }
 
-#if !defined(_WIN32)
-
 // ---------------------------------------------------------------------------------------------
-// The kernel, not a mock
+// The harness both platforms share
 // ---------------------------------------------------------------------------------------------
 
 void nap_millis(int millis) {
+#if defined(_WIN32)
+  ::Sleep(static_cast<DWORD>(millis));
+#else
   struct timespec request;
   request.tv_sec = millis / 1000;
   request.tv_nsec = static_cast<long>(millis % 1000) * 1000000L;
   ::nanosleep(&request, &request);
+#endif
 }
 
 char** argv_of(std::vector<std::string>& storage) {
@@ -164,12 +175,13 @@ char** argv_of(std::vector<std::string>& storage) {
   return pointers.data();
 }
 
+/// Waits for the child to end, or returns -100 when the test itself failed to see an ending.
 int wait_for_exit(PipeTransport& transport, int limit_ms) {
   for (int waited = 0; waited < limit_ms; ++waited) {
     if (!transport.alive()) return transport.exit_code();
     nap_millis(1);
   }
-  return -100;  // still running: the test itself failed to see an ending
+  return -100;
 }
 
 std::string env_value(const char* name) {
@@ -188,27 +200,185 @@ std::string env_value(const char* name) {
 #endif
 }
 
+bool executable_file(const std::string& path) {
+#if defined(_WIN32)
+  return ::_access(path.c_str(), 0) == 0;
+#else
+  return ::access(path.c_str(), X_OK) == 0;
+#endif
+}
+
 std::string executable_path(const char* name, const char* argv0) {
   const std::string override_name = std::string("SCULPER_") + (std::strcmp(name, "plugin_greedy") == 0
                                                                   ? "PLUGIN_GREEDY"
                                                                   : "PLUGIN_ECHO");
   const std::string from_env = env_value(override_name.c_str());
   if (!from_env.empty()) return from_env;
-  std::vector<std::string> candidates = {std::string("./") + name,
-                                         std::string("./build/") + name,
-                                         std::string("../") + name};
+#if defined(_WIN32)
+  const std::string binary = std::string(name) + ".exe";
+#else
+  const std::string binary = name;
+#endif
+  std::vector<std::string> candidates = {"./" + binary, "./build/" + binary, "../" + binary};
   if (argv0 != nullptr) {
     const std::string self(argv0);
-    const std::size_t slash = self.find_last_of('/');
+    const std::size_t slash = self.find_last_of("/\\");
     if (slash != std::string::npos) {
-      candidates.insert(candidates.begin(), self.substr(0, slash + 1) + name);
+      candidates.insert(candidates.begin(), self.substr(0, slash + 1) + binary);
     }
   }
   for (const std::string& candidate : candidates) {
-    if (::access(candidate.c_str(), X_OK) == 0) return candidate;
+    if (executable_file(candidate)) return candidate;
   }
   return std::string();
 }
+
+#if defined(_WIN32)
+
+// ---------------------------------------------------------------------------------------------
+// Windows: the job object, not a mock
+// ---------------------------------------------------------------------------------------------
+//
+// The POSIX tests ask the kernel for rlimits and watch what it does. These do the same through the
+// job object - and the ones they cannot do are missing on purpose rather than faked: a Windows job
+// has no file-size and no handle-count limit, and `sandbox_can_express` is the function that says so.
+
+/// The greedy program, or an empty string with a note. Every test below starts with it, and a test
+/// that silently runs zero checks is the failure mode this project keeps trying not to have.
+std::string greedy_program() {
+  const std::string program = executable_path("plugin_greedy", g_argv0);
+  if (program.empty()) {
+    std::printf("  note: plugin_greedy.exe not found next to the test - skipping the job tests\n");
+  }
+  return program;
+}
+
+SpawnResult start_greedy(const std::string& program, std::vector<std::string>& arguments,
+                         const SandboxLimits& limits) {
+  return PipeTransport::spawn(program.c_str(), argv_of(arguments), limits);
+}
+
+void test_a_job_object_refuses_more_memory_than_its_budget() {
+  const std::string program = greedy_program();
+  if (program.empty()) return;
+
+  // Control: 64 MiB with no job at all has to succeed, or the limited case would prove nothing.
+  {
+    std::vector<std::string> args = {program, "alloc", "67108864"};
+    SpawnResult spawned = start_greedy(program, args, SandboxLimits{});
+    CHECK(spawned.transport != nullptr);
+    if (spawned.transport != nullptr) {
+      CHECK(wait_for_exit(*spawned.transport, 30000) == 0);
+    }
+  }
+
+  // 64 MiB inside a 128 MiB job: the budget is not an obstacle for work that fits.
+  {
+    SandboxLimits limits;
+    limits.address_space_bytes = 128ull * 1024 * 1024;
+    std::vector<std::string> args = {program, "alloc", "67108864"};
+    SpawnResult spawned = start_greedy(program, args, limits);
+    CHECK(spawned.transport != nullptr);
+    CHECK(spawned.limits_applied);  // memory is the one thing a job says exactly
+    if (spawned.transport != nullptr) {
+      CHECK(wait_for_exit(*spawned.transport, 30000) == 0);
+    }
+  }
+
+  // 256 MiB inside the same job: the allocation fails and the program reports it, exactly as it does
+  // under RLIMIT_AS on the other platform - with one honest difference, which is in sandbox_win.cc:
+  // a job counts committed memory, not reserved address space.
+  {
+    SandboxLimits limits;
+    limits.address_space_bytes = 128ull * 1024 * 1024;
+    std::vector<std::string> args = {program, "alloc", "268435456"};
+    SpawnResult spawned = start_greedy(program, args, limits);
+    CHECK(spawned.transport != nullptr);
+    if (spawned.transport != nullptr) {
+      const int code = wait_for_exit(*spawned.transport, 30000);
+      if (code != 42) std::printf("  note: the greedy program exited %d instead of 42\n", code);
+      CHECK(code == 42);
+    }
+  }
+}
+
+void test_a_job_object_ends_a_plugin_that_spins() {
+  const std::string program = greedy_program();
+  if (program.empty()) return;
+
+  SandboxLimits limits;
+  limits.cpu_seconds = 1;
+  std::vector<std::string> args = {program, "cpu"};
+  SpawnResult spawned = start_greedy(program, args, limits);
+  CHECK(spawned.transport != nullptr);
+  CHECK(spawned.limits_applied);
+  if (spawned.transport == nullptr) return;
+
+  const int code = wait_for_exit(*spawned.transport, 30000);
+  // The job ends the process when its user-mode time is gone; which code it leaves behind is the
+  // platform's business, the ending is the claim.
+  std::printf("  note: the spinning plugin ended with exit code %d\n", code);
+  CHECK(code != -100);
+  CHECK(!spawned.transport->alive());
+}
+
+void test_a_plugin_cannot_start_a_helper() {
+  const std::string program = greedy_program();
+  if (program.empty()) return;
+
+  // Control: without a job the same helper starts, so the refusal below is the job and not the test.
+  {
+    std::vector<std::string> args = {program, "spawn", program};
+    SpawnResult spawned = start_greedy(program, args, SandboxLimits{});
+    CHECK(spawned.transport != nullptr);
+    if (spawned.transport != nullptr) {
+      CHECK(wait_for_exit(*spawned.transport, 30000) == 0);
+    }
+  }
+
+  // Inside a job that allows exactly one process, the helper is refused by the kernel. This is the
+  // hole a sandbox without an active-process limit leaves open: box the parent, and the child it
+  // starts is free.
+  {
+    SandboxLimits limits;
+    limits.cpu_seconds = 30;  // any limit at all puts the plugin in a job
+    std::vector<std::string> args = {program, "spawn", program};
+    SpawnResult spawned = start_greedy(program, args, limits);
+    CHECK(spawned.transport != nullptr);
+    if (spawned.transport != nullptr) {
+      const int code = wait_for_exit(*spawned.transport, 30000);
+      if (code != 46) std::printf("  note: the helper started (exit %d\n", code);
+      CHECK(code == 46);
+    }
+  }
+}
+
+void test_the_limits_windows_cannot_express_are_reported() {
+  const std::string program = greedy_program();
+  if (program.empty()) return;
+
+  // A file-size limit is a request Windows cannot honour. The plugin still starts - refusing every
+  // plugin that asks for the default limits would be worse - but `limits_applied` says false, so a
+  // supervisor cannot believe in a limit it does not have.
+  SandboxLimits limits;
+  limits.file_bytes = 1024 * 1024;
+  std::vector<std::string> args = {program, "alloc", "0"};
+  SpawnResult spawned = start_greedy(program, args, limits);
+  CHECK(spawned.transport != nullptr);
+  CHECK(!spawned.limits_applied);
+  if (spawned.transport != nullptr) {
+    CHECK(wait_for_exit(*spawned.transport, 30000) == 0);
+  }
+
+  // The default limits ask for 64 MiB of files and 256 descriptors: neither exists here, so the
+  // answer for the defaults is the same "no" - which is the truth the caller needs to hear.
+  CHECK(!sculper::plugins::sandbox_can_express(default_plugin_limits()));
+  SandboxLimits only_memory;
+  only_memory.address_space_bytes = 64ull * 1024 * 1024;
+  CHECK(sculper::plugins::sandbox_can_express(only_memory));
+}
+
+#else
 
 std::string temp_path(const char* suffix) {
   return "/tmp/sculper_sandbox_" + std::to_string(static_cast<int>(::getpid())) + "_" + suffix;
@@ -402,17 +572,18 @@ void test_a_hostile_plugin_dies_alone() {
   plugin.stop();
 }
 
-#endif  // !defined(_WIN32)
+#endif  // defined(_WIN32)
 
 void run_all() {
   test_the_policy_refuses_values_that_would_break_the_child();
   test_nothing_limited_is_said_out_loud();
+  CHECK(sandbox_supported());  // rlimits on POSIX, a job object on Windows
 #if defined(_WIN32)
-  CHECK(!sandbox_supported());  // the Windows job-object sandbox is not written yet
+  test_a_job_object_refuses_more_memory_than_its_budget();
+  test_a_job_object_ends_a_plugin_that_spins();
+  test_a_plugin_cannot_start_a_helper();
+  test_the_limits_windows_cannot_express_are_reported();
 #else
-  CHECK(sandbox_supported());
-#endif
-#if !defined(_WIN32)
   test_a_plugin_that_allocates_without_end_is_refused();
   test_a_plugin_cannot_write_a_file_bigger_than_its_budget();
   test_a_plugin_cannot_open_more_files_than_its_budget();

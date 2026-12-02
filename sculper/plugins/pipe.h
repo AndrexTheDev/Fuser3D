@@ -107,6 +107,7 @@ class PipeTransport : public Transport {
   void* read_handle_ = nullptr;     ///< the plugin's stdout
   void* write_handle_ = nullptr;    ///< the plugin's stdin
   void* process_handle_ = nullptr;  ///< from CreateProcessW, for waiting, exiting and terminating
+  void* job_handle_ = nullptr;      ///< the job the plugin runs in, or null when nothing was limited
 #else
   int read_fd_ = -1;
   int write_fd_ = -1;

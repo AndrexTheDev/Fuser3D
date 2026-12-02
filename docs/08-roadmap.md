@@ -40,9 +40,9 @@ genannten Dateien existieren. Kein Selbsteinschätzen, kein „fast fertig".
 | M4 | Sculper Graph + Quality-Governor | 60 | 60,0 | **100,0 %** |
 | M5 | Sculper Geometry + Shading v1 | 140 | 85,0 | **60,7 %** |
 | M6 | Sculper Shell (UI-Draw) | 120 | 120,0 | **100,0 %** |
-| M7 | Plugin-Host, Installer, Signierung | 70 | 47,5 | **67,9 %** |
+| M7 | Plugin-Host, Installer, Signierung | 70 | 47,7 | **68,1 %** |
 | M8 | Parity-Hardening & 1.0 LTS | 96 | 0,0 | **0,0 %** |
-| | **gesamt** | **622** | **389,5** | **62,6 %** |
+| | **gesamt** | **622** | **389,7** | **62,7 %** |
 
 Aktualisieren: `python3 tools/docs/progress.py --write` schreibt die Tabelle oben aus dem Plan neu,
 `--json` gibt dieselben Zahlen maschinenlesbar aus. `--check` schlägt in zwei Fällen fehl: wenn die
@@ -582,7 +582,8 @@ I/O und ohne eigene Uhr; getestet wird sie gegen ein Skript (Hang bei 201 ms, ni
 danach gegen einen echten Kindprozess, der per `SIGSTOP` stillgestellt wird: Hang erkannt, Kind
 beendet, neuer Prozess mit neuer PID, nächster Call kommt durch.
 
-**Sandbox: rlimits (1,5 PW, `test_sandbox`, 59 Checks):** die Grenzen, die der Kernel durchsetzt —
+**Sandbox: rlimits und Job-Objekt (1,5 PW + 0,25 PW Windows, `test_sandbox`, 59 Checks auf Linux,
+mehr auf dem Windows-Runner):** die Grenzen, die der Kernel durchsetzt —
 Adressraum, CPU-Zeit, Dateigröße, Deskriptoren —, gesetzt im Kind zwischen `fork` und `exec`, soft
 gleich hard, damit ein Plugin sie nicht wieder hochsetzen kann. Getestet gegen ein Programm, das
 wirklich alloziert, wirklich schreibt, wirklich spinnt und wirklich Deskriptoren öffnet: 64 MiB unter
@@ -592,10 +593,25 @@ einem Budget von 256 MiB gelingen (ein Budget, das funktionierende Plugins brich
 Ende zu Ende: ein feindliches Plugin stirbt beim Call, der Host lebt, der Call endet mit
 `kPluginGone` statt mit einem Timeout.
 
-**Offen und nicht gezählt (0,5 PW):** dieselben Zahlen als **Job-Objekt** auf Windows (`sandbox_supported()`
-ist dort weiterhin `false`, `SpawnResult::limits_applied` sagt es dem Aufrufer) und die **Datei- und
-Netzwerk-Isolation** auf beiden Seiten — ein Plugin kann weiterhin jede Datei lesen, die der Benutzer
-lesen darf, und Sockets öffnen. rlimits begrenzen den Preis eines Plugins, sie sperren es nicht ein.
+**Dieselben Zahlen auf Windows: ein Job-Objekt (0,25 PW, `sandbox_win.cc`):** der Prozess wird
+**suspendiert** erzeugt, in den Job gesteckt und erst dann fortgesetzt — ein Plugin, das eine
+Mikrosekunde ohne Kasten liefe, wäre nie in einem Kasten gewesen. Die Abbildung ist nah und nicht
+exakt, und das steht im Code: `JOB_OBJECT_LIMIT_PROCESS_MEMORY` zählt **committeten** Speicher, nicht
+reservierten Adressraum; `JOB_OBJECT_LIMIT_PROCESS_TIME` ist Nutzerzeit in 100-ns-Einheiten und
+beendet den Prozess wie `RLIMIT_CPU`; für Dateigröße und Deskriptoren gibt es **kein** Gegenstück —
+`sandbox_can_express` sagt das, und `SpawnResult::limits_applied` trägt es zum Aufrufer, statt eine
+Grenze zu glauben, die es nicht gibt. Dazu zwei Grenzen, die POSIX nicht ausdrücken kann:
+`JOB_OBJECT_LIMIT_ACTIVE_PROCESS = 1` (ein Plugin ist **ein** Prozess; ein Helfer, den es startet,
+wird vom Kernel abgelehnt — das übliche Loch „Elternprozess sandboxen, Kind vergessen") und
+`KILL_ON_JOB_CLOSE` (stürzt der Host ab, stirbt das Plugin mit ihm). Getestet wird gegen dasselbe
+Programm wie auf POSIX: 64 MiB im 128-MiB-Job gelingen, 256 MiB scheitern mit Code 42, eine
+Endlosschleife wird nach 1 s Nutzerzeit beendet, ein Helferstart mit Code 46 abgelehnt (ohne Job
+gelingt er — der Kontrollfall), und ein Datei-Limit im Wunsch wird als „nicht durchsetzbar" gemeldet,
+nicht verschwiegen.
+
+**Offen und nicht gezählt (0,25 PW):** die **Datei- und Netzwerk-Isolation** auf beiden Seiten — ein
+Plugin kann weiterhin jede Datei lesen, die der Benutzer lesen darf, und Sockets öffnen. rlimits und
+Job-Objekte begrenzen den Preis eines Plugins, sie sperren es nicht ein.
 
 **Exit:** Out-of-Process-Bridge mit < 2 ms/Call; 3 Pilot-Partner integriert; signierter Installer
 (Authenticode + Zeitstempel); Update-Kanäle (stable/beta/nightly); SmartScreen-Reputation

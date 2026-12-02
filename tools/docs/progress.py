@@ -329,8 +329,17 @@ PLAN: tuple[Milestone, ...] = (
         Deliverable("Plugin-Bridge Win32 (Named Pipes, Handle-Vererbung)", 1.0, (
             "sculper/plugins/named_pipe.cc",
         )),
-        Deliverable("Job-Objekt-Zahlen + Datei-/Netz-Isolation", 0.5, (
+        # The job object is the Windows answer to rlimits and is testable where Windows is: the
+        # runner executes the same suite, which asks the kernel for a memory budget, a CPU budget and
+        # "one process only". What is left is the isolation neither platform has: a plugin may still
+        # read every file the user can read and open a socket.
+        # Split 0.2 / 0.3 by size, not by convenience: the job object is one file with one mapping
+        # table, the isolation is a second sandbox on two platforms.
+        Deliverable("Job-Objekt-Zahlen (Windows)", 0.2, (
             "sculper/plugins/sandbox_win.cc",
+        )),
+        Deliverable("Datei-/Netz-Isolation", 0.3, (
+            "sculper/plugins/isolation.cc",
         )),
         Deliverable("Installer + Updater", 22.0, ("packaging/installer/setup.iss",)),
     ]),

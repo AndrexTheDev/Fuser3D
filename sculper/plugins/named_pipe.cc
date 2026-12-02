@@ -15,10 +15,13 @@
 // the whole of the "Handle-Vererbung" item in the roadmap, and it is the difference between a plugin
 // that can write into a log file the editor opened and one that cannot.
 //
-// The third thing is what is *not* here: limits. The POSIX transport applies rlimits between fork and
-// exec and refuses to start the plugin when it cannot; the Windows equivalent is a job object, which
-// is not written yet. `SpawnResult::limits_applied` reports that instead of hiding it, and a caller
-// that intends to rely on limits asks `sandbox_supported()` first.
+// The third thing is how the limits arrive. There is no "inside the child" moment to set them in, so
+// the process is created **suspended**, put into a job object (`sandbox_win.cc`) and resumed only
+// afterwards: a plugin that ran for a microsecond before it was boxed would be a plugin that was
+// never boxed. If the job cannot be created or the assignment fails, the plugin is not started - the
+// same stance as POSIX, where a limit that cannot be applied refuses the exec. What Windows cannot
+// express at all (a file-size and a handle-count limit) is not hidden: `SpawnResult::limits_applied`
+// is false for a request that names one.
 
 #if defined(_WIN32)
 
@@ -111,10 +114,6 @@ bool pipe_transport_supported() { return true; }
 
 SpawnResult PipeTransport::spawn(const char* program, const char* const* argv,
                                  const SandboxLimits& limits) {
-  // Job objects are the Windows answer to rlimits and are not written yet; saying so is the point of
-  // `limits_applied` below. Silence here would let a supervisor believe in a limit it does not have.
-  (void)limits;
-
   SpawnResult result;
   if (program == nullptr || argv == nullptr) {
     result.error = "no program to start";
@@ -216,10 +215,30 @@ SpawnResult PipeTransport::spawn(const char* program, const char* const* argv,
   startup.StartupInfo.hStdError = child_stderr;
   startup.lpAttributeList = attributes;
 
+  // The job has to exist before the process does - a job is assigned to a process, not created by it.
+  void* job = nullptr;
+  if (limits.limits_anything()) {
+    std::string job_error;
+    job = sandbox_create_job(limits, &job_error);
+    if (job == nullptr) {
+      result.error = job_error;
+      ::DeleteProcThreadAttributeList(attributes);
+      close_handle(&child_stderr);
+      close_handle(&to_child_read);
+      close_handle(&to_child_write);
+      close_handle(&from_child_read);
+      close_handle(&from_child_write);
+      return result;
+    }
+  }
+
+  DWORD creation_flags = EXTENDED_STARTUPINFO_PRESENT;
+  if (job != nullptr) creation_flags |= CREATE_SUSPENDED;  // boxed first, running second
+
   PROCESS_INFORMATION process{};
   const BOOL started = ::CreateProcessW(nullptr, wide_command.data(), nullptr, nullptr, TRUE,
-                                        EXTENDED_STARTUPINFO_PRESENT, nullptr, nullptr,
-                                        &startup.StartupInfo, &process);
+                                        creation_flags, nullptr, nullptr, &startup.StartupInfo,
+                                        &process);
   const DWORD spawn_error = ::GetLastError();
   ::DeleteProcThreadAttributeList(attributes);
   close_handle(&child_stderr);
@@ -232,7 +251,27 @@ SpawnResult PipeTransport::spawn(const char* program, const char* const* argv,
     result.error = "CreateProcess: " + error_text(spawn_error);
     close_handle(&to_child_write);
     close_handle(&from_child_read);
+    sandbox_close_job(job);
     return result;
+  }
+
+  if (job != nullptr) {
+    std::string assign_error;
+    const bool assigned = sandbox_assign_job(job, process.hProcess, &assign_error);
+    // Resume only after the assignment, and end the process if anything went wrong: a suspended
+    // process that never runs would look like a plugin that hung on startup.
+    const bool resumed = assigned && ::ResumeThread(process.hThread) != static_cast<DWORD>(-1);
+    if (!resumed) {
+      result.error = assigned ? "ResumeThread: " + error_text(::GetLastError()) : assign_error;
+      ::TerminateProcess(process.hProcess, 1);
+      ::WaitForSingleObject(process.hProcess, 5000);
+      close_handle(&process.hProcess);
+      close_handle(&process.hThread);
+      close_handle(&to_child_write);
+      close_handle(&from_child_read);
+      sandbox_close_job(job);
+      return result;
+    }
   }
   close_handle(&process.hThread);  // only the process handle is useful: waiting, exiting, ending it
 
@@ -240,8 +279,11 @@ SpawnResult PipeTransport::spawn(const char* program, const char* const* argv,
   transport->write_handle_ = to_child_write;
   transport->read_handle_ = from_child_read;
   transport->process_handle_ = process.hProcess;
+  transport->job_handle_ = job;
   transport->pid_ = static_cast<int>(process.dwProcessId);
-  result.limits_applied = false;  // nothing was applied, and the caller may rely on that sentence
+  // The job is in force; whether it says everything the caller asked for is a different question,
+  // and Windows has no file-size or handle-count limit to answer with.
+  result.limits_applied = sandbox_can_express(limits);
   result.transport = std::move(transport);
   return result;
 }
@@ -339,6 +381,9 @@ void PipeTransport::stop(std::uint32_t grace_ms) {
   exit_code_ = code;
   close_handle(&process_handle_);
   close_handle(&read_handle_);
+  // Last, because closing the job kills whatever is still in it (`KILL_ON_JOB_CLOSE`).
+  sandbox_close_job(job_handle_);
+  job_handle_ = nullptr;
 }
 
 PipeTransport::~PipeTransport() {
@@ -346,6 +391,8 @@ PipeTransport::~PipeTransport() {
   close_handle(&read_handle_);
   close_handle(&write_handle_);
   close_handle(&process_handle_);
+  sandbox_close_job(job_handle_);
+  job_handle_ = nullptr;
 }
 
 }  // namespace sculper::plugins

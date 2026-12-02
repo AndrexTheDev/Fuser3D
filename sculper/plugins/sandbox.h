@@ -21,10 +21,17 @@
 //    space limit (the sanitizers and real renderers need terabytes of *virtual* space), 64 MiB of
 //    files, 256 open files.
 //
+//  * **Two mechanisms, one set of numbers.** On POSIX the numbers are rlimits, set inside the child.
+//    On Windows they are a job object, and the mapping is close rather than exact: committed memory
+//    instead of address space, user-mode time instead of `RLIMIT_CPU`, and **no equivalent at all**
+//    for a file-size or handle-count limit. `sandbox_can_express` answers which of the requested
+//    numbers this platform can actually enforce, so a caller that is told `limits_applied` is not
+//    being told a half-truth.
+//
 //  * **What this is not.** These are resource limits, not a jail: a plugin can still read every file
 //    the user can read, open a socket, and talk to the network. File-system isolation (a mount or
-//    container namespace), network denial and a Windows job object with the same numbers are the
-//    next piece, and they are named as open in the roadmap rather than implied by this file's name.
+//    container namespace) and network denial are the next piece, and they are named as open in the
+//    roadmap rather than implied by this file's name.
 //
 //  * **Every limit is reported, not just enforced.** `apply_sandbox` returns which limit failed and
 //    why, so a plugin that cannot start says "RLIMIT_AS" instead of "exit code 127".
@@ -55,9 +62,14 @@ struct SandboxLimits {
 /// must not be killed for it.
 SandboxLimits default_plugin_limits();
 
-/// Whether this build can limit a child at all. False on Windows, where the same numbers belong in a
-/// job object, which is not written yet.
+/// Whether this build can limit a child at all. True on POSIX (rlimits) and on Windows (a job
+/// object); it stays a question because a sandboxed or WASI build has no processes.
 bool sandbox_supported();
+
+/// Whether this platform can enforce every limit the caller asked for. True on POSIX - all four are
+/// rlimits. On Windows the two that are about files have no equivalent, so a request that names one
+/// answers false, and `SpawnResult::limits_applied` carries that answer to the caller.
+bool sandbox_can_express(const SandboxLimits& limits);
 
 /// Applies `limits` to the *current* process (to be called in the child, after fork and before exec).
 /// Returns true when every requested limit was set; on failure `error` says which one, and the caller
@@ -66,5 +78,24 @@ bool apply_sandbox(const SandboxLimits& limits, std::string* error);
 
 /// The name of the resource behind each field, for error messages and tests. Never null.
 const char* sandbox_limit_name(int index);
+
+#if defined(_WIN32)
+// The job object. Only the Windows transport calls these, and that is the point: the limits belong to
+// the process, and the transport is what has a process. `void*` keeps <windows.h> out of this header.
+
+/// A job carrying `limits`, to be handed to a process that has not started yet, or null (`error`
+/// names the call that failed). The job also refuses more than one process (a plugin is one process:
+/// a helper it starts would otherwise inherit nothing but freedom) and dies with the host's handle.
+void* sandbox_create_job(const SandboxLimits& limits, std::string* error);
+
+/// Puts a *suspended* process into the job. The transport creates the process with
+/// `CREATE_SUSPENDED` and resumes it only after this succeeded, so there is no window in which the
+/// plugin runs before it is in its box.
+bool sandbox_assign_job(void* job, void* process, std::string* error);
+
+/// Closes the handle. With `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` this also ends a plugin that is still
+/// running - which is what stop() wants, and why this is called last.
+void sandbox_close_job(void* job);
+#endif
 
 }  // namespace sculper::plugins

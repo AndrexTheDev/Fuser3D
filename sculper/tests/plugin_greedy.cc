@@ -13,14 +13,102 @@
 //   fds <count>                open that many descriptors; exit 0 on success, 44 when refused
 //   plugin <alloc-bytes> <path> <file-bytes>
 //                              speak the protocol, then misbehave on the first call
+//   spawn <program>            start a helper process; exit 0 if it started, 46 if refused
 //
 // The exit codes are the test's assertion: 42/43/44 mean "the limit did what it promised".
+//
+// On Windows the modes are the ones the platform can answer: `alloc` (committed memory is what a job
+// object limits), `cpu`, and `spawn` - the last one because a job object can refuse to let a plugin
+// start a helper at all, and that is a claim worth a test rather than a sentence. The modes that name
+// a file size or a descriptor count have no Windows equivalent and say so with exit 45.
 
 #if defined(_WIN32)
 
-// The sandbox is POSIX-only for now (sculper/plugins/sandbox.h); on Windows this program exists so
-// the build stays uniform and exits without pretending to be a plugin.
-int main() { return 0; }
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <vector>
+
+namespace {
+
+// 42 and 46 are the codes this platform can produce; 43 and 44 belong to the POSIX modes and are
+// named in the comment above so the numbering stays one sequence across both implementations.
+constexpr int kExitAllocFailed = 42;
+constexpr int kExitNoEquivalent = 45;
+constexpr int kExitHelperRefused = 46;
+
+std::size_t number(const char* text) {
+  return text != nullptr ? static_cast<std::size_t>(std::strtoull(text, nullptr, 10)) : 0;
+}
+
+/// Kept, not freed: the point is the job's accounting of committed memory, and a block that is
+/// released returns to where it started. A leak is the measurement here.
+std::vector<unsigned char*>& blocks() {
+  static std::vector<unsigned char*> kept;
+  return kept;
+}
+
+/// One mebibyte at a time, every page touched. Committed memory is what `JOB_OBJECT_LIMIT_PROCESS_MEMORY`
+/// limits - reserving a terabyte and never touching it is exactly what a Windows job does not count.
+bool allocate_and_touch(std::size_t bytes) {
+  constexpr std::size_t kStep = 1024 * 1024;
+  std::size_t done = 0;
+  while (done < bytes) {
+    const std::size_t want = bytes - done < kStep ? bytes - done : kStep;
+    auto* block = static_cast<volatile unsigned char*>(std::malloc(want));
+    if (block == nullptr) return false;
+    for (std::size_t offset = 0; offset < want; offset += 4096) block[offset] = 1;
+    block[want - 1] = 1;
+    blocks().push_back(const_cast<unsigned char*>(block));
+    done += want;
+  }
+  return true;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  const char* mode = argc > 1 ? argv[1] : "";
+  if (std::strcmp(mode, "alloc") == 0 || std::strcmp(mode, "reserve") == 0) {
+    return allocate_and_touch(number(argc > 2 ? argv[2] : "0")) ? 0 : kExitAllocFailed;
+  }
+  if (std::strcmp(mode, "cpu") == 0) {
+    // Something the optimiser cannot remove, and a loop it cannot end: the job's time budget is what
+    // stops this.
+    std::uint64_t spins = 0;
+    for (;;) {
+      spins = spins * 1103515245u + 12345u;
+      if (spins == 0xFFFFFFFFFFFFFFFFull) std::printf("unreachable\n");
+    }
+  }
+  if (std::strcmp(mode, "spawn") == 0 && argc > 2) {
+    std::string command = std::string("\"") + argv[2] + "\" alloc 0";
+    std::vector<char> mutable_command(command.begin(), command.end());
+    mutable_command.push_back('\0');
+    STARTUPINFOA startup{};
+    startup.cb = sizeof(startup);
+    PROCESS_INFORMATION process{};
+    const BOOL started = ::CreateProcessA(nullptr, mutable_command.data(), nullptr, nullptr, FALSE, 0,
+                                          nullptr, nullptr, &startup, &process);
+    if (started == FALSE) {
+      std::printf("helper refused (%lu)\n", static_cast<unsigned long>(::GetLastError()));
+      return kExitHelperRefused;
+    }
+    ::TerminateProcess(process.hProcess, 0);
+    ::WaitForSingleObject(process.hProcess, 5000);
+    ::CloseHandle(process.hProcess);
+    ::CloseHandle(process.hThread);
+    return 0;
+  }
+  std::printf("mode %s has no equivalent on Windows\n", mode);
+  return kExitNoEquivalent;
+}
 
 #else
 
