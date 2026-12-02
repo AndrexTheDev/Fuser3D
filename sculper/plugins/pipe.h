@@ -33,6 +33,7 @@
 #include <string>
 
 #include "host.h"
+#include "supervisor.h"
 
 namespace sculper::plugins {
 
@@ -87,6 +88,49 @@ class PipeTransport : public Transport {
   mutable bool reaped_ = false;
   mutable int exit_code_ = -1;
   mutable bool eof_ = false;
+};
+
+/// The link the supervisor drives: a plugin process plus the host that talks to it.
+///
+/// The supervisor's decision logic has no clock - every time comes from its caller. This class is
+/// the other half, so it *may* read one: `start` waits for the plugin's HELLO for a bounded moment,
+/// and `stop` gives the process a grace period. That is I/O waiting, not policy, and keeping it here
+/// is what keeps the policy testable at the millisecond.
+class PipePlugin : public PluginLink {
+ public:
+  /// `program` is started on every start; `manifest` is what the plugin is expected to announce, and
+  /// is what the handshake uses (a plugin that announces something else is not this plugin).
+  PipePlugin(std::string program, PluginManifest manifest, const HostLimits& limits = HostLimits{});
+  ~PipePlugin() override;
+  PipePlugin(const PipePlugin&) = delete;
+  PipePlugin& operator=(const PipePlugin&) = delete;
+
+  /// Where finished calls are reported. Not owned; may be null, in which case replies are dropped.
+  void set_sink(ReplySink* sink) { sink_ = sink; }
+
+  bool start() override;
+  void stop() override;
+  bool alive() const override;
+  bool ping() override;
+  std::uint32_t pump(std::uint64_t now_ms, std::uint32_t byte_budget) override;
+  std::uint64_t last_frame_ms() const override;
+  bool busy() const override;
+
+  /// The host of the current run; null between runs. For calls, and for its statistics.
+  Host* host() { return host_.get(); }
+  /// The process id of the current run, or -1.
+  int child_pid() const;
+  /// How often the program was started, including failed attempts.
+  std::uint32_t start_attempts() const { return start_attempts_; }
+
+ private:
+  std::string program_;
+  PluginManifest manifest_;
+  HostLimits limits_;
+  ReplySink* sink_ = nullptr;
+  std::unique_ptr<PipeTransport> transport_;
+  std::unique_ptr<Host> host_;
+  std::uint32_t start_attempts_ = 0;
 };
 
 }  // namespace sculper::plugins

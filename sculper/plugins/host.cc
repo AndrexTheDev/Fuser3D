@@ -396,6 +396,19 @@ CallId Host::call(RequestType type, const std::uint8_t* payload, std::uint32_t b
   return slot.call;
 }
 
+bool Host::send_heartbeat() {
+  if (transport_ == nullptr || !transport_->alive()) return false;
+  FrameHeader header;
+  header.type = FrameType::kHeartbeat;
+  header.id = 0;
+  header.payload_bytes = 0;
+  std::uint8_t frame[kFrameHeaderBytes]{};
+  if (encode_frame(header, nullptr, sizeof(frame), frame) != kFrameHeaderBytes) return false;
+  if (!transport_->send(frame, kFrameHeaderBytes)) return false;
+  stats_.bytes_out += kFrameHeaderBytes;
+  return true;
+}
+
 std::uint32_t Host::poll(std::uint64_t now_ms, std::uint32_t byte_budget, ReplySink* sink) {
   if (sink == nullptr) return 0;
   std::uint32_t finished = 0;
@@ -440,6 +453,8 @@ std::uint32_t Host::poll(std::uint64_t now_ms, std::uint32_t byte_budget, ReplyS
       if (receive_fill_ - consumed < total) break;  // the rest is still in the pipe
       const std::uint8_t* body = receive_buffer_.data() + consumed + kFrameHeaderBytes;
 
+      // The frame is complete and was accepted: this is the moment the plugin proved it is talking.
+      last_frame_ms_ = now_ms;
       if (header.type == FrameType::kReply || header.type == FrameType::kError) {
         const std::uint32_t index = header.id & 0xFFu;
         const bool matches = index < slots_.size() && slots_[index].live &&

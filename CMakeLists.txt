@@ -112,6 +112,9 @@ add_library(sculper_core STATIC
   # The process boundary: a plugin runs as a child process on two pipes. POSIX here; the Windows
   # named-pipe bridge is open and the stub says so instead of pretending.
   sculper/plugins/pipe.cc
+  # The watchdog: silence detection, backoff and quarantine for a plugin that is alive and has stopped
+  # talking. The decisions are a state machine; the I/O lives behind `PluginLink`.
+  sculper/plugins/supervisor.cc
   # The Outliner's draw pass: a flat row model, a visible window computed with two divisions, and a
   # hit test that shares its arithmetic with the draw. No window, no GPU, no font file.
   sculper/shell/editors/outliner_draw.cc
@@ -172,6 +175,8 @@ add_executable(plugin_echo sculper/tests/plugin_echo.cc)
 target_link_libraries(plugin_echo PRIVATE sculper_core)
 sculper_test(test_pipe)
 add_dependencies(test_pipe plugin_echo)
+sculper_test(test_supervisor)
+add_dependencies(test_supervisor plugin_echo)
 sculper_test(test_device_profile)
 sculper_test(test_residency)
 sculper_test(test_pso_cache)

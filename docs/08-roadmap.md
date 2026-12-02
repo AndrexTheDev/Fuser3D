@@ -40,9 +40,9 @@ genannten Dateien existieren. Kein Selbsteinschätzen, kein „fast fertig".
 | M4 | Sculper Graph + Quality-Governor | 60 | 60,0 | **100,0 %** |
 | M5 | Sculper Geometry + Shading v1 | 140 | 85,0 | **60,7 %** |
 | M6 | Sculper Shell (UI-Draw) | 120 | 120,0 | **100,0 %** |
-| M7 | Plugin-Host, Installer, Signierung | 70 | 41,0 | **58,6 %** |
+| M7 | Plugin-Host, Installer, Signierung | 70 | 45,0 | **64,3 %** |
 | M8 | Parity-Hardening & 1.0 LTS | 96 | 0,0 | **0,0 %** |
-| | **gesamt** | **622** | **383,0** | **61,6 %** |
+| | **gesamt** | **622** | **387,0** | **62,2 %** |
 
 Aktualisieren: `python3 tools/docs/progress.py --write` schreibt die Tabelle oben aus dem Plan neu,
 `--json` gibt dieselben Zahlen maschinenlesbar aus. `--check` schlägt in zwei Fällen fehl: wenn die
@@ -560,10 +560,20 @@ hin und zurück, 200 Byte über ein 5-Byte-Budget reassembliert, `SIGKILL` mitte
 Größenordnungen unterboten — als *Messung auf einer Maschine* und nicht als Release-Behauptung: der
 Test prüft konservativ `< 2 ms`, weil die Zahl von der Hardware abhängt.
 
-**Offen und nicht gezählt (7 PW):** die Win32-Bridge (Named Pipes, Handle-Vererbung, Job-Objekte;
-`pipe_transport_supported()` ist dort `false`), ein **Watchdog** für ein Plugin, das lebt und
-schweigt, und eine **Sandbox** für das, was es berühren darf. Die Frist in `stop()` ist ein Stopp,
-keine Garantie — genau diese Lücke ist der Watchdog.
+**Watchdog + Neustart, POSIX (4 PW, `test_supervisor`, 438 Checks):** der Fall, den die Pipe allein
+nicht sieht — ein Plugin, das lebt, seine Pipe offenhält und nie wieder antwortet. Stille wird
+gemessen (`silence_ms` seit dem letzten vollständigen Frame; ein Ping ist eine Frage, keine Antwort),
+ein beschäftigtes Plugin ist nicht stumm, Neustarts warten 100 → 200 → 400 ms, mehr als
+`max_restarts` im Fenster ist **Quarantäne** (endgültig, bis ein Operator sie aufhebt), und wer
+`stable_ms` überlebt, bekommt sein Budget zurück. Die Entscheidungen sind eine Zustandsmaschine ohne
+I/O und ohne eigene Uhr; getestet wird sie gegen ein Skript (Hang bei 201 ms, nicht bei 200) und
+danach gegen einen echten Kindprozess, der per `SIGSTOP` stillgestellt wird: Hang erkannt, Kind
+beendet, neuer Prozess mit neuer PID, nächster Call kommt durch.
+
+**Offen und nicht gezählt (3 PW):** die Win32-Bridge (Named Pipes, Handle-Vererbung, Job-Objekte;
+`pipe_transport_supported()` ist dort `false`) und eine **Sandbox** für das, was ein Plugin berühren
+darf (Dateien, Prozesse, Speicher). Der Watchdog erkennt Stille und startet neu — er *begrenzt* das
+Plugin nicht.
 
 **Exit:** Out-of-Process-Bridge mit < 2 ms/Call; 3 Pilot-Partner integriert; signierter Installer
 (Authenticode + Zeitstempel); Update-Kanäle (stable/beta/nightly); SmartScreen-Reputation

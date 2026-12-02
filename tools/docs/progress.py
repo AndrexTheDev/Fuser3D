@@ -309,8 +309,14 @@ PLAN: tuple[Milestone, ...] = (
             "sculper/plugins/pipe.h", "sculper/plugins/pipe.cc",
             "sculper/tests/test_pipe.cc", "sculper/tests/plugin_echo.cc",
         )),
-        Deliverable("Plugin-Bridge Win32 + Watchdog + Sandbox", 7.0, (
-            "sculper/plugins/named_pipe.cc", "sculper/plugins/watchdog.cc",
+        # The watchdog is provable on this machine (a child stopped with SIGSTOP is alive and silent
+        # without any hardware), so it counts; the Windows bridge and the sandbox do not.
+        Deliverable("Plugin-Watchdog + Neustart (POSIX)", 4.0, (
+            "sculper/plugins/supervisor.h", "sculper/plugins/supervisor.cc",
+            "sculper/tests/test_supervisor.cc",
+        )),
+        Deliverable("Plugin-Bridge Win32 + Sandbox", 3.0, (
+            "sculper/plugins/named_pipe.cc", "sculper/plugins/sandbox.cc",
         )),
         Deliverable("Installer + Updater", 22.0, ("packaging/installer/setup.iss",)),
     ]),

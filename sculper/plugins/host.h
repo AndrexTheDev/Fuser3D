@@ -327,6 +327,11 @@ class Host {
   const HostStats& stats() const { return stats_; }
   std::uint32_t in_flight() const { return in_flight_; }
 
+  /// When the last *complete* frame arrived, in the caller's clock. A supervisor needs to tell "the
+  /// plugin is thinking" from "the plugin has stopped talking", and the host is the only thing that
+  /// sees the difference. Zero until the first frame.
+  std::uint64_t last_frame_ms() const { return last_frame_ms_; }
+
   /// How a finished call ended, or `kPending`. A call id that is not live answers `kPending` - it is
   /// the caller's job to remember what it still waits for, and pretending otherwise would hide a
   /// stale id instead of counting it.
@@ -340,6 +345,11 @@ class Host {
   /// Reads what the transport has, completes timeouts and delivers finished calls to `sink`.
   /// Returns how many calls finished in this poll. `byte_budget` bounds the work per frame.
   std::uint32_t poll(std::uint64_t now_ms, std::uint32_t byte_budget, ReplySink* sink);
+
+  /// Sends one heartbeat frame. Not a call: nothing is expected back and nothing is counted as one -
+  /// the only thing a heartbeat proves is that the pipe still takes bytes. Returns false when the
+  /// transport refused them, which is what the supervisor treats as a death.
+  bool send_heartbeat();
 
   /// Forgets every in-flight call after the transport died: each one fails with `kPluginGone` and is
   /// counted, and `poll` reports them to the sink. `call` does this itself, so a caller that only
@@ -367,6 +377,7 @@ class Host {
   std::uint32_t next_slot_ = 0;
   std::uint32_t in_flight_ = 0;
   std::uint32_t receive_fill_ = 0;
+  std::uint64_t last_frame_ms_ = 0;
   bool ready_ = false;
   CapabilitySet capabilities_{};
   HandshakeReport handshake_{};

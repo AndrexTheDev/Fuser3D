@@ -12,6 +12,7 @@
 
 #include <cerrno>
 #include <cstring>
+#include <vector>
 
 #if defined(_WIN32)
 
@@ -44,6 +45,28 @@ bool PipeTransport::alive() const { return false; }
 void PipeTransport::stop(std::uint32_t grace_ms) { (void)grace_ms; }
 
 PipeTransport::~PipeTransport() = default;
+
+PipePlugin::PipePlugin(std::string program, PluginManifest manifest, const HostLimits& limits)
+    : program_(std::move(program)), manifest_(manifest), limits_(limits) {
+  (void)program_;
+  (void)manifest_;
+  (void)limits_;
+}
+
+PipePlugin::~PipePlugin() = default;
+
+bool PipePlugin::start() { return false; }
+void PipePlugin::stop() {}
+bool PipePlugin::alive() const { return false; }
+bool PipePlugin::ping() { return false; }
+std::uint32_t PipePlugin::pump(std::uint64_t now_ms, std::uint32_t byte_budget) {
+  (void)now_ms;
+  (void)byte_budget;
+  return 0;
+}
+std::uint64_t PipePlugin::last_frame_ms() const { return 0; }
+bool PipePlugin::busy() const { return false; }
+int PipePlugin::child_pid() const { return -1; }
 
 }  // namespace sculper::plugins
 
@@ -268,6 +291,92 @@ PipeTransport::~PipeTransport() {
   if (read_fd_ >= 0) ::close(read_fd_);
   if (write_fd_ >= 0) ::close(write_fd_);
 }
+
+PipePlugin::PipePlugin(std::string program, PluginManifest manifest, const HostLimits& limits)
+    : program_(std::move(program)), manifest_(manifest), limits_(limits) {}
+
+PipePlugin::~PipePlugin() { stop(); }
+
+bool PipePlugin::start() {
+  stop();  // never two children: a start is a fresh process or nothing
+  ++start_attempts_;
+
+  const char* argv[] = {program_.c_str(), nullptr};
+  SpawnResult spawned = PipeTransport::spawn(program_.c_str(), argv);
+  if (spawned.transport == nullptr) return false;
+  transport_ = std::move(spawned.transport);
+  host_ = std::unique_ptr<Host>(new Host(limits_, transport_.get()));
+
+  // The plugin introduces itself before anything else. Two seconds is not a policy decision, it is
+  // how long a process may take to load before we call the start failed; the supervisor's patience
+  // is measured elsewhere.
+  std::vector<std::uint8_t> buffer;
+  constexpr std::uint32_t kHelloWaitMs = 2000;
+  FrameHeader header;
+  bool complete = false;
+  for (std::uint32_t waited = 0; waited <= kHelloWaitMs && !complete; ++waited) {
+    std::uint8_t chunk[256];
+    const std::uint32_t got = transport_->receive(chunk, sizeof(chunk));
+    if (got > 0) buffer.insert(buffer.end(), chunk, chunk + got);
+    if (buffer.size() >= kFrameHeaderBytes && decode_header(buffer.data(), buffer.size(), &header)) {
+      if (check_frame(header, limits_.max_payload_bytes) != FrameVerdict::kOk) break;
+      const std::size_t total = static_cast<std::size_t>(kFrameHeaderBytes) + header.payload_bytes;
+      if (buffer.size() >= total) {
+        complete = buffer.size() == total;  // trailing bytes before a handshake are not a hello
+        break;
+      }
+    }
+    if (!transport_->alive() && buffer.empty()) break;
+    sleep_millis(1);
+  }
+  if (!complete || header.type != FrameType::kHello) {
+    stop();
+    return false;
+  }
+
+  PluginManifest announced;
+  const std::uint8_t* body = buffer.data() + kFrameHeaderBytes;
+  if (decode_manifest(body, header.payload_bytes, &announced, nullptr) != ManifestVerdict::kOk) {
+    stop();
+    return false;
+  }
+  // A plugin that announces another id is another plugin, and a program path that starts the wrong
+  // one is exactly the mistake this line is meant to catch.
+  if (announced.plugin_id != manifest_.plugin_id) {
+    stop();
+    return false;
+  }
+  if (!host_->handshake(announced).accepted) {
+    stop();
+    return false;
+  }
+  return true;
+}
+
+void PipePlugin::stop() {
+  host_.reset();  // the host must not outlive the pipe it holds
+  if (transport_ != nullptr) {
+    transport_->stop(200);
+    transport_.reset();
+  }
+}
+
+bool PipePlugin::alive() const { return transport_ != nullptr && transport_->alive(); }
+
+bool PipePlugin::ping() { return host_ != nullptr && host_->send_heartbeat(); }
+
+std::uint32_t PipePlugin::pump(std::uint64_t now_ms, std::uint32_t byte_budget) {
+  if (host_ == nullptr) return 0;
+  return host_->poll(now_ms, byte_budget, sink_);
+}
+
+std::uint64_t PipePlugin::last_frame_ms() const {
+  return host_ != nullptr ? host_->last_frame_ms() : 0;
+}
+
+bool PipePlugin::busy() const { return host_ != nullptr && host_->in_flight() > 0; }
+
+int PipePlugin::child_pid() const { return transport_ != nullptr ? transport_->child_pid() : -1; }
 
 }  // namespace sculper::plugins
 
