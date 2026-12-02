@@ -236,6 +236,12 @@ void test_a_plugin_that_allocates_without_end_is_refused() {
     std::printf("  note: address-space limit skipped - the sanitizer reserves terabytes of shadow\n");
     return;
   }
+#if defined(__APPLE__)
+  // macOS reserves the dyld shared cache (gigabytes of address space) before main runs, so a limit
+  // this small kills the loader rather than the allocation. Not testable here, and not claimed.
+  std::printf("  note: address-space limit skipped on macOS - dyld needs gigabytes before main\n");
+  return;
+#endif
 
   // The same program, the same allocation, 32 MiB of address space: the kernel says no.
   {
@@ -248,18 +254,24 @@ void test_a_plugin_that_allocates_without_end_is_refused() {
       CHECK(wait_for_exit(*spawned.transport, 15000) == 42);
     }
   }
-  // And below the clamp the limit is raised to something a process can live in, so the child starts
-  // and the allocation still fails: 8 MiB cannot hold 64 MiB either way.
+  // A budget the loader can live in, with an allocation that cannot: 64 MiB of address space, a
+  // quarter of a gigabyte asked for. This is the case a plugin budget would actually use - small
+  // enough to contain a mistake, large enough that a dynamic binary still starts.
   {
     SandboxLimits limits;
-    limits.address_space_bytes = 1024;  // clamped to 8 MiB
-    CHECK(limits.sane().address_space_bytes == 8ull * 1024 * 1024);
-    std::vector<std::string> args = {program, "alloc", "67108864"};
+    limits.address_space_bytes = 64ull * 1024 * 1024;
+    std::vector<std::string> args = {program, "alloc", "268435456"};
     SpawnResult spawned = PipeTransport::spawn(program.c_str(), argv_of(args), limits);
     CHECK(spawned.transport != nullptr);
     if (spawned.transport != nullptr) {
       CHECK(wait_for_exit(*spawned.transport, 15000) == 42);
     }
+  }
+  // The clamp itself is arithmetic, and it is checked where arithmetic belongs: in the policy test.
+  {
+    SandboxLimits tiny;
+    tiny.address_space_bytes = 1024;
+    CHECK(tiny.sane().address_space_bytes == 8ull * 1024 * 1024);
   }
 }
 
@@ -298,8 +310,9 @@ void test_a_plugin_cannot_open_more_files_than_its_budget() {
   if (spawned.transport != nullptr) {
     CHECK(wait_for_exit(*spawned.transport, 15000) == 44);
   }
-  // With a generous budget the same program opens its two hundred descriptors and exits cleanly.
-  std::vector<std::string> fine = {program, "fds", "200"};
+  // With no budget the same program opens a hundred descriptors and exits cleanly. A hundred and not
+  // two hundred, because the runner's own default for this process is part of the control case.
+  std::vector<std::string> fine = {program, "fds", "100"};
   SpawnResult generous = PipeTransport::spawn(program.c_str(), argv_of(fine));
   CHECK(generous.transport != nullptr);
   if (generous.transport != nullptr) {

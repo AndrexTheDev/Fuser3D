@@ -265,9 +265,21 @@ jobs:
           fi
           exit $status
 
+      # A failing CTest test names itself in an annotation; without this the only visible fact on the
+      # PR is "Test -> failure" and the name is three clicks into a log.
       - name: Test
         shell: bash
-        run: ctest --test-dir build -C Release --output-on-failure
+        run: |
+          set +e
+          ctest --test-dir build -C Release --output-on-failure > ctest.log 2>&1
+          status=$?
+          tail -40 ctest.log
+          if [ $status -ne 0 ]; then
+            grep -E "Failed|FAIL \(line|checks, [0-9]+ failure|note:" ctest.log | head -40 | sed -e 's/%/%25/g' | while IFS= read -r line; do
+              echo "::error title=ctest (${{ matrix.os }})::$line"
+            done
+          fi
+          exit $status
 
       # The promise in document 06, checked as a gate rather than as a paragraph: the shell dumps
       # the keymaps it actually holds - its own Keymap objects, not the table they were built from -
@@ -501,7 +513,18 @@ jobs:
         run: g++ --version
 
       - name: Unit tests
-        run: make -C sculper/tests test
+        shell: bash
+        run: |
+          set +e
+          make -C sculper/tests test > make.log 2>&1
+          status=$?
+          tail -40 make.log
+          if [ $status -ne 0 ]; then
+            grep -iE "error|FAIL \(line" make.log | head -40 | sed -e 's/%/%25/g' | while IFS= read -r line; do
+              echo "::error title=make::$line"
+            done
+          fi
+          exit $status
 
       # The numbers in docs/10 and the README are claims about this build. Comparing them with
       # what the binaries printed is the only way a stale count can be caught by CI instead of by

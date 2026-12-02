@@ -66,14 +66,14 @@ $(BUILD)/test_plugins: test_plugins.cc $(PLUGINS)/host.cc $(PLUGINS)/host.h | $(
 $(BUILD)/plugin_echo: plugin_echo.cc $(PLUGINS)/host.cc $(PLUGINS)/host.h | $(BUILD)
 	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ plugin_echo.cc $(PLUGINS)/host.cc
 
-$(BUILD)/test_pipe: test_pipe.cc $(PLUGINS)/pipe.cc $(PLUGINS)/pipe.h $(PLUGINS)/host.cc $(PLUGINS)/host.h $(BUILD)/plugin_echo | $(BUILD)
-	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_pipe.cc $(PLUGINS)/pipe.cc $(PLUGINS)/host.cc
+$(BUILD)/test_pipe: test_pipe.cc $(PLUGINS)/pipe.cc $(PLUGINS)/pipe.h $(PLUGINS)/sandbox.cc $(PLUGINS)/sandbox.h $(PLUGINS)/host.cc $(PLUGINS)/host.h $(BUILD)/plugin_echo | $(BUILD)
+	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_pipe.cc $(PLUGINS)/pipe.cc $(PLUGINS)/sandbox.cc $(PLUGINS)/host.cc
 
 # The watchdog: what to do about a plugin that is alive and silent. The state machine is driven by a
 # scripted link (every millisecond written down) and then by a real child process stopped with
 # SIGSTOP - alive, holding its pipe, never answering again.
-$(BUILD)/test_supervisor: test_supervisor.cc $(PLUGINS)/supervisor.cc $(PLUGINS)/supervisor.h $(PLUGINS)/pipe.cc $(PLUGINS)/pipe.h $(PLUGINS)/host.cc $(PLUGINS)/host.h $(BUILD)/plugin_echo | $(BUILD)
-	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_supervisor.cc $(PLUGINS)/supervisor.cc $(PLUGINS)/pipe.cc $(PLUGINS)/host.cc
+$(BUILD)/test_supervisor: test_supervisor.cc $(PLUGINS)/supervisor.cc $(PLUGINS)/supervisor.h $(PLUGINS)/pipe.cc $(PLUGINS)/pipe.h $(PLUGINS)/sandbox.cc $(PLUGINS)/sandbox.h $(PLUGINS)/host.cc $(PLUGINS)/host.h $(BUILD)/plugin_echo | $(BUILD)
+	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_supervisor.cc $(PLUGINS)/supervisor.cc $(PLUGINS)/pipe.cc $(PLUGINS)/sandbox.cc $(PLUGINS)/host.cc
 
 # The sandbox: a real plugin that really misbehaves (allocates, writes, spins, opens descriptors) and
 # is stopped by the kernel. rlimits, not a jail - see sculper/plugins/sandbox.h for what is open.
