@@ -243,30 +243,38 @@ void test_a_plugin_that_allocates_without_end_is_refused() {
   return;
 #endif
 
-  // The same program, the same allocation, 32 MiB of address space: the kernel says no.
+  // A budget a plugin can actually live in: 256 MiB. A 64 MiB allocation has to succeed inside it -
+  // a limit that breaks working code is a bug report, not a safety feature.
   {
     SandboxLimits limits;
-    limits.address_space_bytes = 32ull * 1024 * 1024;
+    limits.address_space_bytes = 256ull * 1024 * 1024;
     std::vector<std::string> args = {program, "alloc", "67108864"};
     SpawnResult spawned = PipeTransport::spawn(program.c_str(), argv_of(args), limits);
     CHECK(spawned.transport != nullptr);
     if (spawned.transport != nullptr) {
-      CHECK(wait_for_exit(*spawned.transport, 15000) == 42);
+      CHECK(wait_for_exit(*spawned.transport, 15000) == 0);
     }
   }
-  // A budget the loader can live in, with an allocation that cannot: 64 MiB of address space, a
-  // quarter of a gigabyte asked for. This is the case a plugin budget would actually use - small
-  // enough to contain a mistake, large enough that a dynamic binary still starts.
+
+  // And the same budget refuses a request that does not fit: a gigabyte of address space against
+  // 256 MiB. Nothing is touched, because the reservation itself is what the kernel counts - the test
+  // costs no memory, only the answer.
   {
     SandboxLimits limits;
-    limits.address_space_bytes = 64ull * 1024 * 1024;
-    std::vector<std::string> args = {program, "alloc", "268435456"};
+    limits.address_space_bytes = 256ull * 1024 * 1024;
+    std::vector<std::string> args = {program, "reserve", "1073741824"};
     SpawnResult spawned = PipeTransport::spawn(program.c_str(), argv_of(args), limits);
     CHECK(spawned.transport != nullptr);
     if (spawned.transport != nullptr) {
-      CHECK(wait_for_exit(*spawned.transport, 15000) == 42);
+      const int code = wait_for_exit(*spawned.transport, 15000);
+      if (code != 42) {
+        std::printf("  note: the child exited %d instead of 42 (127 means under the limit it could not\n"
+                    "        even exec - the budget was smaller than the dynamic loader)\n", code);
+      }
+      CHECK(code == 42);
     }
   }
+
   // The clamp itself is arithmetic, and it is checked where arithmetic belongs: in the policy test.
   {
     SandboxLimits tiny;

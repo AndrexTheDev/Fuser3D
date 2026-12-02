@@ -6,7 +6,8 @@
 // failed".
 //
 // Usage: plugin_greedy <mode> [arguments]
-//   alloc <bytes>              try to allocate; exit 0 on success, 42 when the kernel says no
+//   alloc <bytes>              allocate and touch; exit 0 on success, 42 when the kernel says no
+//   reserve <bytes>            allocate without touching (the address space is what is refused)
 //   file <path> <bytes>        write that many bytes; exit 0 on success, 43 when a write fails
 //   cpu                        spin until the kernel kills us (RLIMIT_CPU)
 //   fds <count>                open that many descriptors; exit 0 on success, 44 when refused
@@ -162,6 +163,15 @@ int main(int argc, char** argv) {
     return allocate_and_touch(static_cast<std::size_t>(number(argc > 2 ? argv[2] : "0")))
                ? 0
                : kExitAllocFailed;
+  }
+  if (mode == "reserve") {
+    // No touching: an address-space limit is counted against the reservation itself, so a request
+    // that does not fit must fail without a single page being written.
+    const std::size_t bytes = static_cast<std::size_t>(number(argc > 2 ? argv[2] : "0"));
+    void* block = std::malloc(bytes == 0 ? 1 : bytes);
+    const bool ok = block != nullptr;
+    std::free(block);
+    return ok ? 0 : kExitAllocFailed;
   }
   if (mode == "file") {
     // Without this the kernel kills the process with SIGXFSZ before the failing write returns, and

@@ -259,7 +259,8 @@ jobs:
           status=$?
           cat build.log
           if [ $status -ne 0 ]; then
-            grep -iE "error|warning C" build.log | head -40 | sed -e 's/%/%25/g' | while IFS= read -r line; do
+            grep -iE "error C[0-9]+|error LNK|error:|warning C[0-9]+" build.log \
+              | head -40 | sed -e 's/%/%25/g' | while IFS= read -r line; do
               echo "::error title=build (${{ matrix.os }})::$line"
             done
           fi
@@ -464,7 +465,7 @@ jobs:
           status=$?
           tail -60 sanitizers.log
           if [ $status -ne 0 ]; then
-            grep -iE "FAIL \(line|error|runtime error|AddressSanitizer|LeakSanitizer|SUMMARY:|failure\(s\)" sanitizers.log \
+            grep -E "FAIL \(line|error:|runtime error|AddressSanitizer|LeakSanitizer|SUMMARY:|failure\(s\)|note:" sanitizers.log \
               | head -40 | sed -e 's/%/%25/g' | while IFS= read -r line; do
                 echo "::error title=sanitizers::$line"
               done
@@ -493,7 +494,8 @@ jobs:
           status=$?
           tail -40 clang.log
           if [ $status -ne 0 ]; then
-            grep -iE "error|warning:" clang.log | head -40 | sed -e 's/%/%25/g' | while IFS= read -r line; do
+            grep -E "error:|undefined reference|ld returned|warning:|FAIL \\(line" clang.log \
+              | head -40 | sed -e 's/%/%25/g' | while IFS= read -r line; do
               echo "::error title=clang::$line"
             done
           fi
@@ -520,7 +522,8 @@ jobs:
           status=$?
           tail -40 make.log
           if [ $status -ne 0 ]; then
-            grep -iE "error|FAIL \(line" make.log | head -40 | sed -e 's/%/%25/g' | while IFS= read -r line; do
+            grep -E "error:|undefined reference|ld returned|FAIL \(line|note:" make.log \
+              | head -40 | sed -e 's/%/%25/g' | while IFS= read -r line; do
               echo "::error title=make::$line"
             done
           fi
