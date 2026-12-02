@@ -106,6 +106,10 @@ Zeilenabstand 1,4; `letter-spacing` 0 außer bei Überschriften (−0,01 em).
 - **Rahmen:** immer 1 px, nie Schatten außer bei Popups (`0 8px 24px rgba(0,0,0,.55)`).
 - **Dichte-Modi:** `compact` (Zeile 20 px), `default` (24 px), `comfortable` (28 px) — als
   Token-Set, nicht als Sonderfälle im Layout-Code.
+- **Outliner-Zeile (`compact`):** 20 px hoch, 12 px Einrückung je Ebene (ab `kMaxDepth` = 12
+  gedeckelt — sonst verlöre der Name seinen Platz), 9 px Aufklapp-Dreieck, 16 px Icon, 8 px
+  Scrollbalken mit 16 px Mindestgriff. Alle Zahlen stehen in `OutlinerStyle`
+  (`sculper/shell/editors/outliner_draw.h`) und werden dort geprüft, nicht im Editor verstreut.
 - **Panel-Header:** 28 px Höhe, Titel 12 px/600, `text/primary`, Trennlinie `border/subtle`.
 
 ## 5. Ikonografie
@@ -213,7 +217,7 @@ Regeln:
 | --- | --- | --- |
 | Kontrast | automatisch über Tokens (WCAG-Rechner in CI) | jeder Commit |
 | Layout-Bruch | Golden-Images aller Editoren bei 100/150/200 % Skalierung; die Rechtecke selbst
-prüft `test_editor_layout` (511 Checks) ohne Bild | M6+, SSIM ≥ 0,99 |
+prüfen `test_editor_layout` (511 Checks) und `test_outliner` (2.773 Checks) ohne Bild | M6+, SSIM ≥ 0,99 |
 | Farbkonsistenz | Lint: keine Literalfarben | jeder Commit |
 | Bedienbarkeit | 10-Aufgaben-Usability-Test mit 5 Blender-Nutzer:innen | vor v1.0 |
 | Parität | Tastenkürzel-Diff gegen Referenz-Blender (automatisch) | jeder Commit |

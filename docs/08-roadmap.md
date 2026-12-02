@@ -39,27 +39,33 @@ genannten Dateien existieren. Kein Selbsteinschätzen, kein „fast fertig".
 | M3 | Sculper RHI + Residency | 80 | 34,0 | **42,5 %** |
 | M4 | Sculper Graph + Quality-Governor | 60 | 60,0 | **100,0 %** |
 | M5 | Sculper Geometry + Shading v1 | 140 | 0,0 | **0,0 %** |
-| M6 | Sculper Shell (UI-Draw) | 120 | 68,0 | **56,7 %** |
+| M6 | Sculper Shell (UI-Draw) | 120 | 78,0 | **65,0 %** |
 | M7 | Plugin-Host, Installer, Signierung | 70 | 18,0 | **25,7 %** |
 | M8 | Parity-Hardening & 1.0 LTS | 96 | 0,0 | **0,0 %** |
-| | **gesamt** | **622** | **223,0** | **35,9 %** |
+| | **gesamt** | **622** | **233,0** | **37,5 %** |
 
 Aktualisieren: `python3 tools/docs/progress.py --write` schreibt die Tabelle oben aus dem Plan neu,
 `--json` gibt dieselben Zahlen maschinenlesbar aus. `--check` schlägt in zwei Fällen fehl: wenn die
 Gewichte eines Meilensteins nicht mehr zu Wochen × Team passen (dann ist entweder die Roadmap oder
 die Schätzung falsch, und beides muss entschieden werden), und wenn eine Zeile der Tabelle oben
-nicht das sagt, was ein frischer Lauf misst. Der zweite Fall stand hier lange: die Tabelle behauptete
-30,7 %, das Werkzeug rechnete 35,9 % — eine Zahl, die niemand ausrechnet, fault.
+nicht das sagt, was ein frischer Lauf misst. Der zweite Fall war lange der Normalfall — die Tabelle
+hinkte der Messung hinterher, weil sie von Hand gepflegt wurde. Seit dem Editor-Layout schreibt
+`--write` sie, und `--check` vergleicht sie Ziffer für Ziffer mit demselben Lauf, der die Summe
+bildet: eine Zahl, die niemand ausrechnet, fault.
 
 **Was die Zahl bedeutet:** der genannte Anteil des Aufwands ist durch Artefakte belegt — keine
 Schätzung, sondern die Summe der Zeilen darüber. M0, M2 und M4 sind vollständig (Dokumente,
 Werkzeuge, Paritätstore, Add-on-Korpus, Exporter-Golden-Files, Blenders gepinnte Python-Tests,
 Szenen-Korpus; Graph, Governor, Overlay). Die Shell hat Zeichenkern, Textumbruch, Skalierung,
-Eingabe samt Standard-Keymaps und das Neu-Layout der Editoren; **was fehlt, sind die echten
-Backends** (Vulkan, D3D12, GL), der Fork-Build, Geometrie/Shading und die Editor-Codes der Shell.
+Eingabe samt Standard-Keymaps, das Neu-Layout der Editoren und den **Outliner** als ersten von fünf
+Editoren; **was fehlt, sind die echten Backends** (Vulkan, D3D12, GL), der Fork-Build,
+Geometrie/Shading, die vier übrigen Editor-Codes (Properties, Viewport, Nodes, Timeline) und die
+TrueType-Rasterisierung. Auffällig ist dabei, wie ungleich die 40 Wochen der Editor-Codes liegen:
+der Outliner ist der einzige, dessen Zeilenmodell und Treffererkennung ohne GPU prüfbar sind — er
+zählt deshalb einzeln und nicht als Anzahl fertiger Dateien.
 **Was sie nicht bedeutet:** nichts über Codequalität, nichts über die Rechtsprüfung G1, nichts über
-die Richtigkeit des Plans. Ein Projekt in dieser Phase ist zu einem Drittel gebaut und zu 100 %
-spezifiziert; das ist der ehrliche Satz.
+die Richtigkeit des Plans. Ein Projekt in dieser Phase ist gut zu einem Drittel gebaut und zu
+100 % spezifiziert; das ist der ehrliche Satz.
 
 Die drei größten offenen Blöcke sind auch die drei größten Risiken: der **Fork-Build** (M1, 13
 Personenwochen unbelegt), die **RHI mit zwei Backends** (M3, 46 Personenwochen) und die
@@ -193,6 +199,14 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    *verweigert* und zählt (`refused`), statt still ein Rechteck zu verlieren.
 2. Draw-Layer: die Editor-Codes (Outliner, Properties, 3D-Viewport-Overlays, Node-Editoren,
    Timeline) auf dieser Liste — braucht die Editor-Semantik des Compat Cores.
+   *Vorhanden:* `sculper/shell/editors/outliner_draw.{h,cc}` — 1 von 5 Editoren, und der einzige,
+   dessen Zeilenmodell ohne GPU prüfbar ist: ein flaches Modell (Name geliehen, Tiefe als Zahl), das
+   sichtbare Fenster aus zwei Divisionen, Zeilen mit gemeinsamen Kanten, ein Treffertest aus
+   derselben Arithmetik wie der Zeichenlauf, ein Scrollbalken mit proportionalem Griff (Mindestgröße,
+   beide Enden am Anschlag, `scroll_from_thumb` als Umkehrung der Griffgeometrie) und Beschriftungen
+   über den Textstapel — ohne Font zeichnet der Pass nur das Gerüst, was der Layout-Test braucht.
+   2.773 Checks; 10 000 Zeilen kosten einen Pass über 20. *Nicht vorhanden:* Properties,
+   3D-Viewport-Overlays, Node-Editoren, Timeline — 30 der 40 Wochen.
 3. Text/Fonts: SDF-Glyph-Atlas; Glyph-Runs erben den Batch-Schlüssel (`Batch::atlas` reserviert).
    *Vorhanden:* `sculper/shell/text/font.{h,cc}` — UTF-8-Dekodierung, die bei kaputtem Input
    genau ein Byte verbraucht und U+FFFD liefert (nie ein Lesezugriff über das Ende hinaus), ein

@@ -82,6 +82,9 @@ add_library(sculper_core STATIC
   # The editor relayout: the five editors' chrome at any scale, plus the damage a scale change
   # implies. Arithmetic over logical rectangles, so it builds without a window system.
   sculper/shell/editors/reflow_draw.cc
+  # The Outliner's draw pass: a flat row model, a visible window computed with two divisions, and a
+  # hit test that shares its arithmetic with the draw. No window, no GPU, no font file.
+  sculper/shell/editors/outliner_draw.cc
   # The reflow decision: what happens to a window when the monitor under it changes its
   # scale. Also arithmetic - the hysteresis and the clamping are testable without a window.
   sculper/shell/scaling_reflow.cc
@@ -137,6 +140,7 @@ sculper_test(test_dispatch)
 sculper_test(test_scaling)
 sculper_test(test_reflow)
 sculper_test(test_editor_layout)
+sculper_test(test_outliner)
 sculper_test(test_platform)
 sculper_test(test_ime)
 sculper_test(test_tablet)

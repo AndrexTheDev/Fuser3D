@@ -66,14 +66,14 @@ einen Skip verwandeln.
 | Theme artifacts | Header/JSON == Tokens | `gen_theme.py --check` |
 | Presets | `CMakePresets.json` == Brand + Lock | `bootstrap.py --write-presets` + `diff` |
 | Doku-Links | relative Links auflösbar | `check_links.py` |
-| SPDX | Header in allen Quelldateien (`.py`, `.cc`, `.h`, `.sh`, `.yml`/`.yaml`, inkl. `tests/` und `.github/workflows/`), 181 Dateien | `tools/legal/check_licenses.py` |
+| SPDX | Header in allen Quelldateien (`.py`, `.cc`, `.h`, `.sh`, `.yml`/`.yaml`, inkl. `tests/` und `.github/workflows/`), 184 Dateien | `tools/legal/check_licenses.py` |
 | Herkunft | jede in einem Manifest gepinnte fremde Datei steht mit Pin + Hash im Register | `check_licenses.py` (`check_provenance`) |
 | Zahlen | die dokumentierten Check-Zahlen == das, was die Binaries ausgeben | `tools/docs/check_counts.py --check` |
 | Python-Richtigkeit | Pyflakes-Klasse (unbenutzte Namen, Neudefinitionen, Tippfehler in Namen) plus die Fehlerregeln B/PLE/PLW (verschluckter Exit-Status, überschriebene Schleifenvariable, stilles `zip`-Kürzen, `raise` ohne Ursache) — analog `-Werror`, weiterhin ohne Stilregeln | `ruff check --select F,E9,B,PLE,PLW` |
 | Typen | mypy über `tools/` (70 Module): Produktionsmodule müssen bei **0** Fehlern stehen, Testmodule dürfen nur Schulden tragen, die in `tools/quality/mypy_baseline.json` eingefroren sind — jede Erhöhung ist rot. Der Bestand fiel damit von 328 auf 0: 27 Fehler im Produktionscode (Instanzattribute, `Optional`-Werte, falsche Signaturen) und 301 in Tests, meist `cls.x`, das nur `setUpClass` setzt | `tools/quality/mypy_gate.py --check` |
 | Sanitizer | die C++-Suite unter ASan+UBSan+LSan, keine UB, kein Leck | `make -C sculper/tests test` mit `-fsanitize=address,undefined` |
 | Zweiter Compiler | dieselbe Suite mit `clang++` statt `g++`, dieselben Zahlen | `make -C sculper/tests test CXX=clang++` |
-| C++-Kern | 8.891 Checks (Governor 99, Geräteklassifikation 43, Residency 60, PSO-Cache 76, Headless-Gerät 78, Frame-Graph 62, Barrieren 113, Transienten 151, Submission 114, Scheduling 88, Frame-Pipeline 126, Overlay 83, GPU-Timing 99, Draw-Layer 186, Text 146, Eingabe/Keymaps 465, Eingabe/Gesten 93, Skalierung 1.397, Skalierung/Reflow 148, Skalierung/Editor-Layout 511, Eingabe/Plattform 324, Eingabe/IME 523, Eingabe/Tablet 111, Eingabe/3D-Maus 46, Eingabe/Standard-Keymaps 1.208, Theme-Zuordnung 1.168, Theme-Writer 1.373) | `make -C sculper/tests test` |
+| C++-Kern | 11.664 Checks (Governor 99, Geräteklassifikation 43, Residency 60, PSO-Cache 76, Headless-Gerät 78, Frame-Graph 62, Barrieren 113, Transienten 151, Submission 114, Scheduling 88, Frame-Pipeline 126, Overlay 83, GPU-Timing 99, Draw-Layer 186, Text 146, Eingabe/Keymaps 465, Eingabe/Gesten 93, Skalierung 1.397, Skalierung/Reflow 148, Skalierung/Editor-Layout 511, Outliner 2.773, Eingabe/Plattform 324, Eingabe/IME 523, Eingabe/Tablet 111, Eingabe/3D-Maus 46, Eingabe/Standard-Keymaps 1.208, Theme-Zuordnung 1.168, Theme-Writer 1.373) | `make -C sculper/tests test` |
 | Barrieren | Read-after-read kostenlos, Write-after-write synchronisiert, erster Gebrauch ohne Barriere, Zustand pro Ressource | `test_barriers` |
 | Frame-Graph | Abhängigkeitsreihenfolge unabhängig von der Deklaration, transitives Culling, Zyklus/Doppelschreiber/fehlende Ausgabe abgelehnt | `test_frame_graph` |
 | Headless-Gerät | Handles werden bei Eviction tot statt baumelnd, Pinning führt zur Ablehnung mit Grund, Budget aus der Geräteklasse, deterministische Statistik | `test_null_device` |
@@ -145,6 +145,7 @@ der Regressionstest versteckt `zig` Absicht.
 | bTheme-Katalog | Felder == gepinnte Upstream-DNA | `extract_btheme.py --check` |
 | Theme-Mapping | jeder Pfad existiert, `required` vollständig, Header aktuell | `map_btheme.py --check` |
 | Editor-Layout | fünf Editoren × sieben Skalen: `Toolbar + Inhalt + Sidebar` ist die Außenbreite **exakt** (keine Naht zwischen Nachbarn), ein Ausflug über alle sieben Stufen und zurück ergibt dieselben Pixel — die inkrementelle Variante driftet nachweislich 33 → 40 statt 39 —, Seitenleiste fällt vor der Toolbar, die Haarlinie bleibt ≥ 1 px, und ein zweiter Relayout-Lauf mit denselben Argumenten erzeugt **keinen** Schaden | `test_editor_layout` |
+| Outliner | 10 000 Zeilen kosten einen Pass über 20: zwei Divisionen bestimmen das sichtbare Fenster, gezeichnet werden nur die Zeilen darin (plus die angeschnittene am Rand), und **jeder** Klick landet auf der Zeile, die gezeichnet wurde — der Treffertest wird gegen den Zeichenlauf über alle sieben Skalen geprüft. Dazu: Zeilen teilen ihre Kanten (keine Naht), halb gescrollte Zeilen werden beschnitten statt übersprungen, der Scrollbalken existiert nur bei Überlauf, sein Griff ist proportional mit Mindestgröße und an beiden Enden am Anschlag, `scroll_from_thumb` ist die Umkehrung der Griffgeometrie, und kein Rechteck — auch kein Glyph — verlässt den Bereich | `test_outliner` |
 
 ## 3. Paritätstests im Detail
 

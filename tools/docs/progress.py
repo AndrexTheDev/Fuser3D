@@ -153,8 +153,16 @@ PLAN: tuple[Milestone, ...] = (
         # crediting all 60 with one header would be the kind of number this file exists to avoid.
         Deliverable("Draw-Layer: Befehlsliste, Batching, Damage", 20.0,
                     ("sculper/shell/renderer.h", "sculper/shell/renderer.cc")),
-        Deliverable("Draw-Layer: Editor-Codes (Outliner, Properties, Viewport, Nodes, Timeline)",
-                    40.0, ("sculper/shell/editors/outliner_draw.cc",)),
+        # Split again, and for the same reason: the Outliner is one editor out of five, so it is
+        # credited on its own and the other four stay open. The 40 weeks do not move; a single
+        # header would have credited all five editors the moment the first one existed.
+        Deliverable("Draw-Layer: Editor-Codes - Outliner (Zeilen, Sichtbarkeit, Hit-Test)", 10.0, (
+            "sculper/shell/editors/outliner_draw.h", "sculper/shell/editors/outliner_draw.cc",
+            "sculper/tests/test_outliner.cc",
+        )),
+        Deliverable("Draw-Layer: Editor-Codes - Properties, Viewport, Nodes, Timeline", 30.0, (
+            "sculper/shell/editors/properties_draw.cc",
+        )),
         # Text/Fonts is split for the same reason as the draw layer: decoding, packing and line
         # breaking are finished and proven, the rasteriser is not written at all. The 20 weeks
         # stay the same; the credit follows the files.
