@@ -12,6 +12,11 @@
 //
 // It builds on both platforms the bridge supports, because it is the other end of that bridge: a
 // Windows transport tested against a POSIX program would be tested against nothing.
+//
+// One flag, `mute`: the plugin announces itself and then never answers again. That is the plugin the
+// death test needs - one that has a call in flight and cannot have answered it yet - and it makes the
+// test deterministic instead of a race. Killing a plugin that answers in microseconds only proves
+// that the kill lost the race on some machines and won it on others.
 
 #include "../plugins/host.h"
 
@@ -24,6 +29,7 @@
 #include <io.h>
 #else
 #include <cerrno>
+#include <cstring>
 #include <unistd.h>
 #endif
 
@@ -89,7 +95,11 @@ bool send_frame(FrameType type, std::uint32_t id, const std::uint8_t* payload,
 
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+  bool mute = false;
+  for (int index = 1; index < argc; ++index) {
+    if (argv[index] != nullptr && std::strcmp(argv[index], "mute") == 0) mute = true;
+  }
 #if defined(_WIN32)
   // Text mode would turn every 0x0A byte inside a frame into 0x0D 0x0A and corrupt the protocol on
   // the way out, and mangle it on the way in. A pipe carries bytes; both ends say so explicitly
@@ -128,6 +138,9 @@ int main() {
       return 0;
     }
 
+    if (header.type == FrameType::kCall && mute) {
+      continue;  // the call is read and deliberately never answered
+    }
     if (header.type == FrameType::kCall) {
       for (std::uint8_t& byte : payload) byte = static_cast<std::uint8_t>(byte + 1);
       if (!send_frame(FrameType::kReply, header.id, payload.data(), header.payload_bytes)) return 4;

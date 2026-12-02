@@ -192,10 +192,15 @@ bool terminate_child(PipeTransport& transport) {
 #endif
 }
 
-SpawnResult start_plugin(const std::string& path) {
-  const std::string program = path;
-  const char* argv[] = {program.c_str(), nullptr};
-  return PipeTransport::spawn(program.c_str(), argv);
+SpawnResult start_plugin(const std::string& path, const std::vector<std::string>& arguments = {}) {
+  std::vector<std::string> storage;
+  storage.push_back(path);
+  for (const std::string& argument : arguments) storage.push_back(argument);
+  std::vector<const char*> argv;
+  argv.reserve(storage.size() + 1);
+  for (const std::string& text : storage) argv.push_back(text.c_str());
+  argv.push_back(nullptr);
+  return PipeTransport::spawn(storage.front().c_str(), argv.data());
 }
 
 /// Reads one frame straight off the pipe. Used only for the HELLO, before the host takes the
@@ -374,7 +379,10 @@ void test_the_byte_budget_forces_real_partial_reads() {
 void test_a_plugin_that_dies_fails_its_calls_instead_of_hanging_them() {
   const std::string path = plugin_path(g_argv0);
   if (path.empty()) return;
-  SpawnResult spawned = start_plugin(path);
+  // `mute`: the plugin announces itself and then reads calls without answering them, so the call is
+  // guaranteed to be in flight when the process is killed. Without it this test is a race - and a
+  // race that one platform wins and another loses is not a test of the transport.
+  SpawnResult spawned = start_plugin(path, {"mute"});
   if (spawned.transport == nullptr) return;
   PipeTransport& transport = *spawned.transport;
 
@@ -393,14 +401,6 @@ void test_a_plugin_that_dies_fails_its_calls_instead_of_hanging_them() {
   const CallId call = host.call(RequestType::kAddMesh, request.data(), 1, now_ms());
   CHECK(call.valid());
   CHECK(terminate_child(transport));  // no goodbye, no reply, no clean shutdown
-#if defined(_WIN32)
-  // Windows kills asynchronously, and the first CI run through this bridge taught the reason to look
-  // immediately: whether the process object is signaled at once is a fact about the platform, not a
-  // guess a test should make silently.
-  std::printf("  note: right after TerminateProcess: pid=%d alive=%d eof=%d exit=%d\n",
-              transport.child_pid(), transport.alive() ? 1 : 0, transport.at_end_of_file() ? 1 : 0,
-              transport.exit_code());
-#endif
 
   CountingSink sink;
   const Clock::time_point deadline = Clock::now() + std::chrono::seconds(4);
