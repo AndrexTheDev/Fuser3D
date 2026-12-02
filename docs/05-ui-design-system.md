@@ -219,7 +219,8 @@ Regeln:
 | Layout-Bruch | Golden-Images aller Editoren bei 100/150/200 % Skalierung; die Rechtecke selbst
 prüfen `test_editor_layout` (511 Checks), `test_outliner` (2.773 Checks), `test_properties`
 (4.050 Checks), `test_viewport` (680 Checks — Overlays über einem Bild, nicht an seiner Stelle),
-`test_nodes` (4.936 Checks — eine Kamera, deren Umkehrung mitgeprüft wird), `test_raster`
+`test_nodes` (4.936 Checks — eine Kamera, deren Umkehrung mitgeprüft wird), `test_timeline`
+(2.740 Checks — Frame und Pixel als Projektion und Umkehrung), `test_raster`
 (915 Checks, bis zur Deckung eines Buchstabens) `test_ttf_font` (248 Checks, bis zum Pixel,
 der im Atlas an der versprochenen Stelle liegt) und `test_sdf` (1.365 Checks, bis zur Distanz in
 Pixeln) ohne Bild | M6+, SSIM ≥ 0,99 |

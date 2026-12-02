@@ -103,6 +103,9 @@ add_library(sculper_core STATIC
   # The fourth editor code: a canvas with a camera - pan, zoom, boxes, sockets and the curves
   # between them. The projection is one function, and its inverse is tested against it.
   sculper/shell/editors/nodes_draw.cc
+  # The fifth and last editor code: one dimension of time - a ruler, a channel column, keys and the
+  # playhead. Frame to pixel is one function, and its inverse is what the tests check.
+  sculper/shell/editors/timeline_draw.cc
   # The reflow decision: what happens to a window when the monitor under it changes its
   # scale. Also arithmetic - the hysteresis and the clamping are testable without a window.
   sculper/shell/scaling_reflow.cc
@@ -162,6 +165,7 @@ sculper_test(test_outliner)
 sculper_test(test_properties)
 sculper_test(test_viewport)
 sculper_test(test_nodes)
+sculper_test(test_timeline)
 sculper_test(test_raster)
 sculper_test(test_ttf_font)
 sculper_test(test_sdf)

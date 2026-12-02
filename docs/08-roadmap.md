@@ -39,10 +39,10 @@ genannten Dateien existieren. Kein Selbsteinschätzen, kein „fast fertig".
 | M3 | Sculper RHI + Residency | 80 | 34,0 | **42,5 %** |
 | M4 | Sculper Graph + Quality-Governor | 60 | 60,0 | **100,0 %** |
 | M5 | Sculper Geometry + Shading v1 | 140 | 0,0 | **0,0 %** |
-| M6 | Sculper Shell (UI-Draw) | 120 | 115,0 | **95,8 %** |
+| M6 | Sculper Shell (UI-Draw) | 120 | 120,0 | **100,0 %** |
 | M7 | Plugin-Host, Installer, Signierung | 70 | 18,0 | **25,7 %** |
 | M8 | Parity-Hardening & 1.0 LTS | 96 | 0,0 | **0,0 %** |
-| | **gesamt** | **622** | **270,0** | **43,4 %** |
+| | **gesamt** | **622** | **275,0** | **44,2 %** |
 
 Aktualisieren: `python3 tools/docs/progress.py --write` schreibt die Tabelle oben aus dem Plan neu,
 `--json` gibt dieselben Zahlen maschinenlesbar aus. `--check` schlägt in zwei Fällen fehl: wenn die
@@ -57,14 +57,14 @@ bildet: eine Zahl, die niemand ausrechnet, fault.
 Schätzung, sondern die Summe der Zeilen darüber. M0, M2 und M4 sind vollständig (Dokumente,
 Werkzeuge, Paritätstore, Add-on-Korpus, Exporter-Golden-Files, Blenders gepinnte Python-Tests,
 Szenen-Korpus; Graph, Governor, Overlay). Die Shell hat Zeichenkern, Textumbruch, Skalierung,
-Eingabe samt Standard-Keymaps, das Neu-Layout der Editoren — und **vier der fünf Editor-Codes**
-(Outliner, Properties, Viewport, Nodes) samt **TrueType-Leser**: Tabellen, Outlines, Flattening und
-eine Rasterung, die gegen nachrechenbare Flächen geprüft ist. Der komplette Textstapel steht:
-Dekodierung, Packer, Umbruch, Rasteriser, Glyph-Cache und Distanzfeld. **Was fehlt, sind die
-echten Backends** (Vulkan, D3D12, GL), der Fork-Build, Geometrie/Shading und der letzte
-Editor-Code (Timeline).
-Auffällig ist dabei, wie ungleich die 40 Wochen liegen: es sind die vier Editoren, deren Geometrie
-ohne GPU prüfbar ist, und sie zählen deshalb einzeln statt als Anzahl fertiger Dateien.
+Eingabe samt Standard-Keymaps, das Neu-Layout der Editoren — und **alle fünf Editor-Codes**
+(Outliner, Properties, Viewport, Nodes, Timeline) samt **TrueType-Leser**: Tabellen, Outlines,
+Flattening und eine Rasterung, die gegen nachrechenbare Flächen geprüft ist. Der komplette
+Textstapel steht: Dekodierung, Packer, Umbruch, Rasteriser, Glyph-Cache und Distanzfeld. **Was
+fehlt, sind die echten Backends** (Vulkan, D3D12, GL), der Fork-Build und Geometrie/Shading.
+Auffällig ist dabei, wie die 40 Wochen der Editor-Codes gefallen sind: sie liegen fast alle bei
+denen, deren Geometrie ohne GPU prüfbar ist — 10 Outliner, 10 Properties, 8 Viewport, 7 Nodes,
+5 Timeline, jeder einzeln belegt statt als Anzahl fertiger Dateien.
 **Was sie nicht bedeutet:** nichts über Codequalität, nichts über die Rechtsprüfung G1, nichts über
 die Richtigkeit des Plans. Ein Projekt in dieser Phase ist gut zu einem Drittel gebaut und zu
 100 % spezifiziert; das ist der ehrliche Satz.
@@ -247,7 +247,20 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    Die Bounds kommen aus dem Kontrollpolygon, nicht aus den Samples, damit sie auch für die
    Tessellation des nächsten Frames gelten. Ein Raster, das unter 6 px Abstand oder über 4.096
    Punkte liegt, wird **gar nicht** gezeichnet statt teuer und unleserlich. 4.936 Checks.
-   *Nicht vorhanden:* Timeline — 5 der 40 Wochen.
+   *Vorhanden (neu):* `sculper/shell/editors/timeline_draw.{h,cc}` — 5 von 5 Editoren, und die
+   zweite Kamera der Shell, aber eine andere: die des Node-Editors ist eine freie Fläche, die der
+   Timeline ist **eine Dimension Zeit**, und Zeit darf nicht lügen. `frame_to_x` und `x_to_frame`
+   sind eine Projektion und ihre Umkehrung; `frame_at` rundet auf **ganze** Frames (12,4 ist 12,
+   12,6 ist 13) und nie unter 0, weil eine Szene kein Frame −3 hat. Die Ticks kommen aus einer
+   Leiter (1, 2, 5, 10, 25, 50, 100, …), nicht aus einer Division: die erste Stufe, deren Abstand
+   mindestens 56 px beträgt — runde Zahlen bei jedem Zoom statt 37er bei einem. Zeilen teilen ihre
+   Kanten, die Namensspalte endet, wo die Spur beginnt (ein Name liegt nie auf einem Key), und das
+   **Zentrum** eines Keys ist sein Frame: der Test fragt „liegt dieser Key auf Frame 24" und bekommt
+   bei 2, 8 und 32 px pro Frame dieselbe Antwort. Der Playhead liegt zuletzt oben, ist in die Spur
+   geklemmt und gewinnt den Treffertest gegen Key, Zeile und Lineal — ein Klick zwei Pixel neben
+   einem Key ist ein Klick auf den Playhead. 2.740 Checks.
+   **40 von 40 Wochen belegt** — die fünf Editor-Codes sind vollständig; was M6 noch fehlt, ist
+   nichts mehr, was fehlt, sind die Backends (M1/M3).
 3. Text/Fonts: SDF-Glyph-Atlas; Glyph-Runs erben den Batch-Schlüssel (`Batch::atlas` reserviert).
    **12 von 12 Wochen belegt** — der Posten ist vollständig, was als Nächstes fehlt, ist der Shader,
    der den Sampler liest (M3).

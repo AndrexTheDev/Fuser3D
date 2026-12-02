@@ -188,8 +188,10 @@ PLAN: tuple[Milestone, ...] = (
             "sculper/shell/editors/nodes_draw.cc",
             "sculper/tests/test_nodes.cc",
         )),
-        Deliverable("Draw-Layer: Editor-Codes - Timeline", 5.0, (
+        Deliverable("Draw-Layer: Editor-Codes - Timeline (Lineal, Kanäle, Keys, Playhead)", 5.0, (
+            "sculper/shell/editors/timeline_draw.h",
             "sculper/shell/editors/timeline_draw.cc",
+            "sculper/tests/test_timeline.cc",
         )),
         # Text/Fonts is split for the same reason as the draw layer: decoding, packing and line
         # breaking are finished and proven, the rasteriser is not written at all. The 20 weeks
