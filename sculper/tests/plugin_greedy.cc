@@ -165,13 +165,17 @@ int main(int argc, char** argv) {
                : kExitAllocFailed;
   }
   if (mode == "reserve") {
-    // No touching: an address-space limit is counted against the reservation itself, so a request
-    // that does not fit must fail without a single page being written.
+    // No sweeping touch: an address-space limit is counted against the reservation itself, so a
+    // request that does not fit must fail without a page being written. The single volatile write is
+    // there because a malloc/free pair whose pointer is never used may be deleted by the optimiser -
+    // and then this program would "succeed" without ever asking the kernel for anything, which is
+    // exactly the trap this test fell into on one CI runner.
     const std::size_t bytes = static_cast<std::size_t>(number(argc > 2 ? argv[2] : "0"));
-    void* block = std::malloc(bytes == 0 ? 1 : bytes);
-    const bool ok = block != nullptr;
-    std::free(block);
-    return ok ? 0 : kExitAllocFailed;
+    auto* block = static_cast<volatile unsigned char*>(std::malloc(bytes == 0 ? 1 : bytes));
+    if (block == nullptr) return kExitAllocFailed;
+    block[0] = 1;
+    std::free(const_cast<unsigned char*>(block));
+    return 0;
   }
   if (mode == "file") {
     // Without this the kernel kills the process with SIGXFSZ before the failing write returns, and
