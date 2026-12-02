@@ -84,6 +84,12 @@ $(BUILD)/test_raster: test_raster.cc ttf_builder.h $(SHELLDIR)/text/raster.cc $(
 $(BUILD)/test_ttf_font: test_ttf_font.cc ttf_builder.h $(SHELLDIR)/text/ttf_font.cc $(SHELLDIR)/text/ttf_font.h $(SHELLDIR)/text/raster.cc $(SHELLDIR)/text/font.cc $(SHELLDIR)/text/font.h $(SHELLDIR)/renderer.cc | $(BUILD)
 	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_ttf_font.cc $(SHELLDIR)/text/ttf_font.cc $(SHELLDIR)/text/raster.cc $(SHELLDIR)/text/font.cc $(SHELLDIR)/renderer.cc
 
+# Signed distance fields: exact on a straight edge, bounded at a corner, and a sampler that is the
+# reference the shader has to match. Needs the rasteriser (the truth the field is built from) and the
+# adapter (a real glyph's coverage).
+$(BUILD)/test_sdf: test_sdf.cc ttf_builder.h $(SHELLDIR)/text/sdf.cc $(SHELLDIR)/text/sdf.h $(SHELLDIR)/text/raster.cc $(SHELLDIR)/text/ttf_font.cc $(SHELLDIR)/text/font.cc $(SHELLDIR)/text/font.h $(SHELLDIR)/renderer.cc | $(BUILD)
+	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_sdf.cc $(SHELLDIR)/text/sdf.cc $(SHELLDIR)/text/raster.cc $(SHELLDIR)/text/ttf_font.cc $(SHELLDIR)/text/font.cc $(SHELLDIR)/renderer.cc
+
 # The Outliner: ten thousand rows, one window of them, and a hit test that has to agree with the draw.
 # Needs the text stack because the labels are laid out with it, and the relayout because the layer id
 # comes from the editor enum.
@@ -170,7 +176,7 @@ $(BUILD)/test_gpu_timing: test_gpu_timing.cc $(RHI)/gpu_timing.cc $(RHI)/gpu_tim
 $(BUILD)/governor_sim: governor_sim.cc $(CORE)/quality_governor.cc | $(BUILD)
 	$(CXX) $(CXXFLAGS) -o $@ governor_sim.cc $(CORE)/quality_governor.cc
 
-test: $(BUILD)/test_quality_governor $(BUILD)/test_device_profile $(BUILD)/test_residency $(BUILD)/test_pso_cache $(BUILD)/test_null_device $(BUILD)/test_frame_graph $(BUILD)/test_barriers $(BUILD)/test_transients $(BUILD)/test_submit $(BUILD)/test_schedule $(BUILD)/test_async_frame $(BUILD)/test_overlay $(BUILD)/test_gpu_timing $(BUILD)/test_renderer $(BUILD)/test_text $(BUILD)/test_btheme_assignments $(BUILD)/test_btheme_offsets $(BUILD)/test_btheme_writer $(BUILD)/test_keymap $(BUILD)/test_dispatch $(BUILD)/test_scaling $(BUILD)/test_reflow $(BUILD)/test_editor_layout $(BUILD)/test_outliner $(BUILD)/test_raster $(BUILD)/test_ttf_font $(BUILD)/test_platform $(BUILD)/test_ime $(BUILD)/test_tablet $(BUILD)/test_ndof $(BUILD)/test_default_keymaps
+test: $(BUILD)/test_quality_governor $(BUILD)/test_device_profile $(BUILD)/test_residency $(BUILD)/test_pso_cache $(BUILD)/test_null_device $(BUILD)/test_frame_graph $(BUILD)/test_barriers $(BUILD)/test_transients $(BUILD)/test_submit $(BUILD)/test_schedule $(BUILD)/test_async_frame $(BUILD)/test_overlay $(BUILD)/test_gpu_timing $(BUILD)/test_renderer $(BUILD)/test_text $(BUILD)/test_btheme_assignments $(BUILD)/test_btheme_offsets $(BUILD)/test_btheme_writer $(BUILD)/test_keymap $(BUILD)/test_dispatch $(BUILD)/test_scaling $(BUILD)/test_reflow $(BUILD)/test_editor_layout $(BUILD)/test_outliner $(BUILD)/test_raster $(BUILD)/test_ttf_font $(BUILD)/test_sdf $(BUILD)/test_platform $(BUILD)/test_ime $(BUILD)/test_tablet $(BUILD)/test_ndof $(BUILD)/test_default_keymaps
 	./$(BUILD)/test_quality_governor
 	./$(BUILD)/test_device_profile
 	./$(BUILD)/test_residency
@@ -194,6 +200,7 @@ test: $(BUILD)/test_quality_governor $(BUILD)/test_device_profile $(BUILD)/test_
 	./$(BUILD)/test_outliner
 	./$(BUILD)/test_raster
 	./$(BUILD)/test_ttf_font
+	./$(BUILD)/test_sdf
 	./$(BUILD)/test_platform
 	./$(BUILD)/test_ime
 	./$(BUILD)/test_tablet

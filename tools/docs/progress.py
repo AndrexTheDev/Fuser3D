@@ -183,8 +183,12 @@ PLAN: tuple[Milestone, ...] = (
             "sculper/shell/text/ttf_font.h", "sculper/shell/text/ttf_font.cc",
             "sculper/tests/test_ttf_font.cc",
         )),
+        # The last two weeks of Text/Fonts. A field is built from coverage, so it inherits a
+        # rasteriser that is checked against analytic areas; the sampler is the reference a shader
+        # has to match, and it runs on the CPU because the repo has no shader language yet.
         Deliverable("Text/Fonts: SDF-Atlas", 2.0, (
-            "sculper/shell/text/sdf.h",
+            "sculper/shell/text/sdf.h", "sculper/shell/text/sdf.cc",
+            "sculper/tests/test_sdf.cc",
         )),
         # Split like the draw layer and the text stack: the keymap *mechanism* is finished and
         # verified against the reference, the platform event sources are not written at all. The

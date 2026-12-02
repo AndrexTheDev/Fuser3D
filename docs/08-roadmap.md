@@ -39,10 +39,10 @@ genannten Dateien existieren. Kein Selbsteinschätzen, kein „fast fertig".
 | M3 | Sculper RHI + Residency | 80 | 34,0 | **42,5 %** |
 | M4 | Sculper Graph + Quality-Governor | 60 | 60,0 | **100,0 %** |
 | M5 | Sculper Geometry + Shading v1 | 140 | 0,0 | **0,0 %** |
-| M6 | Sculper Shell (UI-Draw) | 120 | 88,0 | **73,3 %** |
+| M6 | Sculper Shell (UI-Draw) | 120 | 90,0 | **75,0 %** |
 | M7 | Plugin-Host, Installer, Signierung | 70 | 18,0 | **25,7 %** |
 | M8 | Parity-Hardening & 1.0 LTS | 96 | 0,0 | **0,0 %** |
-| | **gesamt** | **622** | **243,0** | **39,1 %** |
+| | **gesamt** | **622** | **245,0** | **39,4 %** |
 
 Aktualisieren: `python3 tools/docs/progress.py --write` schreibt die Tabelle oben aus dem Plan neu,
 `--json` gibt dieselben Zahlen maschinenlesbar aus. `--check` schlägt in zwei Fällen fehl: wenn die
@@ -61,7 +61,8 @@ Eingabe samt Standard-Keymaps, das Neu-Layout der Editoren, den **Outliner** als
 Editoren und den **TrueType-Leser**: Tabellen, Outlines, Flattening und eine Rasterung, die gegen
 nachrechenbare Flächen geprüft ist. **Was fehlt, sind die echten Backends** (Vulkan, D3D12, GL), der
 Fork-Build, Geometrie/Shading, die vier übrigen Editor-Codes (Properties, Viewport, Nodes,
-Timeline) und der SDF-Atlas. Auffällig ist dabei, wie ungleich die 40 Wochen der Editor-Codes liegen:
+Timeline). Der komplette Textstapel steht: Dekodierung, Packer, Umbruch, Rasteriser, Glyph-Cache
+und Distanzfeld. Auffällig ist dabei, wie ungleich die 40 Wochen der Editor-Codes liegen:
 der Outliner ist der einzige, dessen Zeilenmodell und Treffererkennung ohne GPU prüfbar sind — er
 zählt deshalb einzeln und nicht als Anzahl fertiger Dateien.
 **Was sie nicht bedeutet:** nichts über Codequalität, nichts über die Rechtsprüfung G1, nichts über
@@ -209,6 +210,8 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    2.773 Checks; 10 000 Zeilen kosten einen Pass über 20. *Nicht vorhanden:* Properties,
    3D-Viewport-Overlays, Node-Editoren, Timeline — 30 der 40 Wochen.
 3. Text/Fonts: SDF-Glyph-Atlas; Glyph-Runs erben den Batch-Schlüssel (`Batch::atlas` reserviert).
+   **12 von 12 Wochen belegt** — der Posten ist vollständig, was als Nächstes fehlt, ist der Shader,
+   der den Sampler liest (M3).
    *Vorhanden:* `sculper/shell/text/font.{h,cc}` — UTF-8-Dekodierung, die bei kaputtem Input
    genau ein Byte verbraucht und U+FFFD liefert (nie ein Lesezugriff über das Ende hinaus), ein
    Shelf-Packer, der die Seite wechselt und dann **verweigert** statt zu evicten, und der
@@ -230,7 +233,16 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    richtigen Breite statt zu verrutschen, und `refused()` samt `last_refusal()` sagt, welcher der
    vier Gründe es war (`kTooLarge`, `kAtlasFull`, `kCacheFull`, `kOutline`). 248 Checks;
    10 der 12 Wochen.
-   *Nicht vorhanden:* der SDF-Atlas — 2 der 12 Wochen.
+   *Vorhanden (neu):* `sculper/shell/text/sdf.{h,cc}` — der SDF-Atlas. `spread` Pixel vom Rand
+   sättigen, 128 heißt „Kante", 0 und 255 heißen „weiter als ein Spread draußen/drinnen"; die
+   Quantisierung ist `spread/127` Pixel, bei Spread 4 also 0,031 px. Die Distanz entsteht aus der
+   Coverage (zwei Distanzgitter, zwei Durchläufe, Danielsson-8SSEDT) und nicht direkt aus der
+   Outline: die Coverage ist gegen analytische Flächen geprüft, also steht das Feld auf einer
+   geprüften Grundlage. Gerade Kanten sind **exakt** (die Pixelmitte daneben ist genau eine halbe
+   Pixelbreite entfernt), an Ecken ist der Fehler auf eine halbe Pixelbreite begrenzt — beides prüft
+   der Test als Zahl, nicht als Bild. Der Rand des Feldes wird *mitgeschrieben*, sonst läse ein
+   bilinearer Sampler neben dem Glyph eine Null aus der nicht beschriebenen Seite. 1.365 Checks;
+   12 der 12 Wochen.
 4. Eingabe + Keymaps, DPI-Skalierung 100–250 %.
    *Vorhanden:* `sculper/shell/input/keymap.{h,cc}` — Ereignisse, Bindings, Keymap-Tabelle und
    ein Prioritäts-Stack, in dem **die vordere Keymap gewinnt, auch wenn ihr Treffer deaktiviert

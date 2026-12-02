@@ -13,9 +13,8 @@
 //      with the non-zero winding rule.
 //
 // The atlas gets 8-bit coverage bitmaps from here. The signed distance field that `font.h` names as
-// the M6 goal is the *next* step and is not in this file: it needs a grid of distances per glyph,
-// its own scratch buffer and its own tests, and a rasteriser that is checked against analytic areas
-// is a better foundation for it than a half-written transform.
+// the M6 goal is `sdf.h`, built *on* this coverage rather than beside it: a field is a transform of
+// pixels, so the rasteriser that is checked against analytic areas is the foundation it stands on.
 //
 // What this deliberately does *not* do:
 //
