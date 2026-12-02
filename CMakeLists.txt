@@ -72,6 +72,9 @@ add_library(sculper_core STATIC
   # The TrueType reader: SFNT tables, outlines, flattening, scanline coverage. Arithmetic over a
   # byte buffer - no font file is needed to build it, and the test writes its own font.
   sculper/shell/text/raster.cc
+  # The seam between the two: one pixel size, one atlas page, one glyph cache. Still arithmetic -
+  # the only thing it needs from outside is a buffer to write pixels into.
+  sculper/shell/text/ttf_font.cc
   # Keymaps are data plus a lookup: no window, no platform, no clock. That is the point - the
   # default keymaps have to be dumpable and diffable against Blender's own (document 06), which is
   # only possible when dispatch is a table instead of a switch.
@@ -145,6 +148,7 @@ sculper_test(test_reflow)
 sculper_test(test_editor_layout)
 sculper_test(test_outliner)
 sculper_test(test_raster)
+sculper_test(test_ttf_font)
 sculper_test(test_platform)
 sculper_test(test_ime)
 sculper_test(test_tablet)

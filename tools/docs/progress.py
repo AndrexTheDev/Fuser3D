@@ -176,8 +176,12 @@ PLAN: tuple[Milestone, ...] = (
             "sculper/shell/text/raster.h", "sculper/shell/text/raster.cc",
             "sculper/tests/test_raster.cc", "sculper/tests/ttf_builder.h",
         )),
+        # The cache and the atlas in one class, because the layout asks for metrics *and* regions
+        # for every glyph of every label: without a cache a glyph is rasterised two or three times
+        # per frame. A glyph that does not fit keeps its advance - a hole of the right width.
         Deliverable("Text/Fonts: Glyph-Cache + Font-Adapter", 2.0, (
-            "sculper/shell/text/ttf_font.h",
+            "sculper/shell/text/ttf_font.h", "sculper/shell/text/ttf_font.cc",
+            "sculper/tests/test_ttf_font.cc",
         )),
         Deliverable("Text/Fonts: SDF-Atlas", 2.0, (
             "sculper/shell/text/sdf.h",

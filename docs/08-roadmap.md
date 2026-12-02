@@ -39,10 +39,10 @@ genannten Dateien existieren. Kein Selbsteinschätzen, kein „fast fertig".
 | M3 | Sculper RHI + Residency | 80 | 34,0 | **42,5 %** |
 | M4 | Sculper Graph + Quality-Governor | 60 | 60,0 | **100,0 %** |
 | M5 | Sculper Geometry + Shading v1 | 140 | 0,0 | **0,0 %** |
-| M6 | Sculper Shell (UI-Draw) | 120 | 86,0 | **71,7 %** |
+| M6 | Sculper Shell (UI-Draw) | 120 | 88,0 | **73,3 %** |
 | M7 | Plugin-Host, Installer, Signierung | 70 | 18,0 | **25,7 %** |
 | M8 | Parity-Hardening & 1.0 LTS | 96 | 0,0 | **0,0 %** |
-| | **gesamt** | **622** | **241,0** | **38,7 %** |
+| | **gesamt** | **622** | **243,0** | **39,1 %** |
 
 Aktualisieren: `python3 tools/docs/progress.py --write` schreibt die Tabelle oben aus dem Plan neu,
 `--json` gibt dieselben Zahlen maschinenlesbar aus. `--check` schlägt in zwei Fällen fehl: wenn die
@@ -61,7 +61,7 @@ Eingabe samt Standard-Keymaps, das Neu-Layout der Editoren, den **Outliner** als
 Editoren und den **TrueType-Leser**: Tabellen, Outlines, Flattening und eine Rasterung, die gegen
 nachrechenbare Flächen geprüft ist. **Was fehlt, sind die echten Backends** (Vulkan, D3D12, GL), der
 Fork-Build, Geometrie/Shading, die vier übrigen Editor-Codes (Properties, Viewport, Nodes,
-Timeline), der Glyph-Cache und der SDF-Atlas. Auffällig ist dabei, wie ungleich die 40 Wochen der Editor-Codes liegen:
+Timeline) und der SDF-Atlas. Auffällig ist dabei, wie ungleich die 40 Wochen der Editor-Codes liegen:
 der Outliner ist der einzige, dessen Zeilenmodell und Treffererkennung ohne GPU prüfbar sind — er
 zählt deshalb einzeln und nicht als Anzahl fertiger Dateien.
 **Was sie nicht bedeutet:** nichts über Codequalität, nichts über die Rechtsprüfung G1, nichts über
@@ -221,8 +221,16 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    Deckung exakt ist. Geprüft wird gegen nachrechenbare Flächen (Quadrat, Dreieck, Parabel,
    Loch), die Fläche eines Polygons ist bei **jeder** Sub-Sample-Zahl exakt, und eine echte
    Schrift (DejaVuSans, 6.253 Glyphen, lokal) rendert 'A', 'O', 'Ä' wie erwartet — Hinting wird
-   übersprungen statt vorgetäuscht. 915 Checks; 8 der 12 Wochen.
-   *Nicht vorhanden:* der Glyph-Cache mit `Font`-Adapter und der SDF-Atlas — 4 der 12 Wochen.
+   übersprungen statt vorgetäuscht. 915 Checks.
+   *Vorhanden (neu):* `sculper/shell/text/ttf_font.{h,cc}` — die Naht zwischen beiden: eine
+   Schriftdatei als `Font`, also **eine** Pixelgröße, **eine** Atlas-Seite und ein Glyph-Cache. Ein
+   Glyph wird beim ersten Zugriff rasterisiert und nie wieder — der Layout-Lauf fragt Metriken
+   *und* Regionen für jeden Glyph jedes Labels, ohne Cache wären das zwei bis drei Rasterungen pro
+   Bild. Ein Glyph, der nicht passt, behält seinen Vorschub: die Zeile hat dann ein Loch in der
+   richtigen Breite statt zu verrutschen, und `refused()` samt `last_refusal()` sagt, welcher der
+   vier Gründe es war (`kTooLarge`, `kAtlasFull`, `kCacheFull`, `kOutline`). 248 Checks;
+   10 der 12 Wochen.
+   *Nicht vorhanden:* der SDF-Atlas — 2 der 12 Wochen.
 4. Eingabe + Keymaps, DPI-Skalierung 100–250 %.
    *Vorhanden:* `sculper/shell/input/keymap.{h,cc}` — Ereignisse, Bindings, Keymap-Tabelle und
    ein Prioritäts-Stack, in dem **die vordere Keymap gewinnt, auch wenn ihr Treffer deaktiviert

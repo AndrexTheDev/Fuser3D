@@ -5,14 +5,14 @@
 **Eine performante, iGPU-first 3D-Suite für Windows — funktional deckungsgleich mit Blender, architektonisch neu gebaut.**
 
 > Status: **M0, M2 und M4 abgeschlossen; M6 (Shell) läuft, M1 wartet auf die Build-Maschine —
-> belegter Stand: 38,7 % des Aufwands** (Herleitung in [Dokument 08, §1.1](docs/08-roadmap.md),
+> belegter Stand: 39,1 % des Aufwands** (Herleitung in [Dokument 08, §1.1](docs/08-roadmap.md),
 > berechnet von
 > `tools/docs/progress.py`). Das Repository enthält den vollständigen
 > Forschungs-, Architektur- und Umsetzungsplan (Dokumente 00–11) sowie die Werkzeuge, die
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
 > SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files, Blenders eigene
 > Python-Testsuite und der Keymap-Abgleich — zusammen ein Performance-Vertrag mit 879
-> Python-Tests, 12.579 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 21 Jobs, darunter
+> Python-Tests, 12.827 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 21 Jobs, darunter
 > ASan+UBSan+LSan, ein zweiter Compiler (clang), die Pyflakes-Regeln für Python, mypy über alle
 > Werkzeuge (Produktionscode bei null Fehlern), die
 > SDNA-Parität gegen die Referenz und ein Gate, das die **hier genannten Zahlen** mit dem
