@@ -156,7 +156,6 @@ class Supervisor {
   SupervisorStats stats_{};
   std::uint64_t next_attempt_ms_ = 0;  ///< 0 = as soon as tick sees it
   std::uint64_t window_start_ms_ = 0;
-  std::uint64_t last_attempt_ms_ = 0;
   std::uint64_t last_ping_ms_ = 0;
 };
 

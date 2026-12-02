@@ -26,9 +26,7 @@
 #include <unistd.h>
 #endif
 
-using sculper::plugins::Host;
 using sculper::plugins::HostLimits;
-using sculper::plugins::ManifestVerdict;
 using sculper::plugins::PipePlugin;
 using sculper::plugins::PluginLink;
 using sculper::plugins::PluginManifest;
