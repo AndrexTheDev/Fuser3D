@@ -42,6 +42,7 @@ ROADMAP = ROOT / "docs" / "08-roadmap.md"
 # which is also the order the suites were written in.
 LABELS: tuple[tuple[str, str], ...] = (
     ("test_quality_governor", "Governor"),
+    ("test_mesh", "Geometrie/Mesh"),
     ("test_device_profile", "Geräteklassifikation"),
     ("test_residency", "Residency"),
     ("test_pso_cache", "PSO-Cache"),

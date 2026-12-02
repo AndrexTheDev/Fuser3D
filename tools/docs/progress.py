@@ -140,7 +140,26 @@ PLAN: tuple[Milestone, ...] = (
         Deliverable("Performance-Overlay", 5.0, ("sculper/app/overlay.h",)),
     ]),
     Milestone("M5", "Sculper Geometry + Shading v1", 20, 7, [
-        Deliverable("Geometrie-Pipeline", 40.0, ("sculper/geometry/pipeline.h",)),
+        # Split, because the pipeline is four pieces that can be proven one at a time. The 40 weeks
+        # do not move: 8 for the topology, 14 for triangulation and the render mesh, 18 for the
+        # clusterizer and streaming. A single probe would credit all four the moment one existed.
+        Deliverable("Geometrie-Pipeline: Topologie (Loops, Kanten, Normale)", 8.0, (
+            "sculper/geometry/vec3.h",
+            "sculper/geometry/mesh.h",
+            "sculper/geometry/mesh.cc",
+            "sculper/tests/test_mesh.cc",
+        )),
+        Deliverable("Geometrie-Pipeline: Triangulierung + Render-Mesh", 14.0, (
+            "sculper/geometry/pipeline.h",
+            "sculper/geometry/pipeline.cc",
+            "sculper/tests/test_pipeline.cc",
+        )),
+        Deliverable("Geometrie-Pipeline: Clusterizer + Streaming", 18.0, (
+            "sculper/geometry/cluster.h",
+            "sculper/geometry/cluster.cc",
+            "sculper/geometry/streaming.h",
+            "sculper/tests/test_cluster.cc",
+        )),
         Deliverable("Shading v1", 35.0, ("sculper/shading/material.h",)),
         Deliverable("FSR-Upscaling", 15.0, ("sculper/render/fsr.h",)),
         Deliverable("Cluster-LOD", 25.0, ("sculper/geometry/cluster_lod.h",)),

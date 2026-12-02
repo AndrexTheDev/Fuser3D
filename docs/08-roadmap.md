@@ -38,11 +38,11 @@ genannten Dateien existieren. Kein Selbsteinschätzen, kein „fast fertig".
 | M2 | Kompatibilitäts- & Perf-Harness | 32 | 32,0 | **100,0 %** |
 | M3 | Sculper RHI + Residency | 80 | 34,0 | **42,5 %** |
 | M4 | Sculper Graph + Quality-Governor | 60 | 60,0 | **100,0 %** |
-| M5 | Sculper Geometry + Shading v1 | 140 | 0,0 | **0,0 %** |
+| M5 | Sculper Geometry + Shading v1 | 140 | 8,0 | **5,7 %** |
 | M6 | Sculper Shell (UI-Draw) | 120 | 120,0 | **100,0 %** |
 | M7 | Plugin-Host, Installer, Signierung | 70 | 18,0 | **25,7 %** |
 | M8 | Parity-Hardening & 1.0 LTS | 96 | 0,0 | **0,0 %** |
-| | **gesamt** | **622** | **275,0** | **44,2 %** |
+| | **gesamt** | **622** | **283,0** | **45,5 %** |
 
 Aktualisieren: `python3 tools/docs/progress.py --write` schreibt die Tabelle oben aus dem Plan neu,
 `--json` gibt dieselben Zahlen maschinenlesbar aus. `--check` schlägt in zwei Fällen fehl: wenn die
@@ -187,6 +187,27 @@ der adversarischen Pendel-Szene.
 **Exit:** 5 Mio. Tri @ 30 fps auf T0; Cluster-LOD ohne sichtbares Popping (visueller Test + SSIM);
 Forward+ mit 40 Lichtern @ 1080p im Budget; FSR aktiv, Bildqualität ≥ definierter Referenz;
 Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
+
+**Arbeit:**
+1. Geometrie-Pipeline: Topologie, Triangulierung, Render-Mesh.
+   *Vorhanden:* `sculper/geometry/mesh.{h,cc}` + `vec3.h` — 1 von 4 Stücken (8 der 40 Wochen). Der
+   bearbeitbare Mesh in **Blenders Layout**: Positionen, n-Ecke als Schleifenläufe, Loops als Ecken.
+   Kanten gibt es in der Datei nicht, sie werden hier **einmal** abgeleitet (offene Adressierung über
+   das Paar `(min, max)`), und zwar so, dass zwei Polygone, die eine Kante teilen, *dieselbe* Kante
+   bekommen — sonst meldet jede Grenzflächenzählung jede Innenkante und der Mesh sieht unverschweißt
+   aus. Der Test prüft genau das an einem Würfel (12 Kanten, nicht 24) und an einem 40×40-Gitter
+   (3.280 Kanten, 160 Grenzkanten, Euler-Charakteristik 1). Schlechte Eingabe wird **gezählt statt
+   geglaubt**: ein Eckindex hinter dem Ende, ein Polygon mit zwei Ecken, eine Face-Tabelle, die der
+   Eckenliste widerspricht, ein Vertex, der keine Zahl ist — jedes hat seinen eigenen Zähler in
+   `MeshReport`, und das Polygon existiert im Ergebnis nicht. Non-manifold ist **erlaubt und
+   gemeldet** (Blender lässt es zu; ein Refusal würde die halbe Künstlerschaft aussperren).
+   Normalen sind **Newell**, nicht das Kreuzprodukt zweier Ecken: bei den nicht-planaren n-Ecken, die
+   Booleans und Subdivide erzeugen, ist das Kreuzprodukt zweier beliebiger Ecken eine Richtung,
+   Newells Normale die Ausgleichsebene. Vertex-Normalen sind flächengewichtet (die Regel, mit der
+   Subdivide-Würfel-Ecken diagonal zeigen), und ein geschlossener Würfel hat Volumen 1, invertiert
+   −1. 378 Checks.
+   *Nicht vorhanden:* Triangulierung + Render-Mesh (14 Wochen), Clusterizer + Streaming (18 Wochen).
+2. Shading v1 (35 Wochen), FSR (15), Cluster-LOD-Ziel (25), Zielmarke (25): nicht begonnen.
 
 ### M6 — Sculper Shell (20 Wochen, 6 Personen)
 

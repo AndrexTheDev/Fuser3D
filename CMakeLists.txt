@@ -91,6 +91,9 @@ add_library(sculper_core STATIC
   # The editor relayout: the five editors' chrome at any scale, plus the damage a scale change
   # implies. Arithmetic over logical rectangles, so it builds without a window system.
   sculper/shell/editors/reflow_draw.cc
+  # The editable mesh, M5's first piece: n-gon polygons, the loops and edges derived from them, and
+  # the reports that keep bad input from reaching the renderer. Topology and arithmetic - no GPU.
+  sculper/geometry/mesh.cc
   # The Outliner's draw pass: a flat row model, a visible window computed with two divisions, and a
   # hit test that shares its arithmetic with the draw. No window, no GPU, no font file.
   sculper/shell/editors/outliner_draw.cc
@@ -140,6 +143,7 @@ function(sculper_test name)
 endfunction()
 
 sculper_test(test_quality_governor)
+sculper_test(test_mesh)
 sculper_test(test_device_profile)
 sculper_test(test_residency)
 sculper_test(test_pso_cache)

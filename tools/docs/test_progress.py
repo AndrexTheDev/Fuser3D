@@ -135,7 +135,11 @@ class ProbeTest(unittest.TestCase):
         self.assertLess(summary["percent"], 100.0)
         by_id = {milestone["id"]: milestone for milestone in summary["milestones"]}
         self.assertEqual(by_id["M0"]["percent"], 100.0)
-        self.assertEqual(by_id["M5"]["percent"], 0.0)
+        self.assertEqual(by_id["M6"]["percent"], 100.0)
+        # M5 has started (the mesh topology is the first of its four pieces) and is nowhere near
+        # done; M8 has not started at all. Both facts are what this gate exists to keep apart.
+        self.assertGreater(by_id["M5"]["percent"], 0.0)
+        self.assertLess(by_id["M5"]["percent"], 50.0)
         self.assertEqual(by_id["M8"]["percent"], 0.0)
 
     def test_the_total_is_the_weighted_sum_not_a_mean_of_percentages(self) -> None:
