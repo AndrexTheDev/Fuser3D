@@ -38,11 +38,11 @@ genannten Dateien existieren. Kein Selbsteinschätzen, kein „fast fertig".
 | M2 | Kompatibilitäts- & Perf-Harness | 32 | 32,0 | **100,0 %** |
 | M3 | Sculper RHI + Residency | 80 | 34,0 | **42,5 %** |
 | M4 | Sculper Graph + Quality-Governor | 60 | 60,0 | **100,0 %** |
-| M5 | Sculper Geometry + Shading v1 | 140 | 8,0 | **5,7 %** |
+| M5 | Sculper Geometry + Shading v1 | 140 | 22,0 | **15,7 %** |
 | M6 | Sculper Shell (UI-Draw) | 120 | 120,0 | **100,0 %** |
 | M7 | Plugin-Host, Installer, Signierung | 70 | 18,0 | **25,7 %** |
 | M8 | Parity-Hardening & 1.0 LTS | 96 | 0,0 | **0,0 %** |
-| | **gesamt** | **622** | **283,0** | **45,5 %** |
+| | **gesamt** | **622** | **297,0** | **47,7 %** |
 
 Aktualisieren: `python3 tools/docs/progress.py --write` schreibt die Tabelle oben aus dem Plan neu,
 `--json` gibt dieselben Zahlen maschinenlesbar aus. `--check` schlägt in zwei Fällen fehl: wenn die
@@ -206,7 +206,25 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    Newells Normale die Ausgleichsebene. Vertex-Normalen sind flächengewichtet (die Regel, mit der
    Subdivide-Würfel-Ecken diagonal zeigen), und ein geschlossener Würfel hat Volumen 1, invertiert
    −1. 378 Checks.
-   *Nicht vorhanden:* Triangulierung + Render-Mesh (14 Wochen), Clusterizer + Streaming (18 Wochen).
+   *Vorhanden (neu):* `sculper/geometry/pipeline.{h,cc}` — 2 von 4 Stücken (22 der 40 Wochen).
+   **Ear-Clipping statt Fächer**: ein Fächer von Ecke 0 ist genau bei konvexen Polygonen richtig und
+   erzeugt bei konkaven Dreiecke **außerhalb** der Fläche; der Test an einem L-Sechseck und an einem
+   Zehn-Zack-Stern prüft, dass kein Dreieck eine negative Orientierung gegenüber seiner Fläche hat,
+   dass die Dreiecksfläche exakt die Flächenfläche ist und dass kein Schwerpunkt in der Kerbe liegt.
+   Projiziert wird auf die **eigene Ebene** (die Achse, die die Newell-Normale am stärksten zeigt) —
+   eine Projektion auf XY würde eine stehende Fläche zu einer Linie machen, und dann sieht jede Ecke
+   kollinear aus. Die Windung überlebt: projiziert das Polygon im Uhrzeigersinn, läuft die Suche auf
+   dem umgekehrten Ring und jedes Dreieck wird zurückgedreht, sodass Dreiecks- und Flächennormale
+   immer übereinstimmen (sonst kann weder Backface-Culling noch eine Shadow-Map funktionieren).
+   Eine Ecke **auf** einer Diagonale blockiert das Ohr (T-Junction = Riss, den kein späterer Pass
+   repariert); kollineare Ecken fallen als gezählte Nullfläche heraus; ein selbstschneidendes Polygon
+   hat kein Ohr und wird **verweigert statt geraten**; über 512 Ecken wird ebenfalls verweigert, damit
+   aus einer kaputten Importdatei keine frame-lange Schleife wird. Der Render-Mesh hat **zwei
+   Shading-Modi und ein Buffer-Layout**: smooth (ein Vertex pro Mesh-Vertex, flächengewichtete
+   Normale, Würfel 8/12) und flat (ein Vertex pro Polygonecke, Flächennormale, Würfel 24/12); Indizes
+   zeigen nie aus dem Puffer, kein Dreieck nennt einen Vertex zweimal, und `bytes()` ist die Zahl, die
+   ein Budget vergleicht. 542 Checks.
+   *Nicht vorhanden:* Clusterizer + Streaming (18 Wochen).
 2. Shading v1 (35 Wochen), FSR (15), Cluster-LOD-Ziel (25), Zielmarke (25): nicht begonnen.
 
 ### M6 — Sculper Shell (20 Wochen, 6 Personen)

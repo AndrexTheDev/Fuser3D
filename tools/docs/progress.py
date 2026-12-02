@@ -154,6 +154,8 @@ PLAN: tuple[Milestone, ...] = (
             "sculper/geometry/pipeline.cc",
             "sculper/tests/test_pipeline.cc",
         )),
+        # The two pieces above are complete; the remaining 18 weeks are the clusterizer and the
+        # streaming, which need a budget target (M5's exit criterion) to be measurable at all.
         Deliverable("Geometrie-Pipeline: Clusterizer + Streaming", 18.0, (
             "sculper/geometry/cluster.h",
             "sculper/geometry/cluster.cc",

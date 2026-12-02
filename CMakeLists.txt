@@ -94,6 +94,9 @@ add_library(sculper_core STATIC
   # The editable mesh, M5's first piece: n-gon polygons, the loops and edges derived from them, and
   # the reports that keep bad input from reaching the renderer. Topology and arithmetic - no GPU.
   sculper/geometry/mesh.cc
+  # Triangulation and the render mesh: ear clipping on the face's own plane, two shading modes and
+  # one buffer layout. Geometry and arithmetic only.
+  sculper/geometry/pipeline.cc
   # The Outliner's draw pass: a flat row model, a visible window computed with two divisions, and a
   # hit test that shares its arithmetic with the draw. No window, no GPU, no font file.
   sculper/shell/editors/outliner_draw.cc
@@ -144,6 +147,7 @@ endfunction()
 
 sculper_test(test_quality_governor)
 sculper_test(test_mesh)
+sculper_test(test_pipeline)
 sculper_test(test_device_profile)
 sculper_test(test_residency)
 sculper_test(test_pso_cache)
