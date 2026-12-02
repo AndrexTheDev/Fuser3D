@@ -123,11 +123,29 @@ bool executable(const std::string& path) {
 #endif
 }
 
+/// The value of an environment variable, or an empty string. `getenv` is deprecated in MSVC's own
+/// words (C4996), and this project builds with warnings as errors, so the safe variant is used there.
+std::string env_value(const char* name) {
+#if defined(_MSC_VER)
+  char* buffer = nullptr;
+  std::size_t size = 0;
+  if (::_dupenv_s(&buffer, &size, name) == 0 && buffer != nullptr) {
+    const std::string value(buffer);
+    std::free(buffer);
+    return value;
+  }
+  return std::string();
+#else
+  const char* value = std::getenv(name);
+  return value != nullptr ? std::string(value) : std::string();
+#endif
+}
+
 /// The plugin binary lives next to this one (CMake) or one directory down (the standalone make
 /// build). `SCULPER_PLUGIN_ECHO` overrides everything, which is what a packaging test would use.
 std::string plugin_path(const char* argv0) {
-  const char* from_env = std::getenv("SCULPER_PLUGIN_ECHO");
-  if (from_env != nullptr && *from_env != '\0') return from_env;
+  const std::string from_env = env_value("SCULPER_PLUGIN_ECHO");
+  if (!from_env.empty()) return from_env;
   std::vector<std::string> candidates = {"./plugin_echo", "./build/plugin_echo",
                                          "../plugin_echo"};
   if (argv0 != nullptr) {
