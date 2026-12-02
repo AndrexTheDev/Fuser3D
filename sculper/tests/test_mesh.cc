@@ -14,11 +14,13 @@
 #include "../geometry/mesh.h"
 #include "../geometry/vec3.h"
 
+#include <algorithm>  // std::swap: libstdc++ pulls it in transitively, MSVC does not
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <limits>
 #include <string>
+#include <utility>
 #include <vector>
 
 using sculper::geometry::Box;

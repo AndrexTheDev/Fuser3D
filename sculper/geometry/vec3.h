@@ -83,7 +83,11 @@ inline Vec3 normalized(const Vec3& a) {
 
 /// Whether every component is a finite number. The one check a mesh build does on every vertex it
 /// is handed, so that a NaN from another tool becomes a counted vertex instead of a black frame.
-constexpr bool is_finite(const Vec3& a) {
+///
+/// Not `constexpr`: `std::isfinite` is not a constant expression in C++20, and MSVC rejects a
+/// `constexpr` function that can never be one while gcc and clang accept the same code silently -
+/// a difference that only shows up on one of the three CI platforms.
+inline bool is_finite(const Vec3& a) {
   return std::isfinite(a.x) && std::isfinite(a.y) && std::isfinite(a.z);
 }
 
