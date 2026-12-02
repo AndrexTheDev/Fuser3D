@@ -97,6 +97,9 @@ add_library(sculper_core STATIC
   # Triangulation and the render mesh: ear clipping on the face's own plane, two shading modes and
   # one buffer layout. Geometry and arithmetic only.
   sculper/geometry/pipeline.cc
+  # The clusterizer: cluster growth over shared edges, spheres and normal cones - the unit a GPU can
+  # cull one at a time. Geometry and arithmetic only.
+  sculper/geometry/cluster.cc
   # The Outliner's draw pass: a flat row model, a visible window computed with two divisions, and a
   # hit test that shares its arithmetic with the draw. No window, no GPU, no font file.
   sculper/shell/editors/outliner_draw.cc
@@ -148,6 +151,7 @@ endfunction()
 sculper_test(test_quality_governor)
 sculper_test(test_mesh)
 sculper_test(test_pipeline)
+sculper_test(test_cluster)
 sculper_test(test_device_profile)
 sculper_test(test_residency)
 sculper_test(test_pso_cache)

@@ -38,11 +38,11 @@ genannten Dateien existieren. Kein Selbsteinschätzen, kein „fast fertig".
 | M2 | Kompatibilitäts- & Perf-Harness | 32 | 32,0 | **100,0 %** |
 | M3 | Sculper RHI + Residency | 80 | 34,0 | **42,5 %** |
 | M4 | Sculper Graph + Quality-Governor | 60 | 60,0 | **100,0 %** |
-| M5 | Sculper Geometry + Shading v1 | 140 | 22,0 | **15,7 %** |
+| M5 | Sculper Geometry + Shading v1 | 140 | 40,0 | **28,6 %** |
 | M6 | Sculper Shell (UI-Draw) | 120 | 120,0 | **100,0 %** |
 | M7 | Plugin-Host, Installer, Signierung | 70 | 18,0 | **25,7 %** |
 | M8 | Parity-Hardening & 1.0 LTS | 96 | 0,0 | **0,0 %** |
-| | **gesamt** | **622** | **297,0** | **47,7 %** |
+| | **gesamt** | **622** | **315,0** | **50,6 %** |
 
 Aktualisieren: `python3 tools/docs/progress.py --write` schreibt die Tabelle oben aus dem Plan neu,
 `--json` gibt dieselben Zahlen maschinenlesbar aus. `--check` schlägt in zwei Fällen fehl: wenn die
@@ -189,8 +189,8 @@ Forward+ mit 40 Lichtern @ 1080p im Budget; FSR aktiv, Bildqualität ≥ definie
 Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
 
 **Arbeit:**
-1. Geometrie-Pipeline: Topologie, Triangulierung, Render-Mesh.
-   *Vorhanden:* `sculper/geometry/mesh.{h,cc}` + `vec3.h` — 1 von 4 Stücken (8 der 40 Wochen). Der
+1. Geometrie-Pipeline: Topologie, Triangulierung, Render-Mesh, Clusterizer, Streaming.
+   *Vorhanden:* `sculper/geometry/mesh.{h,cc}` + `vec3.h` — 1 von 3 Stücken (8 der 40 Wochen). Der
    bearbeitbare Mesh in **Blenders Layout**: Positionen, n-Ecke als Schleifenläufe, Loops als Ecken.
    Kanten gibt es in der Datei nicht, sie werden hier **einmal** abgeleitet (offene Adressierung über
    das Paar `(min, max)`), und zwar so, dass zwei Polygone, die eine Kante teilen, *dieselbe* Kante
@@ -206,7 +206,7 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    Newells Normale die Ausgleichsebene. Vertex-Normalen sind flächengewichtet (die Regel, mit der
    Subdivide-Würfel-Ecken diagonal zeigen), und ein geschlossener Würfel hat Volumen 1, invertiert
    −1. 378 Checks.
-   *Vorhanden (neu):* `sculper/geometry/pipeline.{h,cc}` — 2 von 4 Stücken (22 der 40 Wochen).
+   *Vorhanden (neu):* `sculper/geometry/pipeline.{h,cc}` — 2 von 3 Stücken (22 der 40 Wochen).
    **Ear-Clipping statt Fächer**: ein Fächer von Ecke 0 ist genau bei konvexen Polygonen richtig und
    erzeugt bei konkaven Dreiecke **außerhalb** der Fläche; der Test an einem L-Sechseck und an einem
    Zehn-Zack-Stern prüft, dass kein Dreieck eine negative Orientierung gegenüber seiner Fläche hat,
@@ -224,7 +224,43 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    Normale, Würfel 8/12) und flat (ein Vertex pro Polygonecke, Flächennormale, Würfel 24/12); Indizes
    zeigen nie aus dem Puffer, kein Dreieck nennt einen Vertex zweimal, und `bytes()` ist die Zahl, die
    ein Budget vergleicht. 542 Checks.
-   *Nicht vorhanden:* Clusterizer + Streaming (18 Wochen).
+   *Vorhanden (neu):* `sculper/geometry/cluster.{h,cc}` + `streaming.h` — 3 von 3 Stücken, 40 der 40
+   Wochen der Geometrie-Pipeline, die damit vollständig ist. Der **Clusterizer** schneidet den Mesh
+   in Stücke, die die GPU einzeln verwerfen kann, und zwar nach **gemeinsamen Kanten** statt nach
+   Nähe: zwei Dreiecke, die
+   sich nur in einer Ecke berühren, können an einer gefalteten Fläche Meter auseinanderliegen, und
+   ein Cluster, der sie umfasst, bekommt eine Kugel über das halbe Objekt — er wird nie gecullt und
+   die Culling-Stufe kostet mehr, als sie spart. Ein Cluster **besitzt seine Vertices**: seine
+   Indizes sind lokal (0 … `vertex_count−1`, wie ein Meshlet), damit er allein resident, gezeichnet
+   oder verworfen werden kann; ein Vertex auf einer Cluster-Grenze kostet dafür einmal pro Cluster,
+   und `report().vertices` zählt diese Vervielfachung ehrlich neben `distinct_vertices` — „wie viele
+   Vertices kostet der Mesh" und „wie viele gibt es" sind zwei Zahlen, und ein Budget fragt immer
+   die erste. 64 Vertices/128 Dreiecke sind die Vorgabe (Grenzen 3…256 und 1…1024; ein Wert
+   außerhalb wird **verweigert** statt geklemmt, weil ein Aufrufer, der 1000 verlangt, mit 256 nicht
+   glücklich wird und es hier erfahren soll). Die Kugel ist konservativ (Zentrum = Schwerpunkt,
+   Radius = fernster Vertex — eine „passende" Kugel cullt sichtbare Geometrie weg), der Normalkegel
+   ist flächengewichtet und ehrlich: erreicht der Winkel 90°, ist `cone_cutoff <= 0` und jeder
+   Aufrufer, der das liest, zeichnet den Cluster. Die Reihenfolge ist eine Funktion des Meshes (ein
+   Dreieck, das nicht passte, wird späterer Seed) — ein Rebuild liefert dieselben Bytes. **Streaming**:
+   der Cut ist die **Frontier einer Fehlerschwelle** (eine Seite wird gewählt, wenn ihr Pixel-Fehler
+   unter der Schwelle liegt *und* der Fehler ihres Elternteils nicht — eine Regel, die jeden Fall
+   abdeckt und per Konstruktion keine Überlappung erzeugen kann), mit **Hysterese** (eine residente
+   Seite bleibt bis 125 % der Schwelle; ohne dieses Band tauscht eine Kamera auf der LOD-Grenze jedes
+   Bild zwei Stufen und flackert), einem **Budget**, das die Seiten mit den wenigsten Pixeln zuerst
+   fallen lässt (ein Loch ist sichtbar, aber begrenzt; ein wartendes Bild ist ein Stall), und der
+   Regel, dass die **feinste** Seite immer gezeichnet wird, auch wenn sie zu grob ist (`coarse`
+   zählt es) — sonst wäre das Ergebnis bei einer Kamera in der Geometrie *nichts*. Die Slot-Tabelle
+   ist ein LRU fester Größe und evictet nur, was der Cut nicht will; eine Seite ohne Slot wird
+   `pending` und gezählt. Beides **allokiert nichts im Frame-Pfad**: `choose_cut` schreibt in drei
+   Puffer des Aufrufers, `SlotTable` allokiert einmal beim Bau. 5.307 Checks — unter anderem: ein
+   Würfel wird ein Cluster (8/12), mit `max_vertices = 3` zwölf Cluster aus je einem Dreieck mit
+   exaktem Kegel, zwei getrennte Würfel nie ein gemeinsamer Cluster, jeder Index lokal, jede Kugel
+   enthält ihre Vertices, die Fläche aller Cluster ist die Fläche des Meshes (auch flat), jede
+   Vertex-Grenze von 3 bis 256 deckt alle 200 Dreiecke des Gitters, der Cut fällt bei 100/1.000/
+   20.000 Einheiten auf Blätter/Kinder/Wurzel, nie liegt eine Seite mit ihrem Vorfahren im Cut, und
+   die Hysterese hält eine residente Stufe, die ohne sie eine Stufe feiner ginge.
+   *Nicht vorhanden:* Cluster-**LOD** (25 Wochen, `cluster_lod.h`): die Hierarchie, die
+   `streaming.h` bereits als Baum versteht, wird noch nicht gebaut.
 2. Shading v1 (35 Wochen), FSR (15), Cluster-LOD-Ziel (25), Zielmarke (25): nicht begonnen.
 
 ### M6 — Sculper Shell (20 Wochen, 6 Personen)
