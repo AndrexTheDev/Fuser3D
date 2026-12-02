@@ -49,7 +49,7 @@ einen Skip verwandeln.
 
 | Job | Prüft | Werkzeug |
 | --- | --- | --- |
-| Tool self-tests | 757 Python-Tests der Werkzeuge (elf Verzeichnisse, als CI-Matrix je Verzeichnis) | `unittest discover` |
+| Tool self-tests | 758 Python-Tests der Werkzeuge (elf Verzeichnisse, als CI-Matrix je Verzeichnis) | `unittest discover` |
 | Keymap-Referenz | 280 Keymaps / 3.095 Bindings: frisch aus den Keymap-Daten des gepinnten `bpy`-Wheels gebaut und gegen `sdna/keymap-5.2.json` verglichen | `tools/compat/keymap_dump.py --check` |
 | Key-Vokabular | jeder der 137 Tastennamen aus Blenders Factory-Keymap hat eine Entsprechung im C++-Enum (Tabellenabgleich gegen `keymap.cc`) | `tools/compat/keymap_dump.py --coverage` |
 | Add-on-Korpus | 13 mitgelieferte Add-ons laden in `bpy==5.2.5` (nachts: 40, davon 27 gepinnte Dritt-Add-ons mit Tarball-sha256) | `tests/addons/run.py` |

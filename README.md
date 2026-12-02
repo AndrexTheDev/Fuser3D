@@ -11,7 +11,7 @@
 > Forschungs-, Architektur- und Umsetzungsplan (Dokumente 00–11) sowie die Werkzeuge, die
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
 > SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files, Blenders eigene
-> Python-Testsuite und der Keymap-Abgleich — zusammen ein Performance-Vertrag mit 879
+> Python-Testsuite und der Keymap-Abgleich — zusammen ein Performance-Vertrag mit 880
 > Python-Tests, 18.922 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 21 Jobs, darunter
 > ASan+UBSan+LSan, ein zweiter Compiler (clang), die Pyflakes-Regeln für Python, mypy über alle
 > Werkzeuge (Produktionscode bei null Fehlern), die
