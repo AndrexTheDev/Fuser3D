@@ -84,6 +84,15 @@ class Script:
     def entries(self, section: str) -> list[Entry]:
         return self.sections.get(section.lower(), [])
 
+    def directive(self, name: str) -> str:
+        """The raw `#define name ...` line, or an empty string."""
+        prefix = "#define " + name
+        for directive in self.directives:
+            stripped = directive.strip()
+            if stripped.startswith(prefix):
+                return stripped
+        return ""
+
     def resolve(self, value: str) -> str:
         """Expands `{#Name}` from the `#define`s, so a check compares what Inno would compile.
 
@@ -368,10 +377,14 @@ def check(script: Script, identity: dict, msix_identity: dict) -> list[Problem]:
     )
 
     # 6. The version has to come from the build, not from the script.
+    # The *AppVersion* define has to read the environment. Checking the whole script for "GetEnv"
+    # passed once the signing switch started using one, which is exactly the kind of accident a
+    # mutation test exists to expose.
+    app_version_define = script.directive("AppVersion")
     expect(
-        "getenv" in "\n".join(script.directives).lower(),
+        "getenv" in app_version_define.lower() and "sculper_version" in app_version_define.lower(),
         "version-from-build",
-        "the script does not read SCULPER_VERSION: a hard-coded version drifts from the build",
+        "the AppVersion define does not read SCULPER_VERSION: a hard-coded version drifts from the build",
     )
     expect(
         "{#AppVersion}" in setup.get("outputbasefilename", "") or
