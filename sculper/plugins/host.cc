@@ -99,6 +99,76 @@ Capability required_capability(RequestType type) {
   return Capability::kNetwork;
 }
 
+std::size_t encode_manifest(const PluginManifest& manifest, std::uint8_t* out,
+                            std::size_t capacity) {
+  if (out == nullptr || capacity < kManifestBytes) return 0;
+  write_u16(out + 0, manifest.version.major);
+  write_u16(out + 2, manifest.version.minor);
+  write_u32(out + 4, manifest.plugin_id);
+  write_u32(out + 8, manifest.capabilities.mask());
+  return kManifestBytes;
+}
+
+ManifestVerdict decode_manifest(const std::uint8_t* in, std::size_t bytes, PluginManifest* out,
+                                std::uint32_t* unknown_bits) {
+  if (unknown_bits != nullptr) *unknown_bits = 0;
+  if (in == nullptr || out == nullptr) return ManifestVerdict::kTooShort;
+  if (bytes < kManifestBytes) return ManifestVerdict::kTooShort;
+  if (bytes > kManifestBytes) return ManifestVerdict::kTooLong;
+
+  PluginManifest decoded;
+  decoded.version = ProtocolVersion{read_u16(in + 0), read_u16(in + 2)};
+  decoded.plugin_id = read_u32(in + 4);
+  const std::uint32_t mask = read_u32(in + 8);
+
+  if (decoded.plugin_id == 0) return ManifestVerdict::kBadPluginId;
+  const std::uint32_t known = (1u << kCapabilityCount) - 1u;
+  if ((mask & ~known) != 0) {
+    // Not "grant what we understand and ignore the rest": a plugin that asked for a right this host
+    // cannot check must not run under the illusion that it got it.
+    if (unknown_bits != nullptr) *unknown_bits = mask & ~known;
+    return ManifestVerdict::kUnknownCapability;
+  }
+  for (std::uint32_t bit = 0; bit < kCapabilityCount; ++bit) {
+    if ((mask & (1u << bit)) != 0) decoded.capabilities.add(static_cast<Capability>(bit));
+  }
+  *out = decoded;
+  return ManifestVerdict::kOk;
+}
+
+std::size_t encode_handshake_reply(const HandshakeReport& report, std::uint8_t* out,
+                                   std::size_t capacity) {
+  if (out == nullptr || capacity < kHandshakeReplyBytes) return 0;
+  HandshakeStatus status = HandshakeStatus::kAccepted;
+  if (!report.accepted) {
+    if (report.bad_limits != 0) {
+      status = HandshakeStatus::kBadLimits;
+    } else if (report.bad_manifest != 0) {
+      status = HandshakeStatus::kBadManifest;
+    } else if (report.major_mismatch) {
+      status = HandshakeStatus::kMajorMismatch;
+    } else {
+      status = HandshakeStatus::kVersionSkew;
+    }
+  }
+  const ProtocolVersion agreed = report.accepted ? report.agreed : ProtocolVersion{0, 0};
+  write_u16(out + 0, agreed.major);
+  write_u16(out + 2, agreed.minor);
+  write_u16(out + 4, static_cast<std::uint16_t>(status));
+  write_u16(out + 6, 0);
+  return kHandshakeReplyBytes;
+}
+
+bool decode_handshake_reply(const std::uint8_t* in, std::size_t bytes,
+                            HandshakeReplyPayload* out) {
+  if (in == nullptr || out == nullptr || bytes != kHandshakeReplyBytes) return false;
+  const std::uint16_t status = read_u16(in + 4);
+  if (status > static_cast<std::uint16_t>(HandshakeStatus::kBadManifest)) return false;
+  out->agreed = ProtocolVersion{read_u16(in + 0), read_u16(in + 2)};
+  out->status = static_cast<HandshakeStatus>(status);
+  return true;
+}
+
 const char* call_outcome_name(CallOutcome outcome) {
   switch (outcome) {
     case CallOutcome::kPending:
@@ -182,6 +252,21 @@ HandshakeReport Host::handshake(const PluginManifest& manifest) {
   capabilities_ = manifest.capabilities;
   ready_ = true;
   return report;
+}
+
+HandshakeReport Host::handshake_from_hello(const std::uint8_t* payload, std::uint32_t bytes) {
+  PluginManifest manifest;
+  std::uint32_t unknown_bits = 0;
+  const ManifestVerdict verdict = decode_manifest(payload, bytes, &manifest, &unknown_bits);
+  if (verdict != ManifestVerdict::kOk) {
+    ++stats_.rejected_manifests;
+    HandshakeReport report;
+    report.bad_manifest = static_cast<std::uint32_t>(verdict);  // the verdict *is* the reason
+    handshake_ = report;
+    ready_ = false;
+    return report;
+  }
+  return handshake(manifest);
 }
 
 CallOutcome Host::outcome(CallId call) const {
@@ -323,20 +408,7 @@ std::uint32_t Host::poll(std::uint64_t now_ms, std::uint32_t byte_budget, ReplyS
     ++finished;
   }
 
-  // 2. A dead plugin. Every call it still owed is failed here, because a call that waits for a pipe
-  //    that no longer exists waits forever.
-  if (transport_ != nullptr && !transport_->alive()) {
-    abandon();
-    for (Slot& slot : slots_) {
-      if (!slot.undelivered) continue;
-      slot.undelivered = false;
-      sink->on_failure(slot.call, slot.outcome);
-      ++finished;
-    }
-    return finished;
-  }
-
-  // 3. Read what the transport has, one frame at a time. A partial frame stays in the buffer: a pipe
+  // 2. Read what the transport has, one frame at a time. A partial frame stays in the buffer: a pipe
   //    delivers what it delivers, and a header split across two reads is normal, not an error.
   std::uint32_t budget = byte_budget;
   while (transport_ != nullptr && budget > 0) {
@@ -391,6 +463,20 @@ std::uint32_t Host::poll(std::uint64_t now_ms, std::uint32_t byte_budget, ReplyS
                   receive_buffer_.begin());
       }
       receive_fill_ -= static_cast<std::uint32_t>(consumed);
+    }
+  }
+
+  // 3. A dead plugin. Every call it still owed fails here, because a call that waits for a pipe that
+  //    no longer exists waits forever. This comes *after* the read: a plugin that answered and then
+  //    exited has left its answer in the pipe, and dropping the call before reading it would lose a
+  //    result the plugin did produce.
+  if (transport_ != nullptr && !transport_->alive()) {
+    abandon();
+    for (Slot& slot : slots_) {
+      if (!slot.undelivered) continue;
+      slot.undelivered = false;
+      sink->on_failure(slot.call, slot.outcome);
+      ++finished;
     }
   }
 

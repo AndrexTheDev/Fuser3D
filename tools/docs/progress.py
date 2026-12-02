@@ -302,8 +302,15 @@ PLAN: tuple[Milestone, ...] = (
             "sculper/plugins/host.h", "sculper/plugins/host.cc",
             "sculper/tests/test_plugins.cc",
         )),
-        Deliverable("Plugin-Prozess-Bridge (Pipe, Watchdog, Sandbox)", 12.0, (
-            "sculper/plugins/bridge.cc",
+        # The bridge, split by what one machine can prove: a POSIX child process on two pipes is
+        # testable here (and its call cost is measured), while the Windows named-pipe bridge, a
+        # watchdog for a plugin that is alive but silent, and a sandbox for what it may touch are not.
+        Deliverable("Plugin-Pipe + Kindprozess-Start (POSIX)", 5.0, (
+            "sculper/plugins/pipe.h", "sculper/plugins/pipe.cc",
+            "sculper/tests/test_pipe.cc", "sculper/tests/plugin_echo.cc",
+        )),
+        Deliverable("Plugin-Bridge Win32 + Watchdog + Sandbox", 7.0, (
+            "sculper/plugins/named_pipe.cc", "sculper/plugins/watchdog.cc",
         )),
         Deliverable("Installer + Updater", 22.0, ("packaging/installer/setup.iss",)),
     ]),

@@ -60,6 +60,15 @@ $(BUILD)/test_shading: test_shading.cc $(SHADING)/material.cc $(SHADING)/materia
 $(BUILD)/test_plugins: test_plugins.cc $(PLUGINS)/host.cc $(PLUGINS)/host.h | $(BUILD)
 	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_plugins.cc $(PLUGINS)/host.cc
 
+# The process boundary: a real child process on the other end of a pipe. plugin_echo is the minimal
+# plugin (announces itself, answers every call with the payload + 1, exits on EOF); test_pipe starts
+# it for real. POSIX only - the Windows bridge is a named-pipe file that does not exist yet.
+$(BUILD)/plugin_echo: plugin_echo.cc $(PLUGINS)/host.cc $(PLUGINS)/host.h | $(BUILD)
+	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ plugin_echo.cc $(PLUGINS)/host.cc
+
+$(BUILD)/test_pipe: test_pipe.cc $(PLUGINS)/pipe.cc $(PLUGINS)/pipe.h $(PLUGINS)/host.cc $(PLUGINS)/host.h $(BUILD)/plugin_echo | $(BUILD)
+	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_pipe.cc $(PLUGINS)/pipe.cc $(PLUGINS)/host.cc
+
 # Device classification follows the hardware-lab table in docs/04 §5.1; porting it to a machine
 # without a GPU is the point - the rules are plain arithmetic, not driver queries.
 $(BUILD)/test_device_profile: test_device_profile.cc $(CORE)/device_profile.cc $(CORE)/device_profile.h | $(BUILD)
@@ -231,7 +240,7 @@ $(BUILD)/test_gpu_timing: test_gpu_timing.cc $(RHI)/gpu_timing.cc $(RHI)/gpu_tim
 $(BUILD)/governor_sim: governor_sim.cc $(CORE)/quality_governor.cc | $(BUILD)
 	$(CXX) $(CXXFLAGS) -o $@ governor_sim.cc $(CORE)/quality_governor.cc
 
-test: $(BUILD)/test_quality_governor $(BUILD)/test_mesh $(BUILD)/test_pipeline $(BUILD)/test_cluster $(BUILD)/test_lod $(BUILD)/test_shading $(BUILD)/test_plugins $(BUILD)/test_device_profile $(BUILD)/test_residency $(BUILD)/test_pso_cache $(BUILD)/test_null_device $(BUILD)/test_frame_graph $(BUILD)/test_barriers $(BUILD)/test_transients $(BUILD)/test_submit $(BUILD)/test_schedule $(BUILD)/test_async_frame $(BUILD)/test_overlay $(BUILD)/test_gpu_timing $(BUILD)/test_renderer $(BUILD)/test_text $(BUILD)/test_btheme_assignments $(BUILD)/test_btheme_offsets $(BUILD)/test_btheme_writer $(BUILD)/test_keymap $(BUILD)/test_dispatch $(BUILD)/test_scaling $(BUILD)/test_reflow $(BUILD)/test_editor_layout $(BUILD)/test_outliner $(BUILD)/test_properties $(BUILD)/test_viewport $(BUILD)/test_nodes $(BUILD)/test_timeline $(BUILD)/test_raster $(BUILD)/test_ttf_font $(BUILD)/test_sdf $(BUILD)/test_platform $(BUILD)/test_ime $(BUILD)/test_tablet $(BUILD)/test_ndof $(BUILD)/test_default_keymaps
+test: $(BUILD)/test_quality_governor $(BUILD)/test_mesh $(BUILD)/test_pipeline $(BUILD)/test_cluster $(BUILD)/test_lod $(BUILD)/test_shading $(BUILD)/test_plugins $(BUILD)/test_pipe $(BUILD)/test_device_profile $(BUILD)/test_residency $(BUILD)/test_pso_cache $(BUILD)/test_null_device $(BUILD)/test_frame_graph $(BUILD)/test_barriers $(BUILD)/test_transients $(BUILD)/test_submit $(BUILD)/test_schedule $(BUILD)/test_async_frame $(BUILD)/test_overlay $(BUILD)/test_gpu_timing $(BUILD)/test_renderer $(BUILD)/test_text $(BUILD)/test_btheme_assignments $(BUILD)/test_btheme_offsets $(BUILD)/test_btheme_writer $(BUILD)/test_keymap $(BUILD)/test_dispatch $(BUILD)/test_scaling $(BUILD)/test_reflow $(BUILD)/test_editor_layout $(BUILD)/test_outliner $(BUILD)/test_properties $(BUILD)/test_viewport $(BUILD)/test_nodes $(BUILD)/test_timeline $(BUILD)/test_raster $(BUILD)/test_ttf_font $(BUILD)/test_sdf $(BUILD)/test_platform $(BUILD)/test_ime $(BUILD)/test_tablet $(BUILD)/test_ndof $(BUILD)/test_default_keymaps
 	./$(BUILD)/test_quality_governor
 	./$(BUILD)/test_mesh
 	./$(BUILD)/test_pipeline
@@ -239,6 +248,7 @@ test: $(BUILD)/test_quality_governor $(BUILD)/test_mesh $(BUILD)/test_pipeline $
 	./$(BUILD)/test_lod
 	./$(BUILD)/test_shading
 	./$(BUILD)/test_plugins
+	./$(BUILD)/test_pipe
 	./$(BUILD)/test_device_profile
 	./$(BUILD)/test_residency
 	./$(BUILD)/test_pso_cache

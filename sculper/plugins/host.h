@@ -165,6 +165,57 @@ struct PluginManifest {
   std::uint32_t plugin_id = 0;  ///< never 0 in a real handshake; the host does not care what it is
 };
 
+struct HandshakeReport;  // defined below; the reply encoder only needs the name
+
+/// The HELLO payload: major (u16), minor (u16), plugin id (u32), capability mask (u32) - twelve
+/// bytes, little-endian. A fixed record, so a length that is not twelve is a refusal and not the
+/// beginning of something the host has to guess the end of.
+inline constexpr std::uint32_t kManifestBytes = 12;
+
+/// What a manifest payload was worth. The unknown bits are reported so a plugin built for a newer
+/// protocol can be told *which* right it asked for and did not get.
+enum class ManifestVerdict : std::uint8_t {
+  kOk = 0,
+  kTooShort,          ///< fewer than twelve bytes
+  kTooLong,           ///< more than twelve: nobody appends to a fixed record
+  kBadPluginId,       ///< id 0 is "no plugin", and a refusal is honest
+  kUnknownCapability, ///< a bit this protocol version does not know
+};
+
+std::size_t encode_manifest(const PluginManifest& manifest, std::uint8_t* out,
+                            std::size_t capacity);
+
+/// Decodes a manifest payload. `unknown_bits` receives the capability bits the host does not know
+/// (0 when the verdict is kOk); it may be null.
+ManifestVerdict decode_manifest(const std::uint8_t* in, std::size_t bytes, PluginManifest* out,
+                                std::uint32_t* unknown_bits);
+
+/// The HELLO_REPLY payload: agreed major (u16), agreed minor (u16), status (u16), reserved (u16).
+inline constexpr std::uint32_t kHandshakeReplyBytes = 8;
+
+/// Why a handshake ended, as a number the plugin can read. Kept separate from the host's own report
+/// because the plugin never sees the report, only these bytes.
+enum class HandshakeStatus : std::uint16_t {
+  kAccepted = 0,
+  kVersionSkew = 1,
+  kMajorMismatch = 2,
+  kBadLimits = 3,
+  kBadManifest = 4,
+};
+
+struct HandshakeReplyPayload {
+  ProtocolVersion agreed{};
+  HandshakeStatus status = HandshakeStatus::kAccepted;
+};
+
+/// Encodes the answer to a manifest. A refused handshake says why; the agreed version is zero then.
+std::size_t encode_handshake_reply(const HandshakeReport& report, std::uint8_t* out,
+                                   std::size_t capacity);
+
+/// Decodes a HELLO_REPLY payload. Requires exactly eight bytes.
+bool decode_handshake_reply(const std::uint8_t* in, std::size_t bytes,
+                            HandshakeReplyPayload* out);
+
 struct HostLimits {
   std::uint32_t max_in_flight = 8;                  ///< 1 .. 256
   std::uint32_t max_payload_bytes = 64 * 1024;      ///< 64 .. 4 MiB
@@ -209,6 +260,7 @@ struct HostStats {
   std::uint32_t not_ready = 0;
   std::uint32_t too_large = 0;
   std::uint32_t stale_replies = 0;    ///< answers to ids that are no longer live
+  std::uint32_t rejected_manifests = 0; ///< HELLO payloads that did not decode
   std::uint32_t malformed_frames = 0;
   std::uint32_t plugin_gone = 0;      ///< calls failed because the transport died
   std::uint64_t bytes_out = 0;
@@ -223,6 +275,9 @@ struct HandshakeReport {
   bool version_skew = false;     ///< the plugin asked for a protocol the host does not speak
   bool major_mismatch = false;   ///< a different major version is not negotiable at all
   std::uint32_t bad_limits = 0;  ///< the host's own limits were out of range
+  /// The HELLO payload did not decode, so nothing was negotiated. The value is the `ManifestVerdict`
+  /// as a number, which is how a plugin learns *which* part of its manifest was refused.
+  std::uint32_t bad_manifest = 0;
 };
 
 /// The byte pipe to a plugin process. The host never blocks on it: `receive` returns what is there,
@@ -258,6 +313,11 @@ class Host {
   /// host unready: every later call is refused with `kNotReady` and counted, because a plugin that
   /// was never accepted must not be able to do anything.
   HandshakeReport handshake(const PluginManifest& manifest);
+
+  /// The same handshake, from the bytes a plugin actually sent: decodes the HELLO payload first. A
+  /// payload that does not decode is a refusal with `bad_manifest`, counted in `rejected_manifests`,
+  /// and it leaves the host unready for the same reason a refused version does.
+  HandshakeReport handshake_from_hello(const std::uint8_t* payload, std::uint32_t bytes);
 
   bool ready() const { return ready_; }
   const HandshakeReport& handshake_report() const { return handshake_; }

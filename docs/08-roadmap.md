@@ -40,9 +40,9 @@ genannten Dateien existieren. Kein Selbsteinschätzen, kein „fast fertig".
 | M4 | Sculper Graph + Quality-Governor | 60 | 60,0 | **100,0 %** |
 | M5 | Sculper Geometry + Shading v1 | 140 | 85,0 | **60,7 %** |
 | M6 | Sculper Shell (UI-Draw) | 120 | 120,0 | **100,0 %** |
-| M7 | Plugin-Host, Installer, Signierung | 70 | 36,0 | **51,4 %** |
+| M7 | Plugin-Host, Installer, Signierung | 70 | 41,0 | **58,6 %** |
 | M8 | Parity-Hardening & 1.0 LTS | 96 | 0,0 | **0,0 %** |
-| | **gesamt** | **622** | **378,0** | **60,8 %** |
+| | **gesamt** | **622** | **383,0** | **61,6 %** |
 
 Aktualisieren: `python3 tools/docs/progress.py --write` schreibt die Tabelle oben aus dem Plan neu,
 `--json` gibt dieselben Zahlen maschinenlesbar aus. `--check` schlägt in zwei Fällen fehl: wenn die
@@ -537,19 +537,33 @@ Family Name samt Test gegen Microsofts Referenzwert, die Regel „Publisher == Z
 und das Signier-Runbook ([12 — Signierung](12-signierung.md)). Offen bleibt die Beschaffung des
 Zertifikats; sie hängt an der Rechtsträger-Entscheidung, nicht an der Technik.
 
-Vom Plugin-Host steht die Hälfte, die ohne Prozess prüfbar ist (18 von 30 PW): das Protokoll
-(16-Byte-Frame, Magic „SCLP", sechs Typen, harte Längengrenze), die Verhandlung, die nur nach unten
-geht (1.0–1.3, sonst `version_skew` bzw. `major_mismatch`), Capability-Prüfung **vor** dem Senden, und
-die Call-Tabelle mit Ids aus Slot und Generation, damit die verspätete Antwort auf einen
-abgelaufenen Call nicht beim nächsten Besitzer des Slots landet. Die Zeit kommt als `now_ms` vom
-Aufrufer, damit „Timeout bei 101 ms" ein Test ist und kein Flake; im Call-Pfad alloziert nichts
-(Puffer und Tabelle werden im Konstruktor bemessen), eine volle Tabelle verweigert, und ein toter
-Transport lässt alle offenen Calls mit `kPluginGone` scheitern statt sie hängen zu lassen. Belegt ist
-das durch `test_plugins` (288 Checks), nicht durch eine Messung am echten Rohr.
+Vom Plugin-Host stehen die 23 von 30 PW, die ohne Windows-Bridge entscheidbar sind.
 
-**Offen und nicht gezählt:** die Prozess-Bridge selbst (12 PW) — Kindprozess starten, Pipe führen,
-Watchdog, Sandbox — und mit ihr die Exit-Marke **< 2 ms/Call**, die ohne echtes Rohr und ohne
-Messhardware nicht belegbar ist.
+**Protokoll + Call-Tabelle (18 PW, `test_plugins`, 354 Checks):** 16-Byte-Frame (Magic „SCLP", sechs
+Typen, harte Längengrenze), ein Manifest als feste 12-Byte-Nutzlast (Version, Plugin-Id,
+Capability-Maske) mit **einzeln unterschiedenen** Ablehnungsgründen, Verhandlung, die nur nach unten
+geht (1.0–1.3, sonst `version_skew` bzw. `major_mismatch`), Capability-Prüfung **vor** dem Senden und
+Call-Ids aus Slot und Generation, damit die verspätete Antwort auf einen abgelaufenen Call nicht beim
+nächsten Besitzer des Slots landet. Die Zeit kommt als `now_ms` vom Aufrufer, damit „Timeout bei
+101 ms" ein Test ist und kein Flake; im Call-Pfad alloziert nichts, eine volle Tabelle verweigert, und
+ein toter Transport lässt alle offenen Calls mit `kPluginGone` scheitern.
+
+**Pipe + Kindprozess-Start, POSIX (5 PW, `test_pipe`, 67 Checks):** `fork`/`exec` mit zwei Rohren plus
+einer dritten Pipe mit `FD_CLOEXEC`, die einen `exec`-Fehler **synchron** meldet; nicht-blockierendes
+Lesen, `waitpid` als Lebenszeichen, `SIGPIPE` ignoriert (ein sterbendes Plugin nimmt den Editor nicht
+mit), stdin-Schließen als höflicher Stopp mit Frist, dann `SIGTERM`, dann `SIGKILL`. Getestet gegen
+einen echten Kindprozess (`plugin_echo`), nicht gegen einen Mock: Manifest über die Leitung, Call
+hin und zurück, 200 Byte über ein 5-Byte-Budget reassembliert, `SIGKILL` mitten im Call.
+
+**Gemessen:** der Median einer Call-Rundreise über das echte Rohr liegt auf dieser Maschine bei
+**~16–18 µs** (50 Calls nach einem Aufwärm-Call). Die Exit-Marke von 2 ms/Call wird damit um zwei
+Größenordnungen unterboten — als *Messung auf einer Maschine* und nicht als Release-Behauptung: der
+Test prüft konservativ `< 2 ms`, weil die Zahl von der Hardware abhängt.
+
+**Offen und nicht gezählt (7 PW):** die Win32-Bridge (Named Pipes, Handle-Vererbung, Job-Objekte;
+`pipe_transport_supported()` ist dort `false`), ein **Watchdog** für ein Plugin, das lebt und
+schweigt, und eine **Sandbox** für das, was es berühren darf. Die Frist in `stop()` ist ein Stopp,
+keine Garantie — genau diese Lücke ist der Watchdog.
 
 **Exit:** Out-of-Process-Bridge mit < 2 ms/Call; 3 Pilot-Partner integriert; signierter Installer
 (Authenticode + Zeitstempel); Update-Kanäle (stable/beta/nightly); SmartScreen-Reputation

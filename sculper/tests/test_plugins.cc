@@ -38,6 +38,15 @@ using sculper::plugins::HostLimits;
 using sculper::plugins::HostStats;
 using sculper::plugins::kFrameHeaderBytes;
 using sculper::plugins::kHostProtocol;
+using sculper::plugins::decode_handshake_reply;
+using sculper::plugins::encode_handshake_reply;
+using sculper::plugins::encode_manifest;
+using sculper::plugins::HandshakeReplyPayload;
+using sculper::plugins::HandshakeStatus;
+using sculper::plugins::kHandshakeReplyBytes;
+using sculper::plugins::kManifestBytes;
+using sculper::plugins::ManifestVerdict;
+using sculper::plugins::decode_manifest;
 using sculper::plugins::kProtocolMagic;
 using sculper::plugins::PluginManifest;
 using sculper::plugins::ProtocolVersion;
@@ -749,6 +758,174 @@ void test_outcome_names_are_distinct() {
   }
 }
 
+// ---------------------------------------------------------------------------------------------
+// The manifest on the wire
+// ---------------------------------------------------------------------------------------------
+
+void test_a_manifest_is_twelve_bytes_and_no_other_length() {
+  PluginManifest manifest;
+  manifest.version = ProtocolVersion{1, 2};
+  manifest.plugin_id = 0x11223344u;
+  manifest.capabilities.add(Capability::kGeometry);
+  manifest.capabilities.add(Capability::kSceneRead);
+  manifest.capabilities.add(Capability::kUiPanel);
+
+  std::uint8_t buffer[32]{};
+  CHECK(encode_manifest(manifest, buffer, sizeof(buffer)) == kManifestBytes);
+  CHECK(kManifestBytes == 12);
+  // Little-endian, field by field: major, minor, id, mask.
+  CHECK(buffer[0] == 1 && buffer[1] == 0);
+  CHECK(buffer[2] == 2 && buffer[3] == 0);
+  CHECK(buffer[4] == 0x44 && buffer[5] == 0x33 && buffer[6] == 0x22 && buffer[7] == 0x11);
+  CHECK(buffer[8] == 0x15 && buffer[9] == 0 && buffer[10] == 0 && buffer[11] == 0);
+  std::uint8_t tight[11]{};
+  CHECK(encode_manifest(manifest, tight, sizeof(tight)) == 0);
+  CHECK(encode_manifest(manifest, nullptr, 32) == 0);
+
+  PluginManifest decoded;
+  std::uint32_t unknown = 99;
+  CHECK(decode_manifest(buffer, kManifestBytes, &decoded, &unknown) == ManifestVerdict::kOk);
+  CHECK(unknown == 0);
+  CHECK(decoded.version == (ProtocolVersion{1, 2}));
+  CHECK(decoded.plugin_id == 0x11223344u);
+  CHECK(decoded.capabilities.count() == 3);
+  CHECK(decoded.capabilities.has(Capability::kUiPanel));
+  CHECK(!decoded.capabilities.has(Capability::kShading));
+}
+
+void test_a_manifest_of_the_wrong_length_is_refused() {
+  PluginManifest manifest;
+  manifest.plugin_id = 7;
+  std::uint8_t buffer[32]{};
+  CHECK(encode_manifest(manifest, buffer, sizeof(buffer)) == kManifestBytes);
+
+  PluginManifest decoded;
+  CHECK(decode_manifest(buffer, 0, &decoded, nullptr) == ManifestVerdict::kTooShort);
+  CHECK(decode_manifest(buffer, 11, &decoded, nullptr) == ManifestVerdict::kTooShort);
+  CHECK(decode_manifest(nullptr, 12, &decoded, nullptr) == ManifestVerdict::kTooShort);
+  // A longer payload is not "twelve bytes and something else": nobody appends to a fixed record, so
+  // the extra bytes are a protocol error and not a hint.
+  CHECK(decode_manifest(buffer, 13, &decoded, nullptr) == ManifestVerdict::kTooLong);
+}
+
+void test_a_manifest_must_name_a_plugin_and_ask_only_for_known_rights() {
+  PluginManifest manifest;
+  manifest.version = ProtocolVersion{1, 1};
+  manifest.plugin_id = 0;
+  std::uint8_t buffer[16]{};
+  CHECK(encode_manifest(manifest, buffer, sizeof(buffer)) == kManifestBytes);
+  PluginManifest decoded;
+  CHECK(decode_manifest(buffer, kManifestBytes, &decoded, nullptr) == ManifestVerdict::kBadPluginId);
+
+  // Bit 7 is a capability this protocol does not know. Asking for it is a refusal, and the host says
+  // *which* bit it did not understand instead of granting the rest silently.
+  manifest.plugin_id = 9;
+  manifest.capabilities.add(Capability::kSceneWrite);
+  CHECK(encode_manifest(manifest, buffer, sizeof(buffer)) == kManifestBytes);
+  buffer[8] = static_cast<std::uint8_t>(buffer[8] | 0x80);
+  std::uint32_t unknown = 0;
+  CHECK(decode_manifest(buffer, kManifestBytes, &decoded, &unknown) ==
+        ManifestVerdict::kUnknownCapability);
+  CHECK(unknown == 0x80u);
+
+  buffer[8] = 0xFF;  // all eight bits, of which the first six are known
+  buffer[9] = 0xFF;
+  CHECK(decode_manifest(buffer, kManifestBytes, &decoded, &unknown) ==
+        ManifestVerdict::kUnknownCapability);
+  CHECK(unknown == 0xFFC0u);  // exactly the bits above kCapabilityCount
+}
+
+void test_the_host_takes_its_handshake_from_the_bytes_a_plugin_sent() {
+  FakeTransport transport;
+  Host host(HostLimits{}, &transport);
+  PluginManifest manifest;
+  manifest.version = ProtocolVersion{1, 2};
+  manifest.plugin_id = 0xABCD0001u;
+  manifest.capabilities.add(Capability::kGeometry);
+  manifest.capabilities.add(Capability::kSceneRead);
+
+  std::uint8_t payload[kManifestBytes]{};
+  CHECK(encode_manifest(manifest, payload, sizeof(payload)) == kManifestBytes);
+  const HandshakeReport report = host.handshake_from_hello(payload, kManifestBytes);
+  CHECK(report.accepted);
+  CHECK(report.bad_manifest == 0);
+  CHECK(report.agreed == (ProtocolVersion{1, 2}));
+  CHECK(host.ready());
+  CHECK(host.capabilities().has(Capability::kGeometry));
+  CHECK(host.stats().rejected_manifests == 0);
+
+  // And the same host, given rubbish, refuses and counts - and stays unready for every later call.
+  FakeTransport other_transport;
+  Host other(HostLimits{}, &other_transport);
+  std::uint8_t rubbish[kManifestBytes]{};
+  rubbish[0] = 1;  // version 1.0, plugin id 0
+  const HandshakeReport refused = other.handshake_from_hello(rubbish, kManifestBytes);
+  CHECK(!refused.accepted);
+  CHECK(refused.bad_manifest == static_cast<std::uint32_t>(ManifestVerdict::kBadPluginId));
+  CHECK(!other.ready());
+  CHECK(other.stats().rejected_manifests == 1);
+  const std::vector<std::uint8_t> request = bytes_of({1});
+  CHECK(!other.call(RequestType::kAddMesh, request.data(), 1, 0).valid());
+  CHECK(other.stats().not_ready == 1);
+
+  // A truncated hello is the same refusal under a different number.
+  FakeTransport third_transport;
+  Host third(HostLimits{}, &third_transport);
+  CHECK(third.handshake_from_hello(payload, 5).bad_manifest ==
+        static_cast<std::uint32_t>(ManifestVerdict::kTooShort));
+  CHECK(third.stats().rejected_manifests == 1);
+}
+
+void test_the_answer_to_a_manifest_says_why() {
+  // Accepted: agreement version and status 0.
+  HandshakeReport accepted;
+  accepted.accepted = true;
+  accepted.agreed = ProtocolVersion{1, 2};
+  std::uint8_t buffer[kHandshakeReplyBytes]{};
+  CHECK(encode_handshake_reply(accepted, buffer, sizeof(buffer)) == kHandshakeReplyBytes);
+  CHECK(encode_handshake_reply(accepted, buffer, 7) == 0);
+  CHECK(encode_handshake_reply(accepted, nullptr, 16) == 0);
+  CHECK(buffer[0] == 1 && buffer[2] == 2 && buffer[4] == 0 && buffer[6] == 0);
+
+  HandshakeReplyPayload decoded;
+  CHECK(decode_handshake_reply(buffer, kHandshakeReplyBytes, &decoded));
+  CHECK(decoded.status == HandshakeStatus::kAccepted);
+  CHECK(decoded.agreed == (ProtocolVersion{1, 2}));
+
+  // Every refusal keeps its own number, and the agreed version is zero: nothing was agreed.
+  HandshakeReport skew;
+  skew.version_skew = true;
+  CHECK(encode_handshake_reply(skew, buffer, sizeof(buffer)) == kHandshakeReplyBytes);
+  CHECK(decode_handshake_reply(buffer, kHandshakeReplyBytes, &decoded));
+  CHECK(decoded.status == HandshakeStatus::kVersionSkew);
+  CHECK(decoded.agreed == (ProtocolVersion{0, 0}));
+
+  HandshakeReport major;
+  major.major_mismatch = true;
+  CHECK(encode_handshake_reply(major, buffer, sizeof(buffer)) == kHandshakeReplyBytes);
+  CHECK(decode_handshake_reply(buffer, kHandshakeReplyBytes, &decoded));
+  CHECK(decoded.status == HandshakeStatus::kMajorMismatch);
+
+  HandshakeReport limits;
+  limits.bad_limits = 1;
+  CHECK(encode_handshake_reply(limits, buffer, sizeof(buffer)) == kHandshakeReplyBytes);
+  CHECK(decode_handshake_reply(buffer, kHandshakeReplyBytes, &decoded));
+  CHECK(decoded.status == HandshakeStatus::kBadLimits);
+
+  HandshakeReport manifest;
+  manifest.bad_manifest = 3;
+  CHECK(encode_handshake_reply(manifest, buffer, sizeof(buffer)) == kHandshakeReplyBytes);
+  CHECK(decode_handshake_reply(buffer, kHandshakeReplyBytes, &decoded));
+  CHECK(decoded.status == HandshakeStatus::kBadManifest);
+
+  // A reply of the wrong length, or with a status nobody defined, is refused rather than guessed.
+  CHECK(!decode_handshake_reply(buffer, 7, &decoded));
+  CHECK(!decode_handshake_reply(buffer, 9, &decoded));
+  CHECK(!decode_handshake_reply(nullptr, kHandshakeReplyBytes, &decoded));
+  buffer[4] = 9;
+  CHECK(!decode_handshake_reply(buffer, kHandshakeReplyBytes, &decoded));
+}
+
 void run_all() {
   test_a_frame_is_a_header_and_a_payload();
   test_a_short_buffer_is_refused_rather_than_read_past();
@@ -769,6 +946,11 @@ void run_all() {
   test_the_byte_budget_bounds_the_work_of_one_poll();
   test_a_heartbeat_does_not_disturb_a_call();
   test_the_same_script_gives_the_same_numbers();
+  test_a_manifest_is_twelve_bytes_and_no_other_length();
+  test_a_manifest_of_the_wrong_length_is_refused();
+  test_a_manifest_must_name_a_plugin_and_ask_only_for_known_rights();
+  test_the_host_takes_its_handshake_from_the_bytes_a_plugin_sent();
+  test_the_answer_to_a_manifest_says_why();
   test_the_constructor_clamps_and_reports_what_it_used();
   test_a_poll_without_a_sink_consumes_nothing();
   test_a_reused_slot_gets_a_new_generation();

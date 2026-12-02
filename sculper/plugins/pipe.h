@@ -1,0 +1,92 @@
+// SPDX-FileCopyrightText: 2026 the Sculper contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// The process boundary: a plugin is a child process on the other end of two pipes.
+//
+// The second half of M7's plugin host. The first half - frames, the capability check, the call table
+// - is arithmetic over bytes and is tested against two arrays. This half is the operating system, so
+// it is tested against a real child process and a real pipe: fork, exec, read, write, waitpid. What
+// is *not* here, and is not claimed: a watchdog that survives a plugin which is alive but silent, and
+// a sandbox that limits what the plugin may touch. Those are named as open rather than faked with a
+// timeout.
+//
+// Three decisions worth the words:
+//
+//  * **The host ignores SIGPIPE.** A plugin that dies mid-call closes its stdin, and a plain write()
+//    into that pipe would kill the editor with a signal it did not ask for. The signal is set to
+//    ignored when a child is started, and a failed write is reported as what it is: the plugin is
+//    gone.
+//
+//  * **Reading never blocks.** The read end is non-blocking: `receive` returns what is there, 0 when
+//    there is nothing, and the host decides how much work a frame may cost via its byte budget. A
+//    blocking read with a timeout would need a clock the host does not have.
+//
+//  * **Closing stdin is the polite stop.** A plugin that reads its protocol from stdin sees EOF and
+//    can shut down cleanly; only a plugin that ignores that gets a signal, and only after a grace
+//    period. The grace period is why a watchdog is still on the list - this is a stop, not a
+//    guarantee.
+
+#pragma once
+
+#include <cstdint>
+#include <memory>
+#include <string>
+
+#include "host.h"
+
+namespace sculper::plugins {
+
+/// Whether this build can start a child process at all. False on Windows, where the bridge is a
+/// named-pipe implementation that is not written yet: the caller has to ask before it offers plugins
+/// to the user, because "the menu entry is there but nothing happens" is worse than no entry.
+bool pipe_transport_supported();
+
+class PipeTransport;
+
+struct SpawnResult {
+  std::unique_ptr<PipeTransport> transport;  ///< null when the spawn failed
+  std::string error;                         ///< empty on success; the OS's own words otherwise
+};
+
+/// A plugin process with the protocol on its stdin and stdout. Its stderr is inherited, so its
+/// diagnostics end up in the host's log instead of a pipe nobody drains.
+class PipeTransport : public Transport {
+ public:
+  ~PipeTransport() override;
+  PipeTransport(const PipeTransport&) = delete;
+  PipeTransport& operator=(const PipeTransport&) = delete;
+
+  /// Starts `program` with `argv` (null-terminated, `argv[0]` is the program name) and takes over its
+  /// stdin and stdout. The child inherits the environment and stderr.
+  static SpawnResult spawn(const char* program, const char* const* argv);
+
+  std::uint32_t receive(std::uint8_t* out, std::uint32_t capacity) override;
+  bool send(const std::uint8_t* bytes, std::uint32_t count) override;
+  bool alive() const override;
+
+  /// Closes the plugin's stdin, waits `grace_ms` for it to exit, then asks with SIGTERM, then kills.
+  /// Idempotent; the destructor calls it with a short grace period.
+  void stop(std::uint32_t grace_ms);
+
+  /// The process id, or -1 when nothing was started. For logs and tests, not for control flow.
+  int child_pid() const { return pid_; }
+
+  /// The exit code once the child has been reaped, or -1 while it runs (or when a signal took it).
+  int exit_code() const { return exit_code_; }
+
+  /// Whether the read end has seen end-of-file: the child closed its stdout, so nothing more will
+  /// ever arrive on this pipe.
+  bool at_end_of_file() const { return eof_; }
+
+ private:
+  PipeTransport() = default;
+
+  int read_fd_ = -1;
+  int write_fd_ = -1;
+  int pid_ = -1;
+  mutable bool reaped_ = false;
+  mutable int exit_code_ = -1;
+  mutable bool eof_ = false;
+};
+
+}  // namespace sculper::plugins

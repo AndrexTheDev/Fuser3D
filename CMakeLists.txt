@@ -109,6 +109,9 @@ add_library(sculper_core STATIC
   # The plugin protocol and the host's call table: the frame format, the capability check that
   # happens before a send, and the call ids that keep a late answer away from the next caller.
   sculper/plugins/host.cc
+  # The process boundary: a plugin runs as a child process on two pipes. POSIX here; the Windows
+  # named-pipe bridge is open and the stub says so instead of pretending.
+  sculper/plugins/pipe.cc
   # The Outliner's draw pass: a flat row model, a visible window computed with two divisions, and a
   # hit test that shares its arithmetic with the draw. No window, no GPU, no font file.
   sculper/shell/editors/outliner_draw.cc
@@ -164,6 +167,11 @@ sculper_test(test_cluster)
 sculper_test(test_lod)
 sculper_test(test_shading)
 sculper_test(test_plugins)
+# The pipe tests start a real child process, so the minimal plugin is built next to them.
+add_executable(plugin_echo sculper/tests/plugin_echo.cc)
+target_link_libraries(plugin_echo PRIVATE sculper_core)
+sculper_test(test_pipe)
+add_dependencies(test_pipe plugin_echo)
 sculper_test(test_device_profile)
 sculper_test(test_residency)
 sculper_test(test_pso_cache)
