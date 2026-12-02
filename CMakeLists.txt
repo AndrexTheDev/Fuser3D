@@ -103,6 +103,9 @@ add_library(sculper_core STATIC
   # The LOD chain: vertex clustering, a measured error per level, and the page tree streaming reads.
   # Build-time code; it allocates, and it is not on the frame path.
   sculper/geometry/cluster_lod.cc
+  # The material model and the BRDF: linear-light parameters, the 64-byte uniform block and the
+  # equations a shader has to mirror. Pure arithmetic - it builds and runs without a GPU.
+  sculper/shading/material.cc
   # The Outliner's draw pass: a flat row model, a visible window computed with two divisions, and a
   # hit test that shares its arithmetic with the draw. No window, no GPU, no font file.
   sculper/shell/editors/outliner_draw.cc
@@ -156,6 +159,7 @@ sculper_test(test_mesh)
 sculper_test(test_pipeline)
 sculper_test(test_cluster)
 sculper_test(test_lod)
+sculper_test(test_shading)
 sculper_test(test_device_profile)
 sculper_test(test_residency)
 sculper_test(test_pso_cache)

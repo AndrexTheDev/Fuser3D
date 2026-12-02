@@ -162,7 +162,14 @@ PLAN: tuple[Milestone, ...] = (
             "sculper/geometry/streaming.h",
             "sculper/tests/test_cluster.cc",
         )),
-        Deliverable("Shading v1", 35.0, ("sculper/shading/material.h",)),
+        # Split, like the Draw-Layer in M6 and for the same reason: the roadmap's "Shading v1 (35)"
+        # is a material model plus a shader, and only the first half can be proven without a GPU.
+        Deliverable("Shading: Materialmodell + CPU-BRDF", 20.0, (
+            "sculper/shading/material.h",
+            "sculper/shading/material.cc",
+            "sculper/tests/test_shading.cc",
+        )),
+        Deliverable("Shading: Shader + Golden-Images", 15.0, ("sculper/shading/pbr.hlsl",)),
         Deliverable("FSR-Upscaling", 15.0, ("sculper/render/fsr.h",)),
         Deliverable("Cluster-LOD", 25.0, (
             "sculper/geometry/cluster_lod.h",

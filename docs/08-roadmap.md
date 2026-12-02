@@ -38,11 +38,11 @@ genannten Dateien existieren. Kein Selbsteinschätzen, kein „fast fertig".
 | M2 | Kompatibilitäts- & Perf-Harness | 32 | 32,0 | **100,0 %** |
 | M3 | Sculper RHI + Residency | 80 | 34,0 | **42,5 %** |
 | M4 | Sculper Graph + Quality-Governor | 60 | 60,0 | **100,0 %** |
-| M5 | Sculper Geometry + Shading v1 | 140 | 65,0 | **46,4 %** |
+| M5 | Sculper Geometry + Shading v1 | 140 | 85,0 | **60,7 %** |
 | M6 | Sculper Shell (UI-Draw) | 120 | 120,0 | **100,0 %** |
 | M7 | Plugin-Host, Installer, Signierung | 70 | 18,0 | **25,7 %** |
 | M8 | Parity-Hardening & 1.0 LTS | 96 | 0,0 | **0,0 %** |
-| | **gesamt** | **622** | **340,0** | **54,7 %** |
+| | **gesamt** | **622** | **360,0** | **57,9 %** |
 
 Aktualisieren: `python3 tools/docs/progress.py --write` schreibt die Tabelle oben aus dem Plan neu,
 `--json` gibt dieselben Zahlen maschinenlesbar aus. `--check` schlägt in zwei Fällen fehl: wenn die
@@ -284,7 +284,44 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    Messung ist O(Samples × Dreiecke), und `max_samples` begrenzt den ersten Faktor; ein
    Fünf-Millionen-Dreiecke-Mesh bräuchte einen Raumindex, was hier als nächster Schritt steht statt
    als vierzigminütiger Build entdeckt zu werden.
-2. Shading v1 (35 Wochen), FSR (15), Zielmarke (25): nicht begonnen.
+2. Shading v1 (35 Wochen) — der **CPU-Teil** steht, der Shader nicht.
+   *Vorhanden (neu):* `sculper/shading/material.{h,cc}` — Materialmodell, Uniform-Block und BRDF, alles
+   ohne GPU prüfbar, weil eine falsche Normierung in der Gleichung falsch ist und nicht im Treiber.
+   **Metallic-Roughness statt des ganzen Principled-Baums**: Grundfarbe, Metallic, Rauhigkeit, IOR,
+   Specular, Emission — was sich *korrekt* darstellen lässt; Clearcoat, Sheen, Subsurface und
+   Transmission sind eigene Schichten mit eigenen Kompromissen, und bis sie existieren zählt der
+   Import sie (`unknown_input`), statt sie still zu verschlucken oder die Datei abzulehnen.
+   **Linear überall, sRGB nur an der Grenze** — mit der echten stückweisen Transferfunktion, nicht
+   mit einer 2,2er-Potenz: die beiden unterscheiden sich in den Schatten um bis zu 3 %, und ein
+   Renderer, dessen Schatten 3 % zu hell sind, ist einer, dem die Künstler nicht mehr trauen. Der
+   Test prüft 0,5 sRGB → 0,2140 linear und den Rundweg über 101 Stützstellen. **Rauhigkeit ist
+   perzeptiv, Alpha ist die Steigung** (α = roughness², mit Untergrenze `kMinAlpha`): Rauhigkeit
+   direkt in GGX zu geben macht ein 0,5-Material zu Chrom und lässt die Keule gegen null divergieren
+   — der häufigste selbstgebaute-PBR-Fehler, deshalb hat er hier einen Namen und einen Test.
+   **F0 kommt aus dem IOR** (((n−1)/(n+1))²: 0,04 bei Glas, 0,02 bei Wasser), und Blenders
+   „Specular" ist `0,08 · specular` im F0-Raum, sodass 0,5 auf Glas landet — ausgeschrieben in
+   `specular_to_ior` statt als Folklore. Der **Uniform-Block ist 64 Byte** in vier `float4`
+   (Grundfarbe+Alpha, F0+Metallic, Emission+Vorschub, Texturmaske+Flags), mit `static_assert` auf
+   jedem Offset: ein Feld an der falschen Stelle kompiliert nicht, statt drei Monate später einen
+   Shader zu korrumpieren. Die Texturmaske liegt bit-genau in einer Float-Lane (`bit_cast`), und
+   `bind_texture` unterscheidet „Slot doppelt belegt" von „Slot existiert nicht".
+   Die **BRDF ist auf der CPU**, weil Eigenschaften hier beweisbar sind: die GGX-Verteilung
+   integriert über den Kosinus zu **1,000** (20000 Stützstellen, für fünf Rauhigkeiten), der
+   Sichtbarkeitsterm ist symmetrisch und bei senkrechtem Blick exakt ¼, Fresnel erreicht bei
+   Streiflicht 1, und `f(v,l) == f(l,v)` gilt auf 1e-6 über 25 Richtungspaare — kein Screenshot
+   beweist Reziprozität. Energie wird **gemessen statt behauptet**: `specular_albedo` tastet die
+   Keule per Importance-Sampling ab (Hammersley) und liefert 1,000 für ein glattes Metall, 0,916 bei
+   Rauhigkeit 0,5 und 0,307 bei 1,0 — der bekannte Einfachstreu-Verlust von GGX, hier als Zahl und
+   nicht als Überraschung; die Gleichgewichtsprobe („Furnace") integriert die ganze BRDF und
+   stimmt mit dem Importance-Sampler auf 3 % überein. Die diffuse Näherung ist mit (1 − F0)
+   gewichtet und damit reziprok; bei Streiflicht steigt Fresnel über F0, während die diffuse Seite
+   ihre F0-Kompensation behält, also gibt das Modell dort **bis zu 3 % mehr Licht zurück, als
+   einfällt** — begrenzt, gemessen und im Header als offene Entscheidung benannt (eine
+   blickwinkelabhängige diffuse Gewichtung wäre nicht reziprok und gehört zur GPU-Stufe, wo man den
+   Unterschied sehen kann). 6.913 Checks.
+   *Nicht vorhanden:* der Shader, der diese Zahlen spiegelt, und die Golden-Images gegen
+   Referenz-Blender — beides braucht Hardware.
+3. FSR (15 Wochen) und Zielmarke (25): nicht begonnen.
 
 ### M6 — Sculper Shell (20 Wochen, 6 Personen)
 
