@@ -169,8 +169,19 @@ PLAN: tuple[Milestone, ...] = (
         Deliverable("Text/Fonts: UTF-8, Atlas-Packer, Umbruch + Ausrichtung", 8.0,
                     ("sculper/shell/text/font.h", "sculper/shell/text/font.cc",
                      "sculper/tests/test_text.cc")),
-        Deliverable("Text/Fonts: TrueType-Rasterisierung + Glyph-Cache", 12.0,
-                    ("sculper/shell/text/raster.h",)),
+        # The last 12 weeks of Text/Fonts, in the order they can be proven: the reader and the
+        # rasteriser are arithmetic over a byte buffer, the glyph cache needs a Font behind them,
+        # and the distance field needs a shader to be worth anything.
+        Deliverable("Text/Fonts: TrueType - Tabellen, Outlines, Rasterung", 8.0, (
+            "sculper/shell/text/raster.h", "sculper/shell/text/raster.cc",
+            "sculper/tests/test_raster.cc", "sculper/tests/ttf_builder.h",
+        )),
+        Deliverable("Text/Fonts: Glyph-Cache + Font-Adapter", 2.0, (
+            "sculper/shell/text/ttf_font.h",
+        )),
+        Deliverable("Text/Fonts: SDF-Atlas", 2.0, (
+            "sculper/shell/text/sdf.h",
+        )),
         # Split like the draw layer and the text stack: the keymap *mechanism* is finished and
         # verified against the reference, the platform event sources are not written at all. The
         # 17 weeks stay the same; the credit follows the files.

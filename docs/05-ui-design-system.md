@@ -217,7 +217,8 @@ Regeln:
 | --- | --- | --- |
 | Kontrast | automatisch über Tokens (WCAG-Rechner in CI) | jeder Commit |
 | Layout-Bruch | Golden-Images aller Editoren bei 100/150/200 % Skalierung; die Rechtecke selbst
-prüfen `test_editor_layout` (511 Checks) und `test_outliner` (2.773 Checks) ohne Bild | M6+, SSIM ≥ 0,99 |
+prüfen `test_editor_layout` (511 Checks), `test_outliner` (2.773 Checks) und `test_raster`
+(915 Checks, bis zur Deckung eines Buchstabens) ohne Bild | M6+, SSIM ≥ 0,99 |
 | Farbkonsistenz | Lint: keine Literalfarben | jeder Commit |
 | Bedienbarkeit | 10-Aufgaben-Usability-Test mit 5 Blender-Nutzer:innen | vor v1.0 |
 | Parität | Tastenkürzel-Diff gegen Referenz-Blender (automatisch) | jeder Commit |

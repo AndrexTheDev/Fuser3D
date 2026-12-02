@@ -39,10 +39,10 @@ genannten Dateien existieren. Kein Selbsteinschätzen, kein „fast fertig".
 | M3 | Sculper RHI + Residency | 80 | 34,0 | **42,5 %** |
 | M4 | Sculper Graph + Quality-Governor | 60 | 60,0 | **100,0 %** |
 | M5 | Sculper Geometry + Shading v1 | 140 | 0,0 | **0,0 %** |
-| M6 | Sculper Shell (UI-Draw) | 120 | 78,0 | **65,0 %** |
+| M6 | Sculper Shell (UI-Draw) | 120 | 86,0 | **71,7 %** |
 | M7 | Plugin-Host, Installer, Signierung | 70 | 18,0 | **25,7 %** |
 | M8 | Parity-Hardening & 1.0 LTS | 96 | 0,0 | **0,0 %** |
-| | **gesamt** | **622** | **233,0** | **37,5 %** |
+| | **gesamt** | **622** | **241,0** | **38,7 %** |
 
 Aktualisieren: `python3 tools/docs/progress.py --write` schreibt die Tabelle oben aus dem Plan neu,
 `--json` gibt dieselben Zahlen maschinenlesbar aus. `--check` schlägt in zwei Fällen fehl: wenn die
@@ -57,10 +57,11 @@ bildet: eine Zahl, die niemand ausrechnet, fault.
 Schätzung, sondern die Summe der Zeilen darüber. M0, M2 und M4 sind vollständig (Dokumente,
 Werkzeuge, Paritätstore, Add-on-Korpus, Exporter-Golden-Files, Blenders gepinnte Python-Tests,
 Szenen-Korpus; Graph, Governor, Overlay). Die Shell hat Zeichenkern, Textumbruch, Skalierung,
-Eingabe samt Standard-Keymaps, das Neu-Layout der Editoren und den **Outliner** als ersten von fünf
-Editoren; **was fehlt, sind die echten Backends** (Vulkan, D3D12, GL), der Fork-Build,
-Geometrie/Shading, die vier übrigen Editor-Codes (Properties, Viewport, Nodes, Timeline) und die
-TrueType-Rasterisierung. Auffällig ist dabei, wie ungleich die 40 Wochen der Editor-Codes liegen:
+Eingabe samt Standard-Keymaps, das Neu-Layout der Editoren, den **Outliner** als ersten von fünf
+Editoren und den **TrueType-Leser**: Tabellen, Outlines, Flattening und eine Rasterung, die gegen
+nachrechenbare Flächen geprüft ist. **Was fehlt, sind die echten Backends** (Vulkan, D3D12, GL), der
+Fork-Build, Geometrie/Shading, die vier übrigen Editor-Codes (Properties, Viewport, Nodes,
+Timeline), der Glyph-Cache und der SDF-Atlas. Auffällig ist dabei, wie ungleich die 40 Wochen der Editor-Codes liegen:
 der Outliner ist der einzige, dessen Zeilenmodell und Treffererkennung ohne GPU prüfbar sind — er
 zählt deshalb einzeln und nicht als Anzahl fertiger Dateien.
 **Was sie nicht bedeutet:** nichts über Codequalität, nichts über die Rechtsprüfung G1, nichts über
@@ -214,7 +215,14 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    Umbruch: `\n` bricht hart, Space ist der bevorzugte Bruch, ein zu langes Wort wird zwischen
    Glyphen gebrochen und ist deshalb *kein* Overflow — Overflow heißt „abgeschnitten".
    `emit()` schreibt Glyphen als Sprites in die Display-Liste, ein Text ist ein Batch.
-   *Nicht vorhanden:* die Rasterisierung (TrueType-Tabellen → Bitmap/SDF) — 12 der 20 Wochen.
+   *Vorhanden (neu):* `sculper/shell/text/raster.{h,cc}` — der Weg von der Datei zu Pixeln in vier
+   Schritten: Tabellenverzeichnis samt `cmap` (Format 4 und 12), Outline-Dekodierung inklusive
+   Kompositen, Flattening mit Flächentoleranz und eine Scanline-Rasterung, deren horizontale
+   Deckung exakt ist. Geprüft wird gegen nachrechenbare Flächen (Quadrat, Dreieck, Parabel,
+   Loch), die Fläche eines Polygons ist bei **jeder** Sub-Sample-Zahl exakt, und eine echte
+   Schrift (DejaVuSans, 6.253 Glyphen, lokal) rendert 'A', 'O', 'Ä' wie erwartet — Hinting wird
+   übersprungen statt vorgetäuscht. 915 Checks; 8 der 12 Wochen.
+   *Nicht vorhanden:* der Glyph-Cache mit `Font`-Adapter und der SDF-Atlas — 4 der 12 Wochen.
 4. Eingabe + Keymaps, DPI-Skalierung 100–250 %.
    *Vorhanden:* `sculper/shell/input/keymap.{h,cc}` — Ereignisse, Bindings, Keymap-Tabelle und
    ein Prioritäts-Stack, in dem **die vordere Keymap gewinnt, auch wenn ihr Treffer deaktiviert
