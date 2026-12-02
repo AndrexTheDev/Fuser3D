@@ -393,11 +393,25 @@ void test_a_plugin_that_dies_fails_its_calls_instead_of_hanging_them() {
   const CallId call = host.call(RequestType::kAddMesh, request.data(), 1, now_ms());
   CHECK(call.valid());
   CHECK(terminate_child(transport));  // no goodbye, no reply, no clean shutdown
+#if defined(_WIN32)
+  // Windows kills asynchronously, and the first CI run through this bridge taught the reason to look
+  // immediately: whether the process object is signaled at once is a fact about the platform, not a
+  // guess a test should make silently.
+  std::printf("  note: right after TerminateProcess: pid=%d alive=%d eof=%d exit=%d\n",
+              transport.child_pid(), transport.alive() ? 1 : 0, transport.at_end_of_file() ? 1 : 0,
+              transport.exit_code());
+#endif
 
   CountingSink sink;
   const Clock::time_point deadline = Clock::now() + std::chrono::seconds(4);
   while (sink.finished == 0 && Clock::now() < deadline) {
     host.poll(now_ms(), 1024, &sink);
+  }
+  if (sink.finished == 0) {
+    std::printf(
+        "  note: the death was not noticed in 4 s: child_pid=%d alive=%d eof=%d exit=%d gone=%u\n",
+        transport.child_pid(), transport.alive() ? 1 : 0, transport.at_end_of_file() ? 1 : 0,
+        transport.exit_code(), host.stats().plugin_gone);
   }
   CHECK(sink.finished == 1);
   CHECK(sink.last_failure == CallOutcome::kPluginGone);
