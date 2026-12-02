@@ -151,6 +151,12 @@ class ProbeTest(unittest.TestCase):
                 for probe in item.probes:
                     self.assertIn(".", Path(probe).name, f"{milestone.id}: {probe}")
 
+    def test_a_deliverable_without_probes_is_never_done(self) -> None:
+        # `all([])` is True - without the guard, a line with no artifact would be credited the
+        # moment somebody typed it into the plan, and the number would go up for nothing.
+        item = progress.Deliverable("nichts", 5.0, ())
+        self.assertFalse(item.done(progress.ROOT))
+
     def test_every_deliverable_explains_what_proves_it(self) -> None:
         for milestone in progress.PLAN:
             for item in milestone.deliverables:

@@ -39,10 +39,10 @@ genannten Dateien existieren. Kein Selbsteinschätzen, kein „fast fertig".
 | M3 | Sculper RHI + Residency | 80 | 34,0 | **42,5 %** |
 | M4 | Sculper Graph + Quality-Governor | 60 | 60,0 | **100,0 %** |
 | M5 | Sculper Geometry + Shading v1 | 140 | 0,0 | **0,0 %** |
-| M6 | Sculper Shell (UI-Draw) | 120 | 100,0 | **83,3 %** |
+| M6 | Sculper Shell (UI-Draw) | 120 | 108,0 | **90,0 %** |
 | M7 | Plugin-Host, Installer, Signierung | 70 | 18,0 | **25,7 %** |
 | M8 | Parity-Hardening & 1.0 LTS | 96 | 0,0 | **0,0 %** |
-| | **gesamt** | **622** | **255,0** | **41,0 %** |
+| | **gesamt** | **622** | **263,0** | **42,3 %** |
 
 Aktualisieren: `python3 tools/docs/progress.py --write` schreibt die Tabelle oben aus dem Plan neu,
 `--json` gibt dieselben Zahlen maschinenlesbar aus. `--check` schlägt in zwei Fällen fehl: wenn die
@@ -57,13 +57,14 @@ bildet: eine Zahl, die niemand ausrechnet, fault.
 Schätzung, sondern die Summe der Zeilen darüber. M0, M2 und M4 sind vollständig (Dokumente,
 Werkzeuge, Paritätstore, Add-on-Korpus, Exporter-Golden-Files, Blenders gepinnte Python-Tests,
 Szenen-Korpus; Graph, Governor, Overlay). Die Shell hat Zeichenkern, Textumbruch, Skalierung,
-Eingabe samt Standard-Keymaps, das Neu-Layout der Editoren, den **Outliner** als ersten von fünf
-Editoren und den **TrueType-Leser**: Tabellen, Outlines, Flattening und eine Rasterung, die gegen
-nachrechenbare Flächen geprüft ist. **Was fehlt, sind die echten Backends** (Vulkan, D3D12, GL), der
-Fork-Build, Geometrie/Shading, die drei übrigen Editor-Codes (Viewport, Nodes, Timeline). Der komplette Textstapel steht: Dekodierung, Packer, Umbruch, Rasteriser, Glyph-Cache
-und Distanzfeld; von den fünf Editor-Codes sind **zwei** fertig (Outliner, Properties). Auffällig
-ist dabei, wie ungleich die 40 Wochen liegen: Outliner und Properties sind die beiden, deren
-Geometrie ohne GPU prüfbar ist, und zählen deshalb einzeln statt als Anzahl fertiger Dateien.
+Eingabe samt Standard-Keymaps, das Neu-Layout der Editoren — und **drei der fünf Editor-Codes**
+(Outliner, Properties, Viewport) samt **TrueType-Leser**: Tabellen, Outlines, Flattening und eine
+Rasterung, die gegen nachrechenbare Flächen geprüft ist. Der komplette Textstapel steht:
+Dekodierung, Packer, Umbruch, Rasteriser, Glyph-Cache und Distanzfeld. **Was fehlt, sind die
+echten Backends** (Vulkan, D3D12, GL), der Fork-Build, Geometrie/Shading und die zwei übrigen
+Editor-Codes (Node-Editoren, Timeline).
+Auffällig ist dabei, wie ungleich die 40 Wochen liegen: es sind die drei Editoren, deren Geometrie
+ohne GPU prüfbar ist, und sie zählen deshalb einzeln statt als Anzahl fertiger Dateien.
 **Was sie nicht bedeutet:** nichts über Codequalität, nichts über die Rechtsprüfung G1, nichts über
 die Richtigkeit des Plans. Ein Projekt in dieser Phase ist gut zu einem Drittel gebaut und zu
 100 % spezifiziert; das ist der ehrliche Satz.
@@ -219,7 +220,19 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    Zeile liegt, sonst frisst ein Widget die Klicks seines Nachbarn. Zahlwerte sind rechtsbündig
    (eine Spalte Zahlen, die nicht auf dem Komma steht, ist eine Spalte, die niemand scannt). 4.050
    Checks über sieben Skalen, ein und zwei Spalten.
-   *Nicht vorhanden:* 3D-Viewport-Overlays, Node-Editoren, Timeline — 20 der 40 Wochen.
+   *Vorhanden (neu):* `sculper/shell/editors/viewport_draw.{h,cc}` — 3 von 5 Editoren, und der
+   erste, dessen Inhalt **über** einem Bild liegt statt es zu ersetzen. Der Viewport ist eine
+   Region, die sich in eine Kopfzeile und das Bild teilt: zu flach ⇒ gar keine Kopfzeile, und das
+   Bild behält seine Höhe (eine 4-px-Kopfzeile ist keine Information, sondern ein Verlust). Das
+   Achsen-Gizmo sitzt auf einer festen Orbit (13 px, Bälle auf 0°/120°/240°), damit es bei jeder
+   Größe gleich aussieht und nicht bei jedem Bild neu „gefunden" wird; es erscheint nur, wenn das
+   Bild `2·(Orbit + Ball)` hergibt, sonst gar nicht — ein Gizmo, das die halbe Fläche frisst, wäre
+   schlimmer als keines. Der Auswahl-Cursor wird geklemmt und schrumpft nie unter 2 px (bei 50 %
+   Skalierung bleibt er sichtbar), Handles entscheiden über ihr **Zentrum** (eine Box, deren Mitte
+   außerhalb liegt, ist weg — nicht halb da), und verborgene Objekte sind weder gezeichnet noch
+   klickbar. Die Trefferreihenfolge ist die Zeichenreihenfolge rückwärts, Gizmo zuerst: was oben
+   liegt, gewinnt. 680 Checks über sieben Skalen.
+   *Nicht vorhanden:* Node-Editoren, Timeline — 12 der 40 Wochen.
 3. Text/Fonts: SDF-Glyph-Atlas; Glyph-Runs erben den Batch-Schlüssel (`Batch::atlas` reserviert).
    **12 von 12 Wochen belegt** — der Posten ist vollständig, was als Nächstes fehlt, ist der Shader,
    der den Sampler liest (M3).

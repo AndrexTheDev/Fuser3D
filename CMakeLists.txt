@@ -97,6 +97,9 @@ add_library(sculper_core STATIC
   # The second editor code: panels of label/value rows in one or two columns. No GPU, no theme -
   # the layout is one function that the draw pass and the hit test both call.
   sculper/shell/editors/properties_draw.cc
+  # The third editor code: the viewport's own furniture - header strip, axis gizmo, selection
+  # cursor, object handles - with the hit test in the same order as the draw.
+  sculper/shell/editors/viewport_draw.cc
   # The reflow decision: what happens to a window when the monitor under it changes its
   # scale. Also arithmetic - the hysteresis and the clamping are testable without a window.
   sculper/shell/scaling_reflow.cc
@@ -154,6 +157,7 @@ sculper_test(test_reflow)
 sculper_test(test_editor_layout)
 sculper_test(test_outliner)
 sculper_test(test_properties)
+sculper_test(test_viewport)
 sculper_test(test_raster)
 sculper_test(test_ttf_font)
 sculper_test(test_sdf)

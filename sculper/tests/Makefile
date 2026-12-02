@@ -101,6 +101,11 @@ $(BUILD)/test_outliner: test_outliner.cc $(SHELLDIR)/editors/outliner_draw.cc $(
 $(BUILD)/test_properties: test_properties.cc $(SHELLDIR)/editors/properties_draw.cc $(SHELLDIR)/editors/properties_draw.h $(SHELLDIR)/text/font.cc $(SHELLDIR)/text/font.h $(SHELLDIR)/scaling.cc $(SHELLDIR)/scaling.h $(SHELLDIR)/renderer.cc | $(BUILD)
 	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_properties.cc $(SHELLDIR)/editors/properties_draw.cc $(SHELLDIR)/text/font.cc $(SHELLDIR)/scaling.cc $(SHELLDIR)/renderer.cc
 
+# The Viewport editor: header strip, axis gizmo, selection cursor and object handles. Same layout for
+# the draw and the hit test; needs the text stack and the scaler like the other editor codes.
+$(BUILD)/test_viewport: test_viewport.cc $(SHELLDIR)/editors/viewport_draw.cc $(SHELLDIR)/editors/viewport_draw.h $(SHELLDIR)/text/font.cc $(SHELLDIR)/text/font.h $(SHELLDIR)/scaling.cc $(SHELLDIR)/scaling.h $(SHELLDIR)/renderer.cc | $(BUILD)
+	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_viewport.cc $(SHELLDIR)/editors/viewport_draw.cc $(SHELLDIR)/text/font.cc $(SHELLDIR)/scaling.cc $(SHELLDIR)/renderer.cc
+
 # The dispatcher needs the keymap: it stamps gestures and hands them to the stack.
 $(BUILD)/test_dispatch: test_dispatch.cc $(SHELLDIR)/input/dispatch.cc $(SHELLDIR)/input/dispatch.h $(SHELLDIR)/input/keymap.cc $(SHELLDIR)/input/keymap.h | $(BUILD)
 	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_dispatch.cc $(SHELLDIR)/input/dispatch.cc $(SHELLDIR)/input/keymap.cc
@@ -181,7 +186,7 @@ $(BUILD)/test_gpu_timing: test_gpu_timing.cc $(RHI)/gpu_timing.cc $(RHI)/gpu_tim
 $(BUILD)/governor_sim: governor_sim.cc $(CORE)/quality_governor.cc | $(BUILD)
 	$(CXX) $(CXXFLAGS) -o $@ governor_sim.cc $(CORE)/quality_governor.cc
 
-test: $(BUILD)/test_quality_governor $(BUILD)/test_device_profile $(BUILD)/test_residency $(BUILD)/test_pso_cache $(BUILD)/test_null_device $(BUILD)/test_frame_graph $(BUILD)/test_barriers $(BUILD)/test_transients $(BUILD)/test_submit $(BUILD)/test_schedule $(BUILD)/test_async_frame $(BUILD)/test_overlay $(BUILD)/test_gpu_timing $(BUILD)/test_renderer $(BUILD)/test_text $(BUILD)/test_btheme_assignments $(BUILD)/test_btheme_offsets $(BUILD)/test_btheme_writer $(BUILD)/test_keymap $(BUILD)/test_dispatch $(BUILD)/test_scaling $(BUILD)/test_reflow $(BUILD)/test_editor_layout $(BUILD)/test_outliner $(BUILD)/test_properties $(BUILD)/test_raster $(BUILD)/test_ttf_font $(BUILD)/test_sdf $(BUILD)/test_platform $(BUILD)/test_ime $(BUILD)/test_tablet $(BUILD)/test_ndof $(BUILD)/test_default_keymaps
+test: $(BUILD)/test_quality_governor $(BUILD)/test_device_profile $(BUILD)/test_residency $(BUILD)/test_pso_cache $(BUILD)/test_null_device $(BUILD)/test_frame_graph $(BUILD)/test_barriers $(BUILD)/test_transients $(BUILD)/test_submit $(BUILD)/test_schedule $(BUILD)/test_async_frame $(BUILD)/test_overlay $(BUILD)/test_gpu_timing $(BUILD)/test_renderer $(BUILD)/test_text $(BUILD)/test_btheme_assignments $(BUILD)/test_btheme_offsets $(BUILD)/test_btheme_writer $(BUILD)/test_keymap $(BUILD)/test_dispatch $(BUILD)/test_scaling $(BUILD)/test_reflow $(BUILD)/test_editor_layout $(BUILD)/test_outliner $(BUILD)/test_properties $(BUILD)/test_viewport $(BUILD)/test_raster $(BUILD)/test_ttf_font $(BUILD)/test_sdf $(BUILD)/test_platform $(BUILD)/test_ime $(BUILD)/test_tablet $(BUILD)/test_ndof $(BUILD)/test_default_keymaps
 	./$(BUILD)/test_quality_governor
 	./$(BUILD)/test_device_profile
 	./$(BUILD)/test_residency
@@ -204,6 +209,7 @@ test: $(BUILD)/test_quality_governor $(BUILD)/test_device_profile $(BUILD)/test_
 	./$(BUILD)/test_editor_layout
 	./$(BUILD)/test_outliner
 	./$(BUILD)/test_properties
+	./$(BUILD)/test_viewport
 	./$(BUILD)/test_raster
 	./$(BUILD)/test_ttf_font
 	./$(BUILD)/test_sdf

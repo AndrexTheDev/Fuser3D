@@ -43,7 +43,9 @@ class Deliverable:
     note: str = ""
 
     def done(self, root: Path) -> bool:
-        return all((root / probe).exists() for probe in self.probes)
+        # `all([])` is True, so a deliverable that names no artifact at all would count as done the
+        # moment it was written into the plan. Nothing proves nothing: an empty list is never done.
+        return bool(self.probes) and all((root / probe).exists() for probe in self.probes)
 
 
 @dataclass
@@ -168,8 +170,19 @@ PLAN: tuple[Milestone, ...] = (
             "sculper/shell/editors/properties_draw.cc",
             "sculper/tests/test_properties.cc",
         )),
-        Deliverable("Draw-Layer: Editor-Codes - Viewport, Nodes, Timeline", 20.0, (
+        # Split once more: the viewport overlays are the third editor out of five and they are the
+        # largest of the three that were left - a header strip, the axis gizmo, the selection cursor
+        # and the object handles all live in one pass. 8 of the 20 weeks are earned here, the node
+        # editors and the timeline keep the remaining 12. The 40 weeks of the editor codes still do
+        # not move: 10 + 10 + 8 + 12 = 40.
+        Deliverable("Draw-Layer: Editor-Codes - Viewport (Kopfzeile, Gizmo, Cursor, Handles)", 8.0, (
+            "sculper/shell/editors/viewport_draw.h",
             "sculper/shell/editors/viewport_draw.cc",
+            "sculper/tests/test_viewport.cc",
+        )),
+        Deliverable("Draw-Layer: Editor-Codes - Node-Editoren, Timeline", 12.0, (
+            "sculper/shell/editors/nodes_draw.cc",
+            "sculper/shell/editors/timeline_draw.cc",
         )),
         # Text/Fonts is split for the same reason as the draw layer: decoding, packing and line
         # breaking are finished and proven, the rasteriser is not written at all. The 20 weeks
