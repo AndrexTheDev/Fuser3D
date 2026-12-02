@@ -82,9 +82,11 @@ CloseApplications=yes
 RestartApplications=no
 ChangesAssociations=yes
 ; Signing is what a release does; the CI job that checks "does this script compile at all" has no
-; certificate and passes /DSkipSigning=1. The signed build and the checked build differ in exactly
-; one line, and this comment is the reason it is allowed to.
-#ifndef SkipSigning
+; certificate and sets SCULPER_SKIP_SIGNING=1. An environment variable instead of a compiler switch
+; because git-bash rewrites `/D...` into a drive path before ISCC ever sees it - the first version of
+; this line failed with "You may not specify more than one script filename", which is what a mangled
+; switch looks like from the outside.
+#if GetEnv("SCULPER_SKIP_SIGNING") == ""
 SignTool={#SignToolName}
 #endif
 

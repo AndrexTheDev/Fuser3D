@@ -297,8 +297,8 @@ jobs:
   # admin, an association taken silently. `tools/packaging/installer.py --check` catches those
   # without Windows - but "it compiles at all" needs Inno Setup, and Inno Setup needs Windows. This
   # job is that sentence: the real script, compiled by the real compiler, with stub binaries and
-  # without a certificate (/DSkipSigning), because the signing step belongs to a release and not to
-  # every pull request.
+  # without a certificate (SCULPER_SKIP_SIGNING), because the signing step belongs to a release and
+  # not to every pull request.
   installer:
     name: Installer (Inno Setup)
     runs-on: windows-latest
@@ -329,6 +329,7 @@ jobs:
         shell: bash
         env:
           SCULPER_VERSION: "0.0.0"
+          SCULPER_SKIP_SIGNING: "1"
         run: |
           # Where the compiler landed is the first thing that can go wrong, and a `No such file` in a
           # log nobody can fetch is not a diagnosis. Both Program Files spellings, then bail loudly.
@@ -344,7 +345,7 @@ jobs:
           fi
           echo "using $ISCC"
           set +e
-          "$ISCC" /DSkipSigning=1 packaging/installer/setup.iss > iscc.log 2>&1
+          "$ISCC" packaging/installer/setup.iss > iscc.log 2>&1
           status=$?
           tail -30 iscc.log
           if [ $status -ne 0 ]; then
