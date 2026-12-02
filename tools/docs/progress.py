@@ -341,7 +341,23 @@ PLAN: tuple[Milestone, ...] = (
         Deliverable("Datei-/Netz-Isolation", 0.3, (
             "sculper/plugins/isolation.cc",
         )),
-        Deliverable("Installer + Updater", 22.0, ("packaging/installer/setup.iss",)),
+        # The installer and the updater, split by what is proven and what is not. The script's
+        # invariants are checked and mutated in tests, and the real Inno compiler builds it on a
+        # Windows runner - but signing it, installing on a foreign machine and uninstalling again is
+        # a manual runbook, and it is not counted here.
+        Deliverable("Installer (Inno Setup) + Prüfung", 5.0, (
+            "packaging/installer/setup.iss", "packaging/installer/identity.json",
+            "tools/packaging/installer.py", "tools/packaging/test_installer.py",
+        )),
+        # Channels, version ordering, verified downloads, state and rollback target: all decided in
+        # Python and all tested. The signature check is *built* here and run on Windows; the update
+        # UI and delta updates do not exist.
+        Deliverable("Updater: Kanäle, Prüfsumme, Rollback", 6.0, (
+            "tools/packaging/updater.py", "tools/packaging/test_updater.py",
+        )),
+        Deliverable("Installer/Updater auf Windows durchspielen + Update-UI + Delta", 11.0, (
+            "tools/packaging/test_installer_windows.py",
+        )),
     ]),
     Milestone("M8", "Parity-Hardening & 1.0 LTS", 12, 8, [
         Deliverable("Parity-Hardening", 40.0, ("bench/results/m8/parity.json",)),

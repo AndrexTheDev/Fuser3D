@@ -293,6 +293,62 @@ jobs:
           ./build/test_default_keymaps --dump "$RUNNER_TEMP/keymaps-cpp.json"
           python3 tools/compat/keymap_dump.py --cpp "$RUNNER_TEMP/keymaps-cpp.json"
 
+  # The installer is a second product surface: an AppId that changed, an installer that asks for
+  # admin, an association taken silently. `tools/packaging/installer.py --check` catches those
+  # without Windows - but "it compiles at all" needs Inno Setup, and Inno Setup needs Windows. This
+  # job is that sentence: the real script, compiled by the real compiler, with stub binaries and
+  # without a certificate (/DSkipSigning), because the signing step belongs to a release and not to
+  # every pull request.
+  installer:
+    name: Installer (Inno Setup)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup --no-progress -y
+
+      - name: The script's invariants
+        run: python tools/packaging/installer.py --check
+
+      - name: Stub build output and generate the file list
+        shell: bash
+        run: |
+          mkdir -p build/bin/plugins
+          : > build/bin/sculper.exe
+          : > build/bin/sculper-launcher.exe
+          : > build/bin/plugins/example-renderer.dll
+          python tools/packaging/installer.py --files build/bin
+
+      - name: Compile the installer
+        shell: bash
+        env:
+          SCULPER_VERSION: "0.0.0"
+        run: |
+          set +e
+          "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" /DSkipSigning=1 \
+            packaging/installer/setup.iss > iscc.log 2>&1
+          status=$?
+          tail -30 iscc.log
+          if [ $status -ne 0 ]; then
+            grep -E "Error|error|Warning|warning" iscc.log | head -20 | sed -e 's/%/%25/g' \
+              | while IFS= read -r line; do
+                echo "::error title=iscc::$line"
+              done
+          fi
+          exit $status
+
+      - name: The output is where the release job expects it
+        shell: bash
+        run: |
+          ls -l build/installer/*.exe
+          test -f "build/installer/Sculper-0.0.0-setup.exe"
+
   # Windows is the release platform. This job proves the core compiles under the Windows ABI
   # from Linux - no SDK, no runner with Windows, no excuses about "cannot check locally".
   cross:

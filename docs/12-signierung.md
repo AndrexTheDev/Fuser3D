@@ -152,3 +152,32 @@ referenzierte Skriptpfad existiert.
 
 Die Reihenfolge ist bewusst so: Alles, was ohne Zertifikat entscheidbar ist, ist entschieden;
 was übrig bleibt, ist eine Beschaffung, kein Entwicklungsproblem.
+
+## Der Update-Pfad
+
+Ein signierter Installer, den niemand aktualisieren kann, ist eine einmalige Lieferung. Der Weg
+danach ist in `tools/packaging/updater.py` entschieden — und die vier Regeln sind Absicht, nicht
+Geschmack:
+
+1. **Ein Kanal ist ein Versprechen.** Eine `stable`-Installation wird niemals auf beta oder nightly
+   gezogen, auch wenn dort eine höhere Versionsnummer steht; eine `nightly` darf nach oben. Wer
+   Stabilität gewählt hat, verliert sie nicht an einen Freitagabend-Build. Der Wechsel nach *oben*
+   vergleicht die Basisversion (Major.Minor.Patch), nicht das Prerelease-Label: semver ordnet `beta`
+   vor `nightly`, als Release-Reihenfolge ist das falsch.
+2. **Ohne die angekündigte Prüfsumme wird nichts installiert.** Der Download läuft in `<datei>.part`,
+   wird beim Empfang gehasht und erst umbenannt, wenn Größe und SHA-256 zum Manifest passen. `http`
+   wird verworfen — eine Signatur über etwas, das über http kam, ist eine Signatur über das, was das
+   Netz ausgeliefert hat.
+3. **Die Signatur wird geprüft, nicht angenommen.** `signtool verify /pa` auf dem Installer, bevor er
+   läuft; `updater.py` baut den Befehl und behauptet nicht, ihn ausgeführt zu haben. Der Installer
+   selbst signiert sich beim Bauen (`SignTool` in `setup.iss`, derselbe Zeitstempeldienst wie oben),
+   und der Release-Job verifiziert danach die Pakete.
+4. **Ein laufender Editor wird nicht ersetzt**, und ein Update ist umkehrbar: `install.json` hält
+   Version, Kanal, Zeitstempel und die Vorversion; der First-Start-Marker sagt der Anwendung, dass
+   dieser Start der erste nach einem Update ist — die Stelle, an der sie „diese Version stürzt"
+   melden und die Vorversion anbieten kann, statt es zu verschweigen.
+
+Was **nicht** existiert und deshalb nicht behauptet wird: Delta-Updates, eine Update-Oberfläche,
+und ein Durchlauf auf einer echten Windows-Maschine mit anschließender Deinstallation. Der Job
+`installer` beweist, dass das Skript mit dem echten Inno-Setup-Compiler baut; er beweist nicht, dass
+die Installation auf einem fremden Rechner sauber ist.

@@ -40,9 +40,9 @@ genannten Dateien existieren. Kein Selbsteinschätzen, kein „fast fertig".
 | M4 | Sculper Graph + Quality-Governor | 60 | 60,0 | **100,0 %** |
 | M5 | Sculper Geometry + Shading v1 | 140 | 85,0 | **60,7 %** |
 | M6 | Sculper Shell (UI-Draw) | 120 | 120,0 | **100,0 %** |
-| M7 | Plugin-Host, Installer, Signierung | 70 | 47,7 | **68,1 %** |
+| M7 | Plugin-Host, Installer, Signierung | 70 | 58,7 | **83,9 %** |
 | M8 | Parity-Hardening & 1.0 LTS | 96 | 0,0 | **0,0 %** |
-| | **gesamt** | **622** | **389,7** | **62,7 %** |
+| | **gesamt** | **622** | **400,7** | **64,4 %** |
 
 Aktualisieren: `python3 tools/docs/progress.py --write` schreibt die Tabelle oben aus dem Plan neu,
 `--json` gibt dieselben Zahlen maschinenlesbar aus. `--check` schlägt in zwei Fällen fehl: wenn die
@@ -608,6 +608,21 @@ Programm wie auf POSIX: 64 MiB im 128-MiB-Job gelingen, 256 MiB scheitern mit Co
 Endlosschleife wird nach 1 s Nutzerzeit beendet, ein Helferstart mit Code 46 abgelehnt (ohne Job
 gelingt er — der Kontrollfall), und ein Datei-Limit im Wunsch wird als „nicht durchsetzbar" gemeldet,
 nicht verschwiegen.
+
+**Installer + Updater (11 PW belegt von 22):** der klassische Setup läuft ohne Store und ohne
+Adminrechte (`%LOCALAPPDATA%\Programs\Sculper`, maschinenweit nur auf Wunsch), die AppId ist eine
+Konstante in `packaging/installer/identity.json`, die Version kommt aus dem Build, die Dateiliste wird
+generiert, die `.blend`-Zuordnung wird **angeboten** (OpenWithProgids) und nur auf Ankreuzen genommen,
+und ein bestehendes MSIX wird vor dem Start einmal angesprochen statt still danebengelegt. Geprüft
+wird das ohne Windows: `installer.py --check` prüft 20 Eigenschaften gegen die Identität und die
+MSIX-Identität, und `test_installer.py` bricht jede davon einmal absichtlich. Dass das Skript
+**compiliert**, sagt der neue CI-Job `installer` mit dem echten Inno-Setup-Compiler (mit
+Stub-Binaries und ohne Zertifikat). Der Updater entscheidet in `tools/packaging/updater.py`: Kanäle
+sind Versprechen (stable wird nicht auf beta gezogen), Versionen ordnen wie Releases, Downloads werden
+über die angekündigte Prüfsumme verifiziert und `http` verworfen, ein laufender Editor blockiert die
+Installation, `install.json` hält die Vorversion für den Rückweg, und der First-Start-Marker sagt der
+Anwendung, dass sie gerade aktualisiert wurde. Was fehlt: Delta-Updates, eine Update-Oberfläche, die
+Signaturprüfung ausgeführt (nicht nur gebaut) und ein Durchlauf auf einer echten Maschine.
 
 **Offen und nicht gezählt (0,25 PW):** die **Datei- und Netzwerk-Isolation** auf beiden Seiten — ein
 Plugin kann weiterhin jede Datei lesen, die der Benutzer lesen darf, und Sockets öffnen. rlimits und
