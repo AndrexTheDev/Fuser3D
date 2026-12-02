@@ -440,11 +440,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # The same annotation trick as the clang and Windows jobs: a sanitizer report or a failing CHECK
+      # is one grep away from the step summary instead of buried in a log nobody can fetch.
       - name: Build and run with sanitizers
-        run: >-
-          make -C sculper/tests test
-          CXXFLAGS="-std=c++20 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer
-          -Wall -Wextra -Wpedantic -Werror -Wshadow -Wconversion"
+        shell: bash
+        run: |
+          set +e
+          make -C sculper/tests test \
+            CXXFLAGS="-std=c++20 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Werror -Wshadow -Wconversion" \
+            > sanitizers.log 2>&1
+          status=$?
+          tail -60 sanitizers.log
+          if [ $status -ne 0 ]; then
+            grep -iE "FAIL \(line|error|runtime error|AddressSanitizer|LeakSanitizer|SUMMARY:|failure\(s\)" sanitizers.log \
+              | head -40 | sed -e 's/%/%25/g' | while IFS= read -r line; do
+                echo "::error title=sanitizers::$line"
+              done
+          fi
+          exit $status
 
   # The second compiler. GCC's -Wconversion and clang's are not the same flag: clang also enables
   # -Wsign-conversion, and that found the first real warning in this tree. macOS ships AppleClang,

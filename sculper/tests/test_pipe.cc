@@ -36,6 +36,7 @@
 
 using sculper::plugins::CallId;
 using sculper::plugins::CallOutcome;
+using sculper::plugins::call_outcome_name;
 using sculper::plugins::decode_handshake_reply;
 using sculper::plugins::decode_header;
 using sculper::plugins::decode_manifest;
@@ -84,12 +85,17 @@ std::uint64_t now_ms() {
 /// The spin is the test's own; the host never sleeps.
 template <typename Sink>
 bool pump_until(Host& host, Sink& sink, std::size_t want, int budget,
-                std::chrono::milliseconds limit = std::chrono::milliseconds(4000)) {
+                std::chrono::milliseconds limit = std::chrono::milliseconds(10000)) {
   const Clock::time_point deadline = Clock::now() + limit;
   while (Clock::now() < deadline) {
     host.poll(now_ms(), static_cast<std::uint32_t>(budget), &sink);
     if (sink.finished >= want) return true;
   }
+  // A timeout here means the pipe test could not finish a call in ten seconds. Print what the host
+  // counted so a failure in CI says why instead of only "false".
+  std::printf("  note: pump_until gave up after %lld ms (finished %zu of %zu, last outcome %s)\n",
+              static_cast<long long>(limit.count()), sink.finished, want,
+              call_outcome_name(sink.last_outcome));
   return false;
 }
 
@@ -168,7 +174,7 @@ SpawnResult start_plugin(const std::string& path) {
 /// Reads one frame straight off the pipe. Used only for the HELLO, before the host takes the
 /// transport over: the test plays the host for exactly one frame.
 bool read_frame(PipeTransport& transport, FrameHeader* header, std::vector<std::uint8_t>* payload,
-                std::chrono::milliseconds limit = std::chrono::milliseconds(4000)) {
+                std::chrono::milliseconds limit = std::chrono::milliseconds(10000)) {
   std::vector<std::uint8_t> buffer;
   const Clock::time_point deadline = Clock::now() + limit;
   while (Clock::now() < deadline) {

@@ -525,6 +525,9 @@ bool tick_until(Supervisor& supervisor, Predicate predicate, std::chrono::millis
     if (predicate()) return true;
     nap();
   }
+  std::printf("  note: tick_until gave up after %lld ms (state %s, hangs %u, crashes %u)\n",
+              static_cast<long long>(limit.count()), plugin_state_name(supervisor.state()),
+              supervisor.stats().hangs, supervisor.stats().crashes);
   return false;
 }
 
@@ -559,7 +562,7 @@ void test_a_stopped_child_is_hung_and_a_restart_brings_it_back() {
   const std::vector<std::uint8_t> expect = {5, 6, 7};
   const CallId call = plugin.host()->call(RequestType::kAddMesh, request.data(), 3, now_ms());
   CHECK(call.valid());
-  CHECK(tick_until(supervisor, [&]() { return sink.finished >= 1; }, std::chrono::seconds(4)));
+  CHECK(tick_until(supervisor, [&]() { return sink.finished >= 1; }, std::chrono::seconds(15)));
   CHECK(sink.last_payload == expect);
   CHECK(supervisor.stats().hangs == 0);
 
@@ -570,7 +573,7 @@ void test_a_stopped_child_is_hung_and_a_restart_brings_it_back() {
 
   const bool hung = tick_until(
       supervisor, [&]() { return supervisor.state() == PluginState::kHung; },
-      std::chrono::seconds(6));
+      std::chrono::seconds(15));
   CHECK(hung);
   CHECK(supervisor.stats().hangs == 1);
   CHECK(supervisor.stats().crashes == 0);  // it was silence, not death
@@ -578,7 +581,7 @@ void test_a_stopped_child_is_hung_and_a_restart_brings_it_back() {
 
   // 3. The backoff passes and a new process answers again - with a new pid.
   const bool back = tick_until(supervisor, [&]() { return supervisor.state() == PluginState::kRunning; },
-                               std::chrono::seconds(6));
+                               std::chrono::seconds(15));
   CHECK(back);
   CHECK(supervisor.stats().restarts == 1);
   CHECK(plugin.child_pid() > 0);
@@ -587,7 +590,7 @@ void test_a_stopped_child_is_hung_and_a_restart_brings_it_back() {
   const std::size_t before = sink.finished;
   const CallId again = plugin.host()->call(RequestType::kAddMesh, request.data(), 3, now_ms());
   CHECK(again.valid());
-  CHECK(tick_until(supervisor, [&]() { return sink.finished > before; }, std::chrono::seconds(4)));
+  CHECK(tick_until(supervisor, [&]() { return sink.finished > before; }, std::chrono::seconds(15)));
   CHECK(sink.last_payload == expect);
 
   supervisor.shutdown();

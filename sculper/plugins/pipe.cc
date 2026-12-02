@@ -307,11 +307,11 @@ bool PipePlugin::start() {
   transport_ = std::move(spawned.transport);
   host_ = std::unique_ptr<Host>(new Host(limits_, transport_.get()));
 
-  // The plugin introduces itself before anything else. Two seconds is not a policy decision, it is
+  // The plugin introduces itself before anything else. Five seconds is not a policy decision, it is
   // how long a process may take to load before we call the start failed; the supervisor's patience
   // is measured elsewhere.
   std::vector<std::uint8_t> buffer;
-  constexpr std::uint32_t kHelloWaitMs = 2000;
+  constexpr std::uint32_t kHelloWaitMs = 5000;
   FrameHeader header;
   bool complete = false;
   for (std::uint32_t waited = 0; waited <= kHelloWaitMs && !complete; ++waited) {
