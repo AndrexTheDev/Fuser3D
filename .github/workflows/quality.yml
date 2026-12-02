@@ -330,16 +330,28 @@ jobs:
         env:
           SCULPER_VERSION: "0.0.0"
         run: |
+          # Where the compiler landed is the first thing that can go wrong, and a `No such file` in a
+          # log nobody can fetch is not a diagnosis. Both Program Files spellings, then bail loudly.
+          ISCC=""
+          for candidate in "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" \
+                           "/c/Program Files/Inno Setup 6/ISCC.exe"; do
+            if [ -x "$candidate" ]; then ISCC="$candidate"; break; fi
+          done
+          if [ -z "$ISCC" ]; then
+            echo "::error title=iscc::ISCC.exe not found after choco install"
+            ls "/c/Program Files (x86)" || true
+            exit 1
+          fi
+          echo "using $ISCC"
           set +e
-          "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" /DSkipSigning=1 \
-            packaging/installer/setup.iss > iscc.log 2>&1
+          "$ISCC" /DSkipSigning=1 packaging/installer/setup.iss > iscc.log 2>&1
           status=$?
           tail -30 iscc.log
           if [ $status -ne 0 ]; then
-            grep -E "Error|error|Warning|warning" iscc.log | head -20 | sed -e 's/%/%25/g' \
-              | while IFS= read -r line; do
-                echo "::error title=iscc::$line"
-              done
+            # Inno's output is short and every line of it matters: annotate all of it.
+            head -30 iscc.log | sed -e 's/%/%25/g' | while IFS= read -r line; do
+              echo "::error title=iscc::$line"
+            done
           fi
           exit $status
 
