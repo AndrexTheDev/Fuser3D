@@ -62,6 +62,7 @@ LABELS: tuple[tuple[str, str], ...] = (
     ("test_reflow", "Skalierung/Reflow"),
     ("test_editor_layout", "Skalierung/Editor-Layout"),
     ("test_outliner", "Outliner"),
+    ("test_properties", "Properties"),
     ("test_raster", "TrueType"),
     ("test_ttf_font", "Text/Font-Adapter"),
     ("test_sdf", "Text/SDF"),

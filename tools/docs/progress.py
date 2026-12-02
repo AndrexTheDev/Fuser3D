@@ -160,8 +160,16 @@ PLAN: tuple[Milestone, ...] = (
             "sculper/shell/editors/outliner_draw.h", "sculper/shell/editors/outliner_draw.cc",
             "sculper/tests/test_outliner.cc",
         )),
-        Deliverable("Draw-Layer: Editor-Codes - Properties, Viewport, Nodes, Timeline", 30.0, (
+        # Split again, because Properties is one editor out of the four that were left: the panels,
+        # the widget kinds and the hit test are done, the viewport overlays, the node editors and the
+        # timeline are not. 10 + 20 = 30, the 40 weeks of the editor codes do not move.
+        Deliverable("Draw-Layer: Editor-Codes - Properties (Panels, Widgets, zwei Spalten)", 10.0, (
+            "sculper/shell/editors/properties_draw.h",
             "sculper/shell/editors/properties_draw.cc",
+            "sculper/tests/test_properties.cc",
+        )),
+        Deliverable("Draw-Layer: Editor-Codes - Viewport, Nodes, Timeline", 20.0, (
+            "sculper/shell/editors/viewport_draw.cc",
         )),
         # Text/Fonts is split for the same reason as the draw layer: decoding, packing and line
         # breaking are finished and proven, the rasteriser is not written at all. The 20 weeks

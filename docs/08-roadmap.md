@@ -39,10 +39,10 @@ genannten Dateien existieren. Kein Selbsteinschätzen, kein „fast fertig".
 | M3 | Sculper RHI + Residency | 80 | 34,0 | **42,5 %** |
 | M4 | Sculper Graph + Quality-Governor | 60 | 60,0 | **100,0 %** |
 | M5 | Sculper Geometry + Shading v1 | 140 | 0,0 | **0,0 %** |
-| M6 | Sculper Shell (UI-Draw) | 120 | 90,0 | **75,0 %** |
+| M6 | Sculper Shell (UI-Draw) | 120 | 100,0 | **83,3 %** |
 | M7 | Plugin-Host, Installer, Signierung | 70 | 18,0 | **25,7 %** |
 | M8 | Parity-Hardening & 1.0 LTS | 96 | 0,0 | **0,0 %** |
-| | **gesamt** | **622** | **245,0** | **39,4 %** |
+| | **gesamt** | **622** | **255,0** | **41,0 %** |
 
 Aktualisieren: `python3 tools/docs/progress.py --write` schreibt die Tabelle oben aus dem Plan neu,
 `--json` gibt dieselben Zahlen maschinenlesbar aus. `--check` schlägt in zwei Fällen fehl: wenn die
@@ -60,11 +60,10 @@ Szenen-Korpus; Graph, Governor, Overlay). Die Shell hat Zeichenkern, Textumbruch
 Eingabe samt Standard-Keymaps, das Neu-Layout der Editoren, den **Outliner** als ersten von fünf
 Editoren und den **TrueType-Leser**: Tabellen, Outlines, Flattening und eine Rasterung, die gegen
 nachrechenbare Flächen geprüft ist. **Was fehlt, sind die echten Backends** (Vulkan, D3D12, GL), der
-Fork-Build, Geometrie/Shading, die vier übrigen Editor-Codes (Properties, Viewport, Nodes,
-Timeline). Der komplette Textstapel steht: Dekodierung, Packer, Umbruch, Rasteriser, Glyph-Cache
-und Distanzfeld. Auffällig ist dabei, wie ungleich die 40 Wochen der Editor-Codes liegen:
-der Outliner ist der einzige, dessen Zeilenmodell und Treffererkennung ohne GPU prüfbar sind — er
-zählt deshalb einzeln und nicht als Anzahl fertiger Dateien.
+Fork-Build, Geometrie/Shading, die drei übrigen Editor-Codes (Viewport, Nodes, Timeline). Der komplette Textstapel steht: Dekodierung, Packer, Umbruch, Rasteriser, Glyph-Cache
+und Distanzfeld; von den fünf Editor-Codes sind **zwei** fertig (Outliner, Properties). Auffällig
+ist dabei, wie ungleich die 40 Wochen liegen: Outliner und Properties sind die beiden, deren
+Geometrie ohne GPU prüfbar ist, und zählen deshalb einzeln statt als Anzahl fertiger Dateien.
 **Was sie nicht bedeutet:** nichts über Codequalität, nichts über die Rechtsprüfung G1, nichts über
 die Richtigkeit des Plans. Ein Projekt in dieser Phase ist gut zu einem Drittel gebaut und zu
 100 % spezifiziert; das ist der ehrliche Satz.
@@ -207,8 +206,20 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    derselben Arithmetik wie der Zeichenlauf, ein Scrollbalken mit proportionalem Griff (Mindestgröße,
    beide Enden am Anschlag, `scroll_from_thumb` als Umkehrung der Griffgeometrie) und Beschriftungen
    über den Textstapel — ohne Font zeichnet der Pass nur das Gerüst, was der Layout-Test braucht.
-   2.773 Checks; 10 000 Zeilen kosten einen Pass über 20. *Nicht vorhanden:* Properties,
-   3D-Viewport-Overlays, Node-Editoren, Timeline — 30 der 40 Wochen.
+   2.773 Checks; 10 000 Zeilen kosten einen Pass über 20.
+   *Vorhanden (neu):* `sculper/shell/editors/properties_draw.{h,cc}` — 2 von 5 Editoren. Ein
+   Eigenschafts-Blatt ist ein Stapel von Panels, und die Geometrie ist **eine** Funktion
+   (`layout_properties`), die Zeichenlauf *und* Treffertest aufrufen: ein Klick landet auf der Zeile,
+   die gezeichnet wurde, weil beide dieselben Zahlen lesen. Zeilen teilen ihre Kanten, Panels nicht
+   (die Lücke ist Absicht und keine Rundung); zwei Spalten sind ein Fluss ganzer Panels — ein Panel
+   wird nie geteilt, weil ein geteiltes Panel keinen Header mehr hat, den man findet, und beim
+   Verengen wandert jedes Panel zurück in eine Spalte, ohne dass eines verloren geht. Jeder
+   Widget-Typ hat seine Form an genau einer Stelle (`part_rect`): Checkbox für Bool, Pfeil für Enum,
+   Farbfeld für Color, Balken hinter der Zahl — und der Test prüft, dass **jedes** Teil in seiner
+   Zeile liegt, sonst frisst ein Widget die Klicks seines Nachbarn. Zahlwerte sind rechtsbündig
+   (eine Spalte Zahlen, die nicht auf dem Komma steht, ist eine Spalte, die niemand scannt). 4.050
+   Checks über sieben Skalen, ein und zwei Spalten.
+   *Nicht vorhanden:* 3D-Viewport-Overlays, Node-Editoren, Timeline — 20 der 40 Wochen.
 3. Text/Fonts: SDF-Glyph-Atlas; Glyph-Runs erben den Batch-Schlüssel (`Batch::atlas` reserviert).
    **12 von 12 Wochen belegt** — der Posten ist vollständig, was als Nächstes fehlt, ist der Shader,
    der den Sampler liest (M3).
