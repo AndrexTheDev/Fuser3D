@@ -164,7 +164,11 @@ PLAN: tuple[Milestone, ...] = (
         )),
         Deliverable("Shading v1", 35.0, ("sculper/shading/material.h",)),
         Deliverable("FSR-Upscaling", 15.0, ("sculper/render/fsr.h",)),
-        Deliverable("Cluster-LOD", 25.0, ("sculper/geometry/cluster_lod.h",)),
+        Deliverable("Cluster-LOD", 25.0, (
+            "sculper/geometry/cluster_lod.h",
+            "sculper/geometry/cluster_lod.cc",
+            "sculper/tests/test_lod.cc",
+        )),
         Deliverable("Zielmarke 5 Mio. Tri @30 fps", 25.0, ("bench/results/m5/target.json",)),
     ]),
     Milestone("M6", "Sculper Shell (UI-Draw)", 20, 6, [

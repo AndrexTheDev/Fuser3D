@@ -38,11 +38,11 @@ genannten Dateien existieren. Kein Selbsteinschätzen, kein „fast fertig".
 | M2 | Kompatibilitäts- & Perf-Harness | 32 | 32,0 | **100,0 %** |
 | M3 | Sculper RHI + Residency | 80 | 34,0 | **42,5 %** |
 | M4 | Sculper Graph + Quality-Governor | 60 | 60,0 | **100,0 %** |
-| M5 | Sculper Geometry + Shading v1 | 140 | 40,0 | **28,6 %** |
+| M5 | Sculper Geometry + Shading v1 | 140 | 65,0 | **46,4 %** |
 | M6 | Sculper Shell (UI-Draw) | 120 | 120,0 | **100,0 %** |
 | M7 | Plugin-Host, Installer, Signierung | 70 | 18,0 | **25,7 %** |
 | M8 | Parity-Hardening & 1.0 LTS | 96 | 0,0 | **0,0 %** |
-| | **gesamt** | **622** | **315,0** | **50,6 %** |
+| | **gesamt** | **622** | **340,0** | **54,7 %** |
 
 Aktualisieren: `python3 tools/docs/progress.py --write` schreibt die Tabelle oben aus dem Plan neu,
 `--json` gibt dieselben Zahlen maschinenlesbar aus. `--check` schlägt in zwei Fällen fehl: wenn die
@@ -259,9 +259,32 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    Vertex-Grenze von 3 bis 256 deckt alle 200 Dreiecke des Gitters, der Cut fällt bei 100/1.000/
    20.000 Einheiten auf Blätter/Kinder/Wurzel, nie liegt eine Seite mit ihrem Vorfahren im Cut, und
    die Hysterese hält eine residente Stufe, die ohne sie eine Stufe feiner ginge.
-   *Nicht vorhanden:* Cluster-**LOD** (25 Wochen, `cluster_lod.h`): die Hierarchie, die
-   `streaming.h` bereits als Baum versteht, wird noch nicht gebaut.
-2. Shading v1 (35 Wochen), FSR (15), Cluster-LOD-Ziel (25), Zielmarke (25): nicht begonnen.
+   *Vorhanden (neu):* `sculper/geometry/cluster_lod.{h,cc}` — die 25 Wochen Cluster-**LOD**, also die
+   Stufen, für die der Cut überhaupt geschrieben wurde. Geschnitten wird per **Vertex-Clustering**
+   (Rossignac-Borrel): jede Ecke wird in ihre Gitterzelle geschnappt, eine Stellvertreter-Ecke pro
+   Zelle behalten (der Mittelpunkt in double, nicht „die erste Ecke der Datei"), zusammengefallene
+   Flächen und doppelte Flächen fallen gezählt heraus, und Ecken, die kein Dreieck mehr zeichnet,
+   werden kompaktiert — ein Vertex, den niemand drawt, kostet Bytes. Das ist O(n) ohne
+   Prioritätswarteschlange und ohne Quadrik, die falsch sein kann, und es kann keine Fläche
+   umdrehen, während es versucht, klug zu sein; der Preis ist sichtbar (Clustering kann eine Ecke
+   nicht *entlang* der Fläche bewegen, die Silhouette wird früher kantig) und bei einer Seite, die
+   40 Pixel bedeckt, die richtige Wahl. Jede Stufe wird **aus dem Original** gebaut, nicht aus der
+   vorigen: Fehler bleiben absolut, Drift kann sich nicht aufsummieren. Die eine Regel, die mehr
+   zählt als der Simplifier: **der Fehler wird gemessen, nicht behauptet.** Er startet als
+   geometrische Schranke des Schnitts (`√3 · Zelle`) und wird auf die größte tatsächlich gemessene
+   Abweichung zwischen Original und Stufe *angehoben*; `bound_raised` zählt die Stufen, in denen die
+   Geometrie der Arithmetik widersprach — das ist die Zahl, die sagt, ob der Analyse zu trauen ist.
+   Eine Stufe, die nichts entfernt, wird **nicht** ausgegeben (eine Gitterzelle unter dem
+   Kantenabstand schnappt nichts; eine identische Kopie kostet den ganzen Mesh für null Pixel), und
+   die Kette stoppt, bevor sie den Mesh zerstört (`min_triangles`). Die Seiten sind **coarse-first**
+   verkettet, sodass `streaming.h` ohne eine Zeile Änderung darauf läuft — der Test beweist es: eine
+   Kamera bei 30/300/3.000/30.000 Einheiten wählt Stufe 0/1/2/…, keine Seite liegt mit ihrem
+   Vorfahren im Cut, und ein Budget, das genau eine Seite fasst, behält genau eine. 1.962 Checks;
+   5.000 Dreiecke ergeben sechs Stufen und zehn Seiten in 337 ms Bauzeit (nicht Frame-Zeit) — die
+   Messung ist O(Samples × Dreiecke), und `max_samples` begrenzt den ersten Faktor; ein
+   Fünf-Millionen-Dreiecke-Mesh bräuchte einen Raumindex, was hier als nächster Schritt steht statt
+   als vierzigminütiger Build entdeckt zu werden.
+2. Shading v1 (35 Wochen), FSR (15), Zielmarke (25): nicht begonnen.
 
 ### M6 — Sculper Shell (20 Wochen, 6 Personen)
 

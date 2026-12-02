@@ -42,6 +42,11 @@ $(BUILD)/test_pipeline: test_pipeline.cc $(GEOMETRY)/pipeline.cc $(GEOMETRY)/pip
 $(BUILD)/test_cluster: test_cluster.cc $(GEOMETRY)/cluster.cc $(GEOMETRY)/cluster.h $(GEOMETRY)/streaming.h $(GEOMETRY)/pipeline.cc $(GEOMETRY)/pipeline.h $(GEOMETRY)/mesh.cc $(GEOMETRY)/mesh.h $(GEOMETRY)/vec3.h | $(BUILD)
 	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_cluster.cc $(GEOMETRY)/cluster.cc $(GEOMETRY)/pipeline.cc $(GEOMETRY)/mesh.cc
 
+# The LOD chain: vertex clustering, a measured error per level, and the page tree the streaming cut
+# already understands. Build-time code - it allocates, and it never runs in a frame.
+$(BUILD)/test_lod: test_lod.cc $(GEOMETRY)/cluster_lod.cc $(GEOMETRY)/cluster_lod.h $(GEOMETRY)/cluster.cc $(GEOMETRY)/cluster.h $(GEOMETRY)/streaming.h $(GEOMETRY)/pipeline.cc $(GEOMETRY)/pipeline.h $(GEOMETRY)/mesh.cc $(GEOMETRY)/mesh.h $(GEOMETRY)/vec3.h | $(BUILD)
+	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_lod.cc $(GEOMETRY)/cluster_lod.cc $(GEOMETRY)/cluster.cc $(GEOMETRY)/pipeline.cc $(GEOMETRY)/mesh.cc
+
 # Device classification follows the hardware-lab table in docs/04 §5.1; porting it to a machine
 # without a GPU is the point - the rules are plain arithmetic, not driver queries.
 $(BUILD)/test_device_profile: test_device_profile.cc $(CORE)/device_profile.cc $(CORE)/device_profile.h | $(BUILD)
@@ -213,11 +218,12 @@ $(BUILD)/test_gpu_timing: test_gpu_timing.cc $(RHI)/gpu_timing.cc $(RHI)/gpu_tim
 $(BUILD)/governor_sim: governor_sim.cc $(CORE)/quality_governor.cc | $(BUILD)
 	$(CXX) $(CXXFLAGS) -o $@ governor_sim.cc $(CORE)/quality_governor.cc
 
-test: $(BUILD)/test_quality_governor $(BUILD)/test_mesh $(BUILD)/test_pipeline $(BUILD)/test_cluster $(BUILD)/test_device_profile $(BUILD)/test_residency $(BUILD)/test_pso_cache $(BUILD)/test_null_device $(BUILD)/test_frame_graph $(BUILD)/test_barriers $(BUILD)/test_transients $(BUILD)/test_submit $(BUILD)/test_schedule $(BUILD)/test_async_frame $(BUILD)/test_overlay $(BUILD)/test_gpu_timing $(BUILD)/test_renderer $(BUILD)/test_text $(BUILD)/test_btheme_assignments $(BUILD)/test_btheme_offsets $(BUILD)/test_btheme_writer $(BUILD)/test_keymap $(BUILD)/test_dispatch $(BUILD)/test_scaling $(BUILD)/test_reflow $(BUILD)/test_editor_layout $(BUILD)/test_outliner $(BUILD)/test_properties $(BUILD)/test_viewport $(BUILD)/test_nodes $(BUILD)/test_timeline $(BUILD)/test_raster $(BUILD)/test_ttf_font $(BUILD)/test_sdf $(BUILD)/test_platform $(BUILD)/test_ime $(BUILD)/test_tablet $(BUILD)/test_ndof $(BUILD)/test_default_keymaps
+test: $(BUILD)/test_quality_governor $(BUILD)/test_mesh $(BUILD)/test_pipeline $(BUILD)/test_cluster $(BUILD)/test_lod $(BUILD)/test_device_profile $(BUILD)/test_residency $(BUILD)/test_pso_cache $(BUILD)/test_null_device $(BUILD)/test_frame_graph $(BUILD)/test_barriers $(BUILD)/test_transients $(BUILD)/test_submit $(BUILD)/test_schedule $(BUILD)/test_async_frame $(BUILD)/test_overlay $(BUILD)/test_gpu_timing $(BUILD)/test_renderer $(BUILD)/test_text $(BUILD)/test_btheme_assignments $(BUILD)/test_btheme_offsets $(BUILD)/test_btheme_writer $(BUILD)/test_keymap $(BUILD)/test_dispatch $(BUILD)/test_scaling $(BUILD)/test_reflow $(BUILD)/test_editor_layout $(BUILD)/test_outliner $(BUILD)/test_properties $(BUILD)/test_viewport $(BUILD)/test_nodes $(BUILD)/test_timeline $(BUILD)/test_raster $(BUILD)/test_ttf_font $(BUILD)/test_sdf $(BUILD)/test_platform $(BUILD)/test_ime $(BUILD)/test_tablet $(BUILD)/test_ndof $(BUILD)/test_default_keymaps
 	./$(BUILD)/test_quality_governor
 	./$(BUILD)/test_mesh
 	./$(BUILD)/test_pipeline
 	./$(BUILD)/test_cluster
+	./$(BUILD)/test_lod
 	./$(BUILD)/test_device_profile
 	./$(BUILD)/test_residency
 	./$(BUILD)/test_pso_cache

@@ -45,6 +45,7 @@ LABELS: tuple[tuple[str, str], ...] = (
     ("test_mesh", "Geometrie/Mesh"),
     ("test_pipeline", "Geometrie/Pipeline"),
     ("test_cluster", "Geometrie/Cluster"),
+    ("test_lod", "Geometrie/LOD"),
     ("test_device_profile", "Geräteklassifikation"),
     ("test_residency", "Residency"),
     ("test_pso_cache", "PSO-Cache"),
