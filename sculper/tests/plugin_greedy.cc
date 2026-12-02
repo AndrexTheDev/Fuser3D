@@ -1,0 +1,197 @@
+// SPDX-FileCopyrightText: 2026 the Sculper contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// A plugin that tries to cost more than it is allowed to. It exists so the sandbox can be tested
+// against a process that actually misbehaves, instead of against a mock that says "I would have
+// failed".
+//
+// Usage: plugin_greedy <mode> [arguments]
+//   alloc <bytes>              try to allocate; exit 0 on success, 42 when the kernel says no
+//   file <path> <bytes>        write that many bytes; exit 0 on success, 43 when a write fails
+//   cpu                        spin until the kernel kills us (RLIMIT_CPU)
+//   fds <count>                open that many descriptors; exit 0 on success, 44 when refused
+//   plugin <alloc-bytes> <path> <file-bytes>
+//                              speak the protocol, then misbehave on the first call
+//
+// The exit codes are the test's assertion: 42/43/44 mean "the limit did what it promised".
+
+#if defined(_WIN32)
+
+// The sandbox is POSIX-only for now (sculper/plugins/sandbox.h); on Windows this program exists so
+// the build stays uniform and exits without pretending to be a plugin.
+int main() { return 0; }
+
+#else
+
+#include "../plugins/host.h"
+
+#include <cerrno>
+#include <csignal>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fcntl.h>
+#include <string>
+#include <unistd.h>
+#include <vector>
+
+namespace {
+
+using namespace sculper::plugins;
+
+constexpr int kExitAllocFailed = 42;
+constexpr int kExitWriteFailed = 43;
+constexpr int kExitDescriptorFailed = 44;
+
+bool read_all(int fd, std::uint8_t* out, std::size_t bytes) {
+  std::size_t fill = 0;
+  while (fill < bytes) {
+    const ssize_t got = ::read(fd, out + fill, bytes - fill);
+    if (got == 0) return false;
+    if (got < 0) {
+      if (errno == EINTR) continue;
+      return false;
+    }
+    fill += static_cast<std::size_t>(got);
+  }
+  return true;
+}
+
+bool write_all(int fd, const std::uint8_t* in, std::size_t bytes) {
+  std::size_t done = 0;
+  while (done < bytes) {
+    const ssize_t written = ::write(fd, in + done, bytes - done);
+    if (written <= 0) {
+      if (written < 0 && errno == EINTR) continue;
+      return false;
+    }
+    done += static_cast<std::size_t>(written);
+  }
+  return true;
+}
+
+bool send_frame(FrameType type, std::uint32_t id, const std::uint8_t* payload,
+                std::uint32_t bytes) {
+  std::vector<std::uint8_t> frame(static_cast<std::size_t>(kFrameHeaderBytes) + bytes);
+  FrameHeader header;
+  header.type = type;
+  header.id = id;
+  header.payload_bytes = bytes;
+  if (encode_frame(header, payload, frame.size(), frame.data()) != frame.size()) return false;
+  return write_all(STDOUT_FILENO, frame.data(), frame.size());
+}
+
+/// Tries to allocate `bytes` of memory that is actually touched: a reservation alone would not exceed
+/// an address-space limit on a machine that overcommits.
+bool allocate_and_touch(std::size_t bytes) {
+  if (bytes == 0) return true;
+  auto* block = static_cast<unsigned char*>(std::malloc(bytes));
+  if (block == nullptr) return false;
+  for (std::size_t offset = 0; offset < bytes; offset += 4096) block[offset] = 1;
+  std::free(block);
+  return true;
+}
+
+bool write_sized_file(const char* path, std::uint64_t bytes) {
+  const int fd = ::open(path, O_CREAT | O_TRUNC | O_WRONLY, 0600);
+  if (fd < 0) return false;
+  std::vector<std::uint8_t> chunk(64 * 1024, 0x5A);
+  std::uint64_t written = 0;
+  bool ok = true;
+  while (written < bytes) {
+    const std::uint64_t left = bytes - written;
+    const std::size_t take = static_cast<std::size_t>(left < chunk.size() ? left : chunk.size());
+    ssize_t got = ::write(fd, chunk.data(), take);
+    if (got <= 0) {
+      if (got < 0 && errno == EINTR) continue;
+      ok = false;
+      break;
+    }
+    written += static_cast<std::uint64_t>(got);
+  }
+  ::close(fd);
+  return ok;
+}
+
+std::uint64_t number(const char* text) {
+  if (text == nullptr) return 0;
+  return std::strtoull(text, nullptr, 10);
+}
+
+int speak_protocol(std::size_t alloc_bytes, const char* path, std::uint64_t file_bytes) {
+  PluginManifest manifest;
+  manifest.version = ProtocolVersion{1, 1};
+  manifest.plugin_id = 0x6E33D001u;
+  manifest.capabilities.add(Capability::kGeometry);
+  std::uint8_t hello[kManifestBytes];
+  if (encode_manifest(manifest, hello, sizeof(hello)) != kManifestBytes) return 2;
+  if (!send_frame(FrameType::kHello, 0, hello, kManifestBytes)) return 2;
+
+  std::vector<std::uint8_t> payload;
+  for (;;) {
+    std::uint8_t header_bytes[kFrameHeaderBytes];
+    if (!read_all(STDIN_FILENO, header_bytes, kFrameHeaderBytes)) return 0;
+    FrameHeader header;
+    if (!decode_header(header_bytes, kFrameHeaderBytes, &header)) return 3;
+    if (check_frame(header, 1u << 20) != FrameVerdict::kOk) return 3;
+    payload.resize(header.payload_bytes);
+    if (header.payload_bytes > 0 && !read_all(STDIN_FILENO, payload.data(), header.payload_bytes)) {
+      return 0;
+    }
+    if (header.type == FrameType::kCall) {
+      // The misbehaviour: ask for more memory than the budget allows, then for more file than it
+      // allows. Whichever limit bites first ends this process - alone, which is the point.
+      if (!allocate_and_touch(alloc_bytes)) return kExitAllocFailed;
+      if (path != nullptr && file_bytes > 0 && !write_sized_file(path, file_bytes)) {
+        return kExitWriteFailed;
+      }
+      std::uint8_t reply[1] = {1};
+      if (!send_frame(FrameType::kReply, header.id, reply, 1)) return 4;
+    }
+  }
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  if (argc < 2) return 1;
+  const std::string mode = argv[1];
+
+  if (mode == "alloc") {
+    return allocate_and_touch(static_cast<std::size_t>(number(argc > 2 ? argv[2] : "0")))
+               ? 0
+               : kExitAllocFailed;
+  }
+  if (mode == "file") {
+    // Without this the kernel kills the process with SIGXFSZ before the failing write returns, and
+    // the test would be reading a signal instead of an error code.
+    ::signal(SIGXFSZ, SIG_IGN);
+    if (argc < 4) return 1;
+    return write_sized_file(argv[2], number(argv[3])) ? 0 : kExitWriteFailed;
+  }
+  if (mode == "cpu") {
+    volatile std::uint64_t spin = 0;
+    for (;;) spin = spin + 1;  // until RLIMIT_CPU ends it
+  }
+  if (mode == "fds") {
+    const std::uint64_t count = number(argc > 2 ? argv[2] : "0");
+    std::vector<int> kept;
+    for (std::uint64_t index = 0; index < count; ++index) {
+      const int fd = ::open("/dev/null", O_RDONLY);
+      if (fd < 0) return kExitDescriptorFailed;
+      kept.push_back(fd);
+    }
+    return 0;
+  }
+  if (mode == "plugin") {
+    const std::size_t alloc_bytes =
+        static_cast<std::size_t>(number(argc > 2 ? argv[2] : "0"));
+    const char* path = argc > 3 ? argv[3] : nullptr;
+    const std::uint64_t file_bytes = number(argc > 4 ? argv[4] : "0");
+    return speak_protocol(alloc_bytes, path, file_bytes);
+  }
+  return 1;
+}
+
+#endif

@@ -315,8 +315,14 @@ PLAN: tuple[Milestone, ...] = (
             "sculper/plugins/supervisor.h", "sculper/plugins/supervisor.cc",
             "sculper/tests/test_supervisor.cc",
         )),
-        Deliverable("Plugin-Bridge Win32 + Sandbox", 3.0, (
-            "sculper/plugins/named_pipe.cc", "sculper/plugins/sandbox.cc",
+        # The sandbox is testable here because rlimits are the kernel's, not Windows'. File-system and
+        # network isolation, and the same numbers in a Windows job object, are not.
+        Deliverable("Plugin-Sandbox: rlimits (POSIX)", 1.5, (
+            "sculper/plugins/sandbox.h", "sculper/plugins/sandbox.cc",
+            "sculper/tests/test_sandbox.cc", "sculper/tests/plugin_greedy.cc",
+        )),
+        Deliverable("Plugin-Bridge Win32 + Datei-/Netz-Isolation", 1.5, (
+            "sculper/plugins/named_pipe.cc", "sculper/plugins/sandbox_win.cc",
         )),
         Deliverable("Installer + Updater", 22.0, ("packaging/installer/setup.iss",)),
     ]),

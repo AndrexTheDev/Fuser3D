@@ -31,8 +31,10 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "host.h"
+#include "sandbox.h"
 #include "supervisor.h"
 
 namespace sculper::plugins {
@@ -59,7 +61,12 @@ class PipeTransport : public Transport {
 
   /// Starts `program` with `argv` (null-terminated, `argv[0]` is the program name) and takes over its
   /// stdin and stdout. The child inherits the environment and stderr.
-  static SpawnResult spawn(const char* program, const char* const* argv);
+  ///
+  /// `limits` are applied in the child between fork and exec; if one cannot be applied the child
+  /// refuses to exec and `SpawnResult::error` names the limit. That is deliberate: a plugin running
+  /// without the limits its supervisor believed it had is worse than a plugin that did not start.
+  static SpawnResult spawn(const char* program, const char* const* argv,
+                           const SandboxLimits& limits = SandboxLimits{});
 
   std::uint32_t receive(std::uint8_t* out, std::uint32_t capacity) override;
   bool send(const std::uint8_t* bytes, std::uint32_t count) override;
@@ -100,13 +107,17 @@ class PipePlugin : public PluginLink {
  public:
   /// `program` is started on every start; `manifest` is what the plugin is expected to announce, and
   /// is what the handshake uses (a plugin that announces something else is not this plugin).
-  PipePlugin(std::string program, PluginManifest manifest, const HostLimits& limits = HostLimits{});
+  PipePlugin(std::string program, PluginManifest manifest, const HostLimits& limits = HostLimits{},
+             const SandboxLimits& sandbox = default_plugin_limits());
   ~PipePlugin() override;
   PipePlugin(const PipePlugin&) = delete;
   PipePlugin& operator=(const PipePlugin&) = delete;
 
   /// Where finished calls are reported. Not owned; may be null, in which case replies are dropped.
   void set_sink(ReplySink* sink) { sink_ = sink; }
+
+  /// Arguments for the child (after `argv[0]`), for the tests and for plugins that take flags.
+  void set_arguments(std::vector<std::string> arguments) { arguments_ = std::move(arguments); }
 
   bool start() override;
   void stop() override;
@@ -125,8 +136,10 @@ class PipePlugin : public PluginLink {
 
  private:
   std::string program_;
+  std::vector<std::string> arguments_;
   PluginManifest manifest_;
   HostLimits limits_;
+  SandboxLimits sandbox_;
   ReplySink* sink_ = nullptr;
   std::unique_ptr<PipeTransport> transport_;
   std::unique_ptr<Host> host_;

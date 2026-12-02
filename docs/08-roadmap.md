@@ -40,9 +40,9 @@ genannten Dateien existieren. Kein Selbsteinschätzen, kein „fast fertig".
 | M4 | Sculper Graph + Quality-Governor | 60 | 60,0 | **100,0 %** |
 | M5 | Sculper Geometry + Shading v1 | 140 | 85,0 | **60,7 %** |
 | M6 | Sculper Shell (UI-Draw) | 120 | 120,0 | **100,0 %** |
-| M7 | Plugin-Host, Installer, Signierung | 70 | 45,0 | **64,3 %** |
+| M7 | Plugin-Host, Installer, Signierung | 70 | 46,5 | **66,4 %** |
 | M8 | Parity-Hardening & 1.0 LTS | 96 | 0,0 | **0,0 %** |
-| | **gesamt** | **622** | **387,0** | **62,2 %** |
+| | **gesamt** | **622** | **388,5** | **62,5 %** |
 
 Aktualisieren: `python3 tools/docs/progress.py --write` schreibt die Tabelle oben aus dem Plan neu,
 `--json` gibt dieselben Zahlen maschinenlesbar aus. `--check` schlägt in zwei Fällen fehl: wenn die
@@ -570,10 +570,19 @@ I/O und ohne eigene Uhr; getestet wird sie gegen ein Skript (Hang bei 201 ms, ni
 danach gegen einen echten Kindprozess, der per `SIGSTOP` stillgestellt wird: Hang erkannt, Kind
 beendet, neuer Prozess mit neuer PID, nächster Call kommt durch.
 
-**Offen und nicht gezählt (3 PW):** die Win32-Bridge (Named Pipes, Handle-Vererbung, Job-Objekte;
-`pipe_transport_supported()` ist dort `false`) und eine **Sandbox** für das, was ein Plugin berühren
-darf (Dateien, Prozesse, Speicher). Der Watchdog erkennt Stille und startet neu — er *begrenzt* das
-Plugin nicht.
+**Sandbox: rlimits (1,5 PW, `test_sandbox`, 59 Checks):** die Grenzen, die der Kernel durchsetzt —
+Adressraum, CPU-Zeit, Dateigröße, Deskriptoren —, gesetzt im Kind zwischen `fork` und `exec`, soft
+gleich hard, damit ein Plugin sie nicht wieder hochsetzen kann. Getestet gegen ein Programm, das
+wirklich alloziert, wirklich schreibt, wirklich spinnt und wirklich Deskriptoren öffnet: 64 MiB unter
+32 MiB Adressraum scheitert (ohne Limit gelingt es — der Kontrollfall), 4 MiB Schreiben unter 1 MiB
+Budget endet bei exakt 1 MiB mit Code 43, 200 Deskriptoren unter Budget 32 scheitern, eine
+Endlosschleife wird nach 1 s CPU-Zeit beendet. Ende zu Ende: ein feindliches Plugin stirbt beim Call,
+der Host lebt, der Call endet mit `kPluginGone` statt mit einem Timeout.
+
+**Offen und nicht gezählt (1,5 PW):** die Win32-Bridge (Named Pipes, Handle-Vererbung, dieselben
+Zahlen als Job-Objekt; `pipe_transport_supported()` ist dort `false`) und die **Datei- und
+Netzwerk-Isolation** — ein Plugin kann weiterhin jede Datei lesen, die der Benutzer lesen darf, und
+Sockets öffnen. rlimits begrenzen den Preis eines Plugins, sie sperren es nicht ein.
 
 **Exit:** Out-of-Process-Bridge mit < 2 ms/Call; 3 Pilot-Partner integriert; signierter Installer
 (Authenticode + Zeitstempel); Update-Kanäle (stable/beta/nightly); SmartScreen-Reputation

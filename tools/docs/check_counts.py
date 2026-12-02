@@ -50,6 +50,7 @@ LABELS: tuple[tuple[str, str], ...] = (
     ("test_plugins", "Plugins/Host"),
     ("test_pipe", "Plugins/Pipe"),
     ("test_supervisor", "Plugins/Watchdog"),
+    ("test_sandbox", "Plugins/Sandbox"),
     ("test_device_profile", "Geräteklassifikation"),
     ("test_residency", "Residency"),
     ("test_pso_cache", "PSO-Cache"),

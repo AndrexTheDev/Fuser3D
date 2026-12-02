@@ -12,6 +12,7 @@
 
 #include <cerrno>
 #include <cstring>
+#include <string>
 #include <vector>
 
 #if defined(_WIN32)
@@ -20,9 +21,11 @@ namespace sculper::plugins {
 
 bool pipe_transport_supported() { return false; }
 
-SpawnResult PipeTransport::spawn(const char* program, const char* const* argv) {
+SpawnResult PipeTransport::spawn(const char* program, const char* const* argv,
+                                 const SandboxLimits& limits) {
   (void)program;
   (void)argv;
+  (void)limits;
   SpawnResult result;
   result.error = "the plugin pipe is not implemented on Windows yet (named-pipe bridge is open)";
   return result;
@@ -46,11 +49,13 @@ void PipeTransport::stop(std::uint32_t grace_ms) { (void)grace_ms; }
 
 PipeTransport::~PipeTransport() = default;
 
-PipePlugin::PipePlugin(std::string program, PluginManifest manifest, const HostLimits& limits)
-    : program_(std::move(program)), manifest_(manifest), limits_(limits) {
+PipePlugin::PipePlugin(std::string program, PluginManifest manifest, const HostLimits& limits,
+                       const SandboxLimits& sandbox)
+    : program_(std::move(program)), manifest_(manifest), limits_(limits), sandbox_(sandbox) {
   (void)program_;
   (void)manifest_;
   (void)limits_;
+  (void)sandbox_;
 }
 
 PipePlugin::~PipePlugin() = default;
@@ -112,7 +117,8 @@ bool wait_for_exit(pid_t pid, std::uint32_t budget_ms, int* exit_code) {
 
 bool pipe_transport_supported() { return true; }
 
-SpawnResult PipeTransport::spawn(const char* program, const char* const* argv) {
+SpawnResult PipeTransport::spawn(const char* program, const char* const* argv,
+                                 const SandboxLimits& limits) {
   SpawnResult result;
   if (program == nullptr || argv == nullptr) {
     result.error = "no program to start";
@@ -170,10 +176,21 @@ SpawnResult PipeTransport::spawn(const char* program, const char* const* argv) {
     ::close(to_child[1]);
     ::close(from_child[0]);
     ::close(from_child[1]);
+
+    // The limits belong to the child, and they are applied before it becomes the plugin. A plugin
+    // that could raise them again is not limited, which is why soft and hard limits are the same.
+    std::string sandbox_error;
+    if (limits.limits_anything() && !apply_sandbox(limits, &sandbox_error)) {
+      const ssize_t ignored = ::write(status_pipe[1], sandbox_error.c_str(),
+                                      sandbox_error.size() + 1);
+      (void)ignored;
+      ::_exit(126);
+    }
+
     ::execvp(program, const_cast<char* const*>(argv));
 
-    const int failure = errno;
-    const ssize_t ignored = ::write(status_pipe[1], &failure, sizeof(failure));
+    const char* message = std::strerror(errno);
+    const ssize_t ignored = ::write(status_pipe[1], message, std::strlen(message) + 1);
     (void)ignored;
     ::_exit(127);
   }
@@ -181,10 +198,11 @@ SpawnResult PipeTransport::spawn(const char* program, const char* const* argv) {
   ::close(to_child[0]);
   ::close(from_child[1]);
   ::close(status_pipe[1]);
-  int exec_errno = 0;
-  const ssize_t status_bytes = ::read(status_pipe[0], &exec_errno, sizeof(exec_errno));
-  if (status_bytes == static_cast<ssize_t>(sizeof(exec_errno))) {
-    result.error = std::string("exec: ") + std::strerror(exec_errno);
+  char reason[256] = {};
+  const ssize_t status_bytes = ::read(status_pipe[0], reason, sizeof(reason) - 1);
+  if (status_bytes > 0) {
+    reason[sizeof(reason) - 1] = '\0';
+    result.error = std::string(reason);
     ::close(status_pipe[0]);
     ::close(to_child[1]);
     ::close(from_child[0]);
@@ -292,8 +310,9 @@ PipeTransport::~PipeTransport() {
   if (write_fd_ >= 0) ::close(write_fd_);
 }
 
-PipePlugin::PipePlugin(std::string program, PluginManifest manifest, const HostLimits& limits)
-    : program_(std::move(program)), manifest_(manifest), limits_(limits) {}
+PipePlugin::PipePlugin(std::string program, PluginManifest manifest, const HostLimits& limits,
+                       const SandboxLimits& sandbox)
+    : program_(std::move(program)), manifest_(manifest), limits_(limits), sandbox_(sandbox) {}
 
 PipePlugin::~PipePlugin() { stop(); }
 
@@ -301,8 +320,15 @@ bool PipePlugin::start() {
   stop();  // never two children: a start is a fresh process or nothing
   ++start_attempts_;
 
-  const char* argv[] = {program_.c_str(), nullptr};
-  SpawnResult spawned = PipeTransport::spawn(program_.c_str(), argv);
+  std::vector<std::string> storage;
+  storage.reserve(arguments_.size() + 1);
+  storage.push_back(program_);
+  for (const std::string& argument : arguments_) storage.push_back(argument);
+  std::vector<char*> argv;
+  argv.reserve(storage.size() + 1);
+  for (std::string& text : storage) argv.push_back(text.data());
+  argv.push_back(nullptr);
+  SpawnResult spawned = PipeTransport::spawn(program_.c_str(), argv.data(), sandbox_);
   if (spawned.transport == nullptr) return false;
   transport_ = std::move(spawned.transport);
   host_ = std::unique_ptr<Host>(new Host(limits_, transport_.get()));

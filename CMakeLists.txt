@@ -115,6 +115,9 @@ add_library(sculper_core STATIC
   # The watchdog: silence detection, backoff and quarantine for a plugin that is alive and has stopped
   # talking. The decisions are a state machine; the I/O lives behind `PluginLink`.
   sculper/plugins/supervisor.cc
+  # The sandbox: rlimits applied to a plugin between fork and exec, so that a plugin which allocates,
+  # writes or spins without end dies alone. POSIX here; a Windows job object is open.
+  sculper/plugins/sandbox.cc
   # The Outliner's draw pass: a flat row model, a visible window computed with two divisions, and a
   # hit test that shares its arithmetic with the draw. No window, no GPU, no font file.
   sculper/shell/editors/outliner_draw.cc
@@ -177,6 +180,10 @@ sculper_test(test_pipe)
 add_dependencies(test_pipe plugin_echo)
 sculper_test(test_supervisor)
 add_dependencies(test_supervisor plugin_echo)
+add_executable(plugin_greedy sculper/tests/plugin_greedy.cc)
+target_link_libraries(plugin_greedy PRIVATE sculper_core)
+sculper_test(test_sandbox)
+add_dependencies(test_sandbox plugin_greedy)
 sculper_test(test_device_profile)
 sculper_test(test_residency)
 sculper_test(test_pso_cache)
