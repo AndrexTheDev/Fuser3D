@@ -458,8 +458,21 @@ jobs:
       - name: clang version
         run: clang++ --version
 
+      # The same treatment the Windows job gets, for the same reason: when a second compiler is the
+      # gate, the failure has to say *which* diagnostic, not "exit code 2" in a log nobody opens.
       - name: Build and run with clang
-        run: make -C sculper/tests test CXX=clang++
+        shell: bash
+        run: |
+          set +e
+          make -C sculper/tests test CXX=clang++ > clang.log 2>&1
+          status=$?
+          tail -40 clang.log
+          if [ $status -ne 0 ]; then
+            grep -iE "error|warning:" clang.log | head -40 | sed -e 's/%/%25/g' | while IFS= read -r line; do
+              echo "::error title=clang::$line"
+            done
+          fi
+          exit $status
 
       - name: Documented check counts match the clang binaries
         run: python tools/docs/check_counts.py --check
