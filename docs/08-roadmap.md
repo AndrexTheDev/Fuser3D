@@ -40,9 +40,9 @@ genannten Dateien existieren. Kein Selbsteinschätzen, kein „fast fertig".
 | M4 | Sculper Graph + Quality-Governor | 60 | 60,0 | **100,0 %** |
 | M5 | Sculper Geometry + Shading v1 | 140 | 85,0 | **60,7 %** |
 | M6 | Sculper Shell (UI-Draw) | 120 | 120,0 | **100,0 %** |
-| M7 | Plugin-Host, Installer, Signierung | 70 | 59,0 | **84,3 %** |
+| M7 | Plugin-Host, Installer, Signierung | 70 | 61,0 | **87,1 %** |
 | M8 | Parity-Hardening & 1.0 LTS | 96 | 0,0 | **0,0 %** |
-| | **gesamt** | **622** | **401,0** | **64,5 %** |
+| | **gesamt** | **622** | **403,0** | **64,8 %** |
 
 Aktualisieren: `python3 tools/docs/progress.py --write` schreibt die Tabelle oben aus dem Plan neu,
 `--json` gibt dieselben Zahlen maschinenlesbar aus. `--check` schlägt in zwei Fällen fehl: wenn die
@@ -621,8 +621,13 @@ Stub-Binaries und ohne Zertifikat). Der Updater entscheidet in `tools/packaging/
 sind Versprechen (stable wird nicht auf beta gezogen), Versionen ordnen wie Releases, Downloads werden
 über die angekündigte Prüfsumme verifiziert und `http` verworfen, ein laufender Editor blockiert die
 Installation, `install.json` hält die Vorversion für den Rückweg, und der First-Start-Marker sagt der
-Anwendung, dass sie gerade aktualisiert wurde. Was fehlt: Delta-Updates, eine Update-Oberfläche, die
-Signaturprüfung ausgeführt (nicht nur gebaut) und ein Durchlauf auf einer echten Maschine.
+Anwendung, dass sie gerade aktualisiert wurde. **Delta-Updates** stehen seit dem letzten Schritt:
+`tools/packaging/delta.py` schickt nur die geänderten Bereiche (1 MiB mit 4 KiB Änderung → unter 2 %
+Patch), das Manifest nennt pro Basisversion ein Paket, und verifiziert wird immer das *Ergebnis*
+gegen den Digest des vollen Pakets — ein Patch für die falsche Basis wird verworfen, und wenn ein
+Patch nicht passt, wird das volle Paket geladen statt das Update scheitern zu lassen. Was fehlt: eine
+Update-Oberfläche, die Signaturprüfung ausgeführt (nicht nur gebaut), Delta-Ketten über mehrere
+Versionen und ein Durchlauf auf einer echten Maschine.
 
 **Datei- und Netzwerk-Isolation (0,3 PW belegt, Linux):** die zweite Sandbox
 (`sculper/plugins/isolation.{h,cc}`) beantwortet, was ein Plugin *erreichen* darf. Eine **Allowlist**
@@ -636,9 +641,9 @@ Verweigerung nicht „die Datei gibt es nicht" bedeutet. Der Test hält auch die
 Allowlist gefährlich wird: fehlt `/lib`, stirbt der Start im Loader, und ein echtes `plugin_echo`
 startet unter der Vorgabe-Policy nur, weil die Runtime-Pfade ausdrücklich in der Liste stehen.
 
-**Offen und nicht gezählt (11 PW):** Installation und Deinstallation auf einer echten
-Windows-Maschine, die Signaturprüfung *ausgeführt* statt gebaut, eine Update-Oberfläche,
-Delta-Updates, die Store-Einreichung — und die Isolation auf **macOS und Windows**, wo beide heute mit
+**Offen und nicht gezählt (9 PW):** Installation und Deinstallation auf einer echten
+Windows-Maschine, die Signaturprüfung *ausgeführt* statt gebaut, eine Update-Oberfläche, die
+Store-Einreichung — und die Isolation auf **macOS und Windows**, wo beide heute mit
 einem Satz verweigern statt zu simulieren: macOS kann sich ohne Entitlements und signiertes Bundle
 nicht selbst einsperren, und auf Windows wäre ein AppContainer-Token die Antwort; der ist nicht
 implementiert, und ein Job-Objekt begrenzt Kosten, nicht Zugriff.

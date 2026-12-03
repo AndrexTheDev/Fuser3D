@@ -355,7 +355,12 @@ PLAN: tuple[Milestone, ...] = (
         Deliverable("Updater: Kanäle, Prüfsumme, Rollback", 6.0, (
             "tools/packaging/updater.py", "tools/packaging/test_updater.py",
         )),
-        Deliverable("Installer/Updater auf Windows durchspielen + Update-UI + Delta", 11.0, (
+        # The difference format itself: encoder, decoder and the updater's use of it - all provable
+        # here, because a patch is bytes. What is not: streaming patches for multi-gigabyte assets.
+        Deliverable("Delta-Updates (Format + Updater)", 2.0, (
+            "tools/packaging/delta.py", "tools/packaging/test_delta.py",
+        )),
+        Deliverable("Installer/Updater auf Windows durchspielen + Update-UI", 9.0, (
             "tools/packaging/test_installer_windows.py",
         )),
     ]),

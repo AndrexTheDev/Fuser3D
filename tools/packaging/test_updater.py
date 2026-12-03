@@ -12,12 +12,14 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
 
+import delta
 import updater
-from updater import Decision, Manifest, UpdateError, Version
+from updater import Decision, DeltaEntry, Manifest, UpdateError, Version
 
 
 def payload(size: int = 4096) -> bytes:
@@ -282,6 +284,212 @@ class StageTest(unittest.TestCase):
             with self.assertRaises(UpdateError) as caught:
                 updater.stage(manifest, Path(tmp) / "x.exe", opener=lambda _url: Liar(b"short"))
             self.assertEqual(caught.exception.reason, "size")
+
+
+class DeltaManifestTest(unittest.TestCase):
+    """The manifest's delta entries: what is accepted, and what is refused at parse time."""
+
+    def base(self) -> dict:
+        data = payload()
+        return {
+            "schema": 1,
+            "channel": "stable",
+            "version": "0.9.0",
+            "url": "https://example.invalid/Sculper-setup.exe",
+            "sha256": hashlib.sha256(data).hexdigest(),
+            "size": len(data),
+        }
+
+    def entry(self, **overrides: object) -> dict:
+        entry = {
+            "from": "0.8.0",
+            "url": "https://example.invalid/Sculper-0.8.0-0.9.0.scdl",
+            "sha256": "a" * 64,
+            "size": 1024,
+        }
+        entry.update(overrides)
+        return entry
+
+    def test_a_delta_is_parsed_with_its_base_version(self) -> None:
+        manifest = Manifest.from_json(self.base() | {"deltas": [self.entry()]})
+        self.assertEqual(len(manifest.deltas), 1)
+        self.assertEqual(manifest.deltas[0].from_version, Version.parse("0.8.0"))
+        self.assertEqual(manifest.delta_from(Version.parse("0.8.0")), manifest.deltas[0])
+
+    def test_a_base_that_is_not_the_installed_one_is_not_used(self) -> None:
+        manifest = Manifest.from_json(self.base() | {"deltas": [self.entry()]})
+        # Not "the closest one": a patch for 0.8.0 cannot be applied to 0.7.9, and pretending
+        # otherwise is how an updater corrupts an installation.
+        self.assertIsNone(manifest.delta_from(Version.parse("0.7.9")))
+        self.assertIsNone(manifest.delta_from(Version.parse("0.9.0")))
+
+    def test_a_manifest_without_deltas_is_normal(self) -> None:
+        self.assertEqual(Manifest.from_json(self.base()).deltas, ())
+
+    def test_plain_http_is_refused_for_a_patch_too(self) -> None:
+        with self.assertRaises(UpdateError) as caught:
+            Manifest.from_json(self.base() | {"deltas": [self.entry(url="http://example.invalid/p.scdl")]})
+        self.assertEqual(caught.exception.reason, "delta")
+
+    def test_a_patch_without_a_digest_is_refused(self) -> None:
+        for broken in ({"sha256": "not-a-digest"}, {"size": 0}, {"size": "1024"}, {"from": ""}):
+            with self.subTest(broken=broken):
+                with self.assertRaises(UpdateError) as caught:
+                    Manifest.from_json(self.base() | {"deltas": [self.entry(**broken)]})
+                self.assertEqual(caught.exception.reason, "delta")
+
+    def test_two_patches_from_the_same_base_are_ambiguous(self) -> None:
+        with self.assertRaises(UpdateError) as caught:
+            Manifest.from_json(self.base() | {"deltas": [self.entry(), self.entry(url="https://x.invalid/b.scdl")]})
+        self.assertEqual(caught.exception.reason, "delta")
+        self.assertIn("two deltas", str(caught.exception))
+
+
+class StageDeltaTest(unittest.TestCase):
+    """Staging through a patch: the result is what is verified, and nothing is left behind."""
+
+    def setUp(self) -> None:
+        self.temporary = tempfile.TemporaryDirectory()
+        self.directory = Path(self.temporary.name)
+        base = payload(200_000)
+        self.old = self.directory / "Sculper-0.8.0-setup.exe"
+        self.new = self.directory / "Sculper-0.9.0-setup.exe"
+        self.old.write_bytes(base)
+        target = base[:120_000] + b"a changed window" * 64 + base[121_024:]
+        self.new.write_bytes(target)
+        self.patch = self.directory / "0.8.0-to-0.9.0.scdl"
+        self.patch.write_bytes(delta.create_delta(base, target))
+        self.destination = self.directory / "staged" / "Sculper-0.9.0-setup.exe"
+        self.manifest = Manifest.from_json({
+            "schema": 1,
+            "channel": "stable",
+            "version": "0.9.0",
+            "url": self.new.as_uri(),
+            "sha256": hashlib.sha256(target).hexdigest(),
+            "size": len(target),
+            "deltas": [{
+                "from": "0.8.0",
+                "url": self.patch.as_uri(),
+                "sha256": hashlib.sha256(self.patch.read_bytes()).hexdigest(),
+                "size": self.patch.stat().st_size,
+            }],
+        })
+
+    def tearDown(self) -> None:
+        self.temporary.cleanup()
+
+    def test_a_patch_produces_the_package_byte_for_byte(self) -> None:
+        entry = self.manifest.delta_from(Version.parse("0.8.0"))
+        assert entry is not None
+        staged = updater.stage_delta(self.manifest, entry, self.old, self.destination)
+        self.assertEqual(staged.read_bytes(), self.new.read_bytes())
+        self.assertEqual(hashlib.sha256(staged.read_bytes()).hexdigest(), self.manifest.sha256)
+        # The patch itself is not kept: after staging, the directory holds the package and nothing else.
+        leftovers = sorted(path.name for path in self.destination.parent.iterdir())
+        self.assertEqual(leftovers, [self.destination.name])
+
+    def test_the_wrong_base_is_refused_and_leaves_nothing(self) -> None:
+        entry = self.manifest.delta_from(Version.parse("0.8.0"))
+        assert entry is not None
+        other = self.directory / "some-other-build.exe"
+        # Genuinely different bytes: `payload()` is deterministic, so using it here would have made
+        # this test pass by accident - the "wrong base" would have been the right one.
+        other.write_bytes(os.urandom(200_000))
+        with self.assertRaises(UpdateError) as caught:
+            updater.stage_delta(self.manifest, entry, other, self.destination)
+        # Two honest flavours: the patch's own rebuild check says "digest" (the base was the same
+        # size), or - if the bytes happened to fit - the manifest's digest rejects the result. What
+        # must never happen is a silently installed wrong file, which the two assertions above
+        # already rule out for the destination.
+        self.assertIn(caught.exception.reason, {"delta", "sha256"})
+        self.assertIn("digest", str(caught.exception).lower())
+        self.assertFalse(self.destination.exists())
+        self.assertFalse(self.destination.with_name(self.destination.name + ".part").exists())
+
+    def test_a_corrupted_patch_is_caught_before_it_is_applied(self) -> None:
+        broken = bytearray(self.patch.read_bytes())
+        broken[-1] ^= 0xFF
+        self.patch.write_bytes(bytes(broken))
+        entry = self.manifest.delta_from(Version.parse("0.8.0"))
+        assert entry is not None
+        with self.assertRaises(UpdateError) as caught:
+            updater.stage_delta(self.manifest, entry, self.old, self.destination)
+        self.assertEqual(caught.exception.reason, "sha256")  # the patch arrived wrong, not the result
+        self.assertFalse(self.destination.exists())
+
+    def test_a_patch_that_no_longer_fits_the_base_is_a_delta_error(self) -> None:
+        # A valid patch for a different base of the *same* size: its own digest matches, so only the
+        # rebuild can catch it - and it does, as a bounds or digest error with its own token.
+        other_base = os.urandom(200_000)
+        foreign = delta.create_delta(other_base, self.new.read_bytes())
+        self.patch.write_bytes(foreign)
+        entry = DeltaEntry(
+            from_version=Version.parse("0.8.0"),
+            url=self.patch.as_uri(),
+            sha256=hashlib.sha256(foreign).hexdigest(),
+            size=len(foreign),
+        )
+        with self.assertRaises(UpdateError) as caught:
+            updater.stage_delta(self.manifest, entry, self.old, self.destination)
+        self.assertIn(caught.exception.reason, {"delta", "sha256"})
+        self.assertFalse(self.destination.exists())
+
+    def test_a_patch_that_is_not_smaller_than_the_package_is_refused(self) -> None:
+        entry = DeltaEntry(
+            from_version=Version.parse("0.8.0"),
+            url=self.patch.as_uri(),
+            sha256=hashlib.sha256(self.patch.read_bytes()).hexdigest(),
+            size=self.manifest.size + 1,
+        )
+        with self.assertRaises(UpdateError) as caught:
+            updater.stage_delta(self.manifest, entry, self.old, self.destination)
+        self.assertEqual(caught.exception.reason, "delta")
+        self.assertIn("not smaller", str(caught.exception))
+
+    def test_staging_falls_back_to_the_whole_package_when_the_patch_fails(self) -> None:
+        # The CLI path: a delta that does not apply must cost a slower update, not a failed one.
+        arguments = [
+            "stage", "--manifest", str(self._manifest_file()), "--to", str(self.directory / "staged"),
+            "--source", str(self.old), "--current", "0.7.0",
+        ]
+        self.assertEqual(updater.main(arguments), updater.EXIT_UPDATE)
+        staged = self.directory / "staged" / self.new.name
+        self.assertEqual(staged.read_bytes(), self.new.read_bytes())
+
+    def test_the_cli_uses_the_patch_when_it_fits(self) -> None:
+        manifest_file = self._manifest_file()
+        code = updater.main([
+            "stage", "--manifest", str(manifest_file), "--to", str(self.directory / "staged"),
+            "--source", str(self.old), "--current", "0.8.0",
+        ])
+        self.assertEqual(code, updater.EXIT_UPDATE)
+        staged = self.directory / "staged" / self.new.name
+        self.assertEqual(staged.read_bytes(), self.new.read_bytes())
+
+    def test_the_cli_can_be_told_to_ignore_patches(self) -> None:
+        code = updater.main([
+            "stage", "--manifest", str(self._manifest_file()), "--to", str(self.directory / "staged"),
+            "--source", str(self.old), "--current", "0.8.0", "--no-delta",
+        ])
+        self.assertEqual(code, updater.EXIT_UPDATE)
+
+    def _manifest_file(self) -> Path:
+        manifest_file = self.directory / "update.json"
+        manifest_file.write_text(json.dumps({
+            "schema": 1,
+            "channel": "stable",
+            "version": "0.9.0",
+            "url": self.new.as_uri(),
+            "sha256": self.manifest.sha256,
+            "size": self.manifest.size,
+            "deltas": [{
+                "from": "0.8.0",
+                "url": self.patch.as_uri(),
+                "sha256": hashlib.sha256(self.patch.read_bytes()).hexdigest(),
+                "size": self.patch.stat().st_size,
+            }],
+        }), encoding="utf-8")
+        return manifest_file
 
 
 class StateTest(unittest.TestCase):

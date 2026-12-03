@@ -181,3 +181,32 @@ Was **nicht** existiert und deshalb nicht behauptet wird: Delta-Updates, eine Up
 und ein Durchlauf auf einer echten Windows-Maschine mit anschließender Deinstallation. Der Job
 `installer` beweist, dass das Skript mit dem echten Inno-Setup-Compiler baut; er beweist nicht, dass
 die Installation auf einem fremden Rechner sauber ist.
+
+### Update-Pakete in Stücken
+
+Ein Installer ist 80–160 MB, und zwischen zwei Releases derselben Serie sind die meisten Bytes
+dieselben. `tools/packaging/delta.py` schickt nur die Unterschiede — und die vier Regeln, nach denen
+das passiert, sind die eigentliche Arbeit:
+
+1. **Verifiziert wird das Ergebnis, nie der Patch.** Ein Patch ist eine Anweisung von einem Server.
+   Angewendet wird er nur, weil das *Resultat* auf den Digest passen muss, den das signierte Manifest
+   für das vollständige Paket veröffentlicht hat. Ein Patch für die falsche Basis, ein manipulierter
+   Patch, ein Patch für eine andere Version — alle drei enden im selben Fehler, und keiner davon
+   installiert etwas.
+2. **Das Format ist absichtlich langweilig.** Header mit Größen und Zieldigest, dann eine flache
+   Liste aus zwei Operationen: einen Bereich aus der alten Datei kopieren, oder neue Bytes
+   mitbringen. Keine Kompression, keine Rückverweise, keine Offsets in den Patch hinein. Ein Dekoder,
+   den man in einem Durchgang lesen kann, ist einer, dessen Fehlermeldungen man glauben kann — jeder
+   kaputte Patch nennt seinen Grund (`format`, `truncated`, `bounds`, `size`, `digest`, `trailing`).
+3. **Deterministisch.** Dieselben zwei Dateien ergeben denselben Patch, byte für byte. Ein
+   Release-Prozess, der bei jedem Lauf einen anderen Patch erzeugt, kann weder cachen noch
+   vergleichen.
+4. **Ein Delta, das nicht kleiner ist, wird nicht benutzt.** Der Updater nimmt ein Patch-Angebot nur
+   an, wenn es kleiner als das volle Paket ist; schlägt das Anwenden fehl, wird das vollständige
+   Paket geladen und der Grund protokolliert. Ein kaputter Patch kostet damit ein langsames Update,
+   kein fehlgeschlagenes.
+
+Was **nicht** existiert: ein Delta vom allerersten Release (dort gibt es keine Basis), Delta-Ketten
+über mehrere Versionen, und Streaming — gepatcht wird im Speicher, ein 150-MB-Installer braucht also
+kurzzeitig rund 300 MB. Für einen Installer ist das in Ordnung, für ein 4-GB-Asset-Paket nicht, und
+deshalb steht es hier statt in einer Fußnote.

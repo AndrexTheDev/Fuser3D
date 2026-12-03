@@ -22,6 +22,11 @@ sentence is the whole risk. The five decisions this file makes:
   and the marker file says "this start is the first one after an update" so that the application can
   say so to the user and, if it keeps crashing, offer the previous version back.
 
+* **A delta is only a faster way to the same bytes.** When the manifest offers a patch against the
+  version that is actually installed, it is downloaded and applied - and the result still has to hash
+  to the digest the manifest published for the *full* package. The patch is input, the result is the
+  claim; a patch for the wrong base produces the wrong digest and is thrown away.
+
 The signature itself is verified on Windows by `signtool verify /pa` - see `sign.py`; this module
 builds the command and refuses to pretend it ran.
 
@@ -51,6 +56,8 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from functools import total_ordering
 from pathlib import Path
+
+import delta  # the patch format lives next door: tools/packaging/delta.py
 
 ROOT = Path(__file__).resolve().parents[2]
 INSTALLER_IDENTITY = ROOT / "packaging" / "installer" / "identity.json"
@@ -169,6 +176,41 @@ SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 
 
 @dataclass(frozen=True)
+class DeltaEntry:
+    """One patch in the manifest: it turns `from_version` into the version the manifest describes.
+
+    The *target* is the manifest's own `sha256` and `size`. A patch carries no vote on what the
+    result should be; the signed manifest does, and that is what the rebuild is checked against.
+    """
+
+    from_version: Version
+    url: str
+    sha256: str
+    size: int
+
+    @classmethod
+    def from_json(cls, data: Mapping) -> DeltaEntry:
+        if not isinstance(data, dict):
+            raise UpdateError("delta", "a delta entry is not an object")
+        source = data.get("from")
+        if not source:
+            raise UpdateError("delta", "a delta entry has no 'from' version")
+        url = str(data.get("url", ""))
+        scheme = urllib.parse.urlparse(url).scheme
+        if scheme not in ALLOWED_SCHEMES:
+            raise UpdateError(
+                "delta", f"delta {url!r} is not https or file - refusing to download over {scheme or 'nothing'}"
+            )
+        sha = str(data.get("sha256", "")).lower()
+        if not SHA256_PATTERN.match(sha):
+            raise UpdateError("delta", f"delta digest {sha!r} is not a SHA-256 digest")
+        size = data.get("size")
+        if not isinstance(size, int) or size <= 0:
+            raise UpdateError("delta", f"delta size {size!r} is not a byte count")
+        return cls(from_version=Version.parse(str(source)), url=url, sha256=sha, size=size)
+
+
+@dataclass(frozen=True)
 class Manifest:
     channel: str
     version: Version
@@ -178,6 +220,7 @@ class Manifest:
     min_from: Version | None = None
     notes_url: str = ""
     schema: int = MANIFEST_SCHEMA
+    deltas: tuple[DeltaEntry, ...] = ()
 
     @classmethod
     def from_json(cls, data: Mapping) -> Manifest:
@@ -201,6 +244,17 @@ class Manifest:
         if not isinstance(size, int) or size <= 0:
             raise UpdateError("size", f"{size!r} is not a byte count")
         min_from = data.get("min_from")
+        deltas: list[DeltaEntry] = []
+        raw_deltas = data.get("deltas", [])
+        if not isinstance(raw_deltas, list):
+            raise UpdateError("delta", "'deltas' is not a list")
+        seen: set[Version] = set()
+        for raw in raw_deltas:
+            entry = DeltaEntry.from_json(raw)
+            if entry.from_version in seen:
+                raise UpdateError("delta", f"two deltas claim to start from {entry.from_version}")
+            seen.add(entry.from_version)
+            deltas.append(entry)
         return cls(
             channel=channel,
             version=version,
@@ -209,7 +263,15 @@ class Manifest:
             size=size,
             min_from=Version.parse(str(min_from)) if min_from else None,
             notes_url=str(data.get("notes_url", "")),
+            deltas=tuple(deltas),
         )
+
+    def delta_from(self, version: Version) -> DeltaEntry | None:
+        """The patch that starts at exactly this version, or None - not "the closest one"."""
+        for entry in self.deltas:
+            if entry.from_version == version:
+                return entry
+        return None
 
     @classmethod
     def load(cls, path: Path) -> Manifest:
@@ -357,6 +419,80 @@ def stage(
             "sha256", f"the download hashes to {actual[:16]}..., the manifest announced "
             f"{manifest.sha256[:16]}..."
         )
+    partial.replace(destination)
+    return destination
+
+
+def stage_delta(
+    manifest: Manifest,
+    entry: DeltaEntry,
+    source: Path,
+    destination: Path,
+    *,
+    opener: Callable[[str], Response] = _default_opener,
+    chunk_size: int = 65536,
+) -> Path:
+    """Downloads `entry`, applies it to `source`, and verifies the *result* against the manifest.
+
+    The patch is verified twice for two different reasons: its own digest says that the bytes arrived
+    intact, and the digest of the rebuilt file says that they were the right patch for this base.
+    Only the second one is a security property; the first one is what turns a flaky mirror into an
+    error message instead of a mysterious hash mismatch one step later.
+
+    Nothing is left behind when any step fails - no `.part`, no patch, no destination.
+    """
+    if entry.size >= manifest.size:
+        raise UpdateError(
+            "delta",
+            f"the patch is {entry.size} bytes for a {manifest.size}-byte package: "
+            "a delta that is not smaller is a delta that costs more",
+        )
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    partial = destination.with_name(destination.name + ".part")
+    patch_path = destination.with_name(destination.name + ".delta.part")
+
+    digest = hashlib.sha256()
+    written = 0
+    try:
+        with opener(entry.url) as response, patch_path.open("wb") as handle:
+            while True:
+                block = response.read(chunk_size)
+                if not block:
+                    break
+                handle.write(block)
+                digest.update(block)
+                written += len(block)
+    except OSError as error:
+        patch_path.unlink(missing_ok=True)
+        raise UpdateError("download", f"could not download {entry.url}: {error}") from error
+
+    if written != entry.size:
+        patch_path.unlink(missing_ok=True)
+        raise UpdateError("size", f"downloaded {written} bytes of patch, the manifest announced {entry.size}")
+    if digest.hexdigest() != entry.sha256:
+        patch_path.unlink(missing_ok=True)
+        raise UpdateError(
+            "sha256",
+            f"the patch hashes to {digest.hexdigest()[:16]}..., the manifest announced {entry.sha256[:16]}...",
+        )
+
+    try:
+        rebuilt = delta.apply_delta(source.read_bytes(), patch_path.read_bytes())
+    except delta.DeltaError as error:
+        raise UpdateError("delta", f"{error.reason}: {error}") from error
+    finally:
+        patch_path.unlink(missing_ok=True)
+
+    if len(rebuilt) != manifest.size:
+        raise UpdateError("size", f"the patch produced {len(rebuilt)} bytes, the manifest announced {manifest.size}")
+    actual = hashlib.sha256(rebuilt).hexdigest()
+    if actual != manifest.sha256:
+        raise UpdateError(
+            "sha256",
+            f"the rebuilt package hashes to {actual[:16]}..., the manifest announced {manifest.sha256[:16]}... "
+            "- the patch was made for a different base",
+        )
+    partial.write_bytes(rebuilt)
     partial.replace(destination)
     return destination
 
@@ -522,8 +658,28 @@ def run_decide(args: argparse.Namespace) -> int:
 def run_stage(args: argparse.Namespace) -> int:
     manifest = Manifest.load(Path(args.manifest))
     destination = Path(args.to) / Path(urllib.parse.urlparse(manifest.url).path).name
-    path = stage(manifest, destination)
-    print(f"staged     {path}  {manifest.size} bytes  sha256 {manifest.sha256[:16]}...")
+
+    # A delta is an optimisation, never a requirement: if a patch for this exact base exists it is
+    # tried first, and if it does not work out the full package is downloaded instead. That order is
+    # the point - a broken patch must cost a slow update, not a failed one.
+    used_delta = False
+    source = getattr(args, "source", None)
+    if source and not getattr(args, "no_delta", False):
+        current = getattr(args, "current", None)
+        entry = manifest.delta_from(Version.parse(str(current))) if current else None
+        if entry is None:
+            print(f"delta      none for {current or 'unknown base'} - downloading the whole package")
+        else:
+            try:
+                path = stage_delta(manifest, entry, Path(source), destination)
+                used_delta = True
+            except UpdateError as error:
+                # Named, not swallowed: the user sees the reason and the full download follows.
+                print(f"delta      refused ({error.reason}): {error} - downloading the whole package")
+    if not used_delta:
+        path = stage(manifest, destination)
+    print(f"staged     {path}  {manifest.size} bytes  sha256 {manifest.sha256[:16]}..."
+          f"  ({'delta' if used_delta else 'full package'})")
     print(f"verify     {' '.join(verify_command(path))}")
     return EXIT_UPDATE
 
@@ -555,6 +711,12 @@ def main(argv: list[str] | None = None) -> int:
     stage_parser = sub.add_parser("stage", help="download and verify the advertised build")
     stage_parser.add_argument("--manifest", required=True)
     stage_parser.add_argument("--to", required=True)
+    stage_parser.add_argument("--source", default=None,
+                              help="the installer of the installed version, for a delta")
+    stage_parser.add_argument("--current", default=None,
+                              help="the installed version, so the matching delta can be picked")
+    stage_parser.add_argument("--no-delta", action="store_true",
+                              help="always download the full package")
 
     install = sub.add_parser("install", help="record an install and write the first-start marker")
     install.add_argument("--manifest", required=True)
@@ -570,6 +732,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--allow-prerelease", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--to", help=argparse.SUPPRESS)
     parser.add_argument("--staged", help=argparse.SUPPRESS)
+    parser.add_argument("--source", help=argparse.SUPPRESS)
+    parser.add_argument("--no-delta", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--dir", help=argparse.SUPPRESS)
     parser.add_argument("--running", action="store_true", help=argparse.SUPPRESS)
 
