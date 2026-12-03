@@ -36,6 +36,7 @@
 #include <vector>
 
 #include "host.h"
+#include "isolation.h"
 #include "sandbox.h"
 #include "supervisor.h"
 
@@ -57,6 +58,10 @@ struct SpawnResult {
   /// silently ignored, because a supervisor that believes in limits it does not have is worse off
   /// than one that knows it has none.
   bool limits_applied = false;
+  /// What was put in force about files and sockets. `ok` true and `mechanism` empty means the caller
+  /// asked for nothing; `ok` false means the policy could not be enforced and - unless the policy
+  /// said otherwise - the plugin was never started.
+  IsolationReport isolation;
 };
 
 /// A plugin process with the protocol on its stdin and stdout. Its stderr is inherited, so its
@@ -75,8 +80,14 @@ class PipeTransport : public Transport {
   /// without the limits its supervisor believed it had is worse than a plugin that did not start.
   /// On Windows no limit can be applied yet - `SpawnResult::limits_applied` says so, and the caller
   /// can ask `sandbox_supported()` before it promises anything.
+  /// `policy` confines what the plugin may *reach* (files, sockets) and is applied in the same child,
+  /// right after the limits. The directory holding `program` is added to the read-only list by
+  /// `spawn` itself: the exec below needs `EXECUTE` on the binary, and a policy that forgot that would
+  /// look like a broken plugin instead of a policy bug. A policy that cannot be enforced stops the
+  /// plugin unless `policy.require` is false.
   static SpawnResult spawn(const char* program, const char* const* argv,
-                           const SandboxLimits& limits = SandboxLimits{});
+                           const SandboxLimits& limits = SandboxLimits{},
+                           const SandboxPolicy& policy = SandboxPolicy{});
 
   std::uint32_t receive(std::uint8_t* out, std::uint32_t capacity) override;
   bool send(const std::uint8_t* bytes, std::uint32_t count) override;
@@ -140,6 +151,11 @@ class PipePlugin : public PluginLink {
   /// Arguments for the child (after `argv[0]`), for the tests and for plugins that take flags.
   void set_arguments(std::vector<std::string> arguments) { arguments_ = std::move(arguments); }
 
+  /// What the plugin may reach. Default: nothing is asked for, which keeps a host that has not opted
+  /// into isolation exactly as it was. The last report of a start is available for the log.
+  void set_policy(const SandboxPolicy& policy) { policy_ = policy; }
+  const IsolationReport& isolation() const { return isolation_; }
+
   bool start() override;
   void stop() override;
   bool alive() const override;
@@ -161,6 +177,8 @@ class PipePlugin : public PluginLink {
   PluginManifest manifest_;
   HostLimits limits_;
   SandboxLimits sandbox_;
+  SandboxPolicy policy_;
+  IsolationReport isolation_;
   ReplySink* sink_ = nullptr;
   std::unique_ptr<PipeTransport> transport_;
   std::unique_ptr<Host> host_;

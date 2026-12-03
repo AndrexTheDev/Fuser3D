@@ -113,11 +113,23 @@ void close_handle(HANDLE* handle) {
 bool pipe_transport_supported() { return true; }
 
 SpawnResult PipeTransport::spawn(const char* program, const char* const* argv,
-                                 const SandboxLimits& limits) {
+                                 const SandboxLimits& limits, const SandboxPolicy& policy) {
   SpawnResult result;
   if (program == nullptr || argv == nullptr) {
     result.error = "no program to start";
     return result;
+  }
+
+  // A policy is refused here rather than half-applied: what Windows would need is an AppContainer
+  // token, which is a second process-launching path (token, capability SIDs, a profile directory),
+  // and a job object does not answer this question at all. `apply_isolation` names that, and the
+  // plugin does not start - which is what a host that asked for isolation wants to hear.
+  result.isolation.mechanism = isolation_mechanism();
+  if (policy.asks_for_anything()) {
+    if (!apply_isolation(policy, &result.isolation)) {
+      result.error = "isolation: " + result.isolation.error;
+      return result;
+    }
   }
 
   SECURITY_ATTRIBUTES inheritable{};

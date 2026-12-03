@@ -28,10 +28,12 @@
 //    numbers this platform can actually enforce, so a caller that is told `limits_applied` is not
 //    being told a half-truth.
 //
-//  * **What this is not.** These are resource limits, not a jail: a plugin can still read every file
-//    the user can read, open a socket, and talk to the network. File-system isolation (a mount or
-//    container namespace) and network denial are the next piece, and they are named as open in the
-//    roadmap rather than implied by this file's name.
+//  * **What this is not - and what the other half is.** These are resource limits, not a jail: a
+//    plugin that costs nothing can still read the user's files. That question is answered by
+//    `isolation.h`, which comes *after* this one in the child and confines what a plugin may reach
+//    (Landlock plus a seccomp filter on Linux, and a refusal that says why on the platforms where
+//    nothing unprivileged exists). The two files are one sandbox in two halves: cost here, access
+//    there, and neither claims the other's work.
 //
 //  * **Every limit is reported, not just enforced.** `apply_sandbox` returns which limit failed and
 //    why, so a plugin that cannot start says "RLIMIT_AS" instead of "exit code 127".

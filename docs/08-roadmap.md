@@ -40,9 +40,9 @@ genannten Dateien existieren. Kein Selbsteinschätzen, kein „fast fertig".
 | M4 | Sculper Graph + Quality-Governor | 60 | 60,0 | **100,0 %** |
 | M5 | Sculper Geometry + Shading v1 | 140 | 85,0 | **60,7 %** |
 | M6 | Sculper Shell (UI-Draw) | 120 | 120,0 | **100,0 %** |
-| M7 | Plugin-Host, Installer, Signierung | 70 | 58,7 | **83,9 %** |
+| M7 | Plugin-Host, Installer, Signierung | 70 | 59,0 | **84,3 %** |
 | M8 | Parity-Hardening & 1.0 LTS | 96 | 0,0 | **0,0 %** |
-| | **gesamt** | **622** | **400,7** | **64,4 %** |
+| | **gesamt** | **622** | **401,0** | **64,5 %** |
 
 Aktualisieren: `python3 tools/docs/progress.py --write` schreibt die Tabelle oben aus dem Plan neu,
 `--json` gibt dieselben Zahlen maschinenlesbar aus. `--check` schlägt in zwei Fällen fehl: wenn die
@@ -624,9 +624,24 @@ Installation, `install.json` hält die Vorversion für den Rückweg, und der Fir
 Anwendung, dass sie gerade aktualisiert wurde. Was fehlt: Delta-Updates, eine Update-Oberfläche, die
 Signaturprüfung ausgeführt (nicht nur gebaut) und ein Durchlauf auf einer echten Maschine.
 
-**Offen und nicht gezählt (0,25 PW):** die **Datei- und Netzwerk-Isolation** auf beiden Seiten — ein
-Plugin kann weiterhin jede Datei lesen, die der Benutzer lesen darf, und Sockets öffnen. rlimits und
-Job-Objekte begrenzen den Preis eines Plugins, sie sperren es nicht ein.
+**Datei- und Netzwerk-Isolation (0,3 PW belegt, Linux):** die zweite Sandbox
+(`sculper/plugins/isolation.{h,cc}`) beantwortet, was ein Plugin *erreichen* darf. Eine **Allowlist**
+statt einer Verbotsliste: das Plugin-Verzeichnis und der Loader read-only, ein Scratch-Verzeichnis
+read-write, alles andere verweigert der Kernel — **Landlock** (ABI zur Laufzeit abgefragt, weil ein
+Distributionskernel älter sein darf als die Header) plus ein **seccomp-Filter**, der jede Socket-Art
+mit `EACCES` abweist; das Protokoll läuft ohnehin über zwei geerbte Rohre. Getestet wird das nicht mit
+einem Mock, sondern mit einem geforkten Kind, das wirklich öffnet, wirklich anlegt und wirklich
+`socket()` ruft — nachdem der Elternprozess dieselben drei Dinge ungefangen getan hat, damit eine
+Verweigerung nicht „die Datei gibt es nicht" bedeutet. Der Test hält auch die Grenze fest, an der eine
+Allowlist gefährlich wird: fehlt `/lib`, stirbt der Start im Loader, und ein echtes `plugin_echo`
+startet unter der Vorgabe-Policy nur, weil die Runtime-Pfade ausdrücklich in der Liste stehen.
+
+**Offen und nicht gezählt (11 PW):** Installation und Deinstallation auf einer echten
+Windows-Maschine, die Signaturprüfung *ausgeführt* statt gebaut, eine Update-Oberfläche,
+Delta-Updates, die Store-Einreichung — und die Isolation auf **macOS und Windows**, wo beide heute mit
+einem Satz verweigern statt zu simulieren: macOS kann sich ohne Entitlements und signiertes Bundle
+nicht selbst einsperren, und auf Windows wäre ein AppContainer-Token die Antwort; der ist nicht
+implementiert, und ein Job-Objekt begrenzt Kosten, nicht Zugriff.
 
 **Exit:** Out-of-Process-Bridge mit < 2 ms/Call; 3 Pilot-Partner integriert; signierter Installer
 (Authenticode + Zeitstempel); Update-Kanäle (stable/beta/nightly); SmartScreen-Reputation

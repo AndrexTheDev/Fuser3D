@@ -120,6 +120,9 @@ add_library(sculper_core STATIC
   # different mechanisms - rlimits set inside the child on POSIX, a job object on Windows
   # (`sandbox_win.cc`). What Windows cannot express is reported, not implied.
   sculper/plugins/sandbox.cc
+  # The second sandbox: what a plugin may reach. Landlock and a seccomp filter on Linux, and a
+  # refusal with a sentence on the platforms where nothing unprivileged exists (`isolation_win.cc`).
+  sculper/plugins/isolation.cc
   # The Outliner's draw pass: a flat row model, a visible window computed with two divisions, and a
   # hit test that shares its arithmetic with the draw. No window, no GPU, no font file.
   sculper/shell/editors/outliner_draw.cc
@@ -157,7 +160,8 @@ add_library(sculper_core STATIC
 # sources, not in an `#if` inside a single file, so a reader looking for one does not wade through the
 # other.
 if(WIN32)
-  target_sources(sculper_core PRIVATE sculper/plugins/named_pipe.cc sculper/plugins/sandbox_win.cc)
+  target_sources(sculper_core PRIVATE sculper/plugins/named_pipe.cc sculper/plugins/sandbox_win.cc
+                                sculper/plugins/isolation_win.cc)
 endif()
 
 target_include_directories(sculper_core PUBLIC include)
@@ -194,6 +198,10 @@ add_executable(plugin_greedy sculper/tests/plugin_greedy.cc)
 target_link_libraries(plugin_greedy PRIVATE sculper_core)
 sculper_test(test_sandbox)
 add_dependencies(test_sandbox plugin_greedy)
+
+# The access half of the sandbox: a forked child that really opens, really creates, really sockets.
+sculper_test(test_isolation)
+add_dependencies(test_isolation plugin_echo)
 sculper_test(test_device_profile)
 sculper_test(test_residency)
 sculper_test(test_pso_cache)

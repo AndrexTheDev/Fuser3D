@@ -65,11 +65,16 @@ SOURCES = [
 PLUGIN_TESTS = [
     "sculper/plugins/host.cc",
     "sculper/plugins/sandbox.cc",
+    "sculper/plugins/isolation.cc",
     "sculper/tests/test_pipe.cc",
 ]
 
 PLUGIN_TRANSPORT = {
-    "pe": ["sculper/plugins/named_pipe.cc", "sculper/plugins/sandbox_win.cc"],
+    "pe": [
+        "sculper/plugins/named_pipe.cc",
+        "sculper/plugins/sandbox_win.cc",
+        "sculper/plugins/isolation_win.cc",
+    ],
     "elf": ["sculper/plugins/pipe.cc"],
 }
 

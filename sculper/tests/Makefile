@@ -66,22 +66,28 @@ $(BUILD)/test_plugins: test_plugins.cc $(PLUGINS)/host.cc $(PLUGINS)/host.h | $(
 $(BUILD)/plugin_echo: plugin_echo.cc $(PLUGINS)/host.cc $(PLUGINS)/host.h | $(BUILD)
 	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ plugin_echo.cc $(PLUGINS)/host.cc
 
-$(BUILD)/test_pipe: test_pipe.cc $(PLUGINS)/pipe.cc $(PLUGINS)/pipe.h $(PLUGINS)/sandbox.cc $(PLUGINS)/sandbox.h $(PLUGINS)/host.cc $(PLUGINS)/host.h $(BUILD)/plugin_echo | $(BUILD)
-	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_pipe.cc $(PLUGINS)/pipe.cc $(PLUGINS)/sandbox.cc $(PLUGINS)/host.cc
+$(BUILD)/test_pipe: test_pipe.cc $(PLUGINS)/pipe.cc $(PLUGINS)/pipe.h $(PLUGINS)/isolation.cc $(PLUGINS)/isolation.h $(PLUGINS)/sandbox.cc $(PLUGINS)/sandbox.h $(PLUGINS)/host.cc $(PLUGINS)/host.h $(BUILD)/plugin_echo | $(BUILD)
+	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_pipe.cc $(PLUGINS)/pipe.cc $(PLUGINS)/isolation.cc $(PLUGINS)/sandbox.cc $(PLUGINS)/host.cc
 
 # The watchdog: what to do about a plugin that is alive and silent. The state machine is driven by a
 # scripted link (every millisecond written down) and then by a real child process stopped with
 # SIGSTOP - alive, holding its pipe, never answering again.
-$(BUILD)/test_supervisor: test_supervisor.cc $(PLUGINS)/supervisor.cc $(PLUGINS)/supervisor.h $(PLUGINS)/pipe.cc $(PLUGINS)/pipe.h $(PLUGINS)/sandbox.cc $(PLUGINS)/sandbox.h $(PLUGINS)/host.cc $(PLUGINS)/host.h $(BUILD)/plugin_echo | $(BUILD)
-	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_supervisor.cc $(PLUGINS)/supervisor.cc $(PLUGINS)/pipe.cc $(PLUGINS)/sandbox.cc $(PLUGINS)/host.cc
+$(BUILD)/test_supervisor: test_supervisor.cc $(PLUGINS)/supervisor.cc $(PLUGINS)/supervisor.h $(PLUGINS)/pipe.cc $(PLUGINS)/pipe.h $(PLUGINS)/isolation.cc $(PLUGINS)/isolation.h $(PLUGINS)/sandbox.cc $(PLUGINS)/sandbox.h $(PLUGINS)/host.cc $(PLUGINS)/host.h $(BUILD)/plugin_echo | $(BUILD)
+	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_supervisor.cc $(PLUGINS)/supervisor.cc $(PLUGINS)/pipe.cc $(PLUGINS)/isolation.cc $(PLUGINS)/sandbox.cc $(PLUGINS)/host.cc
 
 # The sandbox: a real plugin that really misbehaves (allocates, writes, spins, opens descriptors) and
 # is stopped by the kernel. rlimits, not a jail - see sculper/plugins/sandbox.h for what is open.
 $(BUILD)/plugin_greedy: plugin_greedy.cc $(PLUGINS)/host.cc $(PLUGINS)/host.h | $(BUILD)
 	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ plugin_greedy.cc $(PLUGINS)/host.cc
 
-$(BUILD)/test_sandbox: test_sandbox.cc $(PLUGINS)/sandbox.cc $(PLUGINS)/sandbox.h $(PLUGINS)/pipe.cc $(PLUGINS)/pipe.h $(PLUGINS)/host.cc $(PLUGINS)/host.h $(BUILD)/plugin_greedy | $(BUILD)
-	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_sandbox.cc $(PLUGINS)/sandbox.cc $(PLUGINS)/pipe.cc $(PLUGINS)/host.cc
+$(BUILD)/test_sandbox: test_sandbox.cc $(PLUGINS)/sandbox.cc $(PLUGINS)/sandbox.h $(PLUGINS)/pipe.cc $(PLUGINS)/pipe.h $(PLUGINS)/isolation.cc $(PLUGINS)/isolation.h $(PLUGINS)/host.cc $(PLUGINS)/host.h $(BUILD)/plugin_greedy | $(BUILD)
+	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_sandbox.cc $(PLUGINS)/sandbox.cc $(PLUGINS)/pipe.cc $(PLUGINS)/isolation.cc $(PLUGINS)/host.cc
+
+# The second sandbox: what a plugin may reach. The tests fork, put the policy in force, and then
+# really open, really create and really `socket()` - with the same three operations done unconfined in
+# the parent first, so a denial cannot be an accident of a missing file.
+$(BUILD)/test_isolation: test_isolation.cc $(PLUGINS)/isolation.cc $(PLUGINS)/isolation.h $(PLUGINS)/pipe.cc $(PLUGINS)/pipe.h $(PLUGINS)/sandbox.cc $(PLUGINS)/sandbox.h $(PLUGINS)/host.cc $(PLUGINS)/host.h $(BUILD)/plugin_echo | $(BUILD)
+	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_isolation.cc $(PLUGINS)/isolation.cc $(PLUGINS)/pipe.cc $(PLUGINS)/sandbox.cc $(PLUGINS)/host.cc
 
 # Device classification follows the hardware-lab table in docs/04 §5.1; porting it to a machine
 # without a GPU is the point - the rules are plain arithmetic, not driver queries.
@@ -254,7 +260,7 @@ $(BUILD)/test_gpu_timing: test_gpu_timing.cc $(RHI)/gpu_timing.cc $(RHI)/gpu_tim
 $(BUILD)/governor_sim: governor_sim.cc $(CORE)/quality_governor.cc | $(BUILD)
 	$(CXX) $(CXXFLAGS) -o $@ governor_sim.cc $(CORE)/quality_governor.cc
 
-test: $(BUILD)/test_quality_governor $(BUILD)/test_mesh $(BUILD)/test_pipeline $(BUILD)/test_cluster $(BUILD)/test_lod $(BUILD)/test_shading $(BUILD)/test_plugins $(BUILD)/test_pipe $(BUILD)/test_supervisor $(BUILD)/test_sandbox $(BUILD)/test_device_profile $(BUILD)/test_residency $(BUILD)/test_pso_cache $(BUILD)/test_null_device $(BUILD)/test_frame_graph $(BUILD)/test_barriers $(BUILD)/test_transients $(BUILD)/test_submit $(BUILD)/test_schedule $(BUILD)/test_async_frame $(BUILD)/test_overlay $(BUILD)/test_gpu_timing $(BUILD)/test_renderer $(BUILD)/test_text $(BUILD)/test_btheme_assignments $(BUILD)/test_btheme_offsets $(BUILD)/test_btheme_writer $(BUILD)/test_keymap $(BUILD)/test_dispatch $(BUILD)/test_scaling $(BUILD)/test_reflow $(BUILD)/test_editor_layout $(BUILD)/test_outliner $(BUILD)/test_properties $(BUILD)/test_viewport $(BUILD)/test_nodes $(BUILD)/test_timeline $(BUILD)/test_raster $(BUILD)/test_ttf_font $(BUILD)/test_sdf $(BUILD)/test_platform $(BUILD)/test_ime $(BUILD)/test_tablet $(BUILD)/test_ndof $(BUILD)/test_default_keymaps
+test: $(BUILD)/test_quality_governor $(BUILD)/test_mesh $(BUILD)/test_pipeline $(BUILD)/test_cluster $(BUILD)/test_lod $(BUILD)/test_shading $(BUILD)/test_plugins $(BUILD)/test_pipe $(BUILD)/test_supervisor $(BUILD)/test_sandbox $(BUILD)/test_isolation $(BUILD)/test_device_profile $(BUILD)/test_residency $(BUILD)/test_pso_cache $(BUILD)/test_null_device $(BUILD)/test_frame_graph $(BUILD)/test_barriers $(BUILD)/test_transients $(BUILD)/test_submit $(BUILD)/test_schedule $(BUILD)/test_async_frame $(BUILD)/test_overlay $(BUILD)/test_gpu_timing $(BUILD)/test_renderer $(BUILD)/test_text $(BUILD)/test_btheme_assignments $(BUILD)/test_btheme_offsets $(BUILD)/test_btheme_writer $(BUILD)/test_keymap $(BUILD)/test_dispatch $(BUILD)/test_scaling $(BUILD)/test_reflow $(BUILD)/test_editor_layout $(BUILD)/test_outliner $(BUILD)/test_properties $(BUILD)/test_viewport $(BUILD)/test_nodes $(BUILD)/test_timeline $(BUILD)/test_raster $(BUILD)/test_ttf_font $(BUILD)/test_sdf $(BUILD)/test_platform $(BUILD)/test_ime $(BUILD)/test_tablet $(BUILD)/test_ndof $(BUILD)/test_default_keymaps
 	./$(BUILD)/test_quality_governor
 	./$(BUILD)/test_mesh
 	./$(BUILD)/test_pipeline
@@ -265,6 +271,7 @@ test: $(BUILD)/test_quality_governor $(BUILD)/test_mesh $(BUILD)/test_pipeline $
 	./$(BUILD)/test_pipe
 	./$(BUILD)/test_supervisor
 	./$(BUILD)/test_sandbox
+	./$(BUILD)/test_isolation
 	./$(BUILD)/test_device_profile
 	./$(BUILD)/test_residency
 	./$(BUILD)/test_pso_cache

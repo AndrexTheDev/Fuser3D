@@ -72,8 +72,23 @@ bool wait_for_exit(pid_t pid, std::uint32_t budget_ms, int* exit_code) {
 
 bool pipe_transport_supported() { return true; }
 
+namespace {
+
+/// The directory part of `path`, with its trailing slash removed, or the empty string when there is
+/// none (`"plugin"` is started through `PATH`).
+std::string directory_of(const char* path) {
+  if (path == nullptr) return std::string();
+  const std::string text(path);
+  const std::size_t slash = text.find_last_of('/');
+  if (slash == std::string::npos) return std::string();
+  if (slash == 0) return "/";
+  return text.substr(0, slash);
+}
+
+}  // namespace
+
 SpawnResult PipeTransport::spawn(const char* program, const char* const* argv,
-                                 const SandboxLimits& limits) {
+                                 const SandboxLimits& limits, const SandboxPolicy& policy) {
   SpawnResult result;
   if (program == nullptr || argv == nullptr) {
     result.error = "no program to start";
@@ -110,6 +125,21 @@ SpawnResult PipeTransport::spawn(const char* program, const char* const* argv,
   // the difference between "the call failed" and "the editor closed".
   ::signal(SIGPIPE, SIG_IGN);
 
+  // The policy the child will apply: the caller's, plus the program's own directory, because the
+  // exec has to be allowed to execute it.
+  SandboxPolicy effective = policy;
+  if (effective.asks_for_anything()) {
+    const std::string directory = directory_of(program);
+    if (!directory.empty()) effective.read_only_paths.push_back(directory);
+  }
+  const bool wants_isolation = effective.asks_for_anything();
+  if (!wants_isolation) {
+    // Nothing asked for, nothing missing - and said in a word, so a log that reads
+    // `isolation=false` is not mistaken for an isolation that failed.
+    result.isolation.ok = true;
+    result.isolation.mechanism = "none requested";
+  }
+
   const pid_t pid = ::fork();
   if (pid < 0) {
     result.error = std::string("fork(): ") + std::strerror(errno);
@@ -142,6 +172,23 @@ SpawnResult PipeTransport::spawn(const char* program, const char* const* argv,
       ::_exit(126);
     }
 
+    // And what it may reach. The same rule as above: a plugin that starts without the confinement its
+    // host believes in is worse than one that does not start, so a failure here is reported and the
+    // exec never happens. The one byte on the status pipe tells the parent that the policy is in
+    // force - the parent cannot see the child's report any other way.
+    if (wants_isolation) {
+      IsolationReport report;
+      if (!apply_isolation(effective, &report)) {
+        const std::string message = "isolation: " + report.error;
+        const ssize_t ignored = ::write(status_pipe[1], message.c_str(), message.size() + 1);
+        (void)ignored;
+        ::_exit(125);
+      }
+      const char applied = 'i';
+      const ssize_t ignored = ::write(status_pipe[1], &applied, 1);
+      (void)ignored;
+    }
+
     ::execvp(program, const_cast<char* const*>(argv));
 
     const char* message = std::strerror(errno);
@@ -155,8 +202,34 @@ SpawnResult PipeTransport::spawn(const char* program, const char* const* argv,
   ::close(status_pipe[1]);
   char reason[256] = {};
   const ssize_t status_bytes = ::read(status_pipe[0], reason, sizeof(reason) - 1);
-  if (status_bytes > 0) {
-    reason[sizeof(reason) - 1] = '\0';
+  if (status_bytes > 0) reason[sizeof(reason) - 1] = '\0';
+  bool isolated = false;
+  if (status_bytes > 0 && reason[0] == 'i') {
+    // The child applied the policy before exec. Without this byte the text below would be read as a
+    // failure, and with the byte alone the report would be a claim the child never made.
+    isolated = true;
+    result.isolation.ok = true;
+    result.isolation.files = !effective.read_only_paths.empty() || !effective.read_write_paths.empty();
+    result.isolation.network = effective.deny_network;
+    result.isolation.mechanism = isolation_mechanism();
+    if (status_bytes == 1) {
+      // Nothing else follows: read again to learn whether the child went on to fail in exec. The
+      // status pipe is close-on-exec, so end-of-file here means the plugin is running.
+      const ssize_t more = ::read(status_pipe[0], reason, sizeof(reason) - 1);
+      if (more > 0) {
+        reason[sizeof(reason) - 1] = '\0';
+        result.error = std::string(reason);
+        ::close(status_pipe[0]);
+        ::close(to_child[1]);
+        ::close(from_child[0]);
+        int child_status = 0;
+        ::waitpid(pid, &child_status, 0);
+        result.isolation = IsolationReport{};
+        return result;
+      }
+    }
+  }
+  if (status_bytes > 0 && !isolated) {
     result.error = std::string(reason);
     ::close(status_pipe[0]);
     ::close(to_child[1]);
@@ -292,7 +365,8 @@ bool PipePlugin::start() {
   argv.reserve(storage.size() + 1);
   for (std::string& text : storage) argv.push_back(text.data());
   argv.push_back(nullptr);
-  SpawnResult spawned = PipeTransport::spawn(program_.c_str(), argv.data(), sandbox_);
+  SpawnResult spawned = PipeTransport::spawn(program_.c_str(), argv.data(), sandbox_, policy_);
+  isolation_ = spawned.isolation;
   if (spawned.transport == nullptr) return false;
   transport_ = std::move(spawned.transport);
   host_ = std::unique_ptr<Host>(new Host(limits_, transport_.get()));

@@ -123,7 +123,10 @@ class RowTest(unittest.TestCase):
                     for index, (name, _) in enumerate(check_counts.LABELS, start=1)]
         row = check_counts.expected_row(measured)
         count = len(check_counts.LABELS)
-        self.assertTrue(row.startswith(f"{sum(range(1, count + 1))} Checks (Governor 1, "))
+        # Through the same formatter the row uses: hard-coding the plain sum passed only while the
+        # table stayed under a thousand checks, and the forty-fifth suite pushed it over ("1.035").
+        total = check_counts.de(sum(range(1, count + 1)))
+        self.assertTrue(row.startswith(f"{total} Checks (Governor 1, "))
         self.assertIn(f"Theme-Zuordnung {count - 1}", row)
         self.assertIn(f"Theme-Writer {count})", row)
 
