@@ -47,6 +47,7 @@ import argparse
 import hashlib
 import json
 import re
+import subprocess
 import sys
 import urllib.parse
 import urllib.request
@@ -388,8 +389,15 @@ def stage(
     *,
     opener: Callable[[str], Response] = _default_opener,
     chunk_size: int = 65536,
+    verifier: Callable[[Path], None] | None = None,
 ) -> Path:
-    """Downloads to `<destination>.part`, verifies, and renames. Returns the verified path."""
+    """Downloads to `<destination>.part`, verifies, and renames. Returns the verified path.
+
+    `verifier` sees the **partial** file, before it gets the name the installer will be run under: a
+    check that runs after the rename can be skipped by anything that looks at the directory in
+    between, and an UpdateError from it must not leave the unverified bytes where an installer
+    expects a package.
+    """
     destination.parent.mkdir(parents=True, exist_ok=True)
     partial = destination.with_name(destination.name + ".part")
     digest = hashlib.sha256()
@@ -419,6 +427,12 @@ def stage(
             "sha256", f"the download hashes to {actual[:16]}..., the manifest announced "
             f"{manifest.sha256[:16]}..."
         )
+    if verifier is not None:
+        try:
+            verifier(partial)
+        except BaseException:
+            partial.unlink(missing_ok=True)
+            raise
     partial.replace(destination)
     return destination
 
@@ -431,6 +445,7 @@ def stage_delta(
     *,
     opener: Callable[[str], Response] = _default_opener,
     chunk_size: int = 65536,
+    verifier: Callable[[Path], None] | None = None,
 ) -> Path:
     """Downloads `entry`, applies it to `source`, and verifies the *result* against the manifest.
 
@@ -493,6 +508,12 @@ def stage_delta(
             "- the patch was made for a different base",
         )
     partial.write_bytes(rebuilt)
+    if verifier is not None:
+        try:
+            verifier(partial)
+        except BaseException:
+            partial.unlink(missing_ok=True)
+            raise
     partial.replace(destination)
     return destination
 
@@ -632,10 +653,54 @@ def rollback_target(install_dir: Path) -> Version | None:
 def verify_command(installer: Path) -> list[str]:
     """`signtool verify` for a downloaded installer: policy "authenticode", highest trust.
 
-    Returned rather than run: this build has no Windows SDK and no trust store to check against, and a
-    verification that did not happen must not look like one that did.
+    `/pa` is the point: `/all` alone would accept *any* policy including "none", which is what an
+    unsigned file passes with.
     """
     return ["signtool", "verify", "/pa", "/all", str(installer)]
+
+
+#: Runs one command and reports `(exit code, combined output)`; replaced in tests, and the seam that
+#: makes "the check ran" observable on a machine that has no Windows SDK.
+Runner = Callable[[list[str]], tuple[int, str]]
+
+
+def _default_runner(command: list[str]) -> tuple[int, str]:
+    try:
+        completed = subprocess.run(  # noqa: S603 - the argv is ours, and shell=False is the default
+            command, capture_output=True, text=True, check=False, timeout=120
+        )
+    except FileNotFoundError as error:
+        raise UpdateError(
+            "signature-missing",
+            f"{command[0]} is not on PATH: {command[-1]} was **not** verified, and an unverified "
+            "installer is not an installer this updater will run",
+        ) from error
+    except subprocess.TimeoutExpired as error:
+        raise UpdateError("signature-timeout", f"{command[0]} did not answer within 120 s") from error
+    output = (completed.stdout or "") + (completed.stderr or "")
+    return completed.returncode, output
+
+
+def verify_signature(installer: Path, *, command: list[str] | None = None,
+                     runner: Runner = _default_runner) -> None:
+    """Runs `signtool verify` and fails loudly. Returns only when the signature checks out.
+
+    Three outcomes, deliberately distinct: the tool is missing (nothing was verified - say that),
+    the tool refused (the file is not what it claims to be), and the tool accepted. The second and
+    the third are the only ones that can be about the file; the first is about this machine, and
+    calling it a refused signature would be a lie in the other direction.
+    """
+    target = command if command is not None else verify_command(installer)
+    code, output = runner(target)
+    if code == 0:
+        return
+    lines = [line.strip() for line in output.splitlines() if line.strip()]
+    # signtool says the useful part last; the banner is the first three lines of every run.
+    said = lines[-1] if lines else "no output"
+    raise UpdateError(
+        "signature",
+        f"signtool verify refused {installer.name} (exit {code}): {said}",
+    )
 
 
 # ---------------------------------------------------------------------------------------------
@@ -662,6 +727,14 @@ def run_stage(args: argparse.Namespace) -> int:
     # A delta is an optimisation, never a requirement: if a patch for this exact base exists it is
     # tried first, and if it does not work out the full package is downloaded instead. That order is
     # the point - a broken patch must cost a slow update, not a failed one.
+    verifier: Callable[[Path], None] | None = None
+    if getattr(args, "verify_signature", False):
+        # The CLI has exactly one place that runs a process, so it has exactly one place to fake.
+        def run_verification(path: Path) -> None:
+            verify_signature(path)
+
+        verifier = run_verification
+
     used_delta = False
     source = getattr(args, "source", None)
     if source and not getattr(args, "no_delta", False):
@@ -671,16 +744,19 @@ def run_stage(args: argparse.Namespace) -> int:
             print(f"delta      none for {current or 'unknown base'} - downloading the whole package")
         else:
             try:
-                path = stage_delta(manifest, entry, Path(source), destination)
+                path = stage_delta(manifest, entry, Path(source), destination, verifier=verifier)
                 used_delta = True
             except UpdateError as error:
                 # Named, not swallowed: the user sees the reason and the full download follows.
                 print(f"delta      refused ({error.reason}): {error} - downloading the whole package")
     if not used_delta:
-        path = stage(manifest, destination)
+        path = stage(manifest, destination, verifier=verifier)
     print(f"staged     {path}  {manifest.size} bytes  sha256 {manifest.sha256[:16]}..."
           f"  ({'delta' if used_delta else 'full package'})")
-    print(f"verify     {' '.join(verify_command(path))}")
+    if verifier is None:
+        print(f"verify     {' '.join(verify_command(path))}   (not run: pass --verify-signature)")
+    else:
+        print(f"verify     signtool verify /pa: {path.name} is signed and chains to a trusted root")
     return EXIT_UPDATE
 
 
@@ -717,6 +793,8 @@ def main(argv: list[str] | None = None) -> int:
                               help="the installed version, so the matching delta can be picked")
     stage_parser.add_argument("--no-delta", action="store_true",
                               help="always download the full package")
+    stage_parser.add_argument("--verify-signature", action="store_true",
+                              help="run `signtool verify /pa` on the download and refuse it if that fails")
 
     install = sub.add_parser("install", help="record an install and write the first-start marker")
     install.add_argument("--manifest", required=True)
@@ -734,6 +812,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--staged", help=argparse.SUPPRESS)
     parser.add_argument("--source", help=argparse.SUPPRESS)
     parser.add_argument("--no-delta", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--verify-signature", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--dir", help=argparse.SUPPRESS)
     parser.add_argument("--running", action="store_true", help=argparse.SUPPRESS)
 

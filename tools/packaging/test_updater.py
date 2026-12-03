@@ -3,8 +3,11 @@
 """The updater's decisions, tested where they are decided.
 
 No network here: a `file://` URL and a temporary directory are enough to exercise the part that
-matters - the download is verified before it is used, and a mismatch leaves nothing behind. What is
-*not* tested here is the Windows signature check; `verify_command` builds it and says so out loud.
+matters - the download is verified before it is used, and a mismatch leaves nothing behind. The
+Windows signature check is tested as far as this machine can: the command is built, the *run* is a
+seam, and every outcome of that run - accepted, refused, tool missing - has a test and its own error
+reason. What no test here can do is prove that a real `signtool` accepts a real signature; that needs
+a Windows machine and a certificate, and it is named as open rather than pretended.
 """
 
 from __future__ import annotations
@@ -388,6 +391,27 @@ class StageDeltaTest(unittest.TestCase):
         leftovers = sorted(path.name for path in self.destination.parent.iterdir())
         self.assertEqual(leftovers, [self.destination.name])
 
+    def test_the_signature_check_runs_on_the_rebuilt_package_too(self) -> None:
+        entry = self.manifest.delta_from(Version.parse("0.8.0"))
+        assert entry is not None
+        seen: list[Path] = []
+        updater.stage_delta(self.manifest, entry, self.old, self.destination,
+                            verifier=seen.append)
+        self.assertEqual(len(seen), 1)
+        self.assertTrue(seen[0].name.endswith(".part"))
+        self.assertTrue(self.destination.is_file())
+
+    def test_a_refused_delta_signature_leaves_the_patch_and_the_package_out(self) -> None:
+        entry = self.manifest.delta_from(Version.parse("0.8.0"))
+        assert entry is not None
+
+        def verifier(path: Path) -> None:
+            raise UpdateError("signature", "refused")
+
+        with self.assertRaises(UpdateError):
+            updater.stage_delta(self.manifest, entry, self.old, self.destination, verifier=verifier)
+        self.assertEqual(sorted(path.name for path in self.destination.parent.iterdir()), [])
+
     def test_the_wrong_base_is_refused_and_leaves_nothing(self) -> None:
         entry = self.manifest.delta_from(Version.parse("0.8.0"))
         assert entry is not None
@@ -557,6 +581,78 @@ class CommandTest(unittest.TestCase):
         command = updater.verify_command(Path("/tmp/x.exe"))
         self.assertEqual(command[:3], ["signtool", "verify", "/pa"])
         self.assertIn("/tmp/x.exe", command)
+
+
+class SignatureTest(unittest.TestCase):
+    """The check that runs, with the one part that cannot run here replaced by a seam."""
+
+    def test_a_refused_signature_is_a_signature_error(self) -> None:
+        said = "SignTool Error: A certificate chain processed, but terminated in a root\n"
+        with self.assertRaises(UpdateError) as caught:
+            updater.verify_signature(Path("/tmp/x.exe"), runner=lambda command: (1, said))
+        self.assertEqual(caught.exception.reason, "signature")
+        self.assertIn("terminated in a root", str(caught.exception))
+
+    def test_the_reason_is_the_tools_last_word_not_its_banner(self) -> None:
+        output = "Verifying: x.exe\nrunning\nNumber of files successfully Verified: 0\n"
+        with self.assertRaises(UpdateError) as caught:
+            updater.verify_signature(Path("/tmp/x.exe"), runner=lambda command: (2, output))
+        self.assertIn("successfully Verified: 0", str(caught.exception))
+
+    def test_an_accepted_signature_returns_quietly(self) -> None:
+        seen: list[list[str]] = []
+
+        def runner(command: list[str]) -> tuple[int, str]:
+            seen.append(command)
+            return 0, "Successfully verified: x.exe\n"
+
+        updater.verify_signature(Path("/tmp/x.exe"), runner=runner)
+        self.assertEqual(seen, [updater.verify_command(Path("/tmp/x.exe"))])
+
+    def test_a_missing_tool_says_nothing_was_verified(self) -> None:
+        # Not `signature`: a machine without the SDK has refused nothing, and the message has to say
+        # that instead of implying the package failed.
+        with self.assertRaises(UpdateError) as caught:
+            updater._default_runner(["signtool-does-not-exist", "verify", "/pa", "/tmp/x.exe"])
+        self.assertEqual(caught.exception.reason, "signature-missing")
+        self.assertIn("not", str(caught.exception))
+        self.assertIn("verified", str(caught.exception))
+
+    def test_the_real_command_reports_a_missing_tool_the_same_way(self) -> None:
+        caught = None
+        try:
+            updater.verify_signature(Path("/tmp/definitely-not-there.exe"),
+                                     command=["signtool-does-not-exist", "verify"])
+        except UpdateError as error:
+            caught = error
+        if caught is None:
+            self.skipTest("a program called signtool-does-not-exist is on PATH, which is absurd")
+        self.assertEqual(caught.reason, "signature-missing")
+
+    def test_the_check_sees_the_partial_file_and_a_refusal_leaves_nothing(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            manifest = manifest_for(Path(tmp) / "Sculper-setup.exe")
+            destination = Path(tmp) / "staged" / "Sculper-setup.exe"
+            seen: list[Path] = []
+
+            def verifier(path: Path) -> None:
+                seen.append(path)
+                self.assertTrue(path.name.endswith(".part"), "the check must run before the rename")
+                self.assertFalse(destination.exists(), "the download must not be usable yet")
+                raise UpdateError("signature", "refused")
+
+            with self.assertRaises(UpdateError):
+                updater.stage(manifest, destination, verifier=verifier)
+            self.assertEqual(len(seen), 1)
+            self.assertEqual(sorted(path.name for path in destination.parent.iterdir()), [])
+
+    def test_an_accepted_partial_file_becomes_the_download(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            manifest = manifest_for(Path(tmp) / "Sculper-setup.exe")
+            destination = Path(tmp) / "staged" / "Sculper-setup.exe"
+            updater.stage(manifest, destination, verifier=lambda path: None)
+            self.assertTrue(destination.is_file())
+            self.assertEqual(hashlib.sha256(destination.read_bytes()).hexdigest(), manifest.sha256)
 
 
 class CommandLineTest(unittest.TestCase):

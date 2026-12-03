@@ -168,17 +168,26 @@ Geschmack:
    wird beim Empfang gehasht und erst umbenannt, wenn Größe und SHA-256 zum Manifest passen. `http`
    wird verworfen — eine Signatur über etwas, das über http kam, ist eine Signatur über das, was das
    Netz ausgeliefert hat.
-3. **Die Signatur wird geprüft, nicht angenommen.** `signtool verify /pa` auf dem Installer, bevor er
-   läuft; `updater.py` baut den Befehl und behauptet nicht, ihn ausgeführt zu haben. Der Installer
-   selbst signiert sich beim Bauen (`SignTool` in `setup.iss`, derselbe Zeitstempeldienst wie oben),
-   und der Release-Job verifiziert danach die Pakete.
+3. **Die Signatur wird geprüft, nicht angenommen.** `signtool verify /pa` läuft auf dem Download,
+   **bevor** er den Namen bekommt, unter dem der Installer gestartet wird: `stage` reicht die `.part`
+   an die Prüfung und benennt erst danach um, ein Verweigerungsschluss lässt also weder Paket noch
+   Teil zurück. `updater stage --verify-signature` führt das aus; ohne den Schalter druckt die CLI den
+   Befehl und sagt dazu, dass er nicht lief — ein nicht gelaufener Befehl darf nicht wie ein
+   gelungener aussehen. Drei Ausgänge, drei Gründe: `signature` (das Werkzeug hat verweigert),
+   `signature-missing` (das Werkzeug gibt es hier nicht, also wurde **nichts** geprüft — das ist eine
+   Aussage über die Maschine, nicht über die Datei) und `signature-timeout`. Welcher Grund gilt, ist
+   im Test nachweisbar, weil der Prozessstart die Naht ist; dass ein echtes `signtool` eine echte
+   Signatur akzeptiert, braucht eine Windows-Maschine und ein Zertifikat und bleibt offen. Der
+   Installer selbst signiert sich beim Bauen (`SignTool` in `setup.iss`, derselbe Zeitstempeldienst
+   wie oben), und der Release-Job verifiziert danach die Pakete.
 4. **Ein laufender Editor wird nicht ersetzt**, und ein Update ist umkehrbar: `install.json` hält
    Version, Kanal, Zeitstempel und die Vorversion; der First-Start-Marker sagt der Anwendung, dass
    dieser Start der erste nach einem Update ist — die Stelle, an der sie „diese Version stürzt"
    melden und die Vorversion anbieten kann, statt es zu verschweigen.
 
-Was **nicht** existiert und deshalb nicht behauptet wird: Delta-Updates, eine Update-Oberfläche,
-und ein Durchlauf auf einer echten Windows-Maschine mit anschließender Deinstallation. Der Job
+Was **nicht** existiert und deshalb nicht behauptet wird: eine Update-Oberfläche, und ein Durchlauf
+auf einer echten Windows-Maschine mit anschließender Deinstallation (die Prüfung ist ausführbar und
+getestet, ihr Lauf gegen ein echtes Zertifikat ist es nicht). Der Job
 `installer` beweist, dass das Skript mit dem echten Inno-Setup-Compiler baut; er beweist nicht, dass
 die Installation auf einem fremden Rechner sauber ist.
 
