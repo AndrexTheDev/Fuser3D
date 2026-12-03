@@ -461,56 +461,92 @@ jobs:
         shell: pwsh
         timeout-minutes: 3
         run: |
+          # Everything is collected first and reported together: a runner's log cannot be fetched
+          # afterwards, and "which of nine promises failed" is most of the answer. Registry values are
+          # read through the .NET API because the provider hides REG_NONE values - and `OpenWithProgids`
+          # is exactly that kind of value.
+          $ErrorActionPreference = "Stop"
           $dir = $env:SCULPER_INSTALL
-          $missing = @()
+          $problems = [System.Collections.Generic.List[string]]::new()
+          $facts = [System.Collections.Generic.List[string]]::new()
+
           foreach ($name in "sculper.exe", "sculper-launcher.exe", "plugins\example-renderer.dll", "unins000.exe") {
-            if (-not (Test-Path (Join-Path $dir $name))) { $missing += $name }
-          }
-          if ($missing.Count -gt 0) {
-            Get-ChildItem -Recurse $dir | Select-Object -First 40 FullName | ForEach-Object { Write-Output "::error title=files::$($_.FullName)" }
-            throw "the installation is missing: $($missing -join ', ')"
+            if (-not (Test-Path (Join-Path $dir $name))) { $problems.Add("missing file: $name") }
           }
 
-          $install = Get-ItemProperty "HKCU:\Software\Sculper\Install" -ErrorAction SilentlyContinue
-          if (-not $install) { throw "no HKCU:\Software\Sculper\Install key - the updater would not find this installation" }
-          if ($install.InstallDir -ne $dir) { throw "InstallDir is '$($install.InstallDir)', the installer was told '$dir'" }
-          if ($install.Channel -ne "stable") { throw "Channel is '$($install.Channel)', expected stable" }
-          if ($install.Version -ne "0.0.0") { throw "Version is '$($install.Version)', expected 0.0.0" }
+          $install = "HKCU:\Software\Sculper\Install"
+          if (-not (Test-Path $install)) {
+            $problems.Add("no HKCU:\Software\Sculper\Install key - the updater would not find this installation")
+          } else {
+            $key = Get-Item $install
+            $installdir = [string]$key.GetValue("InstallDir")
+            $channel = [string]$key.GetValue("Channel")
+            $version = [string]$key.GetValue("Version")
+            $facts.Add("install: dir='$installdir' channel='$channel' version='$version'")
+            if ($installdir.TrimEnd('\') -ne $dir.TrimEnd('\')) {
+              $problems.Add("InstallDir is '$installdir', the installer was told '$dir'")
+            }
+            if ($channel -ne "stable") { $problems.Add("Channel is '$channel', expected stable") }
+            if ($version -ne "0.0.0") { $problems.Add("Version is '$version', expected 0.0.0") }
+          }
 
           $entry = Get-ChildItem "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall" -ErrorAction SilentlyContinue |
             ForEach-Object { Get-ItemProperty $_.PSPath } |
             Where-Object { $_.DisplayName -like "Sculper 0.0.0*" }
-          if (-not $entry) { throw "no uninstall entry for Sculper 0.0.0 - it would not appear in Apps & Features" }
+          $facts.Add("uninstall entry: '$(($entry | Select-Object -First 1).DisplayName)'")
+          if (-not $entry) { $problems.Add("no uninstall entry for Sculper 0.0.0 - it would not appear in Apps & Features") }
 
-          $scheme = (Get-ItemProperty "HKCU:\Software\Classes\sculper" -ErrorAction SilentlyContinue).'(default)'
-          if ($scheme -ne "URL:Sculper Protocol") { throw "the sculper:// scheme is not registered (got '$scheme')" }
+          $scheme_key = "HKCU:\Software\Classes\sculper"
+          $scheme = if (Test-Path $scheme_key) { [string](Get-Item $scheme_key).GetValue("") } else { "<missing>" }
+          $facts.Add("sculper:// scheme: '$scheme'")
+          if ($scheme -ne "URL:Sculper Protocol") { $problems.Add("the sculper:// scheme is not registered (got '$scheme')") }
 
-          $openWith = Get-ItemProperty "HKCU:\Software\Classes\.blend\OpenWithProgids" -ErrorAction SilentlyContinue
-          if (-not $openWith.PSObject.Properties.Name.Contains("Sculper3D.blend")) {
-            throw "Sculper is not offered in the 'Open with' list for .blend"
+          $open_with_key = "HKCU:\Software\Classes\.blend\OpenWithProgids"
+          $names = if (Test-Path $open_with_key) { (Get-Item $open_with_key).GetValueNames() } else { @() }
+          $facts.Add("open-with values: $($names -join ', ')")
+          if ($names -notcontains "Sculper3D.blend") {
+            $problems.Add("Sculper is not offered in the 'Open with' list for .blend")
           }
-          # The product promise: offered, never taken. A default handler that nobody ticked for is a
-          # claim on somebody else's file type.
-          $handler = (Get-ItemProperty "HKCU:\Software\Classes\.blend" -ErrorAction SilentlyContinue).'(default)'
-          if ($handler -eq "Sculper3D.blend") { throw ".blend was associated with Sculper without the user asking" }
+
+          # The product promise: offered, never taken.
+          $blend_key = "HKCU:\Software\Classes\.blend"
+          $handler = if (Test-Path $blend_key) { [string](Get-Item $blend_key).GetValue("") } else { "" }
+          $facts.Add(".blend default handler: '$handler'")
+          if ($handler -eq "Sculper3D.blend") {
+            $problems.Add(".blend was associated with Sculper without the user asking")
+          }
 
           $shortcut = Join-Path ([Environment]::GetFolderPath("Programs")) "Sculper\Sculper.lnk"
-          if (-not (Test-Path $shortcut)) { throw "no Start-menu shortcut at $shortcut" }
+          $facts.Add("start-menu shortcut: $(Test-Path $shortcut) at $shortcut")
+          if (-not (Test-Path $shortcut)) { $problems.Add("no Start-menu shortcut at $shortcut") }
 
           # What an uninstall must not throw away: settings and add-ons.
           $settings = Join-Path $env:APPDATA "Sculper"
           New-Item -ItemType Directory -Force $settings | Out-Null
           Set-Content -Path (Join-Path $settings "settings.txt") -Value "must survive an uninstall"
+
+          if ($problems.Count -gt 0) {
+            foreach ($problem in $problems) { Write-Output "::error title=install::$problem" }
+            foreach ($fact in $facts) { Write-Output "::error title=fact::$fact" }
+            Get-ChildItem -Recurse $dir -ErrorAction SilentlyContinue | Select-Object -First 30 |
+              ForEach-Object { Write-Output "::error title=file::$($_.FullName)" }
+            exit 1
+          }
+          foreach ($fact in $facts) { Write-Output "ok: $fact" }
           Write-Output "every promise the installer makes about files, shortcuts and registry holds"
 
       - name: The uninstaller takes what it installed and keeps what it promised
         shell: pwsh
         timeout-minutes: 8
         run: |
+          $ErrorActionPreference = "Stop"
           $dir = $env:SCULPER_INSTALL
           $settings = Join-Path $env:APPDATA "Sculper"
           $uninstaller = Join-Path $dir "unins000.exe"
           $log = Join-Path $env:RUNNER_TEMP "uninstall.log"
+          $problems = [System.Collections.Generic.List[string]]::new()
+          $facts = [System.Collections.Generic.List[string]]::new()
+
           Start-Process -FilePath $uninstaller -Wait -ArgumentList @(
             "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=$log"
           ) | Out-Null
@@ -524,29 +560,51 @@ jobs:
             Start-Sleep -Seconds 2
           }
 
-          if (Test-Path (Join-Path $dir "sculper.exe")) { throw "sculper.exe survived the uninstall in $dir" }
-          if (Test-Path (Join-Path $dir "unins000.exe")) { Write-Output "note: the uninstaller is still in $dir (Windows bookkeeping, removed on reboot)" }
+          $facts.Add("sculper.exe gone: $(-not (Test-Path (Join-Path $dir "sculper.exe")))")
+          $facts.Add("directory exists: $(Test-Path $dir)")
+          if (Test-Path (Join-Path $dir "sculper.exe")) { $problems.Add("sculper.exe survived the uninstall in $dir") }
 
           $entry = Get-ChildItem "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall" -ErrorAction SilentlyContinue |
             ForEach-Object { Get-ItemProperty $_.PSPath } |
             Where-Object { $_.DisplayName -like "Sculper 0.0.0*" }
-          if ($entry) { throw "the uninstall entry is still there - Apps & Features would offer a ghost" }
+          $facts.Add("uninstall entry still there: $([bool]$entry)")
+          if ($entry) { $problems.Add("the uninstall entry is still there - Apps & Features would offer a ghost") }
 
           foreach ($key in "HKCU:\Software\Classes\sculper", "HKCU:\Software\Classes\Sculper3D.blend") {
-            if (Test-Path $key) { throw "$key survived the uninstall" }
+            $facts.Add("$key still there: $(Test-Path $key)")
+            if (Test-Path $key) { $problems.Add("$key survived the uninstall") }
           }
           $shortcut = Join-Path ([Environment]::GetFolderPath("Programs")) "Sculper\Sculper.lnk"
-          if (Test-Path $shortcut) { throw "the Start-menu shortcut survived the uninstall" }
+          $facts.Add("shortcut still there: $(Test-Path $shortcut)")
+          if (Test-Path $shortcut) { $problems.Add("the Start-menu shortcut survived the uninstall") }
 
-          $install = Get-ItemProperty "HKCU:\Software\Sculper\Install" -ErrorAction SilentlyContinue
-          if (-not $install) { throw "the install key is gone entirely - the channel choice was thrown away" }
-          if ($null -ne $install.InstallDir) { throw "InstallDir survived the uninstall and points at a directory that is gone" }
-          if ($null -ne $install.Version) { throw "Version survived the uninstall" }
-          if ($install.Channel -ne "stable") { throw "Channel is '$($install.Channel)' after the uninstall" }
-
-          if (-not (Test-Path (Join-Path $settings "settings.txt"))) {
-            throw "the uninstaller threw away %APPDATA%\Sculper - settings and add-ons must survive"
+          $install_key = "HKCU:\Software\Sculper\Install"
+          if (-not (Test-Path $install_key)) {
+            $problems.Add("the install key is gone entirely - the channel choice was thrown away")
+          } else {
+            $key = Get-Item $install_key
+            $channel = [string]$key.GetValue("Channel")
+            $installdir = [string]$key.GetValue("InstallDir")
+            $version = [string]$key.GetValue("Version")
+            $facts.Add("left behind: channel='$channel' dir='$installdir' version='$version'")
+            if ($installdir -ne "") { $problems.Add("InstallDir survived the uninstall and points at a directory that is gone") }
+            if ($version -ne "") { $problems.Add("Version survived the uninstall") }
+            if ($channel -ne "stable") { $problems.Add("Channel is '$channel' after the uninstall") }
           }
+
+          $kept = Test-Path (Join-Path $settings "settings.txt")
+          $facts.Add("%APPDATA%\Sculper kept: $kept")
+          if (-not $kept) {
+            $problems.Add("the uninstaller threw away %APPDATA%\Sculper - settings and add-ons must survive")
+          }
+
+          if ($problems.Count -gt 0) {
+            foreach ($problem in $problems) { Write-Output "::error title=uninstall::$problem" }
+            foreach ($fact in $facts) { Write-Output "::error title=fact::$fact" }
+            if (Test-Path $log) { Get-Content $log -Tail 20 | ForEach-Object { Write-Output "::error title=inno::$_" } }
+            exit 1
+          }
+          foreach ($fact in $facts) { Write-Output "ok: $fact" }
           Write-Output "installed, checked, uninstalled, and the settings are still there"
 
       - name: The updater runs the check and refuses what it cannot verify
