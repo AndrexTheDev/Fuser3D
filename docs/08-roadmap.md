@@ -40,9 +40,9 @@ genannten Dateien existieren. Kein Selbsteinschätzen, kein „fast fertig".
 | M4 | Sculper Graph + Quality-Governor | 60 | 60,0 | **100,0 %** |
 | M5 | Sculper Geometry + Shading v1 | 140 | 85,0 | **60,7 %** |
 | M6 | Sculper Shell (UI-Draw) | 120 | 120,0 | **100,0 %** |
-| M7 | Plugin-Host, Installer, Signierung | 70 | 62,5 | **89,3 %** |
+| M7 | Plugin-Host, Installer, Signierung | 70 | 63,5 | **90,7 %** |
 | M8 | Parity-Hardening & 1.0 LTS | 96 | 0,0 | **0,0 %** |
-| | **gesamt** | **622** | **404,5** | **65,0 %** |
+| | **gesamt** | **622** | **405,5** | **65,2 %** |
 
 Aktualisieren: `python3 tools/docs/progress.py --write` schreibt die Tabelle oben aus dem Plan neu,
 `--json` gibt dieselben Zahlen maschinenlesbar aus. `--check` schlägt in zwei Fällen fehl: wenn die
@@ -629,7 +629,7 @@ Patch nicht passt, wird das volle Paket geladen statt das Update scheitern zu la
 Update-Oberfläche, die Signaturprüfung ausgeführt (nicht nur gebaut), Delta-Ketten über mehrere
 Versionen und ein Durchlauf auf einer echten Maschine.
 
-**Datei- und Netzwerk-Isolation (0,3 PW Linux + 1,5 PW Windows belegt):** die zweite Sandbox
+**Datei- und Netzwerk-Isolation (0,3 PW Linux + 1,5 PW Windows + 1,0 PW macOS belegt):** die zweite Sandbox
 (`sculper/plugins/isolation.{h,cc}`) beantwortet, was ein Plugin *erreichen* darf. Eine **Allowlist**
 statt einer Verbotsliste: das Plugin-Verzeichnis und der Loader read-only, ein Scratch-Verzeichnis
 read-write, alles andere verweigert der Kernel — **Landlock** (ABI zur Laufzeit abgefragt, weil ein
@@ -650,11 +650,18 @@ seccomp-Filter auf Linux, nur von einem anderen Mechanismus. Geprüft wird das d
 das Kind fragt sein eigenes Token (`TokenIsAppContainer`) und versucht eine Datei zu öffnen, die der
 Benutzer lesen darf — beides muss dastehen, sonst wäre es die Meinung des Elternprozesses.
 
-**Offen und nicht gezählt (7,5 PW):** Installation und Deinstallation auf einer echten
+**macOS hat dieselbe Antwort bekommen, mit dem Werkzeug, das es gibt:** `sandbox_init` mit einem
+**SBPL-Profil** — `(deny default)`, dann genau die Pfade der Policy (lesen für Plugin und Runtime,
+schreiben für das Scratch-Verzeichnis), `(deny network*)` wenn die Policy das Netz verweigert. Die
+Pfade werden vorher per `realpath` aufgelöst, weil `/tmp` dort ein Symlink auf `/private/tmp` ist und
+eine Regel auf `/tmp/x` nichts trifft; ein Pfad, den es nicht gibt, lässt `apply_isolation` scheitern,
+statt dem Plugin weniger Rechte zu geben als versprochen. Die API ist seit 10.8 deprecated und
+weiterhin der einzige Weg, den ein unprivilegierter Prozess hat — das steht hier, weil es stimmt.
+
+**Offen und nicht gezählt (6,5 PW):** Installation und Deinstallation auf einer echten
 Windows-Maschine, die Signaturprüfung *ausgeführt* statt gebaut, eine Update-Oberfläche, die
-Store-Einreichung — und die Isolation auf **macOS**, wo weiterhin nur ein Satz steht: ohne
-Entitlements und signiertes Bundle kann sich ein Prozess dort nicht selbst einsperren. Ein Profil pro
-Plugin statt einem gemeinsamen und ein Datei-Dialog-Broker für Plugins fehlen ebenfalls.
+Store-Einreichung. Ein Profil pro Plugin statt einem gemeinsamen und ein Datei-Dialog-Broker für
+Plugins fehlen ebenfalls.
 
 **Exit:** Out-of-Process-Bridge mit < 2 ms/Call; 3 Pilot-Partner integriert; signierter Installer
 (Authenticode + Zeitstempel); Update-Kanäle (stable/beta/nightly); SmartScreen-Reputation

@@ -39,6 +39,7 @@
 #define _GNU_SOURCE 1
 #endif
 #include <fcntl.h>
+#include <limits.h>
 #include <sys/prctl.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
@@ -48,6 +49,8 @@
 #elif !defined(_WIN32)
 // The portable half needs `stat` for its "only paths that exist" filter - and on macOS that header is
 // not pulled in by anything above, which is how this file first failed to build there.
+#include <limits.h>
+#include <stdlib.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
@@ -61,6 +64,18 @@ std::vector<std::string> runtime_paths() {
   // loader lives in ntdll, and a plugin's own DLLs sit next to it (which is the plugin directory).
 #if defined(_WIN32)
   return {};
+#elif defined(__APPLE__)
+  // macOS has no `ld.so.cache`: the dynamic loader reads a shared cache under `/System`, and the
+  // cryptex path is where a recent macOS actually keeps the libraries that used to live in `/usr/lib`.
+  return {
+      "/usr/lib",
+      "/System/Library",
+      "/System/Volumes/Preboot/Cryptexes/OS/usr/lib",
+      "/usr/share",
+      "/dev/null",
+      "/dev/zero",
+      "/dev/urandom",
+  };
 #else
   return {
       "/lib",         "/lib64",     "/usr/lib",      "/usr/lib64", "/etc/ld.so.cache",
@@ -371,13 +386,114 @@ bool apply_isolation(const SandboxPolicy& policy, IsolationReport* report) {
   return true;
 }
 
-#else  // Linux
+#elif defined(__APPLE__)
+
+// macOS: `sandbox_init` with an SBPL profile. Deprecated since 10.8 and still the only way an
+// unprivileged process can confine itself; the App Sandbox is the supported route for a *signed
+// bundle*, and Sculper's plugins are child processes of an unsigned development build, so this is
+// what is available - and it is real: the kernel enforces the profile, and it is inherited by
+// everything the plugin starts.
+//
+// The profile is written the same way the Linux allowlist is: `deny default`, then allow exactly the
+// policy's paths (read for the plugin and the runtime, write for the scratch directory) and deny the
+// network unless the policy allows it.
+
+extern "C" int sandbox_init(const char* profile, std::uint64_t flags, char** error);
+extern "C" void sandbox_free_error(char* error);
+
+namespace {
+
+/// One path in SBPL, resolved the way the kernel sees it.
+///
+/// Two things happen here and both were learned the hard way: `/tmp` is a symlink to `/private/tmp`
+/// on macOS, and a rule naming `/tmp/x` matches nothing that the kernel checks; and quotes or
+/// backslashes in a path must not be able to end the string and inject a rule.
+std::string sbpl_path(const std::string& path) {
+  std::string resolved = path;
+  char buffer[PATH_MAX] = {};
+  if (::realpath(path.c_str(), buffer) != nullptr) resolved = buffer;
+  std::string escaped;
+  escaped.reserve(resolved.size() + 2);
+  for (const char character : resolved) {
+    if (character == '"' || character == '\\') escaped.push_back('\\');
+    escaped.push_back(character);
+  }
+  return escaped;
+}
+
+std::string build_profile(const SandboxPolicy& policy) {
+  std::string profile = "(version 1)\n(deny default)\n";
+  // Fork and exec stay allowed on purpose: the Linux side allows them too, and a plugin that starts
+  // a helper is a cost question (`sandbox.h`), not an access question.
+  profile += "(allow process*)\n";
+  // Reading kernel state and talking to the window server are not file access; a plugin that cannot
+  // ask `sysctl` for the CPU count is a plugin with a bug report, not with a hole.
+  profile += "(allow sysctl-read)\n(allow mach-lookup)\n";
+  for (const std::string& path : policy.read_only_paths) {
+    profile += "(allow file-read* (subpath \"" + sbpl_path(path) + "\"))\n";
+  }
+  for (const std::string& path : policy.read_write_paths) {
+    profile += "(allow file-read* (subpath \"" + sbpl_path(path) + "\"))\n";
+    profile += "(allow file-write* (subpath \"" + sbpl_path(path) + "\"))\n";
+  }
+  if (policy.deny_network) {
+    // No exception list: the protocol runs over two inherited descriptors, and a descriptor is not
+    // an operation the network rules see.
+    profile += "(deny network*)\n";
+  }
+  return profile;
+}
+
+}  // namespace
+
+bool isolation_available() { return true; }
+
+std::string isolation_mechanism() {
+  return "sandbox_init SBPL profile (deny default, policy paths, network denied unless allowed)";
+}
+
+bool apply_isolation(const SandboxPolicy& policy, IsolationReport* report) {
+  IsolationReport local;
+  IsolationReport& out = report != nullptr ? *report : local;
+  out = IsolationReport{};
+  out.mechanism = isolation_mechanism();
+  if (!policy.asks_for_anything()) {
+    out.ok = true;
+    return true;
+  }
+  const bool wants_files = !policy.read_only_paths.empty() || !policy.read_write_paths.empty();
+  // A rule naming a path that is not there is not an error for SBPL - it matches nothing, and the
+  // plugin would run with less access than the policy promised. Refused here, like on Linux.
+  for (const std::vector<std::string>* paths : {&policy.read_only_paths, &policy.read_write_paths}) {
+    for (const std::string& path : *paths) {
+      struct stat info {};
+      if (::stat(path.c_str(), &info) != 0) {
+        out.error = path + ": no such path";
+        return false;
+      }
+    }
+  }
+  const std::string profile = build_profile(policy);
+  char* error = nullptr;
+  const int result = sandbox_init(profile.c_str(), 0, &error);
+  if (result != 0) {
+    out.error = error != nullptr ? std::string("sandbox_init: ") + error : "sandbox_init refused the profile";
+    if (error != nullptr) sandbox_free_error(error);
+    return false;
+  }
+  if (error != nullptr) sandbox_free_error(error);
+  out.files = wants_files;
+  out.network = policy.deny_network;
+  out.ok = true;
+  return true;
+}
+
+#else  // neither Linux nor macOS
 
 bool isolation_available() { return false; }
 
 std::string isolation_mechanism() {
-  return "none (macOS has no unprivileged self-confinement: the App Sandbox needs entitlements and a "
-         "signed bundle)";
+  return "none (no unprivileged self-confinement on this platform)";
 }
 
 bool apply_isolation(const SandboxPolicy& policy, IsolationReport* report) {
@@ -393,6 +509,6 @@ bool apply_isolation(const SandboxPolicy& policy, IsolationReport* report) {
   return false;
 }
 
-#endif  // Linux
+#endif  // Linux / macOS
 
 }  // namespace sculper::plugins

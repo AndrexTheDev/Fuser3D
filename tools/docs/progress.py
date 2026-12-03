@@ -366,7 +366,12 @@ PLAN: tuple[Milestone, ...] = (
         Deliverable("AppContainer-Isolation (Windows)", 1.5, (
             "sculper/plugins/isolation_win.cc",
         )),
-        Deliverable("Installer/Updater auf Windows durchspielen + Update-UI", 7.5, (
+        # macOS was the last platform with a sentence instead of a mechanism. `sandbox_init` with an
+        # SBPL profile is deprecated and still the only unprivileged self-confinement there is.
+        Deliverable("Isolation macOS (sandbox_init, SBPL)", 1.0, (
+            "sculper/plugins/isolation.cc",
+        )),
+        Deliverable("Installer/Updater auf Windows durchspielen + Update-UI", 6.5, (
             "tools/packaging/test_installer_windows.py",
         )),
     ]),

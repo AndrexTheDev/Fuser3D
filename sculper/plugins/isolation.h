@@ -27,11 +27,13 @@
 //
 //  * **What each platform actually does is reported, not implied.** Linux: Landlock for files
 //    (kernel 5.13+, ABI queried at run time) and a seccomp filter that refuses `socket`,
-//    `socketpair`, `connect`, `bind`, `listen` and `accept`. macOS: nothing unprivileged exists
-//    (App Sandbox needs entitlements and a signed bundle), so a policy there is refused with that
-//    sentence. Windows: AppContainer would be the mechanism, it is not implemented, and a job
-//    object limits cost rather than access - also refused, with that sentence. `isolation_mechanism`
-//    is the string the host logs so a bug report says which one was in force.
+//    `socketpair`, `connect`, `bind`, `listen` and `accept`. macOS: `sandbox_init` with an SBPL
+//    profile (`deny default`, the policy's paths, `deny network*`) - deprecated since 10.8 and still
+//    the only self-confinement an unprivileged process has; the App Sandbox is the supported route
+//    for a signed bundle, which a development build is not. Windows: an AppContainer prepared by the
+//    parent and attached at creation (`isolation_prepare_container`), with the policy's paths granted
+//    as ACLs and no capabilities - so no sockets. `isolation_mechanism` is the string the host logs,
+//    so a bug report says which one was in force.
 
 #pragma once
 
