@@ -34,7 +34,7 @@ def write_builds(directory: Path) -> dict[Version, Path]:
     return paths
 
 
-def manifest_from(entries: list[dict[str, object]], directory: Path) -> Manifest:
+def manifest_from(entries: list[delta_set.DeltaDocument], directory: Path) -> Manifest:
     return Manifest.from_json({
         "schema": 1,
         "channel": "stable",
