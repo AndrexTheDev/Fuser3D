@@ -194,7 +194,14 @@ existiert: der Durchlauf auf einem **frischen Windows-Runner** — stilles Insta
 Verzeichnis, Prüfung jeder Zusage (Dateien, Startmenü, Uninstall-Eintrag, `sculper://`, „Open with"
 für `.blend` — und ausdrücklich **nicht** der Standardhandler), stilles Deinstallieren, und danach die
 Gegenprobe: alles Installierte ist weg, `%APPDATA%\Sculper` und die Kanalwahl sind es nicht. Der
-Uninstaller läuft in `%TEMP%`, deshalb wartet die Prüfung auf die Arbeit statt auf den Prozess. Der Job
+Uninstaller läuft in `%TEMP%`, deshalb wartet die Prüfung auf die Arbeit statt auf den Prozess.
+
+Zwei echte Fehler hat dieser Lauf gefunden, beide im Skript behoben: `InstallDir` und `Version` in
+`HKCU\Software\Sculper\Install` **überlebten die Deinstallation** und zeigten danach auf ein gelöschtes
+Verzeichnis (jetzt `uninsdeletevalue`; der Kanal bleibt, weil er eine Wahl des Nutzers ist), und der
+„Open with"-Eintrag existierte als **Name ohne Wert** (`ValueType: none`) — Windows listet dann nichts,
+die Zusage war also nur auf Papier wahr. Jetzt steht dort ein leerer `REG_SZ`, wie die Shell ihn
+erwartet. Der Job
 `installer` beweist, dass das Skript mit dem echten Inno-Setup-Compiler baut; er beweist nicht, dass
 die Installation auf einem fremden Rechner sauber ist.
 
