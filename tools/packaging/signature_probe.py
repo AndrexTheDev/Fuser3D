@@ -107,7 +107,9 @@ def main(argv: list[str] | None = None) -> int:
     if not installer.is_file():
         print(f"error: {installer} does not exist - there is nothing to verify", file=sys.stderr)
         return 2
-    workdir = args.workdir
+    # Resolved, not taken as given: the manifest carries a `file://` URL, and a relative path cannot
+    # be one - the tampered copy lives under a directory the caller names, which may be relative.
+    workdir = args.workdir.resolve()
     workdir.mkdir(parents=True, exist_ok=True)
 
     verdicts: list[bool] = []

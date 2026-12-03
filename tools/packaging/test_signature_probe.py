@@ -97,6 +97,31 @@ class ProbeTest(unittest.TestCase):
             self.assertTrue(tampered.read_bytes().startswith(installer.read_bytes()))
             self.assertGreater(tampered.stat().st_size, installer.stat().st_size)
 
+    def test_a_relative_workdir_works(self) -> None:
+        # The manifest is a `file://` URL, which a relative path cannot be - the CI step names the
+        # directory relatively and that was the crash.
+        with tempfile.TemporaryDirectory() as tmp:
+            installer = self.make_installer(Path(tmp))
+            completed = subprocess.run(  # noqa: S603 - our own script
+                [
+                    sys.executable,
+                    str(PROBE),
+                    "--installer",
+                    str(installer),
+                    "--workdir",
+                    "relative-probe-dir",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+                cwd=tmp,
+                env=dict(os.environ, PATH=f"{Path(tmp)}/bin{os.pathsep}{os.environ.get('PATH', '')}"),
+            )
+            # No `signtool` stand-in on PATH in this directory: the cases still have to be *reported*,
+            # as `signature-missing`, rather than the script dying on the way there.
+            self.assertIn("cases behaved as the updater promises", completed.stdout)
+            self.assertTrue((Path(tmp) / "relative-probe-dir").is_dir())
+
     def test_a_missing_installer_is_a_usage_error_not_a_pass(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             completed = subprocess.run(  # noqa: S603 - our own script
