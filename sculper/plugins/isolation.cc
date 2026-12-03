@@ -459,11 +459,9 @@ std::string build_profile(const SandboxPolicy& policy) {
       profile += "(allow file-read-metadata (literal \"" + sbpl_path(parent) + "\"))\n";
     }
   }
-  if (policy.deny_network) {
-    // No exception list: the protocol runs over two inherited descriptors, and a descriptor is not
-    // an operation the network rules see.
-    profile += "(deny network*)\n";
-  }
+  // The default is deny, so this line is explicit for the reader and harmless for the kernel - and
+  // its absence is what lets a policy that allows the network actually use it.
+  profile += policy.deny_network ? "(deny network*)\n" : "(allow network*)\n";
   return profile;
 }
 
