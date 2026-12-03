@@ -223,11 +223,14 @@ class MutationTest(unittest.TestCase):
         self.assert_problem(broken, "association-unchecked")
 
     def test_a_missing_offer_in_open_with_is_caught(self) -> None:
-        broken = REAL.replace(
-            'Root: HKA; Subkey: "Software\\Classes\\.blend\\OpenWithProgids"; '
-            'ValueType: none; ValueName: "{#ProgId}"; Flags: uninsdeletevalue\n',
-            "",
+        # Matched on the *effect*, not on the exact spelling: the line's value type changed once
+        # (`none` writes a name without data, and "Open with" then lists nothing), and a mutation test
+        # that stops matching is a test that stops testing.
+        broken = "\n".join(
+            line for line in REAL.splitlines()
+            if not ("openwithprogids" in line.lower() and "{#ProgId}" in line)
         )
+        self.assertNotEqual(broken, REAL)
         self.assert_problem(broken, "open-with-offered")
 
     def test_an_uninstall_that_deletes_settings_is_caught(self) -> None:

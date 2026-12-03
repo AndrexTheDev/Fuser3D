@@ -124,7 +124,10 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\sculper.exe"; Tasks: desktopi
 Root: HKA; Subkey: "Software\Classes\{#ProgId}"; ValueType: string; ValueName: ""; ValueData: "Sculper Scene"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\{#ProgId}\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\sculper.exe,1"
 Root: HKA; Subkey: "Software\Classes\{#ProgId}\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\sculper.exe"" ""%1"""
-Root: HKA; Subkey: "Software\Classes\.blend\OpenWithProgids"; ValueType: none; ValueName: "{#ProgId}"; Flags: uninsdeletevalue
+; `OpenWithProgids` wants a *value*, not a key: `ValueType: none` creates the name without data, and
+; Windows then lists nothing in "Open with" - the fresh-runner run showed the key existing with zero
+; values. An empty REG_SZ is what the shell expects.
+Root: HKA; Subkey: "Software\Classes\.blend\OpenWithProgids"; ValueType: string; ValueData: ""; ValueName: "{#ProgId}"; Flags: uninsdeletevalue
 ; And only a user who ticks the box also takes the default handler.
 Root: HKA; Subkey: "Software\Classes\.blend"; ValueType: string; ValueName: ""; ValueData: "{#ProgId}"; Flags: uninsdeletevalue; Tasks: associate
 ; The URL scheme is what a browser link and the update check use; it belongs to the application, not
