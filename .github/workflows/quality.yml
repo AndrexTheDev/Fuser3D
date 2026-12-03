@@ -436,9 +436,17 @@ jobs:
         shell: bash
         timeout-minutes: 5
         run: |
+          # The probe's every line matters and a runner's log is not reachable afterwards, so the
+          # output goes into annotations whether it passed or not.
+          set +e
           python tools/packaging/signature_probe.py \
             --installer build/installer/Sculper-0.0.0-setup.exe \
-            --workdir build/signature-probe
+            --workdir build/signature-probe > probe.log 2>&1
+          status=$?
+          head -40 probe.log | sed -e 's/%/%25/g' | while IFS= read -r line; do
+            echo "::error title=signature-probe::$line"
+          done
+          exit $status
 
   # Windows is the release platform. This job proves the core compiles under the Windows ABI
   # from Linux - no SDK, no runner with Windows, no excuses about "cannot check locally".
