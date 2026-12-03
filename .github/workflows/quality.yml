@@ -409,10 +409,16 @@ jobs:
         run: |
           # `/pa` checks the Authenticode policy, which includes a chain to a trusted root: the
           # certificate has to be trusted *by this machine*, or the verification below would refuse a
-          # file it just signed - correctly. `certutil` rather than the certificate UI, because a
-          # runner has nobody to click a dialog.
-          certutil -user -addstore -f Root $env:CI_CER
-          if ($LASTEXITCODE -ne 0) { throw "certutil could not trust the certificate: $LASTEXITCODE" }
+          # file it just signed - correctly.
+          #
+          # The per-user root store is what the certificate UI writes to, and on a runner with nobody
+          # to click a dialog that write waits instead of failing (`certutil -user -addstore` sat there
+          # until the step timed out). The machine store is the one an elevated runner can write
+          # without a prompt - and the runners are elevated.
+          Import-Certificate -FilePath $env:CI_CER -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
+          $trusted = Get-ChildItem Cert:\LocalMachine\Root | Where-Object { $_.Thumbprint -eq $env:CERT_THUMBPRINT }
+          if (-not $trusted) { throw "the certificate is not in the machine root store" }
+          Write-Output "trusted $($env:CERT_THUMBPRINT) for the machine"
 
       - name: Sign the installer with it
         shell: pwsh
