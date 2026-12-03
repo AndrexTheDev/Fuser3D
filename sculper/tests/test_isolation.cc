@@ -99,6 +99,21 @@ void test_a_default_policy_asks_for_nothing() {
 }
 
 void test_the_runtime_list_is_short_and_says_why() {
+#if defined(__APPLE__)
+  // No `ld.so.cache` on macOS: the loader reads a shared cache under /System, and the runtime list
+  // says so instead of carrying Linux paths that mean nothing there.
+  const std::vector<std::string> mac_paths = runtime_paths();
+  bool has_usr_lib = false;
+  bool has_system = false;
+  for (const std::string& path : mac_paths) {
+    CHECK(!path.empty());
+    if (path == "/usr/lib") has_usr_lib = true;
+    if (path == "/System/Library") has_system = true;
+  }
+  CHECK(has_usr_lib);
+  CHECK(has_system);
+  return;
+#endif
 #if defined(_WIN32)
   // Nothing to name: the PE loader is ntdll, and a plugin's own DLLs sit next to it, which is the
   // plugin directory. An empty list here is the honest answer, not a missing one.
@@ -740,6 +755,11 @@ void run_all() {
 
 int main(int argc, char** argv) {
   std::printf("plugin isolation\n");
+#if defined(__APPLE__)
+  // The profile is the only explanation macOS gives for a rule that did not bite; the test asks for
+  // it, so a failure in CI carries the profile that caused it.
+  ::setenv("SCULPER_ISOLATION_TRACE", "1", 0);
+#endif
   g_argv0 = argc > 0 ? argv[0] : nullptr;
   run_all();
   std::printf("  %d checks, %d failure(s)\n", g_checks, g_failures);

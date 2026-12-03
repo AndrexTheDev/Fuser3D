@@ -47,6 +47,9 @@
 
 #include <cerrno>
 #elif !defined(_WIN32)
+#include <cstdio>
+#include <cstdlib>
+
 // The portable half needs `stat` for its "only paths that exist" filter - and on macOS that header is
 // not pulled in by anything above, which is how this file first failed to build there.
 #include <limits.h>
@@ -474,8 +477,16 @@ bool apply_isolation(const SandboxPolicy& policy, IsolationReport* report) {
     }
   }
   const std::string profile = build_profile(policy);
+  // A trace switch, not a log line: the profile is the only way to find out why a rule did not bite,
+  // and CI is the only place where macOS can be asked. `SCULPER_ISOLATION_TRACE=1` prints it.
+  if (::getenv("SCULPER_ISOLATION_TRACE") != nullptr) {
+    ::fprintf(stderr, "sculper isolation profile:\n%s\n", profile.c_str());
+  }
   char* error = nullptr;
   const int result = sandbox_init(profile.c_str(), 0, &error);
+  if (::getenv("SCULPER_ISOLATION_TRACE") != nullptr) {
+    ::fprintf(stderr, "sculper sandbox_init -> %d (%s)\n", result, error != nullptr ? error : "no error");
+  }
   if (result != 0) {
     out.error = error != nullptr ? std::string("sandbox_init: ") + error : "sandbox_init refused the profile";
     if (error != nullptr) sandbox_free_error(error);
