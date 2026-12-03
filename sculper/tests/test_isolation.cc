@@ -453,12 +453,12 @@ void test_the_allowlist_is_what_the_kernel_enforces() {
 #if defined(__APPLE__)
   // Printed *before* the checks so the tail of a failing CI log carries it: a rule that does not bite
   // on macOS produces no error, only a denial somewhere else.
-  std::string one_line = isolation_profile(policy);
-  for (char& character : one_line) {
+  std::string profile_text = isolation_profile(policy);
+  for (char& character : profile_text) {
     if (character == '\n') character = ' ';
   }
-  if (one_line.size() > 420) one_line.resize(420);
-  note("profile: " + one_line);
+  if (profile_text.size() > 420) profile_text.resize(420);
+  note("profile: " + profile_text);
   note("scratch: " + g_scratch_dir);
 #endif
   const Child child = in_child(policy, probe_under_the_policy);
