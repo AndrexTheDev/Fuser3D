@@ -40,9 +40,9 @@ genannten Dateien existieren. Kein Selbsteinschätzen, kein „fast fertig".
 | M4 | Sculper Graph + Quality-Governor | 60 | 60,0 | **100,0 %** |
 | M5 | Sculper Geometry + Shading v1 | 140 | 85,0 | **60,7 %** |
 | M6 | Sculper Shell (UI-Draw) | 120 | 120,0 | **100,0 %** |
-| M7 | Plugin-Host, Installer, Signierung | 70 | 63,5 | **90,7 %** |
+| M7 | Plugin-Host, Installer, Signierung | 70 | 64,5 | **92,1 %** |
 | M8 | Parity-Hardening & 1.0 LTS | 96 | 0,0 | **0,0 %** |
-| | **gesamt** | **622** | **405,5** | **65,2 %** |
+| | **gesamt** | **622** | **406,5** | **65,4 %** |
 
 Aktualisieren: `python3 tools/docs/progress.py --write` schreibt die Tabelle oben aus dem Plan neu,
 `--json` gibt dieselben Zahlen maschinenlesbar aus. `--check` schlägt in zwei Fällen fehl: wenn die
@@ -667,10 +667,21 @@ entsteht, verweigert wird erst `connect`, die Probe misst deshalb das Erreichen 
 Anlegen. Die API ist seit 10.8 deprecated und weiterhin der einzige Weg, den ein unprivilegierter
 Prozess hat — das steht hier, weil es stimmt.
 
-**Offen und nicht gezählt (6,5 PW):** Installation und Deinstallation auf einer echten
-Windows-Maschine, die Signaturprüfung *ausgeführt* statt gebaut, eine Update-Oberfläche, die
-Store-Einreichung. Ein Profil pro Plugin statt einem gemeinsamen und ein Datei-Dialog-Broker für
-Plugins fehlen ebenfalls.
+**Die Signaturprüfung läuft inzwischen wirklich (1,0 PW):** kein Behaupten mehr, sondern `signtool
+verify /pa` auf dem Installer, den der Windows-Job gerade gebaut hat — signiert mit einem
+**Wegwerf-Zertifikat**, das nur für diesen Lauf im Maschinen-Root-Store liegt, und in derselben
+Codebahn geprüft, die später das Update prüft (`signature_probe.py` startet `updater.py`, wie der
+Nutzer es täte). Drei Fälle, alle echt: signiert und unverändert → angenommen und bereitgestellt;
+**ein Byte hinter der Signatur angehängt** (Manifest für die manipulierten Bytes neu gebaut, damit nur
+die Signatur der Grund sein kann) → verweigert; ein File, das niemand signiert hat → verweigert, ohne
+Rest auf der Platte. Zwei Dinge hat die CI dabei gekostet: in den **Benutzer**-Root-Store schreiben
+wartet auf einen Dialog, den kein Runner hat (der Maschinen-Store geht), und ein relatives
+Arbeitsverzeichnis kann keine `file://`-URL im Manifest sein.
+
+**Offen und nicht gezählt (5,5 PW):** Installation und Deinstallation auf einer echten
+Windows-Maschine, eine Update-Oberfläche, die Store-Einreichung, Delta-Ketten über mehrere Versionen.
+Ein Profil pro Plugin statt einem gemeinsamen und ein Datei-Dialog-Broker für Plugins fehlen
+ebenfalls.
 
 **Exit:** Out-of-Process-Bridge mit < 2 ms/Call; 3 Pilot-Partner integriert; signierter Installer
 (Authenticode + Zeitstempel); Update-Kanäle (stable/beta/nightly); SmartScreen-Reputation

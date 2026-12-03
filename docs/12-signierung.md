@@ -176,8 +176,11 @@ Geschmack:
    gelungener aussehen. Drei Ausgänge, drei Gründe: `signature` (das Werkzeug hat verweigert),
    `signature-missing` (das Werkzeug gibt es hier nicht, also wurde **nichts** geprüft — das ist eine
    Aussage über die Maschine, nicht über die Datei) und `signature-timeout`. Welcher Grund gilt, ist
-   im Test nachweisbar, weil der Prozessstart die Naht ist; dass ein echtes `signtool` eine echte
-   Signatur akzeptiert, braucht eine Windows-Maschine und ein Zertifikat und bleibt offen. Der
+   im Test nachweisbar, weil der Prozessstart die Naht ist — und seit dem letzten Schritt auch mit dem
+   echten Werkzeug: der Windows-Job signiert den Installer, den er gerade gebaut hat, mit einem
+   Wegwerf-Zertifikat (nur für diesen Lauf, nur im Maschinen-Root-Store) und lässt drei Fälle durch
+   dieselbe Codebahn laufen: signiert und unverändert wird angenommen, ein Byte hinter der Signatur
+   wird verweigert, nie signiert wird verweigert. Der
    Installer selbst signiert sich beim Bauen (`SignTool` in `setup.iss`, derselbe Zeitstempeldienst
    wie oben), und der Release-Job verifiziert danach die Pakete.
 4. **Ein laufender Editor wird nicht ersetzt**, und ein Update ist umkehrbar: `install.json` hält

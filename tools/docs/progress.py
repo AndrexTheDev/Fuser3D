@@ -371,7 +371,17 @@ PLAN: tuple[Milestone, ...] = (
         Deliverable("Isolation macOS (sandbox_init, SBPL)", 1.0, (
             "sculper/plugins/isolation.cc",
         )),
-        Deliverable("Installer/Updater auf Windows durchspielen + Update-UI", 6.5, (
+        # The signature check was the one item in this milestone whose proof needed Windows: the tool
+        # is `signtool` and the trust store is Windows'. It runs there now, on the installer the CI
+        # builds - signed with a throwaway certificate and accepted, with appended bytes and unsigned
+        # both refused - through the updater's own code path, with `signtool` on PATH.
+        Deliverable("Signaturprüfung ausgeführt (Windows, Wegwerf-Zertifikat)", 1.0, (
+            "tools/packaging/signature_probe.py", "tools/packaging/test_signature_probe.py",
+            ".github/workflows/quality.yml",
+        )),
+        # What is left: a real install and uninstall on a machine this repository does not own, a
+        # delta chain over several versions, and the update surface a user would actually see.
+        Deliverable("Installer/Updater auf Windows durchspielen + Update-UI", 5.5, (
             "tools/packaging/test_installer_windows.py",
         )),
     ]),
