@@ -15,6 +15,7 @@ SHELLDIR  = ../shell
 GEOMETRY  = ../geometry
 SHADING   = ../shading
 PLUGINS   = ../plugins
+APP       = ../app
 INCLUDE   = ../../include
 BUILD     = build
 
@@ -252,6 +253,12 @@ $(BUILD)/test_async_frame: test_async_frame.cc $(GRAPH)/async_frame.cc $(GRAPH)/
 $(BUILD)/test_overlay: test_overlay.cc ../app/overlay.cc ../app/overlay.h $(CORE)/device_profile.cc $(RHI)/device.cc | $(BUILD)
 	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_overlay.cc ../app/overlay.cc $(CORE)/device_profile.cc $(RHI)/device.cc
 
+# The update panel as a view model: which facts it may show in which state, progress that only moves
+# forward, "ready" only with a verified signature, and the buttons that would actually work. Text and
+# numbers only - no window, no GPU, no allocation.
+$(BUILD)/test_update_surface: test_update_surface.cc $(APP)/update_surface.cc $(APP)/update_surface.h | $(BUILD)
+	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_update_surface.cc $(APP)/update_surface.cc
+
 # GPU timing: results arrive late, sometimes never, and a stamp that runs backwards must not become
 # a fast frame. All of it is arithmetic over a slot ring, so it runs on a machine with no GPU.
 $(BUILD)/test_gpu_timing: test_gpu_timing.cc $(RHI)/gpu_timing.cc $(RHI)/gpu_timing.h | $(BUILD)
@@ -260,7 +267,7 @@ $(BUILD)/test_gpu_timing: test_gpu_timing.cc $(RHI)/gpu_timing.cc $(RHI)/gpu_tim
 $(BUILD)/governor_sim: governor_sim.cc $(CORE)/quality_governor.cc | $(BUILD)
 	$(CXX) $(CXXFLAGS) -o $@ governor_sim.cc $(CORE)/quality_governor.cc
 
-test: $(BUILD)/test_quality_governor $(BUILD)/test_mesh $(BUILD)/test_pipeline $(BUILD)/test_cluster $(BUILD)/test_lod $(BUILD)/test_shading $(BUILD)/test_plugins $(BUILD)/test_pipe $(BUILD)/test_supervisor $(BUILD)/test_sandbox $(BUILD)/test_isolation $(BUILD)/test_device_profile $(BUILD)/test_residency $(BUILD)/test_pso_cache $(BUILD)/test_null_device $(BUILD)/test_frame_graph $(BUILD)/test_barriers $(BUILD)/test_transients $(BUILD)/test_submit $(BUILD)/test_schedule $(BUILD)/test_async_frame $(BUILD)/test_overlay $(BUILD)/test_gpu_timing $(BUILD)/test_renderer $(BUILD)/test_text $(BUILD)/test_btheme_assignments $(BUILD)/test_btheme_offsets $(BUILD)/test_btheme_writer $(BUILD)/test_keymap $(BUILD)/test_dispatch $(BUILD)/test_scaling $(BUILD)/test_reflow $(BUILD)/test_editor_layout $(BUILD)/test_outliner $(BUILD)/test_properties $(BUILD)/test_viewport $(BUILD)/test_nodes $(BUILD)/test_timeline $(BUILD)/test_raster $(BUILD)/test_ttf_font $(BUILD)/test_sdf $(BUILD)/test_platform $(BUILD)/test_ime $(BUILD)/test_tablet $(BUILD)/test_ndof $(BUILD)/test_default_keymaps
+test: $(BUILD)/test_quality_governor $(BUILD)/test_mesh $(BUILD)/test_pipeline $(BUILD)/test_cluster $(BUILD)/test_lod $(BUILD)/test_shading $(BUILD)/test_plugins $(BUILD)/test_pipe $(BUILD)/test_supervisor $(BUILD)/test_sandbox $(BUILD)/test_isolation $(BUILD)/test_device_profile $(BUILD)/test_residency $(BUILD)/test_pso_cache $(BUILD)/test_null_device $(BUILD)/test_frame_graph $(BUILD)/test_barriers $(BUILD)/test_transients $(BUILD)/test_submit $(BUILD)/test_schedule $(BUILD)/test_async_frame $(BUILD)/test_overlay $(BUILD)/test_gpu_timing $(BUILD)/test_renderer $(BUILD)/test_text $(BUILD)/test_btheme_assignments $(BUILD)/test_btheme_offsets $(BUILD)/test_btheme_writer $(BUILD)/test_keymap $(BUILD)/test_dispatch $(BUILD)/test_scaling $(BUILD)/test_reflow $(BUILD)/test_editor_layout $(BUILD)/test_outliner $(BUILD)/test_properties $(BUILD)/test_viewport $(BUILD)/test_nodes $(BUILD)/test_timeline $(BUILD)/test_raster $(BUILD)/test_ttf_font $(BUILD)/test_sdf $(BUILD)/test_platform $(BUILD)/test_ime $(BUILD)/test_tablet $(BUILD)/test_ndof $(BUILD)/test_default_keymaps $(BUILD)/test_update_surface
 	./$(BUILD)/test_quality_governor
 	./$(BUILD)/test_mesh
 	./$(BUILD)/test_pipeline
@@ -304,6 +311,7 @@ test: $(BUILD)/test_quality_governor $(BUILD)/test_mesh $(BUILD)/test_pipeline $
 	./$(BUILD)/test_tablet
 	./$(BUILD)/test_ndof
 	./$(BUILD)/test_default_keymaps
+	./$(BUILD)/test_update_surface
 	./$(BUILD)/test_btheme_assignments
 	./$(BUILD)/test_btheme_offsets
 	./$(BUILD)/test_btheme_writer

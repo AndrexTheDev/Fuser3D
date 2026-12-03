@@ -137,6 +137,28 @@ Zeilenabstand 1,4; `letter-spacing` 0 außer bei Überschriften (−0,01 em).
 | Toast/Hinweis | Info `accent/teal`, Erfolg grün, Warnung amber, Fehler rot — jeweils 3 px linke Kante |
 | Node | Kopf 22 px, Fill nach Kategorie (gedämpft), Auswahl = 2 px `accent/green`, Aktiv = `accent/yellow` |
 
+### 6.1 Update-Panel
+
+Der Update-Hinweis ist eine **eigene Fläche**, kein Dialog über der Arbeit: er lebt in der Statusleiste,
+klappt bei Bedarf auf und verschwindet, wenn er nichts zu sagen hat. Die Zustände und was jeder zeigen
+darf, stehen in `sculper/app/update_surface.h` und sind als Text geprüft (`test_update_surface`) — das
+Zeichnen liest nur `line()`:
+
+| Zustand | Kopfzeile | Aktionen |
+| --- | --- | --- |
+| idle | „No update check yet (stable)" | — |
+| checking | „Checking the stable channel for updates…" | — |
+| up to date | „Sculper 0.9.0 is up to date" | — |
+| available | „Sculper 0.9.0 is available" + Größe, bei Patch die Ersparnis | Download, Diese Version überspringen |
+| downloading | Fortschritt in MB von MB und Prozent | Abbrechen |
+| ready | „… is ready to install on restart" + „signature verified" | Installieren und neu starten, Später |
+| installing | „… will be installed when Sculper restarts" | — |
+| failed | „The update failed: \<Grund\>" + ein Satz Detail | Erneut versuchen (bzw. Erneut prüfen), Später |
+
+Der Fortschritt benutzt die Progress-Spezifikation oben (Track `bg/active`, Fill `accent/green`), der
+Fehler die Fehlerfarbe der Toast-Regel, und die Patch-Ersparnis steht als Zahl daneben statt als Satz:
+„2.0 MB instead of 93.0 MB (91.0 MB saved)" ist in einem Blick lesbar, „ein Bruchteil" nicht.
+
 **Node-Farben** bleiben funktional (jede Node-Kategorie hat eine eigene, gedämpfte Farbe), weil sie
 Orientierung geben. Sie werden lediglich in Sättigung/Helligkeit an die dunkle Basis angepasst
 (max. 55 % Sättigung, L 45–60 %), damit die Akzentfarben die einzigen „lauten" Töne bleiben.

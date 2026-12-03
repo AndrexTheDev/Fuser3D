@@ -40,9 +40,9 @@ genannten Dateien existieren. Kein Selbsteinschätzen, kein „fast fertig".
 | M4 | Sculper Graph + Quality-Governor | 60 | 60,0 | **100,0 %** |
 | M5 | Sculper Geometry + Shading v1 | 140 | 85,0 | **60,7 %** |
 | M6 | Sculper Shell (UI-Draw) | 120 | 120,0 | **100,0 %** |
-| M7 | Plugin-Host, Installer, Signierung | 70 | 65,5 | **93,6 %** |
+| M7 | Plugin-Host, Installer, Signierung | 70 | 66,5 | **95,0 %** |
 | M8 | Parity-Hardening & 1.0 LTS | 96 | 0,0 | **0,0 %** |
-| | **gesamt** | **622** | **407,5** | **65,5 %** |
+| | **gesamt** | **622** | **408,5** | **65,7 %** |
 
 Aktualisieren: `python3 tools/docs/progress.py --write` schreibt die Tabelle oben aus dem Plan neu,
 `--json` gibt dieselben Zahlen maschinenlesbar aus. `--check` schlägt in zwei Fällen fehl: wenn die
@@ -631,7 +631,13 @@ Updater sucht den kürzesten Weg von der installierten Version zum Ziel, und jed
 sein Ergebnis (`to_sha256`/`to_size`) — sonst wäre der Zwischenstand das eine, was niemand prüft, und
 aus dem Zwischenstand baut der nächste Patch. Geprüft wird nach **jedem** Sprung, ein Fehlschlag nennt
 den Sprung statt des Pakets, und `tools/packaging/delta_set.py` baut die Kette aus einem Verzeichnis
-versionierter Installer. Was fehlt: eine Update-Oberfläche und ein Durchlauf auf einer echten Maschine.
+versionierter Installer. **Die Update-Oberfläche steht seit dem letzten Schritt (1,0 PW):** das Panel ist
+ein View-Modell (`sculper/app/update_surface.{h,cc}`), kein Dialog — es zeigt, was der Updater
+entschieden hat, verweigert aber zwei Dinge, die ein Aufruferfehler nicht auf den Bildschirm bringen
+darf (ein Angebot, das nicht neuer ist, und „fertig" ohne verifizierte Signatur), lässt den Fortschritt
+nur vorwärts laufen, verweigert das Installieren bei laufender Anwendung mit einem Satz statt mit einem
+Klick, der nichts tut, und zeigt die Patch-Ersparnis als Zahl. Was fehlt: ein Durchlauf auf einer
+echten Maschine.
 
 **Datei- und Netzwerk-Isolation (0,3 PW Linux + 1,5 PW Windows + 1,0 PW macOS belegt):** die zweite Sandbox
 (`sculper/plugins/isolation.{h,cc}`) beantwortet, was ein Plugin *erreichen* darf. Eine **Allowlist**
@@ -682,8 +688,8 @@ Rest auf der Platte. Zwei Dinge hat die CI dabei gekostet: in den **Benutzer**-R
 wartet auf einen Dialog, den kein Runner hat (der Maschinen-Store geht), und ein relatives
 Arbeitsverzeichnis kann keine `file://`-URL im Manifest sein.
 
-**Offen und nicht gezählt (4,5 PW):** Installation und Deinstallation auf einer echten
-Windows-Maschine, eine Update-Oberfläche, die Store-Einreichung.
+**Offen und nicht gezählt (3,5 PW):** Installation und Deinstallation auf einer echten
+Windows-Maschine und die Store-Einreichung.
 Ein Profil pro Plugin statt einem gemeinsamen und ein Datei-Dialog-Broker für Plugins fehlen
 ebenfalls.
 

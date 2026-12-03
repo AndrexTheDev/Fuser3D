@@ -388,9 +388,16 @@ PLAN: tuple[Milestone, ...] = (
             "tools/packaging/signature_probe.py", "tools/packaging/test_signature_probe.py",
             ".github/workflows/quality.yml",
         )),
-        # What is left: a real install and uninstall on a machine this repository does not own, a
-        # delta chain over several versions, and the update surface a user would actually see.
-        Deliverable("Installer/Updater auf Windows durchspielen + Update-UI", 4.5, (
+        # The update panel is a view model, not a dialog: which fact may be shown in which state, a
+        # progress that only moves forward, "ready" only with a verified signature, and the buttons that
+        # would actually work. That half is text and numbers, so it is provable here; the drawing side
+        # reuses the shell's draw layer and adds no rule of its own.
+        Deliverable("Update-Oberfläche (Panel als View-Modell)", 1.0, (
+            "sculper/app/update_surface.h", "sculper/app/update_surface.cc",
+            "sculper/tests/test_update_surface.cc",
+        )),
+        # What is left: a real install and uninstall on a machine this repository does not own.
+        Deliverable("Installer/Updater auf Windows durchspielen", 3.5, (
             "tools/packaging/test_installer_windows.py",
         )),
     ]),
