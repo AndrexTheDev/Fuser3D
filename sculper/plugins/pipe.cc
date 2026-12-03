@@ -184,8 +184,11 @@ SpawnResult PipeTransport::spawn(const char* program, const char* const* argv,
         (void)ignored;
         ::_exit(125);
       }
-      const char applied = 'i';
-      const ssize_t ignored = ::write(status_pipe[1], &applied, 1);
+      // A marker byte, not a letter: the failure message below starts with "isolation: ", so a
+      // letter here would be indistinguishable from a failure that happens to begin the same way -
+      // which is exactly the bug this line had on the first run.
+      const char kWentThrough = '\x01';
+      const ssize_t ignored = ::write(status_pipe[1], &kWentThrough, 1);
       (void)ignored;
     }
 
@@ -204,7 +207,7 @@ SpawnResult PipeTransport::spawn(const char* program, const char* const* argv,
   const ssize_t status_bytes = ::read(status_pipe[0], reason, sizeof(reason) - 1);
   if (status_bytes > 0) reason[sizeof(reason) - 1] = '\0';
   bool isolated = false;
-  if (status_bytes > 0 && reason[0] == 'i') {
+  if (status_bytes > 0 && reason[0] == '\x01') {
     // The child applied the policy before exec. Without this byte the text below would be read as a
     // failure, and with the byte alone the report would be a claim the child never made.
     isolated = true;

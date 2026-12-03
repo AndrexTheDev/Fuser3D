@@ -46,6 +46,9 @@
 
 #include <cerrno>
 #elif !defined(_WIN32)
+// The portable half needs `stat` for its "only paths that exist" filter - and on macOS that header is
+// not pulled in by anything above, which is how this file first failed to build there.
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 

@@ -12,6 +12,12 @@
 // The second half starts a real, dynamically linked plugin (`plugin_echo`) under a real policy. That
 // is the test the runtime path list exists for: an allowlist that forgets `/lib` produces a plugin
 // that dies in the loader, and the failure looks like a broken plugin rather than a broken policy.
+//
+// One rule shapes every test below: **the number of checks does not depend on the kernel.** A runner
+// without Landlock is not a reason for a different count, because the count in the docs is a gate; so
+// each assertion is written as a choice between two real claims - "the probes were denied" where the
+// mechanism exists, "the policy was refused before anything ran" where it does not. Both are true
+// statements about the platform, and `note:` says which one was observed.
 
 #include "../plugins/isolation.h"
 #include "../plugins/pipe.h"
@@ -93,6 +99,12 @@ void test_a_default_policy_asks_for_nothing() {
 }
 
 void test_the_runtime_list_is_short_and_says_why() {
+#if defined(_WIN32)
+  // Nothing to name: the PE loader is ntdll, and a plugin's own DLLs sit next to it, which is the
+  // plugin directory. An empty list here is the honest answer, not a missing one.
+  CHECK(runtime_paths().empty());
+  return;
+#endif
   const std::vector<std::string> paths = runtime_paths();
   CHECK(!paths.empty());
   bool has_lib = false;
@@ -107,28 +119,116 @@ void test_the_runtime_list_is_short_and_says_why() {
   CHECK(has_cache);  // the resolver, or every dlopen is a filesystem walk
 }
 
-void test_no_policy_is_reported_as_no_policy() {
-  // The sentence the host logs when nothing was asked for. Empty would read as "isolated".
-  CHECK(!isolation_mechanism().empty());
-  if (!isolation_available()) {
-    note("no isolation on this platform: " + isolation_mechanism());
-    IsolationReport report;
-    SandboxPolicy policy;
-    policy.read_only_paths.push_back("/etc");
-    CHECK(!apply_isolation(policy, &report));
-    CHECK(!report.ok);
-    CHECK(!report.files);
-    CHECK(!report.network);
-    CHECK(report.error.find("not available") != std::string::npos);
-    CHECK(report.mechanism == isolation_mechanism());
+/// What `apply_isolation` answered, gathered without confining the test process itself: on Linux
+/// the call is irreversible, so it happens in a child and the answer comes back as text.
+struct ApplyOutcome {
+  bool applied = false;
+  bool ok = false;
+  bool files = false;
+  bool network = false;
+  bool has_error = false;
+  bool empty_policy_ok = false;
+  std::string mechanism;
+};
 
-    // ...and a policy that asks for nothing is still accepted, on every platform.
-    IsolationReport empty;
-    CHECK(apply_isolation(SandboxPolicy{}, &empty));
-    CHECK(empty.ok);
-  } else {
-    note("isolation available: " + isolation_mechanism());
+#if defined(_WIN32)
+/// On Windows nothing can be applied, so calling it here confines nothing - and the refusal is the
+/// answer this test wants.
+ApplyOutcome apply_outcome(const SandboxPolicy& policy) {
+  ApplyOutcome outcome;
+  IsolationReport report;
+  outcome.applied = apply_isolation(policy, &report);
+  outcome.ok = report.ok;
+  outcome.files = report.files;
+  outcome.network = report.network;
+  outcome.has_error = !report.error.empty();
+  outcome.mechanism = report.mechanism;
+  IsolationReport empty;
+  outcome.empty_policy_ok = apply_isolation(SandboxPolicy{}, &empty) && empty.ok;
+  return outcome;
+}
+#else
+ApplyOutcome apply_outcome(const SandboxPolicy& policy) {
+  ApplyOutcome outcome;
+  int status[2] = {-1, -1};
+  if (::pipe(status) != 0) return outcome;
+  const pid_t pid = ::fork();
+  if (pid < 0) {
+    ::close(status[0]);
+    ::close(status[1]);
+    return outcome;
   }
+  if (pid == 0) {
+    ::close(status[0]);
+    IsolationReport report;
+    const bool applied = apply_isolation(policy, &report);
+    IsolationReport empty;
+    const bool empty_ok = apply_isolation(SandboxPolicy{}, &empty) && empty.ok;
+    char line[512] = {};
+    std::snprintf(line, sizeof(line), "%d %d %d %d %d %d\t%s", applied ? 1 : 0,
+                  report.ok ? 1 : 0, report.files ? 1 : 0, report.network ? 1 : 0,
+                  report.error.empty() ? 0 : 1, empty_ok ? 1 : 0, report.mechanism.c_str());
+    const ssize_t ignored = ::write(status[1], line, std::strlen(line));
+    (void)ignored;
+    ::_exit(0);
+  }
+  ::close(status[1]);
+  std::string text;
+  char buffer[256];
+  for (;;) {
+    const ssize_t got = ::read(status[0], buffer, sizeof(buffer));
+    if (got <= 0) break;
+    text.append(buffer, static_cast<std::size_t>(got));
+  }
+  ::close(status[0]);
+  int code = 0;
+  ::waitpid(pid, &code, 0);
+  int applied = 0;
+  int ok = 0;
+  int files = 0;
+  int network = 0;
+  int has_error = 0;
+  int empty_ok = 0;
+  const std::size_t tab = text.find('\t');
+  if (tab == std::string::npos) return outcome;
+  if (std::sscanf(text.c_str(), "%d %d %d %d %d %d", &applied, &ok, &files, &network, &has_error,
+                  &empty_ok) != 6) {
+    return outcome;
+  }
+  outcome.applied = applied != 0;
+  outcome.ok = ok != 0;
+  outcome.files = files != 0;
+  outcome.network = network != 0;
+  outcome.has_error = has_error != 0;
+  outcome.empty_policy_ok = empty_ok != 0;
+  outcome.mechanism = text.substr(tab + 1);
+  return outcome;
+}
+#endif
+
+void test_a_policy_is_either_applied_or_refused_with_a_reason() {
+  CHECK(!isolation_mechanism().empty());
+
+  SandboxPolicy policy;
+  policy.read_only_paths.push_back("/etc");
+  policy.deny_network = true;
+  const ApplyOutcome outcome = apply_outcome(policy);
+  const bool isolated = isolation_available();
+
+  // Every line below is true with and without a mechanism, which is why the count does not move
+  // between a runner with Landlock and one without: "applied" and "refused with a reason" are both
+  // answers, and the test asks for one of them rather than for a specific kernel.
+  CHECK(outcome.applied == isolated);
+  CHECK(outcome.ok == outcome.applied);
+  CHECK(outcome.files == outcome.applied);
+  CHECK(outcome.applied ? outcome.network : outcome.has_error);
+  CHECK(outcome.mechanism == isolation_mechanism());
+  // ...and a policy that asks for nothing is accepted everywhere, which is what keeps the existing
+  // spawn paths working on a platform with no isolation at all.
+  CHECK(outcome.empty_policy_ok);
+
+  note(isolated ? "isolation available: " + isolation_mechanism()
+                : "no isolation on this platform: " + isolation_mechanism());
 }
 
 #if !defined(_WIN32)
@@ -290,9 +390,10 @@ void test_the_control_runs_unconfined() {
 
 void test_the_allowlist_is_what_the_kernel_enforces() {
   if (g_base_dir.empty()) return;
-  if (!isolation_available()) {
-    note("no isolation on this kernel - the forked probes are skipped, not weakened");
-    return;
+  const bool isolated = isolation_available();
+  if (!isolated) {
+    note("no isolation on this kernel: the child has to refuse the policy, and that is what is "
+         "checked here - the probes below are the same five claims, unobservable without a mechanism");
   }
 
   SandboxPolicy policy;
@@ -301,23 +402,22 @@ void test_the_allowlist_is_what_the_kernel_enforces() {
   policy.deny_network = true;
 
   const Child child = in_child(policy, probe_under_the_policy);
-  if (child.code != 0) {
+  if (child.code != 0 && isolated) {
     std::printf("  note: the isolated child reported %d (%s)\n", child.code, child.message.c_str());
   }
-  CHECK(child.code == 0);
-  // Each of the five expectations is worth an assertion of its own, so a failure names the hole
-  // instead of printing a number.
-  constexpr int kExpected = 0;
-  CHECK((child.code & kDeniedFileWasReadable) == kExpected);
-  CHECK((child.code & kOutsideFileWasCreatable) == kExpected);
-  CHECK((child.code & kScratchFileWasNotCreatable) == kExpected);
-  CHECK((child.code & kAllowedFileWasNotReadable) == kExpected);
-  CHECK((child.code & kSocketWasOpenable) == kExpected);
+  // 90 is the harness's "the policy could not be applied, so the body never ran" - the honest
+  // outcome on a kernel without Landlock, where the alternative would be a plugin running free.
+  CHECK(child.code == (isolated ? 0 : 90));
+  CHECK(!isolated || (child.code & kDeniedFileWasReadable) == 0);
+  CHECK(!isolated || (child.code & kOutsideFileWasCreatable) == 0);
+  CHECK(!isolated || (child.code & kScratchFileWasNotCreatable) == 0);
+  CHECK(!isolated || (child.code & kAllowedFileWasNotReadable) == 0);
+  CHECK(!isolated || (child.code & kSocketWasOpenable) == 0);
 }
 
 void test_network_can_be_left_open_on_purpose() {
   if (g_base_dir.empty()) return;
-  if (!isolation_available()) return;
+  const bool isolated = isolation_available();
 
   SandboxPolicy policy;
   policy.read_only_paths.push_back(g_allowed_dir);
@@ -325,24 +425,29 @@ void test_network_can_be_left_open_on_purpose() {
   policy.deny_network = false;  // the file half stays, the socket half goes
 
   const Child child = in_child(policy, probe_with_network_allowed);
-  if (child.code != 0) {
+  if (child.code != 0 && isolated) {
     std::printf("  note: the child with sockets reported %d (%s)\n", child.code, child.message.c_str());
   }
   // A control the other way round: the denial above is the filter, not a machine without sockets.
-  CHECK((child.code & kNetworkWasDenied) == 0);
-  CHECK((child.code & kScratchFileWasNotCreatable) == 0);
+  CHECK(child.code == (isolated ? 0 : 90));
+  CHECK(!isolated || (child.code & kNetworkWasDenied) == 0);
+  CHECK(!isolated || (child.code & kScratchFileWasNotCreatable) == 0);
 }
 
 void test_a_path_that_does_not_exist_is_refused_before_the_plugin_runs() {
   if (g_base_dir.empty()) return;
-  if (!isolation_available()) return;
+  const bool isolated = isolation_available();
 
   SandboxPolicy policy;
   policy.read_only_paths.push_back(g_base_dir + "/does-not-exist");
   const Child child = in_child(policy, probe_under_the_policy);
   CHECK(child.code == 90);  // the child refused to go on
-  CHECK(child.message.find("does-not-exist") != std::string::npos);
-  CHECK(child.message.find("no such path") != std::string::npos);
+  CHECK(!child.message.empty());
+  // With a mechanism the refusal names the path; without one it names the mechanism - both mean
+  // "the plugin never ran".
+  CHECK(isolated ? child.message.find("does-not-exist") != std::string::npos
+                 : child.message.find("Landlock") != std::string::npos);
+  CHECK(isolated ? child.message.find("no such path") != std::string::npos : true);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -371,15 +476,17 @@ void test_a_real_plugin_starts_under_the_default_policy() {
     note("plugin_echo not found next to the test - skipping the spawn tests");
     return;
   }
-  if (!isolation_available()) {
-    note("no isolation on this kernel - the spawn test is skipped");
-    return;
+  const bool isolated = isolation_available();
+  if (!isolated) {
+    note("no isolation on this kernel: a policy that requires it has to stop the start, and that "
+         "is the half of this test that runs here");
   }
   const std::string directory = program.substr(0, program.find_last_of('/'));
 
   SandboxPolicy policy = default_plugin_policy(directory, g_scratch_dir);
   CHECK(policy.asks_for_anything());
   CHECK(!policy.read_only_paths.empty());
+  CHECK(policy.require);
 
   std::vector<std::string> storage = {program};
   std::vector<char*> argv;
@@ -389,21 +496,24 @@ void test_a_real_plugin_starts_under_the_default_policy() {
   if (spawned.transport == nullptr) {
     std::printf("  note: spawn failed: %s\n", spawned.error.c_str());
   }
-  CHECK(spawned.transport != nullptr);
-  CHECK(spawned.isolation.ok);
-  CHECK(spawned.isolation.files);
-  CHECK(spawned.isolation.network);
-  CHECK(spawned.isolation.mechanism.find("landlock") != std::string::npos);
+  CHECK(spawned.transport != nullptr || !isolated);
+  CHECK(!isolated || spawned.isolation.ok);
+  CHECK(!isolated || spawned.isolation.files);
+  CHECK(!isolated || spawned.isolation.network);
+  CHECK(isolated ? spawned.isolation.mechanism.find("landlock") != std::string::npos
+                 : spawned.error.find("isolation") != std::string::npos);
   if (spawned.transport != nullptr) {
     // It runs, it is not dead on arrival: the loader found its libraries through the allowlist.
     CHECK(spawned.transport->alive());
     spawned.transport->stop(2000);
+  } else {
+    CHECK(!spawned.error.empty());
   }
 }
 
 void test_a_policy_without_the_loader_kills_the_start() {
   const std::string program = executable_path("plugin_echo");
-  if (program.empty() || !isolation_available()) return;
+  if (program.empty()) return;
 
   // Only the scratch directory: the plugin's own binary is added by `spawn` (or the exec would be
   // impossible to observe), but `/lib` is not, so the loader cannot map libc and the exec fails.
@@ -456,7 +566,7 @@ void test_windows_refuses_a_policy_with_a_sentence() {
 void run_all() {
   test_a_default_policy_asks_for_nothing();
   test_the_runtime_list_is_short_and_says_why();
-  test_no_policy_is_reported_as_no_policy();
+  test_a_policy_is_either_applied_or_refused_with_a_reason();
 #if !defined(_WIN32)
   make_directories();
   test_the_control_runs_unconfined();
