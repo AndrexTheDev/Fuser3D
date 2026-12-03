@@ -100,6 +100,12 @@ std::string isolation_mechanism();
 /// that sentence. Callers that spawn should use the transport hook, not this one.
 bool apply_isolation(const SandboxPolicy& policy, IsolationReport* report);
 
+#if defined(__APPLE__)
+/// The SBPL profile a policy turns into. Exposed because a sandbox rule that does not bite has no
+/// error message - the only way to find out is to look at what was actually applied.
+std::string isolation_profile(const SandboxPolicy& policy);
+#endif
+
 #if defined(_WIN32)
 // The AppContainer, prepared by the parent. Opaque `void*` keeps <windows.h> out of this header, the
 // same way `sandbox.h` keeps it out of the job object's declarations.

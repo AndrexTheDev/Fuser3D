@@ -424,6 +424,20 @@ std::string sbpl_path(const std::string& path) {
   return escaped;
 }
 
+/// Every directory on the way to `path`. macOS asks for `file-read-metadata` on each of them before it
+/// will resolve the last one - the same walk Windows calls `FILE_TRAVERSE`.
+std::vector<std::string> sbpl_ancestors(const std::string& path) {
+  std::vector<std::string> parents;
+  std::string current = path;
+  for (;;) {
+    const std::size_t slash = current.find_last_of('/');
+    if (slash == std::string::npos || slash == 0) break;
+    current = current.substr(0, slash);
+    parents.push_back(current);
+  }
+  return parents;
+}
+
 std::string build_profile(const SandboxPolicy& policy) {
   std::string profile = "(version 1)\n(deny default)\n";
   // Fork and exec stay allowed on purpose: the Linux side allows them too, and a plugin that starts
@@ -434,10 +448,16 @@ std::string build_profile(const SandboxPolicy& policy) {
   profile += "(allow sysctl-read)\n(allow mach-lookup)\n";
   for (const std::string& path : policy.read_only_paths) {
     profile += "(allow file-read* (subpath \"" + sbpl_path(path) + "\"))\n";
+    for (const std::string& parent : sbpl_ancestors(path)) {
+      profile += "(allow file-read-metadata (literal \"" + sbpl_path(parent) + "\"))\n";
+    }
   }
   for (const std::string& path : policy.read_write_paths) {
     profile += "(allow file-read* (subpath \"" + sbpl_path(path) + "\"))\n";
     profile += "(allow file-write* (subpath \"" + sbpl_path(path) + "\"))\n";
+    for (const std::string& parent : sbpl_ancestors(path)) {
+      profile += "(allow file-read-metadata (literal \"" + sbpl_path(parent) + "\"))\n";
+    }
   }
   if (policy.deny_network) {
     // No exception list: the protocol runs over two inherited descriptors, and a descriptor is not
@@ -454,6 +474,8 @@ bool isolation_available() { return true; }
 std::string isolation_mechanism() {
   return "sandbox_init SBPL profile (deny default, policy paths, network denied unless allowed)";
 }
+
+std::string isolation_profile(const SandboxPolicy& policy) { return build_profile(policy); }
 
 bool apply_isolation(const SandboxPolicy& policy, IsolationReport* report) {
   IsolationReport local;

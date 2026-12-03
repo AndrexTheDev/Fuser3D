@@ -35,6 +35,7 @@
 #include <windows.h>
 #else
 #include <fcntl.h>
+#include <netinet/in.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -311,11 +312,24 @@ bool creatable(const std::string& path) {
   return true;
 }
 
+/// Whether the process can *reach* the network, not merely create a descriptor.
+///
+/// The two mechanisms answer at different moments: seccomp refuses `socket()` itself, while a macOS
+/// sandbox lets the descriptor exist and refuses `connect()`. Asking "can it talk" covers both - a
+/// created socket that cannot connect is a denied network, and calling it "open" would have made the
+/// macOS test fail for the wrong reason.
 bool socket_open() {
   const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
   if (fd < 0) return false;
+  struct sockaddr_in address {};
+  address.sin_family = AF_INET;
+  address.sin_port = htons(9);                 // discard: nothing listens, so "refused" is a reply
+  address.sin_addr.s_addr = htonl(0x7F000001u);  // 127.0.0.1
+  const int connected = ::connect(fd, reinterpret_cast<struct sockaddr*>(&address), sizeof(address));
+  const int saved = errno;
   ::close(fd);
-  return true;
+  if (connected == 0) return true;
+  return saved != EACCES && saved != EPERM;  // refused/timed out means the network is reachable
 }
 
 /// What the child tried, as a bit set: 0 means "the policy did exactly what it promised".
@@ -439,6 +453,15 @@ void test_the_allowlist_is_what_the_kernel_enforces() {
   const Child child = in_child(policy, probe_under_the_policy);
   if (child.code != 0 && isolated) {
     std::printf("  note: the isolated child reported %d (%s)\n", child.code, child.message.c_str());
+#if defined(__APPLE__)
+    // A rule that did not bite is silent on macOS. The profile is the answer, and a GitHub annotation
+    // is the one channel that survives a CI run nobody can read the log of.
+    std::string one_line = isolation_profile(policy);
+    for (char& character : one_line) {
+      if (character == '\n') character = ' ';
+    }
+    std::printf("::error title=sculper-profile::%s\n", one_line.c_str());
+#endif
   }
   // 90 is the harness's "the policy could not be applied, so the body never ran" - the honest
   // outcome on a kernel without Landlock, where the alternative would be a plugin running free.
