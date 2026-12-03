@@ -136,8 +136,13 @@ Root: HKA; Subkey: "Software\Classes\{#UrlScheme}\shell\open\command"; ValueType
 ; user is on is a choice, and a stable installation must not be dragged onto the beta channel by a
 ; newer build.
 Root: HKA; Subkey: "Software\{#AppName}\Install"; ValueType: string; ValueName: "Channel"; ValueData: "stable"
-Root: HKA; Subkey: "Software\{#AppName}\Install"; ValueType: string; ValueName: "InstallDir"; ValueData: "{app}"
-Root: HKA; Subkey: "Software\{#AppName}\Install"; ValueType: string; ValueName: "Version"; ValueData: "{#AppVersion}"
+; Where it was and which version it was are facts about an installation, so they go when it goes:
+; an `InstallDir` pointing at a deleted directory (or a `Version` nobody has) is worse than no value,
+; because the next reader believes it. The *channel* stays - it is a choice about this user, not
+; about the installation, and re-picking it after every uninstall is the kind of small insult that
+; teaches people that the setting does not stick.
+Root: HKA; Subkey: "Software\{#AppName}\Install"; ValueType: string; ValueName: "InstallDir"; ValueData: "{app}"; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\{#AppName}\Install"; ValueType: string; ValueName: "Version"; ValueData: "{#AppVersion}"; Flags: uninsdeletevalue
 
 [Run]
 Filename: "{app}\sculper.exe"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent

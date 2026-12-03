@@ -188,9 +188,13 @@ Geschmack:
    dieser Start der erste nach einem Update ist — die Stelle, an der sie „diese Version stürzt"
    melden und die Vorversion anbieten kann, statt es zu verschweigen.
 
-Was **nicht** existiert und deshalb nicht behauptet wird: eine Update-Oberfläche, und ein Durchlauf
-auf einer echten Windows-Maschine mit anschließender Deinstallation (die Prüfung ist ausführbar und
-getestet, ihr Lauf gegen ein echtes Zertifikat ist es nicht). Der Job
+Was **nicht** existiert und deshalb nicht behauptet wird: ein Durchlauf auf einer Maschine, die diesem
+Repository nicht gehört (fremder Rechner, fremdes Konto, echte Virenschutz-Software). Was sehr wohl
+existiert: der Durchlauf auf einem **frischen Windows-Runner** — stilles Installieren in ein leeres
+Verzeichnis, Prüfung jeder Zusage (Dateien, Startmenü, Uninstall-Eintrag, `sculper://`, „Open with"
+für `.blend` — und ausdrücklich **nicht** der Standardhandler), stilles Deinstallieren, und danach die
+Gegenprobe: alles Installierte ist weg, `%APPDATA%\Sculper` und die Kanalwahl sind es nicht. Der
+Uninstaller läuft in `%TEMP%`, deshalb wartet die Prüfung auf die Arbeit statt auf den Prozess. Der Job
 `installer` beweist, dass das Skript mit dem echten Inno-Setup-Compiler baut; er beweist nicht, dass
 die Installation auf einem fremden Rechner sauber ist.
 

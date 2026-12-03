@@ -432,6 +432,123 @@ jobs:
           & $env:SIGNTOOL verify /pa /all "build\installer\Sculper-0.0.0-setup.exe"
           if ($LASTEXITCODE -ne 0) { throw "signtool verify refused the installer it just signed" }
 
+      # An installer that compiles is not an installer that installs. These three steps are the
+      # runbook `docs/12-signierung.md` describes, executed on a fresh machine: install silently,
+      # check every promise the script makes about files and registry, uninstall, check that what was
+      # promised to survive survived and what was not is gone.
+      #
+      # Stub binaries are enough for this: the question is whether Inno's script puts files where it
+      # says and takes them away again, not whether the executable runs.
+      - name: Install silently into an empty directory
+        shell: pwsh
+        timeout-minutes: 6
+        run: |
+          $installer = (Resolve-Path "build\installer\Sculper-0.0.0-setup.exe").Path
+          $dir = Join-Path $env:RUNNER_TEMP "SculperInstall"
+          if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
+          $log = Join-Path $env:RUNNER_TEMP "install.log"
+          $process = Start-Process -FilePath $installer -Wait -PassThru -ArgumentList @(
+            "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-", "/LOG=$log", "/DIR=$dir"
+          )
+          if ($process.ExitCode -ne 0) {
+            if (Test-Path $log) { Get-Content $log -Tail 40 | ForEach-Object { Write-Output "::error title=inno::$_" } }
+            throw "the installer exited with $($process.ExitCode)"
+          }
+          "SCULPER_INSTALL=$dir" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          Write-Output "installed into $dir"
+
+      - name: The installation is where the script says it is
+        shell: pwsh
+        timeout-minutes: 3
+        run: |
+          $dir = $env:SCULPER_INSTALL
+          $missing = @()
+          foreach ($name in "sculper.exe", "sculper-launcher.exe", "plugins\example-renderer.dll", "unins000.exe") {
+            if (-not (Test-Path (Join-Path $dir $name))) { $missing += $name }
+          }
+          if ($missing.Count -gt 0) {
+            Get-ChildItem -Recurse $dir | Select-Object -First 40 FullName | ForEach-Object { Write-Output "::error title=files::$($_.FullName)" }
+            throw "the installation is missing: $($missing -join ', ')"
+          }
+
+          $install = Get-ItemProperty "HKCU:\Software\Sculper\Install" -ErrorAction SilentlyContinue
+          if (-not $install) { throw "no HKCU:\Software\Sculper\Install key - the updater would not find this installation" }
+          if ($install.InstallDir -ne $dir) { throw "InstallDir is '$($install.InstallDir)', the installer was told '$dir'" }
+          if ($install.Channel -ne "stable") { throw "Channel is '$($install.Channel)', expected stable" }
+          if ($install.Version -ne "0.0.0") { throw "Version is '$($install.Version)', expected 0.0.0" }
+
+          $entry = Get-ChildItem "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall" -ErrorAction SilentlyContinue |
+            ForEach-Object { Get-ItemProperty $_.PSPath } |
+            Where-Object { $_.DisplayName -like "Sculper 0.0.0*" }
+          if (-not $entry) { throw "no uninstall entry for Sculper 0.0.0 - it would not appear in Apps & Features" }
+
+          $scheme = (Get-ItemProperty "HKCU:\Software\Classes\sculper" -ErrorAction SilentlyContinue).'(default)'
+          if ($scheme -ne "URL:Sculper Protocol") { throw "the sculper:// scheme is not registered (got '$scheme')" }
+
+          $openWith = Get-ItemProperty "HKCU:\Software\Classes\.blend\OpenWithProgids" -ErrorAction SilentlyContinue
+          if (-not $openWith.PSObject.Properties.Name.Contains("Sculper3D.blend")) {
+            throw "Sculper is not offered in the 'Open with' list for .blend"
+          }
+          # The product promise: offered, never taken. A default handler that nobody ticked for is a
+          # claim on somebody else's file type.
+          $handler = (Get-ItemProperty "HKCU:\Software\Classes\.blend" -ErrorAction SilentlyContinue).'(default)'
+          if ($handler -eq "Sculper3D.blend") { throw ".blend was associated with Sculper without the user asking" }
+
+          $shortcut = Join-Path ([Environment]::GetFolderPath("Programs")) "Sculper\Sculper.lnk"
+          if (-not (Test-Path $shortcut)) { throw "no Start-menu shortcut at $shortcut" }
+
+          # What an uninstall must not throw away: settings and add-ons.
+          $settings = Join-Path $env:APPDATA "Sculper"
+          New-Item -ItemType Directory -Force $settings | Out-Null
+          Set-Content -Path (Join-Path $settings "settings.txt") -Value "must survive an uninstall"
+          Write-Output "every promise the installer makes about files, shortcuts and registry holds"
+
+      - name: The uninstaller takes what it installed and keeps what it promised
+        shell: pwsh
+        timeout-minutes: 8
+        run: |
+          $dir = $env:SCULPER_INSTALL
+          $settings = Join-Path $env:APPDATA "Sculper"
+          $uninstaller = Join-Path $dir "unins000.exe"
+          $log = Join-Path $env:RUNNER_TEMP "uninstall.log"
+          Start-Process -FilePath $uninstaller -Wait -ArgumentList @(
+            "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=$log"
+          ) | Out-Null
+          # Inno copies the uninstaller to %TEMP% and works from there, so the original process exits
+          # before the work is done. Waiting for the *work* instead of the process is the difference
+          # between a test and a race.
+          $deadline = (Get-Date).AddMinutes(3)
+          while ((Get-Date) -lt $deadline) {
+            $busy = Get-Process -Name "unins*" -ErrorAction SilentlyContinue
+            if (-not $busy -and -not (Test-Path (Join-Path $dir "sculper.exe"))) { break }
+            Start-Sleep -Seconds 2
+          }
+
+          if (Test-Path (Join-Path $dir "sculper.exe")) { throw "sculper.exe survived the uninstall in $dir" }
+          if (Test-Path (Join-Path $dir "unins000.exe")) { Write-Output "note: the uninstaller is still in $dir (Windows bookkeeping, removed on reboot)" }
+
+          $entry = Get-ChildItem "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall" -ErrorAction SilentlyContinue |
+            ForEach-Object { Get-ItemProperty $_.PSPath } |
+            Where-Object { $_.DisplayName -like "Sculper 0.0.0*" }
+          if ($entry) { throw "the uninstall entry is still there - Apps & Features would offer a ghost" }
+
+          foreach ($key in "HKCU:\Software\Classes\sculper", "HKCU:\Software\Classes\Sculper3D.blend") {
+            if (Test-Path $key) { throw "$key survived the uninstall" }
+          }
+          $shortcut = Join-Path ([Environment]::GetFolderPath("Programs")) "Sculper\Sculper.lnk"
+          if (Test-Path $shortcut) { throw "the Start-menu shortcut survived the uninstall" }
+
+          $install = Get-ItemProperty "HKCU:\Software\Sculper\Install" -ErrorAction SilentlyContinue
+          if (-not $install) { throw "the install key is gone entirely - the channel choice was thrown away" }
+          if ($null -ne $install.InstallDir) { throw "InstallDir survived the uninstall and points at a directory that is gone" }
+          if ($null -ne $install.Version) { throw "Version survived the uninstall" }
+          if ($install.Channel -ne "stable") { throw "Channel is '$($install.Channel)' after the uninstall" }
+
+          if (-not (Test-Path (Join-Path $settings "settings.txt"))) {
+            throw "the uninstaller threw away %APPDATA%\Sculper - settings and add-ons must survive"
+          }
+          Write-Output "installed, checked, uninstalled, and the settings are still there"
+
       - name: The updater runs the check and refuses what it cannot verify
         shell: bash
         timeout-minutes: 5

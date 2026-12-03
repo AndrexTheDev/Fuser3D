@@ -40,9 +40,9 @@ genannten Dateien existieren. Kein Selbsteinschätzen, kein „fast fertig".
 | M4 | Sculper Graph + Quality-Governor | 60 | 60,0 | **100,0 %** |
 | M5 | Sculper Geometry + Shading v1 | 140 | 85,0 | **60,7 %** |
 | M6 | Sculper Shell (UI-Draw) | 120 | 120,0 | **100,0 %** |
-| M7 | Plugin-Host, Installer, Signierung | 70 | 66,5 | **95,0 %** |
+| M7 | Plugin-Host, Installer, Signierung | 70 | 67,5 | **96,4 %** |
 | M8 | Parity-Hardening & 1.0 LTS | 96 | 0,0 | **0,0 %** |
-| | **gesamt** | **622** | **408,5** | **65,7 %** |
+| | **gesamt** | **622** | **409,5** | **65,8 %** |
 
 Aktualisieren: `python3 tools/docs/progress.py --write` schreibt die Tabelle oben aus dem Plan neu,
 `--json` gibt dieselben Zahlen maschinenlesbar aus. `--check` schlägt in zwei Fällen fehl: wenn die
@@ -688,8 +688,16 @@ Rest auf der Platte. Zwei Dinge hat die CI dabei gekostet: in den **Benutzer**-R
 wartet auf einen Dialog, den kein Runner hat (der Maschinen-Store geht), und ein relatives
 Arbeitsverzeichnis kann keine `file://`-URL im Manifest sein.
 
-**Offen und nicht gezählt (3,5 PW):** Installation und Deinstallation auf einer echten
-Windows-Maschine und die Store-Einreichung.
+**Installieren und Deinstallieren ist seit dem letzten Schritt ausgeführt (1,0 PW):** drei Schritte auf
+einem frischen Windows-Runner — stilles Installieren in ein leeres Verzeichnis, Prüfung jeder Zusage
+des Skripts (Dateien, Startmenü, Uninstall-Eintrag, `sculper://`, „Open with" für `.blend`, aber
+ausdrücklich nicht der Standardhandler), stilles Deinstallieren und die Gegenprobe: alles Installierte
+ist weg, `%APPDATA%\Sculper` und die Kanalwahl nicht. Dabei ist ein echter Fehler aufgefallen:
+`InstallDir` und `Version` überlebten die Deinstallation und zeigten danach auf ein gelöschtes
+Verzeichnis — jetzt `uninsdeletevalue`, während der Kanal bleibt, weil er eine Wahl des Nutzers ist.
+
+**Offen und nicht gezählt (2,5 PW):** ein Durchlauf auf einer **fremden** Maschine (fremdes Konto,
+echter Virenschutz) und die Store-Einreichung.
 Ein Profil pro Plugin statt einem gemeinsamen und ein Datei-Dialog-Broker für Plugins fehlen
 ebenfalls.
 

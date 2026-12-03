@@ -396,8 +396,15 @@ PLAN: tuple[Milestone, ...] = (
             "sculper/app/update_surface.h", "sculper/app/update_surface.cc",
             "sculper/tests/test_update_surface.cc",
         )),
-        # What is left: a real install and uninstall on a machine this repository does not own.
-        Deliverable("Installer/Updater auf Windows durchspielen", 3.5, (
+        # The install/uninstall runbook, executed on a fresh Windows runner: silent install into an
+        # empty directory, every promise the script makes checked, silent uninstall, and the counter
+        # check that settings survive while everything installed is gone. What that run found - the
+        # `InstallDir`/`Version` values outliving the installation - is fixed in the script.
+        Deliverable("Installieren/Deinstallieren ausgeführt (frischer Runner)", 1.0, (
+            "packaging/installer/setup.iss", ".github/workflows/quality.yml",
+        )),
+        # What is left: a machine this repository does not own, and the Store submission.
+        Deliverable("Fremde Maschine + Store-Einreichung", 2.5, (
             "tools/packaging/test_installer_windows.py",
         )),
     ]),
