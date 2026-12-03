@@ -362,6 +362,51 @@ jobs:
           ls -l build/installer/*.exe
           test -f "build/installer/Sculper-0.0.0-setup.exe"
 
+      # The updater's signature check is the one claim in this repository that cannot be proven on
+      # Linux: the tool is `signtool` and the trust store is Windows'. So it runs here, on the
+      # installer this job just built, with a **throwaway** certificate - the release certificate is a
+      # secret and this is a pull request. What is proven is the code path: a signed file passes, a
+      # file with bytes appended after signing is refused, an unsigned file is refused, and nothing
+      # unverified is left where an installer would be expected.
+      - name: Sign the installer with a throwaway certificate
+        shell: pwsh
+        run: |
+          $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" `
+            -ErrorAction SilentlyContinue | Sort-Object FullName | Select-Object -Last 1
+          if (-not $signtool) {
+            Write-Output "::error title=signtool::signtool.exe not found in the Windows SDK"
+            Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin" -ErrorAction SilentlyContinue
+            exit 1
+          }
+          Write-Output "using $($signtool.FullName)"
+          Split-Path $signtool.FullName | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert `
+            -Subject "CN=Sculper CI, O=Sculper, C=DE" -CertStoreLocation Cert:\CurrentUser\My `
+            -NotAfter (Get-Date).AddDays(2)
+          # `/pa` checks the Authenticode policy, which includes a chain to a trusted root: a
+          # self-signed certificate that nobody trusts would be refused, correctly.
+          $store = New-Object System.Security.Cryptography.X509Certificates.X509Store("Root", "CurrentUser")
+          $store.Open("ReadWrite")
+          $store.Add($cert)
+          $store.Close()
+
+          $pfx = Join-Path $env:RUNNER_TEMP "sculper-ci.pfx"
+          Export-PfxCertificate -Cert $cert -FilePath $pfx `
+            -Password (ConvertTo-SecureString "ci" -AsPlainText -Force) | Out-Null
+          & $signtool.FullName sign /f $pfx /p ci /fd SHA256 "build\installer\Sculper-0.0.0-setup.exe"
+          if ($LASTEXITCODE -ne 0) { throw "signtool sign failed with $LASTEXITCODE" }
+          & $signtool.FullName verify /pa /all "build\installer\Sculper-0.0.0-setup.exe"
+          if ($LASTEXITCODE -ne 0) { throw "signtool verify refused the installer it just signed" }
+          Write-Output "signed and verified with a throwaway certificate"
+
+      - name: The updater runs the check and refuses what it cannot verify
+        shell: bash
+        run: |
+          python tools/packaging/signature_probe.py \
+            --installer build/installer/Sculper-0.0.0-setup.exe \
+            --workdir build/signature-probe
+
   # Windows is the release platform. This job proves the core compiles under the Windows ABI
   # from Linux - no SDK, no runner with Windows, no excuses about "cannot check locally".
   cross:
