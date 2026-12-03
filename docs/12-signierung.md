@@ -218,7 +218,30 @@ das passiert, sind die eigentliche Arbeit:
    Paket geladen und der Grund protokolliert. Ein kaputter Patch kostet damit ein langsames Update,
    kein fehlgeschlagenes.
 
-Was **nicht** existiert: ein Delta vom allerersten Release (dort gibt es keine Basis), Delta-Ketten
-über mehrere Versionen, und Streaming — gepatcht wird im Speicher, ein 150-MB-Installer braucht also
-kurzzeitig rund 300 MB. Für einen Installer ist das in Ordnung, für ein 4-GB-Asset-Paket nicht, und
-deshalb steht es hier statt in einer Fußnote.
+### Ketten: zwei Versionen hinterher ist kein Sonderfall
+
+Wer 0.8.0 installiert hat und 0.9.0 bekommt, hat selten den direkten Patch: zwischen beiden liegen
+Releases, und für jede Zwischenversion einen Patch zum Ziel zu bauen ist Quadratik in der
+Release-Historie. Deshalb kennt das Manifest jetzt **Sprünge**: ein `deltas`-Eintrag trägt `from` und
+optional `to` (ohne `to` ist das Ziel die Version des Manifests selbst), und der Updater sucht den
+**kürzesten** Weg von der installierten Version zum Ziel.
+
+Die eine Regel, die die Kette nicht zur Lücke macht: **jeder Sprung deklariert sein Ergebnis**. Für den
+letzten Sprung ist das ohnehin der Digest des Manifests; für einen Sprung in der Mitte muss der
+Eintrag `to_sha256`/`to_size` mitbringen — sonst wäre genau der Zwischenstand das eine, was niemand
+prüft, und aus dem Zwischenstand baut der nächste Patch. Ein Eintrag ohne deklariertes Ergebnis wird
+beim Laden des Manifests verworfen, einer, der dem Manifest für das Ziel widerspricht, ebenso; der
+Rest wird **nach jedem Sprung** geprüft, und ein Fehlschlag nennt den Sprung (`hop 2: ...`), nicht das
+Paket. Eine Kette, die nicht zusammenhängt, vor dem Download verweigert wird geprüft, und eine Kette,
+die in Summe mehr Bytes kostet als das Paket, wird gar nicht erst versucht.
+
+Gebaut wird sie von `tools/packaging/delta_set.py`: es liest ein Verzeichnis versionierter Installer,
+schreibt pro Nachbar-Release einen Patch (`--mode chain`), auf Wunsch zusätzlich einen direkten von
+jeder Basis (`--mode both`, Dubletten werden zusammengelegt) und trägt die Einträge in ein Manifest
+ein. Ohne `--url-prefix` zeigt jeder Eintrag auf die Datei, wie sie geschrieben wurde — ein Manifest
+mit nackten Dateinamen lehnt der Updater ab, und zwar zu Recht.
+
+Was **nicht** existiert: ein Delta vom allerersten Release (dort gibt es keine Basis) und Streaming —
+gepatcht wird im Speicher, ein 150-MB-Installer braucht also kurzzeitig rund 300 MB. Für einen
+Installer ist das in Ordnung, für ein 4-GB-Asset-Paket nicht, und deshalb steht es hier statt in einer
+Fußnote.

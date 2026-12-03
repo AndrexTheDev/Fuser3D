@@ -51,6 +51,7 @@ import subprocess
 import sys
 import urllib.parse
 import urllib.request
+from collections import deque
 from collections.abc import Callable, Mapping
 from typing import Protocol
 from dataclasses import dataclass
@@ -178,24 +179,36 @@ SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 
 @dataclass(frozen=True)
 class DeltaEntry:
-    """One patch in the manifest: it turns `from_version` into the version the manifest describes.
+    """One patch in the manifest: `from_version` -> `to_version` (the manifest's version by default).
 
-    The *target* is the manifest's own `sha256` and `size`. A patch carries no vote on what the
-    result should be; the signed manifest does, and that is what the rebuild is checked against.
+    The *result* is described by the signed manifest, never by the patch: for the hop that lands on
+    the manifest's version that is the manifest's own `sha256`/`size`, and for a hop in the middle of a
+    chain the entry has to declare its own `to_sha256`/`to_size`. A chain hop without a declared result
+    would be the one step nothing verifies - and it is the step the next patch is built from.
     """
 
     from_version: Version
     url: str
     sha256: str
     size: int
+    to_version: Version | None = None
+    result_sha256: str = ""
+    result_size: int = 0
 
     @classmethod
-    def from_json(cls, data: Mapping) -> DeltaEntry:
+    def from_json(cls, data: Mapping, target: Version) -> DeltaEntry:
         if not isinstance(data, dict):
             raise UpdateError("delta", "a delta entry is not an object")
         source = data.get("from")
         if not source:
             raise UpdateError("delta", "a delta entry has no 'from' version")
+        from_version = Version.parse(str(source))
+        to_version = Version.parse(str(data["to"])) if data.get("to") else target
+        if from_version == to_version:
+            raise UpdateError(
+                "delta",
+                f"a patch turns {from_version} into {to_version}: it produces the version it starts at",
+            )
         url = str(data.get("url", ""))
         scheme = urllib.parse.urlparse(url).scheme
         if scheme not in ALLOWED_SCHEMES:
@@ -208,7 +221,30 @@ class DeltaEntry:
         size = data.get("size")
         if not isinstance(size, int) or size <= 0:
             raise UpdateError("delta", f"delta size {size!r} is not a byte count")
-        return cls(from_version=Version.parse(str(source)), url=url, sha256=sha, size=size)
+
+        declared_sha = str(data.get("to_sha256", "")).lower()
+        declared_size = data.get("to_size")
+        if to_version != target:
+            # A hop in the middle of a chain: nothing else in the manifest describes its output.
+            if not SHA256_PATTERN.match(declared_sha):
+                raise UpdateError(
+                    "delta",
+                    f"the patch {from_version} -> {to_version} declares no result digest, so its output "
+                    "would be the one thing nothing verifies",
+                )
+            if not isinstance(declared_size, int) or declared_size <= 0:
+                raise UpdateError(
+                    "delta", f"the patch {from_version} -> {to_version} declares no result size"
+                )
+        return cls(
+            from_version=from_version,
+            url=url,
+            sha256=sha,
+            size=size,
+            to_version=to_version,
+            result_sha256=declared_sha,
+            result_size=declared_size if isinstance(declared_size, int) else 0,
+        )
 
 
 @dataclass(frozen=True)
@@ -249,12 +285,30 @@ class Manifest:
         raw_deltas = data.get("deltas", [])
         if not isinstance(raw_deltas, list):
             raise UpdateError("delta", "'deltas' is not a list")
-        seen: set[Version] = set()
+        seen: set[tuple[Version, Version]] = set()
         for raw in raw_deltas:
-            entry = DeltaEntry.from_json(raw)
-            if entry.from_version in seen:
-                raise UpdateError("delta", f"two deltas claim to start from {entry.from_version}")
-            seen.add(entry.from_version)
+            entry = DeltaEntry.from_json(raw, version)
+            key = (entry.from_version, entry.to_version or version)
+            if key in seen:
+                raise UpdateError(
+                    "delta", f"two deltas claim to turn {key[0]} into {key[1]}"
+                )
+            seen.add(key)
+            if (entry.to_version or version) == version:
+                # The signed manifest says what this version is. An entry that claims a different
+                # result for the same hop is either a mistake or an attempt; both end the manifest.
+                if entry.result_sha256 and entry.result_sha256 != sha:
+                    raise UpdateError(
+                        "delta",
+                        f"the patch {entry.from_version} -> {version} claims to produce "
+                        f"{entry.result_sha256[:16]}..., the manifest says {sha[:16]}...",
+                    )
+                if entry.result_size and entry.result_size != size:
+                    raise UpdateError(
+                        "delta",
+                        f"the patch {entry.from_version} -> {version} claims {entry.result_size} "
+                        f"bytes, the manifest says {size}",
+                    )
             deltas.append(entry)
         return cls(
             channel=channel,
@@ -268,10 +322,47 @@ class Manifest:
         )
 
     def delta_from(self, version: Version) -> DeltaEntry | None:
-        """The patch that starts at exactly this version, or None - not "the closest one"."""
+        """The one patch that starts at exactly this version and lands on this manifest."""
         for entry in self.deltas:
-            if entry.from_version == version:
+            if entry.from_version == version and (entry.to_version or self.version) == self.version:
                 return entry
+        return None
+
+    def chain_from(self, version: Version) -> tuple[DeltaEntry, ...] | None:
+        """The shortest chain of patches from `version` to this manifest, or None.
+
+        Shortest, not "a": every extra hop is another chance to be refused and another chance to be
+        slow, and two chains of the same length are told apart by their versions, so the answer does
+        not depend on the order of the manifest.
+        """
+        if version == self.version:
+            return None
+        edges: dict[Version, list[DeltaEntry]] = {}
+        for entry in sorted(self.deltas, key=lambda item: (item.from_version.key(), str(item.to_version))):
+            edges.setdefault(entry.from_version, []).append(entry)
+
+        # Breadth first: the first time the target is reached is a shortest chain, and the queue holds
+        # one predecessor per version, so the walk back is unambiguous.
+        predecessor: dict[Version, tuple[Version, DeltaEntry]] = {}
+        seen: set[Version] = {version}
+        queue: deque[Version] = deque([version])
+        while queue:
+            current = queue.popleft()
+            for entry in edges.get(current, []):
+                arrival = entry.to_version or self.version
+                if arrival in seen:
+                    continue
+                seen.add(arrival)
+                predecessor[arrival] = (current, entry)
+                if arrival == self.version:
+                    chain: list[DeltaEntry] = []
+                    step = self.version
+                    while step != version:
+                        previous, hop = predecessor[step]
+                        chain.append(hop)
+                        step = previous
+                    return tuple(reversed(chain))
+                queue.append(arrival)
         return None
 
     @classmethod
@@ -433,6 +524,130 @@ def stage(
         except BaseException:
             partial.unlink(missing_ok=True)
             raise
+    partial.replace(destination)
+    return destination
+
+
+def _fetch_patch(entry: DeltaEntry, path: Path, opener: Callable[[str], Response],
+                 chunk_size: int) -> None:
+    """Downloads one patch to `path` and checks it against its own digest.
+
+    Its own digest is not a security property - the manifest that carries it is signed - it is what
+    turns a flaky mirror into a message about the mirror instead of a mysterious patch failure later.
+    """
+    digest = hashlib.sha256()
+    written = 0
+    try:
+        with opener(entry.url) as response, path.open("wb") as handle:
+            while True:
+                block = response.read(chunk_size)
+                if not block:
+                    break
+                handle.write(block)
+                digest.update(block)
+                written += len(block)
+    except OSError as error:
+        path.unlink(missing_ok=True)
+        raise UpdateError("download", f"could not download {entry.url}: {error}") from error
+    if written != entry.size:
+        path.unlink(missing_ok=True)
+        raise UpdateError("size", f"downloaded {written} bytes of patch, the manifest announced {entry.size}")
+    if digest.hexdigest() != entry.sha256:
+        path.unlink(missing_ok=True)
+        raise UpdateError(
+            "sha256",
+            f"the patch hashes to {digest.hexdigest()[:16]}..., the manifest announced {entry.sha256[:16]}...",
+        )
+
+
+def _expects(manifest: Manifest, hop: DeltaEntry) -> tuple[int, str]:
+    """What the signed manifest says this hop has to produce."""
+    if (hop.to_version or manifest.version) == manifest.version:
+        return manifest.size, manifest.sha256
+    return hop.result_size, hop.result_sha256
+
+
+def stage_chain(
+    manifest: Manifest,
+    chain: tuple[DeltaEntry, ...],
+    source: Path,
+    destination: Path,
+    *,
+    opener: Callable[[str], Response] = _default_opener,
+    chunk_size: int = 65536,
+    verifier: Callable[[Path], None] | None = None,
+) -> Path:
+    """Downloads and applies every hop, checking the bytes after **each** one. Returns the result.
+
+    Checking only the end would leave the intermediate results unverified, and an intermediate result
+    is exactly what the next patch is built from: one wrong byte in the middle and the last hop either
+    fails with "wrong base" - which names the wrong culprit - or, worse, produces the right digest from
+    the wrong bytes. Every declared result is a property of the signed manifest, so each hop can be
+    checked on its own.
+
+    The chain has to connect: hop *n* must start where hop *n-1* ended, and the last hop has to land
+    on the manifest's version. A chain that costs more bytes than the package is refused for the same
+    reason a single patch is.
+    """
+    if not chain:
+        raise UpdateError("delta", "an empty chain is not a patch")
+    for previous, following in zip(chain, chain[1:], strict=False):
+        if (previous.to_version or manifest.version) != following.from_version:
+            raise UpdateError(
+                "delta",
+                f"the chain is broken between {(previous.to_version or manifest.version)} and "
+                f"{following.from_version}",
+            )
+    if (chain[-1].to_version or manifest.version) != manifest.version:
+        raise UpdateError(
+            "delta",
+            f"the chain ends at {chain[-1].to_version}, the manifest describes {manifest.version}",
+        )
+    total = sum(hop.size for hop in chain)
+    if total >= manifest.size:
+        raise UpdateError(
+            "delta",
+            f"the chain costs {total} bytes for a {manifest.size}-byte package: "
+            "a delta that is not smaller is a delta that costs more",
+        )
+
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    partial = destination.with_name(destination.name + ".part")
+    patch_path = destination.with_name(destination.name + ".delta.part")
+    try:
+        data = source.read_bytes()
+        for number, hop in enumerate(chain, start=1):
+            _fetch_patch(hop, patch_path, opener, chunk_size)
+            try:
+                data = delta.apply_delta(data, patch_path.read_bytes())
+            except delta.DeltaError as error:
+                raise UpdateError(
+                    "delta", f"hop {number} ({hop.from_version} -> {hop.to_version or manifest.version}): {error}"
+                ) from error
+            finally:
+                patch_path.unlink(missing_ok=True)
+
+            expected_size, expected_sha = _expects(manifest, hop)
+            if len(data) != expected_size:
+                raise UpdateError(
+                    "size",
+                    f"hop {number} produced {len(data)} bytes, the manifest announces {expected_size}",
+                )
+            actual = hashlib.sha256(data).hexdigest()
+            if actual != expected_sha:
+                raise UpdateError(
+                    "sha256",
+                    f"hop {number} ({hop.from_version} -> {hop.to_version or manifest.version}) produces "
+                    f"{actual[:16]}..., the manifest announces {expected_sha[:16]}..."
+                    " - the patch was made for a different base",
+                )
+        partial.write_bytes(data)
+        if verifier is not None:
+            verifier(partial)
+    except BaseException:
+        partial.unlink(missing_ok=True)
+        patch_path.unlink(missing_ok=True)
+        raise
     partial.replace(destination)
     return destination
 
@@ -739,12 +954,18 @@ def run_stage(args: argparse.Namespace) -> int:
     source = getattr(args, "source", None)
     if source and not getattr(args, "no_delta", False):
         current = getattr(args, "current", None)
-        entry = manifest.delta_from(Version.parse(str(current))) if current else None
-        if entry is None:
+        chain = manifest.chain_from(Version.parse(str(current))) if current else None
+        if not chain:
             print(f"delta      none for {current or 'unknown base'} - downloading the whole package")
         else:
+            hops = " -> ".join([str(chain[0].from_version), *(str(hop.to_version or manifest.version) for hop in chain)])
             try:
-                path = stage_delta(manifest, entry, Path(source), destination, verifier=verifier)
+                if len(chain) == 1:
+                    print(f"delta      one hop: {hops}")
+                    path = stage_delta(manifest, chain[0], Path(source), destination, verifier=verifier)
+                else:
+                    print(f"delta      chain of {len(chain)}: {hops}")
+                    path = stage_chain(manifest, chain, Path(source), destination, verifier=verifier)
                 used_delta = True
             except UpdateError as error:
                 # Named, not swallowed: the user sees the reason and the full download follows.

@@ -18,6 +18,7 @@ import json
 import os
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
 import delta
@@ -568,6 +569,201 @@ class StateTest(unittest.TestCase):
             (install_dir / updater.PENDING_MARKER).write_text("nonsense", encoding="utf-8")
             self.assertIsNone(updater.consume_pending(install_dir))
             self.assertFalse((install_dir / updater.PENDING_MARKER).exists())
+
+
+class ChainTest(unittest.TestCase):
+    """Patches in a row: 0.8.0 -> 0.8.1 -> 0.9.0, with every hop's result declared."""
+
+    def setUp(self) -> None:
+        self.temporary = tempfile.TemporaryDirectory()
+        self.directory = Path(self.temporary.name)
+        base = payload(120_000)
+        middle = base[:40_000] + b"a changed window in the middle" * 16 + base[40_432:]
+        target = middle[:90_000] + b"another change near the end" * 8 + middle[90_184:]
+        self.versions = {
+            Version.parse("0.8.0"): base,
+            Version.parse("0.8.1"): middle,
+            Version.parse("0.9.0"): target,
+        }
+        self.source = self.directory / "0.8.0.exe"
+        self.source.write_bytes(base)
+        self.destination = self.directory / "staged" / "0.9.0.exe"
+
+        entries = []
+        for older, newer in ((Version.parse("0.8.0"), Version.parse("0.8.1")),
+                             (Version.parse("0.8.1"), Version.parse("0.9.0"))):
+            patch = delta.create_delta(self.versions[older], self.versions[newer])
+            path = self.directory / f"{older}-to-{newer}.scdl"
+            path.write_bytes(patch)
+            entries.append({
+                "from": str(older),
+                "to": str(newer),
+                "url": path.as_uri(),
+                "sha256": hashlib.sha256(patch).hexdigest(),
+                "size": len(patch),
+                "to_sha256": hashlib.sha256(self.versions[newer]).hexdigest(),
+                "to_size": len(self.versions[newer]),
+            })
+        self.entries = entries
+        self.manifest = Manifest.from_json({
+            "schema": 1,
+            "channel": "stable",
+            "version": "0.9.0",
+            "url": (self.directory / "0.9.0.exe").as_uri(),
+            "sha256": hashlib.sha256(target).hexdigest(),
+            "size": len(target),
+            "deltas": entries,
+        })
+
+    def tearDown(self) -> None:
+        self.temporary.cleanup()
+
+    def test_the_chain_reaches_the_manifest_from_two_versions_back(self) -> None:
+        chain = self.manifest.chain_from(Version.parse("0.8.0"))
+        assert chain is not None
+        self.assertEqual([str(hop.from_version) for hop in chain], ["0.8.0", "0.8.1"])
+        staged = updater.stage_chain(self.manifest, chain, self.source, self.destination)
+        self.assertEqual(staged.read_bytes(), self.versions[Version.parse("0.9.0")])
+        self.assertEqual(sorted(path.name for path in self.destination.parent.iterdir()),
+                         [self.destination.name])
+
+    def test_a_direct_patch_wins_over_a_chain(self) -> None:
+        # The shortest way is the one to take: a client at 0.8.0 with a direct patch available must not
+        # walk two hops.
+        direct = delta.create_delta(self.versions[Version.parse("0.8.0")],
+                                    self.versions[Version.parse("0.9.0")])
+        path = self.directory / "0.8.0-to-0.9.0.scdl"
+        path.write_bytes(direct)
+        manifest = Manifest.from_json({
+            "schema": 1, "channel": "stable", "version": "0.9.0",
+            "url": (self.directory / "0.9.0.exe").as_uri(),
+            "sha256": self.manifest.sha256, "size": self.manifest.size,
+            "deltas": [*self.entries, {
+                "from": "0.8.0",
+                "url": path.as_uri(),
+                "sha256": hashlib.sha256(direct).hexdigest(),
+                "size": len(direct),
+            }],
+        })
+        chain = manifest.chain_from(Version.parse("0.8.0"))
+        assert chain is not None
+        self.assertEqual(len(chain), 1)
+
+    def test_a_hop_without_a_declared_result_is_refused(self) -> None:
+        # A middle hop's output is what the next patch is built from; if nothing declares it, it is
+        # the one step nothing verifies.
+        broken = [dict(entry) for entry in self.entries]
+        del broken[0]["to_sha256"]
+        del broken[0]["to_size"]
+        with self.assertRaises(UpdateError) as caught:
+            Manifest.from_json({
+                "schema": 1, "channel": "stable", "version": "0.9.0",
+                "url": (self.directory / "0.9.0.exe").as_uri(),
+                "sha256": self.manifest.sha256, "size": self.manifest.size,
+                "deltas": broken,
+            })
+        self.assertEqual(caught.exception.reason, "delta")
+        self.assertIn("nothing verifies", str(caught.exception))
+
+    def test_a_hop_that_claims_a_different_result_than_the_manifest_is_refused(self) -> None:
+        lying = [dict(entry) for entry in self.entries]
+        lying[-1]["to_sha256"] = "0" * 64
+        with self.assertRaises(UpdateError) as caught:
+            Manifest.from_json({
+                "schema": 1, "channel": "stable", "version": "0.9.0",
+                "url": (self.directory / "0.9.0.exe").as_uri(),
+                "sha256": self.manifest.sha256, "size": self.manifest.size,
+                "deltas": lying,
+            })
+        self.assertEqual(caught.exception.reason, "delta")
+
+    def test_two_hops_from_the_same_version_are_refused(self) -> None:
+        doubled = [*self.entries, dict(self.entries[0], url=self.entries[1]["url"])]
+        with self.assertRaises(UpdateError) as caught:
+            Manifest.from_json({
+                "schema": 1, "channel": "stable", "version": "0.9.0",
+                "url": (self.directory / "0.9.0.exe").as_uri(),
+                "sha256": self.manifest.sha256, "size": self.manifest.size,
+                "deltas": doubled,
+            })
+        self.assertIn("two deltas", str(caught.exception))
+
+    def test_an_unreachable_version_has_no_chain(self) -> None:
+        self.assertIsNone(self.manifest.chain_from(Version.parse("0.7.0")))
+        # And the version the manifest describes is where the chain would end: no hop needed.
+        self.assertIsNone(self.manifest.chain_from(Version.parse("0.9.0")))
+
+    def test_a_wrong_hop_digest_is_caught_at_that_hop_and_leaves_nothing(self) -> None:
+        entries = [dict(entry) for entry in self.entries]
+        entries[0]["to_sha256"] = "1" * 64
+        manifest = Manifest.from_json({
+            "schema": 1, "channel": "stable", "version": "0.9.0",
+            "url": (self.directory / "0.9.0.exe").as_uri(),
+            "sha256": self.manifest.sha256, "size": self.manifest.size,
+            "deltas": entries,
+        })
+        chain = manifest.chain_from(Version.parse("0.8.0"))
+        assert chain is not None
+        with self.assertRaises(UpdateError) as caught:
+            updater.stage_chain(manifest, chain, self.source, self.destination)
+        self.assertEqual(caught.exception.reason, "sha256")
+        # Named by hop, because "the package does not match" would blame the wrong patch.
+        self.assertIn("hop 1", str(caught.exception))
+        self.assertEqual(sorted(path.name for path in self.destination.parent.iterdir()), [])
+
+    def test_a_chain_that_costs_more_than_the_package_is_refused(self) -> None:
+        chain = self.manifest.chain_from(Version.parse("0.8.0"))
+        assert chain is not None
+        expensive = tuple(replace(hop, size=self.manifest.size) for hop in chain)
+        with self.assertRaises(UpdateError) as caught:
+            updater.stage_chain(self.manifest, expensive, self.source, self.destination)
+        self.assertEqual(caught.exception.reason, "delta")
+        self.assertIn("costs more", str(caught.exception))
+
+    def test_a_broken_chain_is_refused_before_a_byte_is_downloaded(self) -> None:
+        chain = self.manifest.chain_from(Version.parse("0.8.0"))
+        assert chain is not None
+        for broken, expected in (
+            (tuple(reversed(chain)), "broken"),
+            (chain[:1], "ends at"),
+            ((), "empty"),
+        ):
+            with self.assertRaises(UpdateError) as caught:
+                updater.stage_chain(self.manifest, broken, self.source, self.destination)
+            self.assertIn(expected, str(caught.exception))
+
+    def test_the_cli_walks_the_chain(self) -> None:
+        document = self.directory / "update.json"
+        document.write_text(json.dumps({
+            "schema": 1, "channel": "stable", "version": "0.9.0",
+            "url": (self.directory / "0.9.0.exe").as_uri(),
+            "sha256": self.manifest.sha256, "size": self.manifest.size,
+            "deltas": self.entries,
+        }), encoding="utf-8")
+        target = self.directory / "cli-staged"
+        self.assertEqual(
+            updater.main(["stage", "--manifest", str(document), "--to", str(target),
+                          "--source", str(self.source), "--current", "0.8.0"]),
+            updater.EXIT_UPDATE,
+        )
+        self.assertEqual((target / "0.9.0.exe").read_bytes(), self.versions[Version.parse("0.9.0")])
+
+    def test_the_cli_falls_back_to_the_package_when_a_hop_is_missing(self) -> None:
+        document = self.directory / "update.json"
+        document.write_text(json.dumps({
+            "schema": 1, "channel": "stable", "version": "0.9.0",
+            "url": (self.directory / "0.9.0.exe").as_uri(),
+            "sha256": self.manifest.sha256, "size": self.manifest.size,
+            "deltas": [self.entries[1]],
+        }), encoding="utf-8")
+        (self.directory / "0.9.0.exe").write_bytes(self.versions[Version.parse("0.9.0")])
+        target = self.directory / "cli-staged"
+        self.assertEqual(
+            updater.main(["stage", "--manifest", str(document), "--to", str(target),
+                          "--source", str(self.source), "--current", "0.8.0"]),
+            updater.EXIT_UPDATE,
+        )
+        self.assertTrue((target / "0.9.0.exe").is_file())
 
 
 class CommandTest(unittest.TestCase):

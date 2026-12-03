@@ -40,9 +40,9 @@ genannten Dateien existieren. Kein Selbsteinschätzen, kein „fast fertig".
 | M4 | Sculper Graph + Quality-Governor | 60 | 60,0 | **100,0 %** |
 | M5 | Sculper Geometry + Shading v1 | 140 | 85,0 | **60,7 %** |
 | M6 | Sculper Shell (UI-Draw) | 120 | 120,0 | **100,0 %** |
-| M7 | Plugin-Host, Installer, Signierung | 70 | 64,5 | **92,1 %** |
+| M7 | Plugin-Host, Installer, Signierung | 70 | 65,5 | **93,6 %** |
 | M8 | Parity-Hardening & 1.0 LTS | 96 | 0,0 | **0,0 %** |
-| | **gesamt** | **622** | **406,5** | **65,4 %** |
+| | **gesamt** | **622** | **407,5** | **65,5 %** |
 
 Aktualisieren: `python3 tools/docs/progress.py --write` schreibt die Tabelle oben aus dem Plan neu,
 `--json` gibt dieselben Zahlen maschinenlesbar aus. `--check` schlägt in zwei Fällen fehl: wenn die
@@ -625,9 +625,13 @@ Anwendung, dass sie gerade aktualisiert wurde. **Delta-Updates** stehen seit dem
 `tools/packaging/delta.py` schickt nur die geänderten Bereiche (1 MiB mit 4 KiB Änderung → unter 2 %
 Patch), das Manifest nennt pro Basisversion ein Paket, und verifiziert wird immer das *Ergebnis*
 gegen den Digest des vollen Pakets — ein Patch für die falsche Basis wird verworfen, und wenn ein
-Patch nicht passt, wird das volle Paket geladen statt das Update scheitern zu lassen. Was fehlt: eine
-Update-Oberfläche, die Signaturprüfung ausgeführt (nicht nur gebaut), Delta-Ketten über mehrere
-Versionen und ein Durchlauf auf einer echten Maschine.
+Patch nicht passt, wird das volle Paket geladen statt das Update scheitern zu lassen. **Delta-Ketten
+stehen seit dem letzten Schritt (1,0 PW):** ein Manifest-Eintrag trägt `from` **und** `to`, der
+Updater sucht den kürzesten Weg von der installierten Version zum Ziel, und jeder Sprung deklariert
+sein Ergebnis (`to_sha256`/`to_size`) — sonst wäre der Zwischenstand das eine, was niemand prüft, und
+aus dem Zwischenstand baut der nächste Patch. Geprüft wird nach **jedem** Sprung, ein Fehlschlag nennt
+den Sprung statt des Pakets, und `tools/packaging/delta_set.py` baut die Kette aus einem Verzeichnis
+versionierter Installer. Was fehlt: eine Update-Oberfläche und ein Durchlauf auf einer echten Maschine.
 
 **Datei- und Netzwerk-Isolation (0,3 PW Linux + 1,5 PW Windows + 1,0 PW macOS belegt):** die zweite Sandbox
 (`sculper/plugins/isolation.{h,cc}`) beantwortet, was ein Plugin *erreichen* darf. Eine **Allowlist**
@@ -678,8 +682,8 @@ Rest auf der Platte. Zwei Dinge hat die CI dabei gekostet: in den **Benutzer**-R
 wartet auf einen Dialog, den kein Runner hat (der Maschinen-Store geht), und ein relatives
 Arbeitsverzeichnis kann keine `file://`-URL im Manifest sein.
 
-**Offen und nicht gezählt (5,5 PW):** Installation und Deinstallation auf einer echten
-Windows-Maschine, eine Update-Oberfläche, die Store-Einreichung, Delta-Ketten über mehrere Versionen.
+**Offen und nicht gezählt (4,5 PW):** Installation und Deinstallation auf einer echten
+Windows-Maschine, eine Update-Oberfläche, die Store-Einreichung.
 Ein Profil pro Plugin statt einem gemeinsamen und ein Datei-Dialog-Broker für Plugins fehlen
 ebenfalls.
 

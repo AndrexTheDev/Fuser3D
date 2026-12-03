@@ -360,6 +360,15 @@ PLAN: tuple[Milestone, ...] = (
         Deliverable("Delta-Updates (Format + Updater)", 2.0, (
             "tools/packaging/delta.py", "tools/packaging/test_delta.py",
         )),
+        # Chains are the part that makes the format usable across a release history: hops between
+        # neighbouring builds, a shortest-path search in the updater, and a declared result for every
+        # hop so that an intermediate state is never the one thing nobody checks. All of it is bytes
+        # and arithmetic over bytes, so all of it is provable here - including the way the generator
+        # and the updater are tested against each other. What is not: streaming a chain over a
+        # multi-gigabyte asset.
+        Deliverable("Delta-Ketten über mehrere Versionen", 1.0, (
+            "tools/packaging/delta_set.py", "tools/packaging/test_delta_set.py",
+        )),
         # The AppContainer: prepared by the parent, attached at creation, proven by the child's own
         # token and by a file it may not open. What is not done: one profile per plugin and the
         # picker broker a plugin would need to ask for a path.
@@ -381,7 +390,7 @@ PLAN: tuple[Milestone, ...] = (
         )),
         # What is left: a real install and uninstall on a machine this repository does not own, a
         # delta chain over several versions, and the update surface a user would actually see.
-        Deliverable("Installer/Updater auf Windows durchspielen + Update-UI", 5.5, (
+        Deliverable("Installer/Updater auf Windows durchspielen + Update-UI", 4.5, (
             "tools/packaging/test_installer_windows.py",
         )),
     ]),
