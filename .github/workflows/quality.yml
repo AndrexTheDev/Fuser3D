@@ -385,6 +385,9 @@ jobs:
           }
           Write-Output "using $($signtool.FullName)"
           "SIGNTOOL=$($signtool.FullName)" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          # The updater calls `signtool` by name, the way the released program will: putting the real
+          # directory on PATH is what makes this the same code path and not a special case.
+          Split-Path $signtool.FullName | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
 
       - name: Create a throwaway code-signing certificate
         shell: pwsh

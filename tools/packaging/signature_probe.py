@@ -87,6 +87,9 @@ def _verdict(label: str, accepted: bool, result: subprocess.CompletedProcess[str
         )
         expected = "refused with error[signature], nothing left behind"
     print(f"{'ok  ' if good else 'FAIL'} {label}")
+    if not good:
+        # Annotations are the only channel that survives a runner whose log nobody can fetch.
+        print(f"::error title=sculper-signature::{label}: exit {result.returncode}, {said}")
     print(f"       expected: {expected}")
     print(f"       got:      exit {result.returncode}, {said}")
     return good
