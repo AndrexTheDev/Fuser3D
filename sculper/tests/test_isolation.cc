@@ -450,28 +450,17 @@ void test_the_allowlist_is_what_the_kernel_enforces() {
   policy.read_write_paths.push_back(g_scratch_dir);
   policy.deny_network = true;
 
-#if defined(__APPLE__)
-  // Printed *before* the checks so the tail of a failing CI log carries it: a rule that does not bite
-  // on macOS produces no error, only a denial somewhere else.
-  std::string profile_text = isolation_profile(policy);
-  for (char& character : profile_text) {
-    if (character == '\n') character = ' ';
-  }
-  if (profile_text.size() > 420) profile_text.resize(420);
-  note("profile: " + profile_text);
-  note("scratch: " + g_scratch_dir);
-#endif
   const Child child = in_child(policy, probe_under_the_policy);
   if (child.code != 0 && isolated) {
     std::printf("  note: the isolated child reported %d (%s)\n", child.code, child.message.c_str());
 #if defined(__APPLE__)
-    // A rule that did not bite is silent on macOS. The profile is the answer, and a GitHub annotation
-    // is the one channel that survives a CI run nobody can read the log of.
-    std::string one_line = isolation_profile(policy);
-    for (char& character : one_line) {
+    // A rule that did not bite is silent on macOS: no error, only a denial somewhere else. What was
+    // applied is then the only evidence, so a failing run prints it, one line, right here.
+    std::string profile_text = isolation_profile(policy);
+    for (char& character : profile_text) {
       if (character == '\n') character = ' ';
     }
-    std::printf("::error title=sculper-profile::%s\n", one_line.c_str());
+    std::printf("  note: profile: %s\n", profile_text.c_str());
 #endif
   }
   // 90 is the harness's "the policy could not be applied, so the body never ran" - the honest
@@ -571,8 +560,18 @@ void test_a_real_plugin_starts_under_the_default_policy() {
   CHECK(!isolated || spawned.isolation.ok);
   CHECK(!isolated || spawned.isolation.files);
   CHECK(!isolated || spawned.isolation.network);
-  CHECK(isolated ? spawned.isolation.mechanism.find("landlock") != std::string::npos
-                 : spawned.error.find("isolation") != std::string::npos);
+  // The report has to name the mechanism that actually ran: Linux says landlock, macOS says
+  // sandbox_init, Windows says appcontainer.
+  if (isolated) {
+    const std::string& mechanism = spawned.isolation.mechanism;
+    const bool named = mechanism.find("landlock") != std::string::npos ||
+                       mechanism.find("sandbox_init") != std::string::npos ||
+                       mechanism.find("appcontainer") != std::string::npos;
+    CHECK(named);
+    if (!named) std::printf("  note: mechanism reported: %s\n", mechanism.c_str());
+  } else {
+    CHECK(spawned.error.find("isolation") != std::string::npos);
+  }
   if (spawned.transport != nullptr) {
     // It runs, it is not dead on arrival: the loader found its libraries through the allowlist.
     CHECK(spawned.transport->alive());
