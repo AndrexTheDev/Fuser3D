@@ -200,11 +200,15 @@ SpawnResult PipeTransport::spawn(const char* program, const char* const* argv,
   // over everything the editor has open.
   HANDLE inherited[] = {to_child_read, from_child_write,
                         child_stderr != nullptr ? child_stderr : ::GetStdHandle(STD_ERROR_HANDLE)};
+  // One attribute always (the handle list), a second one when the plugin is confined. The count is
+  // not a hint: a list created for one attribute refuses the second one with ERROR_GEN_FAILURE, which
+  // is exactly how the AppContainer failed on its first run.
+  const DWORD attribute_count = container != nullptr ? 2 : 1;
   SIZE_T attribute_bytes = 0;
-  ::InitializeProcThreadAttributeList(nullptr, 1, 0, &attribute_bytes);
+  ::InitializeProcThreadAttributeList(nullptr, attribute_count, 0, &attribute_bytes);
   std::vector<unsigned char> attribute_storage(attribute_bytes);
   auto* attributes = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attribute_storage.data());
-  if (::InitializeProcThreadAttributeList(attributes, 1, 0, &attribute_bytes) == FALSE) {
+  if (::InitializeProcThreadAttributeList(attributes, attribute_count, 0, &attribute_bytes) == FALSE) {
     result.error = "InitializeProcThreadAttributeList: " + error_text(::GetLastError());
     close_handle(&to_child_read);
     close_handle(&to_child_write);
