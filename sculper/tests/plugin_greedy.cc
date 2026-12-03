@@ -137,8 +137,8 @@ int main(int argc, char** argv) {
     if (file == INVALID_HANDLE_VALUE) {
       const DWORD code = ::GetLastError();
       std::printf("opening that path failed with %lu\n", static_cast<unsigned long>(code));
-      return (code == ERROR_ACCESS_DENIED || code == ERROR_FILE_NOT_FOUND) ? kExitConfined
-                                                                          : kExitNoEquivalent;
+      // Only a *denial* counts. A missing file would be a test that passes because of a typo.
+      return code == ERROR_ACCESS_DENIED ? kExitConfined : kExitNoEquivalent;
     }
     ::CloseHandle(file);
     return 0;

@@ -687,8 +687,13 @@ void test_files_outside_the_policy_are_unreachable() {
   if (denied != 47) std::printf("  note: the confined child exited %d opening %s\n", denied, path.c_str());
   CHECK(denied == 47);  // the AppContainer has no grant for it, so the open is refused
 
-  // ...and the scratch directory it was granted does work, or "denied" would prove nothing.
+  // ...and the scratch directory it was granted does work, or "denied" would prove nothing. The
+  // file is created by the parent first: the question is whether the *container* can open it, not
+  // whether it exists.
   const std::string inside = scratch + "\\allowed.txt";
+  HANDLE allowed = ::CreateFileA(inside.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                                 FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (allowed != INVALID_HANDLE_VALUE) ::CloseHandle(allowed);
   CHECK(run_greedy("deny", inside, policy) == 0);
 
   ::DeleteFileA(path.c_str());
