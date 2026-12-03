@@ -115,7 +115,7 @@ class MeasureTest(unittest.TestCase):
         self.assertEqual(names[0], "test_quality_governor")
         # The table ends where the newest suite was appended - the point of the assertion is that the
         # order is *stable*, not that a particular suite is last forever.
-        self.assertEqual(names[-1], "test_update_surface")
+        self.assertEqual(names[-1], "test_fsr")
         self.assertEqual(len(names), len(set(names)))
 
 
@@ -129,8 +129,12 @@ class RowTest(unittest.TestCase):
         # table stayed under a thousand checks, and the forty-fifth suite pushed it over ("1.035").
         total = check_counts.de(sum(range(1, count + 1)))
         self.assertTrue(row.startswith(f"{total} Checks (Governor 1, "))
-        self.assertIn(f"Theme-Zuordnung {count - 2}", row)
-        self.assertIn(f"Update-Oberfläche {count})", row)
+        # By position, not by arithmetic on the table length: "third from the end" broke the moment a
+        # suite was appended after the one the assertion was written for.
+        position = {name: index for index, (name, _) in enumerate(check_counts.LABELS, start=1)}
+        self.assertIn(f"Theme-Zuordnung {position['test_btheme_assignments']}", row)
+        self.assertIn(f"Update-Oberfläche {position['test_update_surface']}", row)
+        self.assertIn(f"Upscaling {count})", row)
 
     def test_a_suite_without_a_counter_is_not_in_the_sum(self) -> None:
         measured = [check_counts.Measured("test_quality_governor", 5),

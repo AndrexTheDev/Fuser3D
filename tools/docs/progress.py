@@ -170,7 +170,17 @@ PLAN: tuple[Milestone, ...] = (
             "sculper/tests/test_shading.cc",
         )),
         Deliverable("Shading: Shader + Golden-Images", 15.0, ("sculper/shading/pbr.hlsl",)),
-        Deliverable("FSR-Upscaling", 15.0, ("sculper/render/fsr.h",)),
+        # Split like the shader above: the roadmap's 15 weeks are a filter and the proof that it is
+        # sharp without ringing. The arithmetic over pixels is the part a test can settle today; the
+        # GPU path and its golden images need the build slot. Crediting all 15 for a header would be
+        # the kind of number this file exists to avoid.
+        Deliverable("FSR-Upscaling: CPU-Referenz + Messung", 9.0, (
+            "sculper/render/fsr.h",
+            "sculper/render/fsr.cc",
+            "sculper/render/image.cc",
+            "sculper/tests/test_fsr.cc",
+        )),
+        Deliverable("FSR-Upscaling: GPU-Pfad + Golden-Images", 6.0, ("sculper/render/fsr.hlsl",)),
         Deliverable("Cluster-LOD", 25.0, (
             "sculper/geometry/cluster_lod.h",
             "sculper/geometry/cluster_lod.cc",

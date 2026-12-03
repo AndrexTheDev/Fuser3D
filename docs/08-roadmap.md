@@ -38,11 +38,11 @@ genannten Dateien existieren. Kein Selbsteinschätzen, kein „fast fertig".
 | M2 | Kompatibilitäts- & Perf-Harness | 32 | 32,0 | **100,0 %** |
 | M3 | Sculper RHI + Residency | 80 | 34,0 | **42,5 %** |
 | M4 | Sculper Graph + Quality-Governor | 60 | 60,0 | **100,0 %** |
-| M5 | Sculper Geometry + Shading v1 | 140 | 85,0 | **60,7 %** |
+| M5 | Sculper Geometry + Shading v1 | 140 | 94,0 | **67,1 %** |
 | M6 | Sculper Shell (UI-Draw) | 120 | 120,0 | **100,0 %** |
 | M7 | Plugin-Host, Installer, Signierung | 70 | 67,5 | **96,4 %** |
 | M8 | Parity-Hardening & 1.0 LTS | 96 | 0,0 | **0,0 %** |
-| | **gesamt** | **622** | **409,5** | **65,8 %** |
+| | **gesamt** | **622** | **418,5** | **67,3 %** |
 
 Aktualisieren: `python3 tools/docs/progress.py --write` schreibt die Tabelle oben aus dem Plan neu,
 `--json` gibt dieselben Zahlen maschinenlesbar aus. `--check` schlägt in zwei Fällen fehl: wenn die
@@ -321,7 +321,24 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    Unterschied sehen kann). 6.913 Checks.
    *Nicht vorhanden:* der Shader, der diese Zahlen spiegelt, und die Golden-Images gegen
    Referenz-Blender — beides braucht Hardware.
-3. FSR (15 Wochen) und Zielmarke (25): nicht begonnen.
+3. FSR (15 Wochen): die **CPU-Referenz** steht.
+   *Vorhanden:* `sculper/render/fsr.{h,cc}` und `image.{h,cc}` — ein bilineares Fundament und ein
+   kantenadaptiver Pfad (Catmull-Rom, anisotrop: über die Kante schmaler, entlang der Kante breiter)
+   plus ein RCAS-artiges Schärfen, das auf die 3×3-Range geklemmt ist. Drei Eigenschaften sind
+   eingebaut und geprüft, nicht behauptet: eine konstante Fläche bleibt bit-genau konstant (kein
+   Drift), über eine harte 2×-Kante bleibt der größte Nachbar-Sprung bei **1,000** gegenüber 0,500
+   bei bilinear (die Kante bleibt eine Kante statt einer Rampe), und Ringing ist **unmöglich**, weil
+   der Kernel auf die 4-Nachbar-Range geklemmt ist — der erste Versuch mit Lanczos-2 schoß ohne
+   Clamp bis 0,25 unter den dunklen Wert, also ein dunkler Hof genau dort, wo es schärfer werden
+   sollte; der Clamp ist Teil der Konstruktion. Der Kern ist **gemessen statt geschätzt**: gegen eine
+   analytische Wahrheit (256×192, box-gefiltert auf 128×96, wieder hoch) liegt der mittlere absolute
+   Fehler bei 0,00903 (bilinear) zu 0,00811 (kantenadaptiv), also 1,11× besser; der RMS desselben
+   Laufs (0,04036 / 0,04716) steht als Note daneben, weil er Kantenfehler quadriert und damit den
+   Filter belohnt, der am meisten weichzeichnet. Dazu 1,5× (1280×720 → 1920×1080), Determinismus und
+   Fehlermetriken, die einen Größen-Mismatch verweigern. 38 Checks. 9 der 15 Wochen.
+   *Nicht vorhanden:* der GPU-Pfad (HLSL/SPIR-V) und die Golden-Images gegen Referenz-Blender —
+   beides braucht die Hardware, die dem Shader oben schon fehlt.
+4. Zielmarke 5 Mio. Tri @30 fps (25 Wochen): nicht begonnen — sie braucht eine GPU mit Namen.
 
 ### M6 — Sculper Shell (20 Wochen, 6 Personen)
 
