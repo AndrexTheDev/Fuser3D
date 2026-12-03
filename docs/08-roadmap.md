@@ -653,10 +653,19 @@ Benutzer lesen darf — beides muss dastehen, sonst wäre es die Meinung des Elt
 **macOS hat dieselbe Antwort bekommen, mit dem Werkzeug, das es gibt:** `sandbox_init` mit einem
 **SBPL-Profil** — `(deny default)`, dann genau die Pfade der Policy (lesen für Plugin und Runtime,
 schreiben für das Scratch-Verzeichnis), `(deny network*)` wenn die Policy das Netz verweigert. Die
-Pfade werden vorher per `realpath` aufgelöst, weil `/tmp` dort ein Symlink auf `/private/tmp` ist und
-eine Regel auf `/tmp/x` nichts trifft; ein Pfad, den es nicht gibt, lässt `apply_isolation` scheitern,
-statt dem Plugin weniger Rechte zu geben als versprochen. Die API ist seit 10.8 deprecated und
-weiterhin der einzige Weg, den ein unprivilegierter Prozess hat — das steht hier, weil es stimmt.
+Pfade werden per `realpath` aufgelöst, weil `/tmp` dort ein Symlink auf `/private/tmp` ist und eine
+Regel auf `/tmp/x` nichts trifft; ein Pfad, den es nicht gibt, lässt `apply_isolation` scheitern,
+statt dem Plugin weniger Rechte zu geben als versprochen. Drei Dinge hat die CI dort gekostet, und
+alle drei sind jetzt im Code: **ein Pfad braucht beide Schreibweisen** — die Dateioperation wird
+gegen den aufgelösten vnode geprüft, der Weg dorthin aber gegen den Text, den der Prozess schreibt,
+also stehen `(subpath "/private/tmp/x")` und `(subpath "/tmp/x")` samt `file-read-metadata` für die
+Elternverzeichnisse beider Schreibweisen im Profil (dieselbe Aussage wie `FILE_TRAVERSE` auf Windows,
+nur leiser: fehlt sie, gibt es keine Fehlermeldung, nur ein `EACCES` an einer anderen Stelle);
+**`deny default` verweigert auch das Netz**, eine Policy, die es erlaubt, braucht ein ausdrückliches
+`(allow network*)`; und **„Socket geht auf" ist auf macOS die falsche Frage** — der Deskriptor
+entsteht, verweigert wird erst `connect`, die Probe misst deshalb das Erreichen und nicht das
+Anlegen. Die API ist seit 10.8 deprecated und weiterhin der einzige Weg, den ein unprivilegierter
+Prozess hat — das steht hier, weil es stimmt.
 
 **Offen und nicht gezählt (6,5 PW):** Installation und Deinstallation auf einer echten
 Windows-Maschine, die Signaturprüfung *ausgeführt* statt gebaut, eine Update-Oberfläche, die
