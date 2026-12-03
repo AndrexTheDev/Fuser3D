@@ -406,22 +406,23 @@ extern "C" void sandbox_free_error(char* error);
 
 namespace {
 
-/// One path in SBPL, resolved the way the kernel sees it.
-///
-/// Two things happen here and both were learned the hard way: `/tmp` is a symlink to `/private/tmp`
-/// on macOS, and a rule naming `/tmp/x` matches nothing that the kernel checks; and quotes or
-/// backslashes in a path must not be able to end the string and inject a rule.
-std::string sbpl_path(const std::string& path) {
-  std::string resolved = path;
-  char buffer[PATH_MAX] = {};
-  if (::realpath(path.c_str(), buffer) != nullptr) resolved = buffer;
+/// One path in SBPL: quoted, so that a quote or a backslash in a path cannot end the string and
+/// inject a rule.
+std::string sbpl_quote(const std::string& path) {
   std::string escaped;
-  escaped.reserve(resolved.size() + 2);
-  for (const char character : resolved) {
+  escaped.reserve(path.size() + 2);
+  for (const char character : path) {
     if (character == '"' || character == '\\') escaped.push_back('\\');
     escaped.push_back(character);
   }
   return escaped;
+}
+
+/// `path` with every symlink resolved, the way the kernel sees the vnode.
+std::string sbpl_resolved(const std::string& path) {
+  char buffer[PATH_MAX] = {};
+  if (::realpath(path.c_str(), buffer) != nullptr) return buffer;
+  return path;
 }
 
 /// Every directory on the way to `path`. macOS asks for `file-read-metadata` on each of them before it
@@ -438,6 +439,30 @@ std::vector<std::string> sbpl_ancestors(const std::string& path) {
   return parents;
 }
 
+/// Frees a path in one spelling; the kernel checks two.
+///
+/// The file operations are checked against the resolved vnode path, but the *lookups* on the way there
+/// are checked against the path the process wrote. `/tmp/sculper-x` therefore needs rules for
+/// `/private/tmp/sculper-x` (the vnode) and for `/tmp`, `/tmp/sculper-x` (the walk). A profile with only
+/// the resolved spelling denies the read the policy promised - which is exactly what a CI run showed.
+void sbpl_append(std::string& profile, const std::string& rule) {
+  if (profile.find(rule) == std::string::npos) profile += rule;
+}
+
+void sbpl_add_path(std::string& profile, const std::string& path, bool writable) {
+  std::vector<std::string> spellings {sbpl_resolved(path)};
+  if (spellings.front() != path) spellings.push_back(path);
+  for (const std::string& spelling : spellings) {
+    sbpl_append(profile, "(allow file-read* (subpath \"" + sbpl_quote(spelling) + "\"))\n");
+    if (writable) {
+      sbpl_append(profile, "(allow file-write* (subpath \"" + sbpl_quote(spelling) + "\"))\n");
+    }
+    for (const std::string& parent : sbpl_ancestors(spelling)) {
+      sbpl_append(profile, "(allow file-read-metadata (literal \"" + sbpl_quote(parent) + "\"))\n");
+    }
+  }
+}
+
 std::string build_profile(const SandboxPolicy& policy) {
   std::string profile = "(version 1)\n(deny default)\n";
   // Fork and exec stay allowed on purpose: the Linux side allows them too, and a plugin that starts
@@ -446,19 +471,8 @@ std::string build_profile(const SandboxPolicy& policy) {
   // Reading kernel state and talking to the window server are not file access; a plugin that cannot
   // ask `sysctl` for the CPU count is a plugin with a bug report, not with a hole.
   profile += "(allow sysctl-read)\n(allow mach-lookup)\n";
-  for (const std::string& path : policy.read_only_paths) {
-    profile += "(allow file-read* (subpath \"" + sbpl_path(path) + "\"))\n";
-    for (const std::string& parent : sbpl_ancestors(path)) {
-      profile += "(allow file-read-metadata (literal \"" + sbpl_path(parent) + "\"))\n";
-    }
-  }
-  for (const std::string& path : policy.read_write_paths) {
-    profile += "(allow file-read* (subpath \"" + sbpl_path(path) + "\"))\n";
-    profile += "(allow file-write* (subpath \"" + sbpl_path(path) + "\"))\n";
-    for (const std::string& parent : sbpl_ancestors(path)) {
-      profile += "(allow file-read-metadata (literal \"" + sbpl_path(parent) + "\"))\n";
-    }
-  }
+  for (const std::string& path : policy.read_only_paths) sbpl_add_path(profile, path, false);
+  for (const std::string& path : policy.read_write_paths) sbpl_add_path(profile, path, true);
   // The default is deny, so this line is explicit for the reader and harmless for the kernel - and
   // its absence is what lets a policy that allows the network actually use it.
   profile += policy.deny_network ? "(deny network*)\n" : "(allow network*)\n";
