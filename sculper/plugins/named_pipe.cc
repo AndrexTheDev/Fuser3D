@@ -120,14 +120,19 @@ SpawnResult PipeTransport::spawn(const char* program, const char* const* argv,
     return result;
   }
 
-  // A policy is refused here rather than half-applied: what Windows would need is an AppContainer
-  // token, which is a second process-launching path (token, capability SIDs, a profile directory),
-  // and a job object does not answer this question at all. `apply_isolation` names that, and the
-  // plugin does not start - which is what a host that asked for isolation wants to hear.
+  // The AppContainer is prepared before anything else exists: its SID goes into the attribute list
+  // below, and the process is created inside it - a process cannot enter a container later, so this
+  // is the only moment the policy can be made true.
   result.isolation.mechanism = isolation_mechanism();
-  if (policy.asks_for_anything()) {
-    if (!apply_isolation(policy, &result.isolation)) {
+  const bool wants_isolation = policy.asks_for_anything();
+  void* container = nullptr;
+  if (wants_isolation) {
+    container = isolation_prepare_container(policy, &result.isolation.error);
+    if (container == nullptr) {
       result.error = "isolation: " + result.isolation.error;
+      result.isolation = IsolationReport{};
+      result.isolation.mechanism = isolation_mechanism();
+      result.isolation.error = result.error;
       return result;
     }
   }
@@ -143,12 +148,14 @@ SpawnResult PipeTransport::spawn(const char* program, const char* const* argv,
   HANDLE from_child_write = nullptr;
   if (::CreatePipe(&to_child_read, &to_child_write, &inheritable, 0) == FALSE) {
     result.error = "CreatePipe: " + error_text(::GetLastError());
+    isolation_release_container(container);
     return result;
   }
   if (::CreatePipe(&from_child_read, &from_child_write, &inheritable, 0) == FALSE) {
     result.error = "CreatePipe: " + error_text(::GetLastError());
     close_handle(&to_child_read);
     close_handle(&to_child_write);
+    isolation_release_container(container);
     return result;
   }
   // The child gets the two ends it should have and nothing else, so the host's ends stop being
@@ -216,7 +223,23 @@ SpawnResult PipeTransport::spawn(const char* program, const char* const* argv,
     close_handle(&from_child_read);
     close_handle(&from_child_write);
     close_handle(&child_stderr);
+    isolation_release_container(container);
     return result;
+  }
+
+  if (container != nullptr) {
+    std::string attach_error;
+    if (!isolation_attach_container(container, attributes, &attach_error)) {
+      result.error = "isolation: " + attach_error;
+      ::DeleteProcThreadAttributeList(attributes);
+      isolation_release_container(container);
+      close_handle(&child_stderr);
+      close_handle(&to_child_read);
+      close_handle(&to_child_write);
+      close_handle(&from_child_read);
+      close_handle(&from_child_write);
+      return result;
+    }
   }
 
   STARTUPINFOEXW startup{};
@@ -240,6 +263,7 @@ SpawnResult PipeTransport::spawn(const char* program, const char* const* argv,
       close_handle(&to_child_write);
       close_handle(&from_child_read);
       close_handle(&from_child_write);
+      isolation_release_container(container);
       return result;
     }
   }
@@ -253,6 +277,8 @@ SpawnResult PipeTransport::spawn(const char* program, const char* const* argv,
                                         &process);
   const DWORD spawn_error = ::GetLastError();
   ::DeleteProcThreadAttributeList(attributes);
+  // The capability block was consumed by CreateProcess; the SID is ours to free.
+  isolation_release_container(container);
   close_handle(&child_stderr);
 
   // The child's ends are the child's now, whether it started or not.
@@ -296,6 +322,17 @@ SpawnResult PipeTransport::spawn(const char* program, const char* const* argv,
   // The job is in force; whether it says everything the caller asked for is a different question,
   // and Windows has no file-size or handle-count limit to answer with.
   result.limits_applied = sandbox_can_express(limits);
+  // The container was attached before the process existed, which is the only way this platform can
+  // be honest about it. `network` follows the policy: no capabilities means no sockets.
+  if (wants_isolation) {
+    result.isolation.ok = true;
+    result.isolation.files = true;
+    result.isolation.network = policy.deny_network;
+    result.isolation.mechanism = isolation_mechanism();
+  } else {
+    result.isolation.ok = true;
+    result.isolation.mechanism = "none requested";
+  }
   result.transport = std::move(transport);
   return result;
 }

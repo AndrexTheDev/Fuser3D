@@ -92,6 +92,28 @@ std::string isolation_mechanism();
 /// Puts `policy` in force for the *current* process (in the child, after the rlimits and before
 /// exec). Returns `report.ok`; on failure `report.error` says which part could not be applied, and
 /// the caller must not start the plugin.
+///
+/// On Windows there is nothing this function can do: a process cannot *enter* an AppContainer, so the
+/// transport attaches one at creation time (`isolation_prepare_container` below) and this refuses with
+/// that sentence. Callers that spawn should use the transport hook, not this one.
 bool apply_isolation(const SandboxPolicy& policy, IsolationReport* report);
+
+#if defined(_WIN32)
+// The AppContainer, prepared by the parent. Opaque `void*` keeps <windows.h> out of this header, the
+// same way `sandbox.h` keeps it out of the job object's declarations.
+
+/// Registers (once) the plugin's AppContainer profile and grants it exactly `policy`'s paths: read
+/// and execute for `read_only_paths`, everything for `read_write_paths`, traverse on their ancestors.
+/// Null on failure, with `error` naming the call.
+void* isolation_prepare_container(const SandboxPolicy& policy, std::string* error);
+
+/// Adds the container's security capabilities to a `PROC_THREAD_ATTRIBUTE` list, so the next
+/// `CreateProcessW` starts the plugin inside it. The container must outlive that call.
+bool isolation_attach_container(void* container, void* attribute_list, std::string* error);
+
+/// Frees the SID and the capability block. The registered profile stays: deleting it while a plugin
+/// still runs is a race, and registering one per start is a registry write per start.
+void isolation_release_container(void* container);
+#endif
 
 }  // namespace sculper::plugins

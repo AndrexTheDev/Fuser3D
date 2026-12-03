@@ -40,9 +40,9 @@ genannten Dateien existieren. Kein Selbsteinschätzen, kein „fast fertig".
 | M4 | Sculper Graph + Quality-Governor | 60 | 60,0 | **100,0 %** |
 | M5 | Sculper Geometry + Shading v1 | 140 | 85,0 | **60,7 %** |
 | M6 | Sculper Shell (UI-Draw) | 120 | 120,0 | **100,0 %** |
-| M7 | Plugin-Host, Installer, Signierung | 70 | 61,0 | **87,1 %** |
+| M7 | Plugin-Host, Installer, Signierung | 70 | 62,5 | **89,3 %** |
 | M8 | Parity-Hardening & 1.0 LTS | 96 | 0,0 | **0,0 %** |
-| | **gesamt** | **622** | **403,0** | **64,8 %** |
+| | **gesamt** | **622** | **404,5** | **65,0 %** |
 
 Aktualisieren: `python3 tools/docs/progress.py --write` schreibt die Tabelle oben aus dem Plan neu,
 `--json` gibt dieselben Zahlen maschinenlesbar aus. `--check` schlägt in zwei Fällen fehl: wenn die
@@ -629,7 +629,7 @@ Patch nicht passt, wird das volle Paket geladen statt das Update scheitern zu la
 Update-Oberfläche, die Signaturprüfung ausgeführt (nicht nur gebaut), Delta-Ketten über mehrere
 Versionen und ein Durchlauf auf einer echten Maschine.
 
-**Datei- und Netzwerk-Isolation (0,3 PW belegt, Linux):** die zweite Sandbox
+**Datei- und Netzwerk-Isolation (0,3 PW Linux + 1,5 PW Windows belegt):** die zweite Sandbox
 (`sculper/plugins/isolation.{h,cc}`) beantwortet, was ein Plugin *erreichen* darf. Eine **Allowlist**
 statt einer Verbotsliste: das Plugin-Verzeichnis und der Loader read-only, ein Scratch-Verzeichnis
 read-write, alles andere verweigert der Kernel — **Landlock** (ABI zur Laufzeit abgefragt, weil ein
@@ -641,12 +641,20 @@ Verweigerung nicht „die Datei gibt es nicht" bedeutet. Der Test hält auch die
 Allowlist gefährlich wird: fehlt `/lib`, stirbt der Start im Loader, und ein echtes `plugin_echo`
 startet unter der Vorgabe-Policy nur, weil die Runtime-Pfade ausdrücklich in der Liste stehen.
 
-**Offen und nicht gezählt (9 PW):** Installation und Deinstallation auf einer echten
+**Windows hat seit dem letzten Schritt dieselbe Antwort:** ein **AppContainer** (`Sculper.PluginHost`)
+wird vom Elternprozess vorbereitet, per `PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES` an
+`CreateProcessW` gehängt und mit genau den ACLs versehen, die die Policy nennt (lesen/ausführen für
+das Plugin-Verzeichnis, alles für das Scratch-Verzeichnis, `FILE_TRAVERSE` auf den Elternpfaden —
+additiv, die vorhandene DACL bleibt). **Keine Capabilities heißt kein Netz**, dieselbe Aussage wie der
+seccomp-Filter auf Linux, nur von einem anderen Mechanismus. Geprüft wird das dort, wo Windows ist:
+das Kind fragt sein eigenes Token (`TokenIsAppContainer`) und versucht eine Datei zu öffnen, die der
+Benutzer lesen darf — beides muss dastehen, sonst wäre es die Meinung des Elternprozesses.
+
+**Offen und nicht gezählt (7,5 PW):** Installation und Deinstallation auf einer echten
 Windows-Maschine, die Signaturprüfung *ausgeführt* statt gebaut, eine Update-Oberfläche, die
-Store-Einreichung — und die Isolation auf **macOS und Windows**, wo beide heute mit
-einem Satz verweigern statt zu simulieren: macOS kann sich ohne Entitlements und signiertes Bundle
-nicht selbst einsperren, und auf Windows wäre ein AppContainer-Token die Antwort; der ist nicht
-implementiert, und ein Job-Objekt begrenzt Kosten, nicht Zugriff.
+Store-Einreichung — und die Isolation auf **macOS**, wo weiterhin nur ein Satz steht: ohne
+Entitlements und signiertes Bundle kann sich ein Prozess dort nicht selbst einsperren. Ein Profil pro
+Plugin statt einem gemeinsamen und ein Datei-Dialog-Broker für Plugins fehlen ebenfalls.
 
 **Exit:** Out-of-Process-Bridge mit < 2 ms/Call; 3 Pilot-Partner integriert; signierter Installer
 (Authenticode + Zeitstempel); Update-Kanäle (stable/beta/nightly); SmartScreen-Reputation

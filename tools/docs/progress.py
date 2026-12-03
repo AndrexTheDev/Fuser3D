@@ -360,7 +360,13 @@ PLAN: tuple[Milestone, ...] = (
         Deliverable("Delta-Updates (Format + Updater)", 2.0, (
             "tools/packaging/delta.py", "tools/packaging/test_delta.py",
         )),
-        Deliverable("Installer/Updater auf Windows durchspielen + Update-UI", 9.0, (
+        # The AppContainer: prepared by the parent, attached at creation, proven by the child's own
+        # token and by a file it may not open. What is not done: one profile per plugin and the
+        # picker broker a plugin would need to ask for a path.
+        Deliverable("AppContainer-Isolation (Windows)", 1.5, (
+            "sculper/plugins/isolation_win.cc",
+        )),
+        Deliverable("Installer/Updater auf Windows durchspielen + Update-UI", 7.5, (
             "tools/packaging/test_installer_windows.py",
         )),
     ]),

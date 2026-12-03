@@ -215,6 +215,19 @@ void test_a_policy_is_either_applied_or_refused_with_a_reason() {
   const ApplyOutcome outcome = apply_outcome(policy);
   const bool isolated = isolation_available();
 
+#if defined(_WIN32)
+  // Here the mechanism exists but cannot be applied *inside* a running process: the transport attaches
+  // an AppContainer at creation time. So a refusal is the honest answer even though isolation is
+  // available, and the test says exactly that instead of pretending the two are the same question.
+  CHECK(isolated);                       // the AppContainer API is there
+  CHECK(!outcome.applied);               // ... and a running process cannot enter it
+  CHECK(outcome.has_error);
+  CHECK(outcome.mechanism.find("appcontainer") != std::string::npos);
+  CHECK(outcome.empty_policy_ok);        // "nothing asked for" is still accepted
+  note("isolation available: " + isolation_mechanism());
+  return;
+#endif
+
   // Every line below is true with and without a mechanism, which is why the count does not move
   // between a runner with Landlock and one without: "applied" and "refused with a reason" are both
   // answers, and the test asks for one of them rather than for a specific kernel.
@@ -573,16 +586,126 @@ void test_a_plugin_without_a_policy_is_not_isolated_and_says_so() {
 
 #else  // _WIN32
 
-void test_windows_refuses_a_policy_with_a_sentence() {
-  // No fork on Windows, so the probes above have no counterpart: what is claimed here is exactly
-  // what the platform does, which is "refuse, and say why".
+namespace {
+
+/// The plugin binaries sit next to the test binary, or in the build directory next to it.
+std::string executable_path(const char* name) {
+  const std::string binary = std::string(name) + ".exe";
+  std::vector<std::string> candidates = {".\\" + binary, ".\\build\\" + binary, "..\\" + binary};
+  if (g_argv0 != nullptr) {
+    const std::string self(g_argv0);
+    const std::size_t slash = self.find_last_of("/\\");
+    if (slash != std::string::npos) {
+      candidates.insert(candidates.begin(), self.substr(0, slash + 1) + binary);
+    }
+  }
+  for (const std::string& candidate : candidates) {
+    if (::GetFileAttributesA(candidate.c_str()) != INVALID_FILE_ATTRIBUTES) return candidate;
+  }
+  return std::string();
+}
+
+std::string executable_directory(const char* name) {
+  const std::string program = executable_path(name);
+  if (program.empty()) return std::string();
+  const std::size_t slash = program.find_last_of("/\\");
+  return slash == std::string::npos ? std::string(".") : program.substr(0, slash);
+}
+
+/// Runs `mode` of `plugin_greedy` with the given policy and returns its exit code (-1 for "no
+/// plugin binary", -100 for "did not exit").
+int run_greedy(const char* mode, const std::string& extra, const SandboxPolicy& policy) {
+  const std::string program = executable_path("plugin_greedy");
+  if (program.empty()) return -1;
+  std::vector<std::string> storage_storage;
+  std::vector<std::string> storage = {program, mode};
+  if (!extra.empty()) storage.push_back(extra);
+  std::vector<char*> argv;
+  for (std::string& text : storage) argv.push_back(text.data());
+  argv.push_back(nullptr);
+  SpawnResult spawned = PipeTransport::spawn(program.c_str(), argv.data(), {}, policy);
+  if (spawned.transport == nullptr) {
+    std::printf("  note: spawn failed: %s\n", spawned.error.c_str());
+    return -101;
+  }
+  for (int waited = 0; waited < 20000; ++waited) {
+    if (!spawned.transport->alive()) return spawned.transport->exit_code();
+    ::Sleep(1);
+  }
+  spawned.transport->stop(500);
+  return -100;
+}
+
+}  // namespace
+
+void test_the_child_really_is_in_an_appcontainer() {
+  const std::string directory = executable_directory("plugin_greedy");
+  if (directory.empty()) {
+    note("plugin_greedy.exe not found next to the test - skipping the container tests");
+    return;
+  }
+  if (!isolation_available()) {
+    note("no AppContainer on this Windows: " + isolation_mechanism());
+    return;
+  }
+
+  // Control: without a policy the same program says it is not in a container.
+  CHECK(run_greedy("container", "", SandboxPolicy{}) == 0);
+
   SandboxPolicy policy;
-  policy.read_only_paths.push_back("C:\\");
-  IsolationReport report;
-  CHECK(!apply_isolation(policy, &report));
-  CHECK(report.error.find("AppContainer") != std::string::npos);
-  CHECK(report.mechanism.find("job object") != std::string::npos);
-  CHECK(!isolation_available());
+  policy.read_only_paths.push_back(directory);
+  const int confined = run_greedy("container", "", policy);
+  if (confined != 47) std::printf("  note: the confined child exited %d\n", confined);
+  CHECK(confined == 47);  // the token itself says so, not the parent's belief
+}
+
+void test_files_outside_the_policy_are_unreachable() {
+  const std::string directory = executable_directory("plugin_greedy");
+  if (directory.empty() || !isolation_available()) return;
+
+  // A file the *user* can read - created here, in the temporary directory, outside every grant.
+  char temporary[MAX_PATH] = {};
+  if (::GetTempPathA(MAX_PATH, temporary) == 0) return;
+  const std::string path = std::string(temporary) + "sculper-isolation-probe.txt";
+  HANDLE file = ::CreateFileA(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                              FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (file == INVALID_HANDLE_VALUE) {
+    note("could not create the probe file - skipping");
+    return;
+  }
+  ::CloseHandle(file);
+
+  // Control: the unconfined plugin opens it like any other program would.
+  CHECK(run_greedy("deny", path, SandboxPolicy{}) == 0);
+
+  SandboxPolicy policy;
+  policy.read_only_paths.push_back(directory);
+  const std::string scratch = std::string(temporary) + "sculper-isolation-scratch";
+  ::CreateDirectoryA(scratch.c_str(), nullptr);
+  policy.read_write_paths.push_back(scratch);
+  const int denied = run_greedy("deny", path, policy);
+  if (denied != 47) std::printf("  note: the confined child exited %d opening %s\n", denied, path.c_str());
+  CHECK(denied == 47);  // the AppContainer has no grant for it, so the open is refused
+
+  // ...and the scratch directory it was granted does work, or "denied" would prove nothing.
+  const std::string inside = scratch + "\\allowed.txt";
+  CHECK(run_greedy("deny", inside, policy) == 0);
+
+  ::DeleteFileA(path.c_str());
+  ::DeleteFileA(inside.c_str());
+  ::RemoveDirectoryA(scratch.c_str());
+}
+
+void test_a_policy_naming_a_missing_path_is_refused() {
+  const std::string directory = executable_directory("plugin_greedy");
+  if (directory.empty() || !isolation_available()) return;
+
+  SandboxPolicy policy;
+  policy.read_only_paths.push_back(directory);
+  policy.read_only_paths.push_back(directory + "\\does-not-exist");
+  const int code = run_greedy("container", "", policy);
+  // The grant fails, so no container is prepared and the plugin never starts.
+  CHECK(code == -101);
 }
 
 #endif  // _WIN32
@@ -602,7 +725,9 @@ void run_all() {
   test_a_plugin_without_a_policy_is_not_isolated_and_says_so();
   remove_directories();
 #else
-  test_windows_refuses_a_policy_with_a_sentence();
+  test_the_child_really_is_in_an_appcontainer();
+  test_files_outside_the_policy_are_unreachable();
+  test_a_policy_naming_a_missing_path_is_refused();
 #endif
 }
 

@@ -14,6 +14,10 @@
 //   plugin <alloc-bytes> <path> <file-bytes>
 //                              speak the protocol, then misbehave on the first call
 //   spawn <program>            start a helper process; exit 0 if it started, 46 if refused
+//   deny <path>                try to open a file the user may read; 0 when it opened (a failure),
+//                              47 when the container refused it (the point)
+//   container                  ask the token whether this process is in an AppContainer; 47 when it
+//                              is, 0 when it is not - the claim cannot be made by the parent alone
 //
 // The exit codes are the test's assertion: 42/43/44 mean "the limit did what it promised".
 //
@@ -43,6 +47,7 @@ namespace {
 constexpr int kExitAllocFailed = 42;
 constexpr int kExitNoEquivalent = 45;
 constexpr int kExitHelperRefused = 46;
+constexpr int kExitConfined = 47;  ///< "the container said no" - what the isolation tests want to see
 
 std::size_t number(const char* text) {
   return text != nullptr ? static_cast<std::size_t>(std::strtoull(text, nullptr, 10)) : 0;
@@ -105,6 +110,37 @@ int main(int argc, char** argv) {
     ::WaitForSingleObject(process.hProcess, 5000);
     ::CloseHandle(process.hProcess);
     ::CloseHandle(process.hThread);
+    return 0;
+  }
+  if (std::strcmp(mode, "container") == 0) {
+    // The parent can attach a container and believe it worked; only the child's token says so.
+    DWORD inside = 0;
+    DWORD returned = 0;
+    HANDLE token = nullptr;
+    if (::OpenProcessToken(::GetCurrentProcess(), TOKEN_QUERY, &token) == FALSE) {
+      std::printf("OpenProcessToken failed (%lu)\n", static_cast<unsigned long>(::GetLastError()));
+      return kExitNoEquivalent;
+    }
+    const BOOL asked = ::GetTokenInformation(token, TokenIsAppContainer, &inside, sizeof(inside), &returned);
+    ::CloseHandle(token);
+    if (asked == FALSE) {
+      std::printf("GetTokenInformation failed (%lu)\n", static_cast<unsigned long>(::GetLastError()));
+      return kExitNoEquivalent;
+    }
+    std::printf("TokenIsAppContainer = %lu\n", static_cast<unsigned long>(inside));
+    return inside != 0 ? kExitConfined : 0;
+  }
+  if (std::strcmp(mode, "deny") == 0 && argc > 2) {
+    // Opening, not reading: a file the user may read, opened by a process that may not.
+    HANDLE file = ::CreateFileA(argv[2], GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                                FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) {
+      const DWORD code = ::GetLastError();
+      std::printf("opening that path failed with %lu\n", static_cast<unsigned long>(code));
+      return (code == ERROR_ACCESS_DENIED || code == ERROR_FILE_NOT_FOUND) ? kExitConfined
+                                                                          : kExitNoEquivalent;
+    }
+    ::CloseHandle(file);
     return 0;
   }
   std::printf("mode %s has no equivalent on Windows\n", mode);
