@@ -113,7 +113,9 @@ class MeasureTest(unittest.TestCase):
     def test_the_documented_order_is_the_order_of_the_table(self) -> None:
         names = [name for name, _ in check_counts.LABELS]
         self.assertEqual(names[0], "test_quality_governor")
-        self.assertEqual(names[-1], "test_btheme_writer")
+        # The table ends where the newest suite was appended - the point of the assertion is that the
+        # order is *stable*, not that a particular suite is last forever.
+        self.assertEqual(names[-1], "test_update_surface")
         self.assertEqual(len(names), len(set(names)))
 
 
@@ -127,8 +129,8 @@ class RowTest(unittest.TestCase):
         # table stayed under a thousand checks, and the forty-fifth suite pushed it over ("1.035").
         total = check_counts.de(sum(range(1, count + 1)))
         self.assertTrue(row.startswith(f"{total} Checks (Governor 1, "))
-        self.assertIn(f"Theme-Zuordnung {count - 1}", row)
-        self.assertIn(f"Theme-Writer {count})", row)
+        self.assertIn(f"Theme-Zuordnung {count - 2}", row)
+        self.assertIn(f"Update-Oberfläche {count})", row)
 
     def test_a_suite_without_a_counter_is_not_in_the_sum(self) -> None:
         measured = [check_counts.Measured("test_quality_governor", 5),

@@ -43,12 +43,6 @@ if(BUILD_TESTING)
   target_compile_options(test_btheme_assignments PRIVATE ${SCULPER_WARNINGS})
   add_test(NAME btheme_assignments COMMAND test_btheme_assignments)
 
-  # The update panel: a view model, tested as text and numbers. It is in the standalone core build
-  # because "which fact may this panel show in this state" is a product rule, not a drawing rule.
-  add_executable(test_update_surface tests/test_update_surface.cc app/update_surface.cc)
-  target_compile_options(test_update_surface PRIVATE ${SCULPER_WARNINGS})
-  add_test(NAME update_surface COMMAND test_update_surface)
-
   add_executable(governor_sim tests/governor_sim.cc)
   target_link_libraries(governor_sim PRIVATE sculper_core)
   target_compile_options(governor_sim PRIVATE ${SCULPER_WARNINGS})
