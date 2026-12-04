@@ -44,8 +44,9 @@
 #pragma once
 
 #include <cstdint>
-#include <cstdio>
+#include <fstream>
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -194,11 +195,15 @@ class FileBroker {
   void revoke_all();
 
  private:
+  /// `std::fstream` and not `std::FILE*`: MSVC treats `fopen` as C4996 and this tree builds with
+  /// `/WX`, so the C API would be a warning promoted to an error on one of the three platforms that
+  /// have to compile this file. The stream also owns its descriptor, which is what "the broker closes
+  /// what it opened" needs.
   struct Stream {
     std::uint64_t token = 0;
     std::uint64_t grant = 0;
     FileAccess access = FileAccess::kRead;
-    std::FILE* file = nullptr;
+    std::unique_ptr<std::fstream> file;
     std::uint64_t written = 0;
   };
 
