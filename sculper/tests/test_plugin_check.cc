@@ -88,11 +88,20 @@ std::string executable_path(const char* name) {
 /// would recurse instead of proving anything.
 std::string a_program_that_is_not_a_plugin() {
 #if defined(_WIN32)
-  const char* system_root = std::getenv("SystemRoot");
-  if (system_root != nullptr) {
+  // `getenv` is deprecated on MSVC, and this build treats warnings as errors; `_dupenv_s` is the
+  // documented replacement, and it hands out a buffer the caller frees.
+  std::string root;
+  char* buffer = nullptr;
+  std::size_t size = 0;
+  if (::_dupenv_s(&buffer, &size, "SystemRoot") == 0 && buffer != nullptr) {
+    root = buffer;
+    std::free(buffer);
+  }
+  std::vector<std::string> roots = {root, std::string("C:\\Windows")};
+  for (const std::string& base : roots) {
+    if (base.empty()) continue;
     for (const char* name : {"whoami.exe", "hostname.exe"}) {
-      const std::string candidate =
-          std::string(system_root) + "\\System32\\" + name;
+      const std::string candidate = base + "\\System32\\" + name;
       if (is_executable(candidate)) return candidate;
     }
   }
