@@ -137,6 +137,10 @@ add_library(sculper_core STATIC
   sculper/plugins/file_broker.cc
   # The one call that starts a plugin: policy in, process out, refusal without a process.
   sculper/plugins/launcher.cc
+  # The program's own self-check and the theme reader it needs: what `sculper --self-check` proves
+  # without a window.
+  sculper/app/self_check.cc
+  sculper/core/btheme_reader.cc
   # The Outliner's draw pass: a flat row model, a visible window computed with two divisions, and a
   # hit test that shares its arithmetic with the draw. No window, no GPU, no font file.
   sculper/shell/editors/outliner_draw.cc
@@ -234,6 +238,12 @@ sculper_test(test_plugin_profile)
 sculper_test(test_file_broker)
 sculper_test(test_launcher)
 add_dependencies(test_launcher plugin_echo)
+sculper_test(test_app)
+
+# The program. It has no window yet; `--self-check` is what it can prove.
+add_executable(sculper_app sculper/app/main.cc)
+target_link_libraries(sculper_app PRIVATE sculper_core)
+set_target_properties(sculper_app PROPERTIES OUTPUT_NAME sculper)
 sculper_test(test_gpu_timing)
 sculper_test(test_btheme_assignments)
 sculper_test(test_btheme_writer)

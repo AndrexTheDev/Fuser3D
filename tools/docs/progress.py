@@ -99,8 +99,18 @@ PLAN: tuple[Milestone, ...] = (
         )),
         Deliverable("Fork-Bootstrap: Upstream-Baum baut als Sculper", 9.0,
                     ("sculper/fork/README.md",), "braucht den Blender-Baum"),
-        Deliverable("Erster Start: Theme aktiv, Parität intakt", 4.0,
-                    ("sculper/app/main.cc",), "braucht den Fork-Build"),
+        # Split like the shader and FSR above, and for the same reason: the theme half is provable on
+        # this machine - the application reads back what its own writer produced, and a tokens change
+        # that was not regenerated fails the self-check - while the parity half needs the upstream bpy
+        # SDK, which is not in this tree.
+        Deliverable("Erster Start: Theme aktiv + Selbstprüfung", 2.0, (
+            "sculper/app/main.cc",
+            "sculper/app/self_check.cc",
+            "include/sculper/btheme_reader.h",
+            "sculper/tests/test_app.cc",
+        )),
+        Deliverable("Erster Start: Parität intakt (bpy-SDK)", 2.0,
+                    ("sculper/app/parity_check.cc",), "braucht den Fork-Build"),
     ]),
     Milestone("M2", "Kompatibilitäts- & Perf-Harness", 8, 4, [
         Deliverable("SDNA-Paritätsgate + Referenz", 4.0, (

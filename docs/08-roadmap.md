@@ -34,7 +34,7 @@ genannten Dateien existieren. Kein Selbsteinschätzen, kein „fast fertig".
 | ID | Meilenstein | Gewicht (Personenwochen) | davon belegt | Anteil |
 | --- | --- | --- | --- | --- |
 | M0 | Research & Architektur | 6 | 6,0 | **100,0 %** |
-| M1 | Fork-Bootstrap & Rebrand | 18 | 5,0 | **27,8 %** |
+| M1 | Fork-Bootstrap & Rebrand | 18 | 7,0 | **38,9 %** |
 | M2 | Kompatibilitäts- & Perf-Harness | 32 | 32,0 | **100,0 %** |
 | M3 | Sculper RHI + Residency | 80 | 34,0 | **42,5 %** |
 | M4 | Sculper Graph + Quality-Governor | 60 | 60,0 | **100,0 %** |
@@ -42,7 +42,7 @@ genannten Dateien existieren. Kein Selbsteinschätzen, kein „fast fertig".
 | M6 | Sculper Shell (UI-Draw) | 120 | 120,0 | **100,0 %** |
 | M7 | Plugin-Host, Installer, Signierung | 70 | 67,5 | **96,4 %** |
 | M8 | Parity-Hardening & 1.0 LTS | 96 | 0,0 | **0,0 %** |
-| | **gesamt** | **622** | **418,5** | **67,3 %** |
+| | **gesamt** | **622** | **420,5** | **67,6 %** |
 
 Aktualisieren: `python3 tools/docs/progress.py --write` schreibt die Tabelle oben aus dem Plan neu,
 `--json` gibt dieselben Zahlen maschinenlesbar aus. `--check` schlägt in zwei Fällen fehl: wenn die
@@ -126,6 +126,19 @@ erledigt. Der M2-Track ist davon unabhängig abgeschlossen.
    ist CI-Gate (prüft auch, dass `LICENSE` die Compliance nicht mehr aufschiebt). Offen:
    Quellcode-Paket pro Build erzeugen und dessen Hash dokumentieren.
 5. Build-Zeit: PCH, `sccache`, split DWARF, inkrementelle Link-Grenzen.
+
+**Der Start, soweit er ohne Fenster entscheidbar ist:** `sculper/app/main.cc` ist das erste
+*Programm* in diesem Baum — gebaut als `sculper`, mit `--version`, `--help` und `--self-check`, und
+Rückgabecodes, die ein CI-Job lesen kann (0 bestanden, 1 Befund, 2 „kein Fenster in diesem Build").
+Die Selbstprüfung lädt das Theme, mit dem die Anwendung starten würde, über `ThemeView`
+(`include/sculper/btheme_reader.h` — das Gegenstück zum Writer), prüft Größe, Namen, alle 194
+Zuordnungen und — die Zeile, die sich bezahlt macht — ob die ausgelieferten Bytes **genau** die sind,
+die dieser Build schreibt: eine Tokens-Änderung, die nicht nach `btheme.bin` regeneriert wurde,
+scheitert hier statt als ein Panel in der falschen Farbe einen Monat später. Der Leser lehnt ab statt
+zu raten: zu kurzes Bild verweigert (nicht aufgefüllt), Name ohne Terminator ist ein Befund, Offset
+außerhalb des Bildes wird gezählt, ein **Verzeichnis** ist ein Fehler mit Satz statt einer Ausnahme
+(libstdc++ wirft aus `underflow`). 48 Checks. 2 der 4 Wochen; der Rest ist die Parität beim Start, die den bpy-Referenzlauf braucht und
+deshalb offen bleibt.
 
 **Exit-Kriterien:**
 - `sculper.exe` startet mit Sculper-Branding, Theme und identischer Funktionalität.
