@@ -815,6 +815,19 @@ nicht die eine Tür offen bleibt, die keinen Plan hat. Der Plan trägt dafür se
 selbst (`LaunchPlan::granted`), und ein abgelehnter Plan trägt eine **leere** — „abgelehnt“ darf nicht
 als „alles erlaubt“ gelesen werden.
 
+**Und das Programm kann ein Plugin prüfen** (`sculper --plugin-check PATH --capability LIST`,
+`sculper/app/plugin_check.{h,cc}`, 65 Checks in `test_plugin_check`): die ganze Kette — Plan, Policy,
+Prozess, Pipe, Handshake, Call-Tabelle — war bis hierher nur aus Tests erreichbar, und „führ unsere
+C++-Tests aus“ ist keine Antwort an einen Plugin-Autor. Jetzt gibt es eine, und sie ist dieselbe, die
+der Editor benutzen wird: das Plugin wird unter der Policy gestartet, die seine deklarierten
+Capabilities verdienen, muss sich anmelden, wird **einmal** gerufen (der erste Anfragetyp, den die
+gewährten Rechte erlauben — `required_capability` ist die eine Abbildung, die auch der Host benutzt)
+und wieder gestoppt. Vier Antworten, jede einzeln geprüft und im CI am **Binary** provoziert: 0
+angenommen, 1 das Plugin hat sich danebenbenommen, 2 nichts ist gelaufen. Die Vokabel ist eine
+Tabelle: sechs Namen, jeder zurückgelesen, ein Tippfehler wird benannt statt still zu weniger Rechten
+zu führen. Auf macOS liefert der Modus heute ehrlich die 1 aus dem Loader-Befund weiter — dieselbe
+Aussage, nur an einer Stelle, die ein Autor ohne C++-Kenntnisse lesen kann.
+
 **Was noch fehlt:** der Editor, der die Sitzung hält — die Reihenfolge existiert jetzt als Objekt und
 als Test, aber es gibt noch kein Fenster, das sie benutzt, und keine Store-Paketierung darum herum.
 

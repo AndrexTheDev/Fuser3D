@@ -3,14 +3,18 @@
 //
 // The program. It has no window yet - the shell, the editors and the GPU backends are separate
 // pieces that build and test on their own (docs/08-roadmap.md) - so what it does today is say what it
-// is and prove what it can: `--self-check` loads the theme the application would start with and
-// checks it against the tables this build was generated from.
+// is and prove what it can. Two things it can do without a window: `--self-check` loads the theme the
+// application would start with and checks it against the tables this build was generated from, and
+// `--plugin-check` starts a plugin under the plan its declared capabilities earn, negotiates with it,
+// calls it once and stops it again.
 //
 // Exit codes are part of the interface, because a CI job reads them:
 //   0  the checks passed
-//   1  a check failed; the failing sentence is printed
-//   2  no window in this build, or a usage error - not a failure of the build
+//   1  a check failed (or, for a plugin, the plugin misbehaved); the failing sentence is printed
+//   2  no window in this build, a usage error, or a plugin that never started - not a failure of the
+//      build
 
+#include "plugin_check.h"
 #include "self_check.h"
 
 #include <cstdio>
@@ -25,13 +29,19 @@ constexpr const char* kVersion = "0.1.0";
 
 void print_usage() {
   std::printf("%s %s (headless build)\n\n", kName, kVersion);
-  std::printf("usage: sculper [--self-check] [--theme PATH] [--version]\n\n");
-  std::printf("  --self-check   load the theme and verify it against this build's tables\n");
-  std::printf("  --theme PATH   the theme file to check (default: the repository copy)\n");
-  std::printf("  --version      print the version and exit\n\n");
+  std::printf("usage: sculper [--self-check] [--theme PATH]\n");
+  std::printf("               [--plugin-check PATH --capability LIST] [--version]\n\n");
+  std::printf("  --self-check        load the theme and verify it against this build's tables\n");
+  std::printf("  --theme PATH        the theme file to check (default: the repository copy)\n");
+  std::printf("  --plugin-check PATH start a plugin, negotiate with it, call it once, stop it\n");
+  std::printf("  --capability LIST   what the plugin's descriptor promises, comma-separated\n");
+  std::printf("  --version           print the version and exit\n\n");
+  std::printf("Capabilities: ");
+  for (const std::string& name : sculper::app::capability_names()) std::printf("%s ", name.c_str());
+  std::printf("\n\n");
   std::printf("There is no window yet: the shell, the editors and the GPU backends are separate\n");
-  std::printf("pieces (docs/08-roadmap.md). This build can tell you what it is and whether its\n");
-  std::printf("theme matches its tokens.\n");
+  std::printf("pieces (docs/08-roadmap.md). This build can tell you what it is, whether its theme\n");
+  std::printf("matches its tokens, and whether a plugin is accepted.\n");
 }
 
 }  // namespace
@@ -40,6 +50,8 @@ int main(int argc, char** argv) {
   bool self_check = false;
   bool version = false;
   std::string theme_path;
+  std::string plugin_path;
+  std::string capability_list;
 
   for (int index = 1; index < argc; ++index) {
     const std::string argument = argv[index];
@@ -47,6 +59,18 @@ int main(int argc, char** argv) {
       self_check = true;
     } else if (argument == "--version") {
       version = true;
+    } else if (argument == "--plugin-check") {
+      if (index + 1 >= argc) {
+        std::printf("sculper: --plugin-check needs a path\n");
+        return 2;
+      }
+      plugin_path = argv[++index];
+    } else if (argument == "--capability") {
+      if (index + 1 >= argc) {
+        std::printf("sculper: --capability needs a list\n");
+        return 2;
+      }
+      capability_list = argv[++index];
     } else if (argument == "--theme") {
       if (index + 1 >= argc) {
         std::printf("sculper: --theme needs a path\n");
@@ -66,6 +90,27 @@ int main(int argc, char** argv) {
   if (version) {
     std::printf("%s %s\n", kName, kVersion);
     return 0;
+  }
+
+  if (!plugin_path.empty()) {
+    sculper::plugins::CapabilitySet expected;
+    std::string unknown;
+    if (!sculper::app::parse_capabilities(capability_list, &expected, &unknown)) {
+      if (!unknown.empty()) {
+        std::printf("sculper: unknown capability '%s'\n", unknown.c_str());
+      } else {
+        std::printf("sculper: --plugin-check needs --capability with at least one name\n");
+      }
+      print_usage();
+      return 2;
+    }
+    const sculper::app::PluginCheckReport report =
+        sculper::app::run_plugin_check(plugin_path, expected);
+    for (const sculper::app::PluginCheckLine& line : report.checks) {
+      std::printf("  %s %s\n", line.ok ? "ok  " : "FAIL", line.text.c_str());
+    }
+    std::printf("%s\n", report.verdict.c_str());
+    return report.exit_code;
   }
 
   if (!self_check) {

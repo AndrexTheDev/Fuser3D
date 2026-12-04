@@ -93,6 +93,7 @@ LABELS: tuple[tuple[str, str], ...] = (
     ("test_file_broker", "Datei-Broker"),
     ("test_launcher", "Plugin-Start"),
     ("test_session", "Plugin-Sitzung"),
+    ("test_plugin_check", "Plugin-Prüfung"),
     ("test_app", "Selbstprüfung"),
 )
 

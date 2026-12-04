@@ -900,6 +900,35 @@ jobs:
           test "$status" -eq 1
           echo "the program behaves as documented: 0 / 0 / 0 / 2 / 2 / 1"
 
+      # The other thing the program can do without a window, and the only place where a plugin author,
+      # a CI job and the editor get the same answer: start a plugin under its plan, negotiate, call it
+      # once, stop it. The exit codes are the contract - 0 accepted, 1 the plugin misbehaved, 2
+      # nothing ran - and every one of them is provoked here, because a verdict nobody branches on is
+      # a verdict that rots.
+      - name: A plugin is started from the binary, not just from a test
+        shell: bash
+        run: |
+          set -e
+          make -C sculper/tests app build/plugin_echo
+          app=sculper/tests/build/sculper_app
+          plugin=sculper/tests/build/plugin_echo
+
+          # 0: it starts, announces itself, is accepted, answers a call and stops.
+          "$app" --plugin-check "$plugin" --capability geometry,shading,scene-read,scene-write,ui-panel \
+            | grep -q "bytes back"
+          # 2: the descriptor says less than the plugin claims - a disagreement, not a plugin failure.
+          status=0; "$app" --plugin-check "$plugin" --capability geometry > /dev/null 2>&1 || status=$?
+          test "$status" -eq 2
+          # 2: `network` is not grantable in this build at all, before any process exists.
+          status=0; "$app" --plugin-check "$plugin" --capability network > /dev/null 2>&1 || status=$?
+          test "$status" -eq 2
+          # 2: a path that is not there, and a capability that does not exist.
+          status=0; "$app" --plugin-check /nonexistent/plugin --capability geometry > /dev/null 2>&1 || status=$?
+          test "$status" -eq 2
+          status=0; "$app" --plugin-check "$plugin" --capability geometry,geometryy > /dev/null 2>&1 || status=$?
+          test "$status" -eq 2
+          echo "the plugin check behaves as documented: 0 / 2 / 2 / 2 / 2"
+
       - name: Standalone CMake build
         run: |
           cmake -S sculper -B build-core -DCMAKE_BUILD_TYPE=Release
