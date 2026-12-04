@@ -155,8 +155,8 @@ bool platform_kills_the_loader(const PluginSession& session) {
   std::this_thread::sleep_for(std::chrono::milliseconds(20));
   session.transport()->alive();
   if (session.transport()->term_signal() == SIGABRT) {
-    std::printf("  note: skipped on this macOS: the sandboxed plugin aborts in the loader (SIGABRT), "
-                "before main - a platform defect, named in docs/08\n");
+    std::printf("  note: skipped on this macOS: a program under the sandbox aborts in the loader "
+                "(SIGABRT), before main - a platform defect, named in docs/08\n");
     return true;
   }
 #else
@@ -314,6 +314,9 @@ void test_a_plugin_that_dies_before_announcing_itself_says_so() {
                            std::chrono::steady_clock::now() - started)
                            .count();
   CHECK(!session.ok());
+  // On macOS this foreign program cannot run under a policy at all (the loader defect above), so the
+  // sentence the test is about cannot be produced there. Named, not silently passed.
+  if (platform_kills_the_loader(session)) return;
   CHECK(session.report().reason.find("died") != std::string::npos);
   std::printf("  note: a program that does not speak gave up after %lld ms: %s\n",
               static_cast<long long>(elapsed), session.report().reason.c_str());
@@ -342,6 +345,7 @@ void test_a_process_that_stays_silent_hits_the_hello_deadline() {
                            std::chrono::steady_clock::now() - started)
                            .count();
   CHECK(!session.ok());
+  if (platform_kills_the_loader(session)) return;
   CHECK(session.report().reason.find("deadline") != std::string::npos);
   // It waited about the deadline and not much longer: the bound is the point of having one.
   std::printf("  note: silence lasted %lld ms with a 250 ms deadline\n", static_cast<long long>(elapsed));
