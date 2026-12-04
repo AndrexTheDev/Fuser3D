@@ -12,6 +12,7 @@
 
 #include "../plugins/file_broker.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>

@@ -14,6 +14,7 @@
 #include "../geometry/tri_index.h"
 #include "../geometry/vec3.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
