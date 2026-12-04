@@ -868,6 +868,33 @@ jobs:
       - name: Simulation gate (must not pump)
         run: make -C sculper/tests sim
 
+      # The program itself, not only its checks: `main.cc` is the first thing in this tree with an
+      # exit code, and an argument parser that nobody runs is a parser that stops working quietly.
+      # Each line asserts the code that a script would branch on.
+      - name: The program starts and reports its own state
+        shell: bash
+        run: |
+          set -e
+          make -C sculper/tests app
+          app=sculper/tests/build/sculper_app
+
+          # 0: the theme it would start with is the one this build writes.
+          "$app" --self-check
+          # 0: it can say what it is.
+          "$app" --version | grep -q "Sculper"
+          # 0: help is not an error.
+          "$app" --help > /dev/null
+          # 2: no window in this build, and that is not a build failure.
+          status=0; "$app" > /dev/null 2>&1 || status=$?
+          test "$status" -eq 2
+          # 2: an unknown argument is a usage error, not a silent success.
+          status=0; "$app" --nonsense > /dev/null 2>&1 || status=$?
+          test "$status" -eq 2
+          # 1: a theme that is not the theme is a finding.
+          status=0; "$app" --self-check --theme /dev/null > /dev/null 2>&1 || status=$?
+          test "$status" -eq 1
+          echo "the program behaves as documented: 0 / 0 / 0 / 2 / 2 / 1"
+
       - name: Standalone CMake build
         run: |
           cmake -S sculper -B build-core -DCMAKE_BUILD_TYPE=Release

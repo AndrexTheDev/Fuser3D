@@ -95,6 +95,7 @@ einen Skip verwandeln.
 | GPU-Timing | Ergebnisse kommen später, ein verlorener Slot wird gezählt, rückwärts laufende Zeitstempel werden abgelehnt | `test_gpu_timing` |
 | Regler-Simulation | kein Pumpen in 7 Szenarien + Pendel-Gate | `make -C sculper/tests sim` |
 | Standalone-Build | `sculper/` baut ohne Upstream-Baum | `cmake -S sculper` + `ctest` |
+| Das Programm selbst | `sculper` wird gebaut und **ausgeführt**, mit den Rückgabecodes, auf die ein Skript verzweigt: 0 für die Selbstprüfung, 0 für `--version`, 2 für „kein Fenster in diesem Build", 2 für ein unbekanntes Argument, 1 für ein Theme, das nicht das Theme ist. Ein Argumentparser, den niemand startet, ist ein Parser, der irgendwann nicht mehr läuft | `make -C sculper/tests app` + sechs Aufrufe |
 
 **Zwei weitere Fehlerklassen, die nur im CI existieren — beide im November 2026 gefunden, beide
 jetzt zu:**
