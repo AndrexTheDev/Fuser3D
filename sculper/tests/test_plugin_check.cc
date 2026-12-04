@@ -16,7 +16,10 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
+#include <filesystem>
 #include <string>
+#include <system_error>
 #include <vector>
 
 #if defined(_WIN32)
@@ -47,24 +50,59 @@ using sculper::plugins::CapabilitySet;
 
 const char* g_argv0 = nullptr;
 
+bool is_executable(const std::string& path) {
+#if defined(_WIN32)
+  return ::_access(path.c_str(), 0) == 0;
+#else
+  return ::access(path.c_str(), X_OK) == 0;
+#endif
+}
+
 std::string executable_path(const char* name) {
   const std::string binary(name);
-  std::vector<std::string> candidates = {"./" + binary, "./build/" + binary, "../" + binary};
+  // On Windows a program is `plugin_echo.exe`, and `_access("plugin_echo")` is false - which made this
+  // suite silently skip every plugin verdict there. The extension is part of the name on that platform,
+  // so both spellings are candidates instead of a `#ifdef` around the whole search.
+  std::vector<std::string> names = {binary};
+#if defined(_WIN32)
+  names.push_back(binary + ".exe");
+#endif
+  std::vector<std::string> directories = {"./", "../", "./build/"};
   if (g_argv0 != nullptr) {
     const std::string self(g_argv0);
-    const std::size_t slash = self.find_last_of('/');
-    if (slash != std::string::npos) {
-      candidates.insert(candidates.begin(), self.substr(0, slash + 1) + binary);
+    const std::size_t slash = self.find_last_of("/\\");
+    if (slash != std::string::npos) directories.insert(directories.begin(), self.substr(0, slash + 1));
+  }
+  for (const std::string& directory : directories) {
+    for (const std::string& candidate_name : names) {
+      const std::string candidate = directory + candidate_name;
+      if (is_executable(candidate)) return candidate;
     }
   }
-  for (const std::string& candidate : candidates) {
+  return std::string();
+}
+
+/// A real program that certainly exists and certainly does not speak the protocol. On POSIX that is
+/// `true`; on Windows it is a system program under `%SystemRoot%\System32` - absolute, always there,
+/// and *not* this test binary: re-running the suite as a plugin would spawn it again, and the case
+/// would recurse instead of proving anything.
+std::string a_program_that_is_not_a_plugin() {
 #if defined(_WIN32)
-    if (::_access(candidate.c_str(), 0) == 0) return candidate;
-#else
-    if (::access(candidate.c_str(), X_OK) == 0) return candidate;
-#endif
+  const char* system_root = std::getenv("SystemRoot");
+  if (system_root != nullptr) {
+    for (const char* name : {"whoami.exe", "hostname.exe"}) {
+      const std::string candidate =
+          std::string(system_root) + "\\System32\\" + name;
+      if (is_executable(candidate)) return candidate;
+    }
   }
   return std::string();
+#else
+  for (const char* candidate : {"/bin/true", "/usr/bin/true"}) {
+    if (is_executable(candidate)) return candidate;
+  }
+  return std::string();
+#endif
 }
 
 CapabilitySet all_of_plugin_echo() {
@@ -209,12 +247,11 @@ void test_a_path_that_is_not_there_is_exit_two() {
 void test_a_program_that_is_not_a_plugin_exits_one() {
   // A real program that never speaks the protocol. Exit 1 - "there is something there and it is not a
   // plugin" - and NOT 2: a script that treats "not a plugin" like "wrong arguments" retries forever.
-#if defined(_WIN32)
-  const std::string program = "cmd.exe";
-#else
-  const std::string program = "/bin/true";
-  if (::access(program.c_str(), X_OK) != 0) return;
-#endif
+  const std::string program = a_program_that_is_not_a_plugin();
+  if (program.empty()) {
+    std::printf("  note: no stand-in program on this system - the not-a-plugin verdict is not checked\n");
+    return;
+  }
   const PluginCheckReport report = run_plugin_check(program, all_of_plugin_echo());
   CHECK(report.exit_code == 1);
   CHECK(report.verdict.find("did not get to work") != std::string::npos);
