@@ -718,10 +718,19 @@ ist weg, `%APPDATA%\Sculper` und die Kanalwahl nicht. Dabei ist ein echter Fehle
 `InstallDir` und `Version` überlebten die Deinstallation und zeigten danach auf ein gelöschtes
 Verzeichnis — jetzt `uninsdeletevalue`, während der Kanal bleibt, weil er eine Wahl des Nutzers ist.
 
+**Seit dem Plugin-Profil** (`sculper/plugins/plugin_profile.{h,cc}`) bekommt ein Plugin die **Policy,
+die es verdient**, statt einer für alle: das Profil startet beim gemeinsamen Default und nimmt weg,
+was die Deklaration nicht rechtfertigt — die Teilmengen-Eigenschaft ist über alle 31 vergebbaren
+Capability-Kombinationen geprüft, nicht an drei Beispielen. Monoton (mehr deklarieren heißt nie
+weniger Zugriff, sonst wäre die billigste Art an Rechte zu kommen eine überflüssige Angabe), und was
+nicht vergebbar ist, wird **verweigert statt still gestrichen**: `kNetwork` gibt es im Protokoll, einen
+Socket-Broker nicht, also ein Nein mit Satz statt eines Plugins, das am Kernel scheitert und wie ein
+Host-Fehler aussieht. 31 Kombinationen, 237 Checks.
+
 **Offen und nicht gezählt (2,5 PW):** ein Durchlauf auf einer **fremden** Maschine (fremdes Konto,
 echter Virenschutz) und die Store-Einreichung.
-Ein Profil pro Plugin statt einem gemeinsamen und ein Datei-Dialog-Broker für Plugins fehlen
-ebenfalls.
+Ein Datei-Dialog-Broker für Plugins fehlt ebenfalls: das Profil sagt, *was* ein Plugin erreichen darf,
+aber ein Plugin kann noch nicht um eine Datei *bitten*.
 
 **Exit:** Out-of-Process-Bridge mit < 2 ms/Call; 3 Pilot-Partner integriert; signierter Installer
 (Authenticode + Zeitstempel); Update-Kanäle (stable/beta/nightly); SmartScreen-Reputation

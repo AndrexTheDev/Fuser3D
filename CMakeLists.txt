@@ -131,6 +131,8 @@ add_library(sculper_core STATIC
   # The second sandbox: what a plugin may reach. Landlock and a seccomp filter on Linux, and a
   # refusal with a sentence on the platforms where nothing unprivileged exists (`isolation_win.cc`).
   sculper/plugins/isolation.cc
+  # The policy a plugin earns from its manifest - narrows the shared default, never adds to it.
+  sculper/plugins/plugin_profile.cc
   # The Outliner's draw pass: a flat row model, a visible window computed with two divisions, and a
   # hit test that shares its arithmetic with the draw. No window, no GPU, no font file.
   sculper/shell/editors/outliner_draw.cc
@@ -224,6 +226,7 @@ sculper_test(test_overlay)
 sculper_test(test_update_surface)
 sculper_test(test_fsr)
 sculper_test(test_tri_index)
+sculper_test(test_plugin_profile)
 sculper_test(test_gpu_timing)
 sculper_test(test_btheme_assignments)
 sculper_test(test_btheme_writer)

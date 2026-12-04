@@ -380,8 +380,9 @@ PLAN: tuple[Milestone, ...] = (
             "tools/packaging/delta_set.py", "tools/packaging/test_delta_set.py",
         )),
         # The AppContainer: prepared by the parent, attached at creation, proven by the child's own
-        # token and by a file it may not open. What is not done: one profile per plugin and the
-        # picker broker a plugin would need to ask for a path.
+        # token and by a file it may not open. The per-plugin profile now exists as a derivation that
+        # narrows the shared default (all 31 capability sets checked); what is still missing is the
+        # picker broker a plugin would need to ask for a path, and that is not part of these weeks.
         Deliverable("AppContainer-Isolation (Windows)", 1.5, (
             "sculper/plugins/isolation_win.cc",
         )),
