@@ -454,6 +454,13 @@ void sbpl_add_path(std::string& profile, const std::string& path, bool writable)
   if (spellings.front() != path) spellings.push_back(path);
   for (const std::string& spelling : spellings) {
     sbpl_append(profile, "(allow file-read* (subpath \"" + sbpl_quote(spelling) + "\"))\n");
+    // A library the process may *read* is not yet a library it may *execute*: mapping code pages is
+    // its own operation in the Seatbelt policy language. A profile that allows `file-read*` and not
+    // this starts a plugin that dies in the dynamic loader - and it dies as a process, so the only
+    // thing the host sees is "started, then gone", which is exactly the sentence the session test
+    // made visible. Allowing it for the same paths the policy already grants read access to does not
+    // widen the policy by one path.
+    sbpl_append(profile, "(allow file-map-executable (subpath \"" + sbpl_quote(spelling) + "\"))\n");
     if (writable) {
       sbpl_append(profile, "(allow file-write* (subpath \"" + sbpl_quote(spelling) + "\"))\n");
     }

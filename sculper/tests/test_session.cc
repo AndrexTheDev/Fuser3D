@@ -16,13 +16,18 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
 #include <string>
+#include <system_error>
 #include <vector>
 
 #if defined(_WIN32)
 #include <io.h>
+#include <process.h>
+#define SESSION_GETPID ::_getpid
 #else
 #include <unistd.h>
+#define SESSION_GETPID ::getpid
 #endif
 
 namespace {
@@ -69,14 +74,31 @@ std::string parent_directory(const std::string& path) {
   return slash == std::string::npos ? std::string(".") : path.substr(0, slash);
 }
 
-/// The plan a real plugin gets: the capabilities it declares in its HELLO, and its own directory.
+/// A scratch directory, because a host that starts a plugin gives it one: a policy without a single
+/// writable path is not what a plugin gets in production, and a test that starts one that way tests a
+/// configuration nobody runs.
+std::string g_scratch;
+
+std::string make_scratch() {
+  std::error_code error;
+  const std::filesystem::path base = std::filesystem::temp_directory_path(error);
+  if (error) return std::string();
+  const std::filesystem::path candidate =
+      base / ("sculper-session-" + std::to_string(static_cast<long long>(SESSION_GETPID())));
+  std::filesystem::create_directories(candidate, error);
+  if (error) return std::string();
+  return candidate.string();
+}
+
+/// The plan a real plugin gets: the capabilities it declares in its HELLO, its own directory and a
+/// place to write.
 LaunchPlan plan_for(const std::string& program) {
   PluginManifest manifest;
   manifest.plugin_id = 3;
   manifest.capabilities.add(Capability::kGeometry);
   manifest.capabilities.add(Capability::kSceneRead);
   FileBroker broker(nullptr);
-  return plan_launch(manifest, parent_directory(program), "", broker);
+  return plan_launch(manifest, parent_directory(program), g_scratch, broker);
 }
 
 SessionSettings settings_with(std::uint32_t call_timeout_ms, std::uint32_t hello_timeout_ms = 5000) {
@@ -289,6 +311,7 @@ void test_the_same_plugin_twice_is_two_sessions() {
 }
 
 void run_all() {
+  g_scratch = make_scratch();
   test_a_refused_plan_starts_no_process();
   test_a_real_plugin_announces_itself_and_takes_a_call();
   test_a_refused_call_never_leaves_and_says_why();
@@ -296,6 +319,12 @@ void run_all() {
   test_a_plugin_that_dies_before_announcing_itself_says_so();
   test_a_process_that_stays_silent_hits_the_hello_deadline();
   test_the_same_plugin_twice_is_two_sessions();
+
+  if (!g_scratch.empty()) {
+    std::error_code error;
+    std::filesystem::remove_all(g_scratch, error);
+    if (error) std::printf("  note: the scratch directory stayed behind: %s\n", g_scratch.c_str());
+  }
 }
 
 }  // namespace
