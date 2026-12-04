@@ -739,9 +739,17 @@ gespeicherte Pfad ist der zur Vergabezeit **aufgelöste** — ein danach umgehä
 Grant nicht um. Das Plugin erfährt den Pfad nie, nur Handle und Anzeigename; `policy_with_grants` legt
 die vergebenen Pfade zur Policy, `revoke_all` nimmt sie wieder heraus. 89 Checks.
 
-**Was noch fehlt:** das *Zusammenbauen* — ein Host, der beim Plugin-Start Profil und Grants zu einer
-Policy zusammensetzt und die Datei-Ein-/Ausgabe über den Broker führt, statt dem Plugin den Pfad in
-einer erweiterten Landlock-Regel zu geben. Das ist Host-Assemblierung, nicht Broker-Logik.
+**Seit der Montage** (`plan_launch` in `plugin_profile.h`) ist auch das Zusammenbauen da: Manifest →
+Profil → Grants → Policy in **einer** Entscheidung, und bei einer Ablehnung eine *leere* Policy statt
+einer Default-Policy — ein Aufrufer, der `ok` ignoriert und nur `reason` liest, kann dann trotzdem
+nicht starten. Die Datei-Ein-/Ausgabe geht über **Ströme** (`open_stream`/`read_stream`/
+`write_stream`): das Plugin nennt Handle und Offset, nie eine Datei; ein Offset hinter dem Ende ist
+eine kurze Lesung, ein Schreib-Stream zählt seine *Bytes* gegen ein Limit (nicht seine Offsets — sonst
+wäre „einmal 64 MiB" durch Umsetzen auf Offset 0 beliebig oft gratis), und ein widerrufenes Grant
+schließt seine Ströme. 144 Checks im Broker, 278 im Profil.
+
+**Was noch fehlt:** der echte `CreateProcess`/`execve`-Aufruf, der diese Entscheidung konsumiert — es
+gibt noch keinen zusammengebauten Host, nur die Teile, aus denen er besteht.
 
 **Exit:** Out-of-Process-Bridge mit < 2 ms/Call; 3 Pilot-Partner integriert; signierter Installer
 (Authenticode + Zeitstempel); Update-Kanäle (stable/beta/nightly); SmartScreen-Reputation

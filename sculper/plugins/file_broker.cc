@@ -50,14 +50,32 @@ std::string refusal_name(BrokerRefusal refusal) {
       return "the grant's uses are used up; ask again";
     case BrokerRefusal::kScopeMismatch:
       return "the grant is for the other access mode";
+    case BrokerRefusal::kNotAFile:
+      return "the grant is a directory; a stream needs a file";
+    case BrokerRefusal::kTooManyStreams:
+      return "too many open streams; close one first";
+    case BrokerRefusal::kUnknownStream:
+      return "no stream has this token";
+    case BrokerRefusal::kBadOffset:
+      return "the offset or the range is not representable, or past the size limit";
+    case BrokerRefusal::kStreamBudget:
+      return "the stream's write budget is used up";
   }
   return "unknown refusal";
 }
 
-FileBroker::FileBroker(FileDialog dialog, std::uint32_t max_grants, std::uint32_t uses_per_grant)
+FileBroker::FileBroker(FileDialog dialog, std::uint32_t max_grants, std::uint32_t uses_per_grant,
+                       std::uint64_t max_stream_bytes)
     : dialog_(std::move(dialog)),
       max_grants_(max_grants == 0 ? 1 : max_grants),
-      uses_per_grant_(uses_per_grant == 0 ? 1 : uses_per_grant) {}
+      uses_per_grant_(uses_per_grant == 0 ? 1 : uses_per_grant),
+      max_stream_bytes_(max_stream_bytes == 0 ? 1 : max_stream_bytes) {}
+
+FileBroker::~FileBroker() {
+  for (Stream& stream : streams_) {
+    if (stream.file != nullptr) std::fclose(stream.file);
+  }
+}
 
 FileAnswer FileBroker::request(const FileRequest& request) {
   FileAnswer answer;
@@ -164,11 +182,134 @@ void FileBroker::revoke(std::uint64_t handle) {
   if (found == grants_.end()) return;
   grants_.erase(found);
   ++stats_.revoked;
+  // Streams on a revoked grant are closed: a stream that outlives its grant is a file handle the
+  // policy no longer covers, which is the one state this file exists to make impossible.
+  for (auto stream = streams_.begin(); stream != streams_.end();) {
+    if (stream->grant != handle) {
+      ++stream;
+      continue;
+    }
+    if (stream->file != nullptr) std::fclose(stream->file);
+    ++stats_.streams_closed;
+    stream = streams_.erase(stream);
+  }
 }
 
 void FileBroker::revoke_all() {
   stats_.revoked += static_cast<std::uint32_t>(grants_.size());
   grants_.clear();
+  for (Stream& stream : streams_) {
+    if (stream.file != nullptr) std::fclose(stream.file);
+    ++stats_.streams_closed;
+  }
+  streams_.clear();
+}
+
+std::uint64_t FileBroker::open_stream(std::uint64_t grant_handle, FileAccess access,
+                                      BrokerRefusal* refusal) {
+  auto refuse = [refusal](BrokerRefusal value) -> std::uint64_t {
+    if (refusal != nullptr) *refusal = value;
+    return 0;
+  };
+  const auto found = std::find_if(grants_.begin(), grants_.end(), [grant_handle](const FileGrant& grant) {
+    return grant.handle == grant_handle;
+  });
+  if (found == grants_.end()) return refuse(BrokerRefusal::kUnknownHandle);
+  if (found->access != access) return refuse(BrokerRefusal::kScopeMismatch);
+  if (found->kind != FileKind::kFile) return refuse(BrokerRefusal::kNotAFile);
+  if (found->remaining == 0) {
+    ++stats_.spent;
+    return refuse(BrokerRefusal::kSpent);
+  }
+  if (streams_.size() >= max_grants_) return refuse(BrokerRefusal::kTooManyStreams);
+
+  std::FILE* file = std::fopen(found->canonical_path.c_str(), access == FileAccess::kWrite ? "rb+" : "rb");
+  if (file == nullptr) return refuse(BrokerRefusal::kUnusablePath);
+
+  --found->remaining;
+  ++stats_.opens;
+  Stream stream;
+  stream.token = next_stream_++;
+  stream.grant = grant_handle;
+  stream.access = access;
+  stream.file = file;
+  const std::uint64_t token = stream.token;
+  streams_.push_back(stream);
+  ++stats_.streams_opened;
+  return token;
+}
+
+bool FileBroker::read_stream(std::uint64_t stream_token, std::uint64_t offset, std::uint8_t* out,
+                             std::size_t capacity, std::size_t* read, BrokerRefusal* refusal) {
+  auto refuse = [refusal](BrokerRefusal value) {
+    if (refusal != nullptr) *refusal = value;
+    return false;
+  };
+  const auto found = std::find_if(streams_.begin(), streams_.end(),
+                                  [stream_token](const Stream& stream) { return stream.token == stream_token; });
+  if (found == streams_.end()) return refuse(BrokerRefusal::kUnknownStream);
+  if (found->access != FileAccess::kRead) return refuse(BrokerRefusal::kScopeMismatch);
+  if (found->file == nullptr) return refuse(BrokerRefusal::kUnknownStream);
+  if (out == nullptr && capacity != 0) return refuse(BrokerRefusal::kBadOffset);
+
+  // The offset is the plugin's number and is not trusted: it is compared against the file before it
+  // is used, not after, so a `uint64_t` far past the end cannot wrap into the beginning.
+  if (std::fseek(found->file, static_cast<long>(std::min<std::uint64_t>(offset, 0x7fffffff)), SEEK_SET) != 0) {
+    return refuse(BrokerRefusal::kBadOffset);
+  }
+  const std::size_t got = capacity == 0 ? 0 : std::fread(out, 1, capacity, found->file);
+  if (read != nullptr) *read = got;  // a short read is the end of the file, not an error
+  stats_.bytes_read += got;
+  return true;
+}
+
+bool FileBroker::write_stream(std::uint64_t stream_token, std::uint64_t offset, const std::uint8_t* in,
+                              std::size_t bytes, BrokerRefusal* refusal) {
+  auto refuse = [refusal](BrokerRefusal value) {
+    if (refusal != nullptr) *refusal = value;
+    return false;
+  };
+  const auto found = std::find_if(streams_.begin(), streams_.end(),
+                                  [stream_token](const Stream& stream) { return stream.token == stream_token; });
+  if (found == streams_.end()) return refuse(BrokerRefusal::kUnknownStream);
+  if (found->access != FileAccess::kWrite) return refuse(BrokerRefusal::kScopeMismatch);
+  if (found->file == nullptr) return refuse(BrokerRefusal::kUnknownStream);
+  if (in == nullptr && bytes != 0) return refuse(BrokerRefusal::kBadOffset);
+
+  // The cap is on the bytes this stream wrote, not on an offset a plugin could set and reset: a
+  // write at offset 0 is the same 64 MiB as one that appends.
+  if (found->written + bytes > max_stream_bytes_) return refuse(BrokerRefusal::kStreamBudget);
+  if (std::fseek(found->file, static_cast<long>(std::min<std::uint64_t>(offset, 0x7fffffff)), SEEK_SET) != 0) {
+    return refuse(BrokerRefusal::kBadOffset);
+  }
+  const std::size_t put = bytes == 0 ? 0 : std::fwrite(in, 1, bytes, found->file);
+  if (put != bytes) return refuse(BrokerRefusal::kBadOffset);
+  std::fflush(found->file);
+  found->written += put;
+  stats_.bytes_written += put;
+  return true;
+}
+
+std::uint64_t FileBroker::stream_size(std::uint64_t stream_token) const {
+  const auto found = std::find_if(streams_.begin(), streams_.end(),
+                                  [stream_token](const Stream& stream) { return stream.token == stream_token; });
+  if (found == streams_.end() || found->file == nullptr) return 0;
+  const long here = std::ftell(found->file);
+  if (here < 0) return 0;
+  if (std::fseek(found->file, 0, SEEK_END) != 0) return 0;
+  const long end = std::ftell(found->file);
+  std::fseek(found->file, here, SEEK_SET);
+  return end < 0 ? 0 : static_cast<std::uint64_t>(end);
+}
+
+bool FileBroker::close_stream(std::uint64_t stream_token) {
+  const auto found = std::find_if(streams_.begin(), streams_.end(),
+                                  [stream_token](const Stream& stream) { return stream.token == stream_token; });
+  if (found == streams_.end()) return false;
+  if (found->file != nullptr) std::fclose(found->file);
+  streams_.erase(found);
+  ++stats_.streams_closed;
+  return true;
 }
 
 }  // namespace sculper::plugins

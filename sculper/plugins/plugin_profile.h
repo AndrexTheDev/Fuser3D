@@ -81,4 +81,22 @@ PluginProfile profile_for(const CapabilitySet& capabilities, const std::string& 
 /// contributes nothing, because `readable_paths` already says so.
 SandboxPolicy policy_with_grants(const SandboxPolicy& policy, const FileBroker& broker);
 
+/// The decision to start a plugin, made in one place: what its manifest earned, what the user granted,
+/// and the policy that comes out of both.
+///
+/// This is the assembly the two files on either side deliberately do not do themselves - the profile
+/// decides what a capability is worth, the broker decides which files a person chose, and somebody has
+/// to put them together exactly once. `ok == false` means the plugin does not start, and `reason` is
+/// the sentence the author reads: a `kNetwork` manifest and a plugin with no capabilities both end
+/// here, and both end here *before* a process exists.
+struct LaunchPlan {
+  bool ok = false;
+  PluginProfile profile;
+  SandboxPolicy policy;  ///< meaningful only when `ok`; empty otherwise, so nothing spawns on a refusal
+  std::string reason;
+};
+
+LaunchPlan plan_launch(const PluginManifest& manifest, const std::string& plugin_directory,
+                       const std::string& scratch_directory, const FileBroker& broker);
+
 }  // namespace sculper::plugins

@@ -24,7 +24,9 @@
 using sculper::plugins::FileAccess;
 using sculper::plugins::FileBroker;
 using sculper::plugins::FileRequest;
+using sculper::plugins::plan_launch;
 using sculper::plugins::policy_with_grants;
+using sculper::plugins::PluginManifest;
 using sculper::plugins::Capability;
 using sculper::plugins::CapabilitySet;
 using sculper::plugins::default_plugin_policy;
@@ -298,6 +300,89 @@ void test_a_granted_file_joins_the_policy_and_a_revocation_leaves_it() {
   fs::remove_all(directory, error);
 }
 
+
+// ---- the assembly: manifest + grants -> the decision to start -------------------------------
+
+PluginManifest manifest_with(const std::vector<Capability>& capabilities) {
+  PluginManifest manifest;
+  manifest.plugin_id = 7;
+  manifest.capabilities = set_of(capabilities);
+  return manifest;
+}
+
+void test_a_refused_manifest_produces_no_policy_to_spawn_on() {
+  // The point of returning an empty policy instead of a default one: a caller that looks at `ok`
+  // and forgets `reason` still cannot spawn, because there is nothing to spawn with.
+  const PluginManifest network = manifest_with({Capability::kNetwork});
+  FileBroker no_dialog(nullptr);
+  const auto by_network = plan_launch(network, kPlugin, kScratch, no_dialog);
+  CHECK(!by_network.ok);
+  CHECK(by_network.policy.read_only_paths.empty());
+  CHECK(by_network.policy.read_write_paths.empty());
+  CHECK(!by_network.policy.asks_for_anything());
+  CHECK(by_network.reason == refusal_name(ProfileRefusal::kNetworkNotGrantable));
+
+  const PluginManifest empty = manifest_with({});
+  const auto by_nothing = plan_launch(empty, kPlugin, kScratch, no_dialog);
+  CHECK(!by_nothing.ok);
+  CHECK(!by_nothing.policy.asks_for_anything());
+  CHECK(by_nothing.reason == refusal_name(ProfileRefusal::kNoCapabilities));
+}
+
+void test_a_granted_plugin_gets_profile_plus_grants() {
+  namespace fs = std::filesystem;
+  std::error_code error;
+  const fs::path directory = fs::temp_directory_path(error) / "sculper-plan-grant";
+  fs::create_directories(directory, error);
+  const fs::path file = directory / "scene.png";
+  { std::ofstream out(file); out << "pixels"; }
+
+  FileBroker broker([&](const FileRequest&) { return file.string(); });
+  FileRequest request;
+  request.access = FileAccess::kRead;
+  request.purpose = "Select a scene texture";
+  CHECK(broker.request(request).refusal == sculper::plugins::BrokerRefusal::kNone);
+
+  const PluginManifest manifest = manifest_with({Capability::kGeometry, Capability::kSceneRead});
+  const auto plan = plan_launch(manifest, kPlugin, kScratch, broker);
+  CHECK(plan.ok);
+  CHECK(plan.reason.empty());
+  CHECK(plan.policy.deny_network);
+  CHECK(plan.policy.require);
+
+  const std::set<std::string> paths = as_set(plan.policy.read_only_paths);
+  CHECK(paths.count(kPlugin) == 1);
+  CHECK(paths.count(fs::canonical(file).string()) == 1);
+  // The granted file is a file, not a place to write: the plan's write side is the scratch directory
+  // of a caching plugin and nothing else.
+  CHECK(plan.policy.read_write_paths.size() == 1);
+
+  // The profile's own rights survive the assembly unchanged.
+  const PluginProfile profile = profile_for(manifest.capabilities, kPlugin, kScratch);
+  for (const std::string& path : profile.policy.read_only_paths) {
+    CHECK(paths.count(path) == 1);
+  }
+
+  broker.revoke_all();
+  const auto after = plan_launch(manifest, kPlugin, kScratch, broker);
+  CHECK(as_set(after.policy.read_only_paths).count(fs::canonical(file).string()) == 0);
+  CHECK(after.policy.read_only_paths.size() == profile.policy.read_only_paths.size());
+
+  fs::remove_all(directory, error);
+}
+
+void test_the_plan_is_the_same_decision_every_time() {
+  FileBroker broker(nullptr);
+  const PluginManifest manifest = manifest_with({Capability::kShading});
+  const auto first = plan_launch(manifest, kPlugin, kScratch, broker);
+  const auto second = plan_launch(manifest, kPlugin, kScratch, broker);
+  CHECK(first.ok && second.ok);
+  CHECK(first.policy.read_only_paths == second.policy.read_only_paths);
+  CHECK(first.policy.read_write_paths == second.policy.read_write_paths);
+  CHECK(first.policy.deny_network == second.policy.deny_network);
+  CHECK(first.reason == second.reason);
+}
+
 void run_all() {
   test_a_manifest_without_capabilities_is_refused();
   test_a_manifest_without_a_directory_is_refused();
@@ -310,6 +395,9 @@ void run_all() {
   test_the_profile_asks_for_isolation();
   test_the_same_manifest_gives_the_same_profile();
   test_a_granted_file_joins_the_policy_and_a_revocation_leaves_it();
+  test_a_refused_manifest_produces_no_policy_to_spawn_on();
+  test_a_granted_plugin_gets_profile_plus_grants();
+  test_the_plan_is_the_same_decision_every_time();
 }
 
 }  // namespace

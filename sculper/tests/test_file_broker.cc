@@ -365,6 +365,186 @@ void test_the_same_sequence_gives_the_same_answers() {
   if (first.size() == 2) CHECK(first[0] != first[1]);
 }
 
+
+// ---- the bytes, and why the plugin does not need a path --------------------------------------
+
+std::vector<std::uint8_t> bytes_of(const std::string& text) {
+  return {text.begin(), text.end()};
+}
+
+std::string text_of(const std::vector<std::uint8_t>& bytes) {
+  return {bytes.begin(), bytes.end()};
+}
+
+void test_a_read_stream_returns_the_bytes_at_the_offset() {
+  Scratch scratch;
+  const std::string file = scratch.file("data.bin", "0123456789");
+  FileBroker broker([&](const FileRequest&) { return file; });
+  const FileAnswer answer = broker.request(read_request("Select a data file"));
+
+  BrokerRefusal refusal = BrokerRefusal::kNone;
+  const std::uint64_t stream = broker.open_stream(answer.handle, FileAccess::kRead, &refusal);
+  CHECK(stream != 0);
+  CHECK(refusal == BrokerRefusal::kNone);
+
+  std::vector<std::uint8_t> buffer(4);
+  std::size_t read = 0;
+  CHECK(broker.read_stream(stream, 0, buffer.data(), buffer.size(), &read));
+  CHECK(read == 4);
+  CHECK(text_of(buffer) == "0123");
+
+  CHECK(broker.read_stream(stream, 6, buffer.data(), buffer.size(), &read));
+  CHECK(read == 4);
+  CHECK(text_of(buffer) == "6789");
+
+  // Past the end is a short read, not an error and not a crash: the plugin asked "what is here" and
+  // the answer is "less than you asked for".
+  CHECK(broker.read_stream(stream, 8, buffer.data(), buffer.size(), &read));
+  CHECK(read == 2);
+  CHECK(broker.read_stream(stream, 1000, buffer.data(), buffer.size(), &read));
+  CHECK(read == 0);
+
+  CHECK(broker.close_stream(stream));
+  CHECK(broker.stream_count() == 0);
+  CHECK(broker.stats().bytes_read >= 10);
+}
+
+void test_a_stream_consumes_the_grant_it_was_opened_on() {
+  Scratch scratch;
+  const std::string file = scratch.file("once.bin", "x");
+  FileBroker broker([&](const FileRequest&) { return file; }, 8, 1);
+  const FileAnswer answer = broker.request(read_request("Select once"));
+  CHECK(broker.open_stream(answer.handle, FileAccess::kRead) != 0);
+
+  BrokerRefusal refusal = BrokerRefusal::kNone;
+  CHECK(broker.open_stream(answer.handle, FileAccess::kRead, &refusal) == 0);
+  CHECK(refusal == BrokerRefusal::kSpent);
+  CHECK(broker.stream_count() == 1);
+}
+
+void test_a_stream_of_the_wrong_scope_is_refused_without_cost() {
+  Scratch scratch;
+  const std::string file = scratch.file("scope.bin", "x");
+  FileBroker broker([&](const FileRequest&) { return file; }, 8, 1);
+  const FileAnswer answer = broker.request(read_request("Select"));
+  BrokerRefusal refusal = BrokerRefusal::kNone;
+  CHECK(broker.open_stream(answer.handle, FileAccess::kWrite, &refusal) == 0);
+  CHECK(refusal == BrokerRefusal::kScopeMismatch);
+  // The budget is untouched, so the read stream still works.
+  CHECK(broker.open_stream(answer.handle, FileAccess::kRead) != 0);
+}
+
+void test_a_directory_grant_has_no_stream() {
+  Scratch scratch;
+  const std::string directory = scratch.directory.string();
+  FileBroker broker([&](const FileRequest&) { return directory; });
+  FileRequest request = read_request("Select a folder");
+  request.kind = FileKind::kDirectory;
+  const FileAnswer answer = broker.request(request);
+  BrokerRefusal refusal = BrokerRefusal::kNone;
+  CHECK(broker.open_stream(answer.handle, FileAccess::kRead, &refusal) == 0);
+  CHECK(refusal == BrokerRefusal::kNotAFile);
+}
+
+void test_revoking_a_grant_closes_its_streams() {
+  Scratch scratch;
+  const std::string file = scratch.file("live.bin", "alive");
+  FileBroker broker([&](const FileRequest&) { return file; });
+  const FileAnswer answer = broker.request(read_request("Select"));
+  const std::uint64_t stream = broker.open_stream(answer.handle, FileAccess::kRead);
+  CHECK(stream != 0);
+  CHECK(broker.stream_count() == 1);
+
+  broker.revoke(answer.handle);
+  // A stream that outlived its grant would be a handle on a file the policy no longer covers.
+  CHECK(broker.stream_count() == 0);
+  BrokerRefusal refusal = BrokerRefusal::kNone;
+  std::uint8_t byte = 0;
+  CHECK(!broker.read_stream(stream, 0, &byte, 1, nullptr, &refusal));
+  CHECK(refusal == BrokerRefusal::kUnknownStream);
+  CHECK(broker.stats().streams_closed == 1);
+}
+
+void test_a_write_stream_writes_and_extends() {
+  Scratch scratch;
+  const std::string file = scratch.file("out.bin", "");
+  FileBroker broker([&](const FileRequest&) { return file; });
+  FileRequest request = read_request("Where to save");
+  request.access = FileAccess::kWrite;
+  const FileAnswer answer = broker.request(request);
+
+  const std::uint64_t stream = broker.open_stream(answer.handle, FileAccess::kWrite);
+  CHECK(stream != 0);
+  const std::vector<std::uint8_t> first = bytes_of("hello");
+  const std::vector<std::uint8_t> second = bytes_of(" world");
+  CHECK(broker.write_stream(stream, 0, first.data(), first.size()));
+  CHECK(broker.stream_size(stream) == first.size());
+  CHECK(broker.write_stream(stream, first.size(), second.data(), second.size()));
+  CHECK(broker.stream_size(stream) == first.size() + second.size());
+  CHECK(broker.stats().bytes_written == first.size() + second.size());
+
+  // The bytes are on disk, in the file, in order - read back through a *second* grant, because the
+  // write grant has no read scope and that is the point.
+  CHECK(broker.close_stream(stream));
+  FileBroker reader([&](const FileRequest&) { return file; });
+  const FileAnswer read = reader.request(read_request("Read it back"));
+  const std::uint64_t in = reader.open_stream(read.handle, FileAccess::kRead);
+  CHECK(in != 0);
+  std::vector<std::uint8_t> buffer(11);
+  std::size_t got = 0;
+  CHECK(reader.read_stream(in, 0, buffer.data(), buffer.size(), &got));
+  CHECK(got == 11);
+  CHECK(text_of(buffer) == "hello world");
+}
+
+void test_a_write_stream_cannot_fill_the_disk() {
+  Scratch scratch;
+  const std::string file = scratch.file("capped.bin", "");
+  FileBroker broker([&](const FileRequest&) { return file; }, 8, 1, 16);  // 16-byte cap
+  FileRequest request = read_request("Where to save");
+  request.access = FileAccess::kWrite;
+  const FileAnswer answer = broker.request(request);
+  const std::uint64_t stream = broker.open_stream(answer.handle, FileAccess::kWrite);
+  const std::vector<std::uint8_t> block = bytes_of("0123456789");
+  CHECK(broker.write_stream(stream, 0, block.data(), block.size()));
+  CHECK(broker.write_stream(stream, 10, block.data(), 6));
+
+  BrokerRefusal refusal = BrokerRefusal::kNone;
+  CHECK(!broker.write_stream(stream, 0, block.data(), block.size(), &refusal));
+  CHECK(refusal == BrokerRefusal::kStreamBudget);
+  // The cap counts what the stream wrote, not where it wrote it: rewriting offset 0 is not free.
+  CHECK(broker.stream_size(stream) <= 16);
+}
+
+void test_stream_tokens_are_never_reused() {
+  Scratch scratch;
+  const std::string file = scratch.file("tokens.bin", "abc");
+  FileBroker broker([&](const FileRequest&) { return file; }, 8, 4);
+  const FileAnswer answer = broker.request(read_request("Select"));
+  const std::uint64_t first = broker.open_stream(answer.handle, FileAccess::kRead);
+  CHECK(broker.close_stream(first));
+  const std::uint64_t second = broker.open_stream(answer.handle, FileAccess::kRead);
+  CHECK(second != 0);
+  CHECK(second != first);
+  std::uint8_t byte = 0;
+  BrokerRefusal refusal = BrokerRefusal::kNone;
+  CHECK(!broker.read_stream(first, 0, &byte, 1, nullptr, &refusal));
+  CHECK(refusal == BrokerRefusal::kUnknownStream);
+  CHECK(!broker.close_stream(first));
+  broker.close_stream(second);
+}
+
+void test_there_is_a_limit_on_open_streams() {
+  Scratch scratch;
+  const std::string file = scratch.file("limit.bin", "x");
+  FileBroker broker([&](const FileRequest&) { return file; }, 1, 4);  // one grant, one stream
+  const FileAnswer answer = broker.request(read_request("Select"));
+  CHECK(broker.open_stream(answer.handle, FileAccess::kRead) != 0);
+  BrokerRefusal refusal = BrokerRefusal::kNone;
+  CHECK(broker.open_stream(answer.handle, FileAccess::kRead, &refusal) == 0);
+  CHECK(refusal == BrokerRefusal::kTooManyStreams);
+}
+
 void run_all() {
   test_a_request_that_names_a_path_is_refused_unread();
   test_a_request_without_a_sentence_is_refused();
@@ -381,6 +561,15 @@ void run_all() {
   test_revoking_leaves_nothing_in_the_policy();
   test_every_refusal_names_itself();
   test_the_same_sequence_gives_the_same_answers();
+  test_a_read_stream_returns_the_bytes_at_the_offset();
+  test_a_stream_consumes_the_grant_it_was_opened_on();
+  test_a_stream_of_the_wrong_scope_is_refused_without_cost();
+  test_a_directory_grant_has_no_stream();
+  test_revoking_a_grant_closes_its_streams();
+  test_a_write_stream_writes_and_extends();
+  test_a_write_stream_cannot_fill_the_disk();
+  test_stream_tokens_are_never_reused();
+  test_there_is_a_limit_on_open_streams();
 }
 
 }  // namespace

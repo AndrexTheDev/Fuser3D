@@ -78,4 +78,19 @@ SandboxPolicy policy_with_grants(const SandboxPolicy& policy, const FileBroker& 
   return extended;
 }
 
+LaunchPlan plan_launch(const PluginManifest& manifest, const std::string& plugin_directory,
+                       const std::string& scratch_directory, const FileBroker& broker) {
+  LaunchPlan plan;
+  plan.profile = profile_for(manifest.capabilities, plugin_directory, scratch_directory);
+  if (!plan.profile.ok()) {
+    // No policy on a refusal, not even a default one: a caller that spawns on `reason` alone would
+    // otherwise start an isolated-looking plugin that was refused.
+    plan.reason = plan.profile.reason;
+    return plan;
+  }
+  plan.policy = policy_with_grants(plan.profile.policy, broker);
+  plan.ok = true;
+  return plan;
+}
+
 }  // namespace sculper::plugins

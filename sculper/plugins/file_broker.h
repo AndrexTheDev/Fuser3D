@@ -30,10 +30,12 @@
 //    the click cannot redirect the grant. The grant names what the user saw, not the name that was
 //    clicked - on a shared or hostile directory those are not the same thing.
 //
-//  * **The plugin never learns the path.** The answer carries a handle and a display name; the host
-//    keeps the mapping. A plugin does not need the absolute path to use the file (the host either
-//    extends the policy for the next start or proxies the I/O), and a plugin that never learns it
-//    cannot leak it into a log, a cache or a bug report.
+//  * **The plugin never learns the path, and it does not need it.** The answer carries a handle and a
+//    display name; the host keeps the mapping. The data then flows through a *stream* the broker
+//    opens on the plugin's behalf (`open_stream`/`read_stream`/`write_stream`): the plugin names a
+//    handle and an offset, never a file. A plugin that never learns the path cannot leak it into a
+//    log, a cache or a bug report - and one that only reaches the data through a validated offset
+//    cannot use the handle to read somebody else's file either.
 //
 //  * **Cancelling is a refusal, not an empty path.** A cancelled dialog produces no grant and a
 //    sentence; a plugin that gets "" and treats it as a path writes a file called nothing. The three
@@ -42,6 +44,7 @@
 #pragma once
 
 #include <cstdint>
+#include <cstdio>
 #include <functional>
 #include <string>
 #include <vector>
@@ -69,6 +72,10 @@ struct FileRequest {
   std::string path;            ///< must be empty (see the header comment)
 };
 
+/// How large a file a plugin may end up with through a write stream: a plugin that fills the disk is
+/// the one sandbox failure that survives a restart, and an rlimit on address space does not stop it.
+inline constexpr std::uint64_t kMaxStreamBytes = 64ull * 1024ull * 1024ull;
+
 enum class BrokerRefusal : std::uint8_t {
   kNone = 0,
   kPathInRequest,    ///< the plugin named a path: the request is refused unread
@@ -79,6 +86,11 @@ enum class BrokerRefusal : std::uint8_t {
   kUnknownHandle,    ///< no grant ever had this handle
   kSpent,            ///< the grant's budget is used up
   kScopeMismatch,    ///< a read grant used for writing, or the other way round
+  kNotAFile,         ///< a stream was asked for on a directory grant
+  kTooManyStreams,   ///< more open streams than the broker allows
+  kUnknownStream,    ///< no stream (ever) had this token
+  kBadOffset,        ///< the offset or the range is not representable, or past `kMaxStreamBytes`
+  kStreamBudget,     ///< the stream's write budget is used up
 };
 
 /// The stable name of a refusal. One function, because a message a test asserts on must not be
@@ -113,6 +125,10 @@ struct BrokerStats {
   std::uint32_t spent = 0;       ///< handles that ran out of budget
   std::uint32_t opens = 0;       ///< successful uses
   std::uint32_t revoked = 0;     ///< grants dropped by `revoke` / `revoke_all`
+  std::uint32_t streams_opened = 0;   ///< streams the broker opened on the plugin's behalf
+  std::uint32_t streams_closed = 0;   ///< closed by the plugin, by revocation, or by `revoke_all`
+  std::uint64_t bytes_read = 0;
+  std::uint64_t bytes_written = 0;
 };
 
 class FileBroker {
@@ -121,7 +137,16 @@ class FileBroker {
   /// dialog refuses every request with `kCancelled`: a broker without a UI grants nothing, which is
   /// the safe reading of "no dialog available".
   explicit FileBroker(FileDialog dialog = nullptr, std::uint32_t max_grants = 8,
-                      std::uint32_t uses_per_grant = 1);
+                      std::uint32_t uses_per_grant = 1,
+                      std::uint64_t max_stream_bytes = kMaxStreamBytes);
+
+  /// Streams own `FILE*`s, so a broker owns descriptors: copying it would close every stream twice.
+  /// Moving is fine - the vector moves, the descriptors do not.
+  FileBroker(const FileBroker&) = delete;
+  FileBroker& operator=(const FileBroker&) = delete;
+  FileBroker(FileBroker&&) = default;
+  FileBroker& operator=(FileBroker&&) = default;
+  ~FileBroker();
 
   /// Asks the user. The refusal rules are applied in a fixed order - path, purpose, budget, dialog -
   /// so the same request always produces the same answer.
@@ -142,15 +167,49 @@ class FileBroker {
   std::vector<std::string> readable_paths() const;
   std::vector<std::string> writable_paths() const;
 
+  /// Opens a stream on the grant's file - the only way a plugin ever touches its bytes. Consumes one
+  /// use of the grant (the same budget `open` consumes; the two are the same act, one of them asked
+  /// for the data). Returns 0 and sets `refusal` when nothing was opened.
+  std::uint64_t open_stream(std::uint64_t grant_handle, FileAccess access,
+                            BrokerRefusal* refusal = nullptr);
+
+  /// Reads up to `capacity` bytes at `offset`. A short read is not an error: it is the end of the
+  /// file, which is what the plugin needs to know. `read` receives the byte count (may be null).
+  bool read_stream(std::uint64_t stream, std::uint64_t offset, std::uint8_t* out,
+                   std::size_t capacity, std::size_t* read = nullptr,
+                   BrokerRefusal* refusal = nullptr);
+
+  /// Writes `bytes` at `offset`, extending the file if needed, up to `kMaxStreamBytes` in total.
+  bool write_stream(std::uint64_t stream, std::uint64_t offset, const std::uint8_t* in,
+                    std::size_t bytes, BrokerRefusal* refusal = nullptr);
+
+  /// The size the stream's file has now (after writes).
+  std::uint64_t stream_size(std::uint64_t stream) const;
+  bool close_stream(std::uint64_t stream);
+  std::size_t stream_count() const { return streams_.size(); }
+
   void revoke(std::uint64_t handle);
+  /// Drops every grant *and* every stream on it: a stream that outlived its grant would be a file
+  /// handle the policy no longer covers.
   void revoke_all();
 
  private:
+  struct Stream {
+    std::uint64_t token = 0;
+    std::uint64_t grant = 0;
+    FileAccess access = FileAccess::kRead;
+    std::FILE* file = nullptr;
+    std::uint64_t written = 0;
+  };
+
   FileDialog dialog_;
   std::uint32_t max_grants_ = 8;
   std::uint32_t uses_per_grant_ = 1;
+  std::uint64_t max_stream_bytes_ = kMaxStreamBytes;
   std::vector<FileGrant> grants_;
+  std::vector<Stream> streams_;
   std::uint64_t next_handle_ = 1;
+  std::uint64_t next_stream_ = 1;
   BrokerStats stats_{};
 };
 
