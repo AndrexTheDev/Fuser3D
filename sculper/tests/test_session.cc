@@ -1,0 +1,296 @@
+// SPDX-FileCopyrightText: 2026 the Sculper contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Tests for the session: one plugin, from "start it" to "it answered".
+//
+// The claims: the sequence start -> announce -> negotiate -> call happens in that order and once (a
+// refused plan starts no process at all), the announcement has a deadline, a call blocks and gives up
+// at its own deadline instead of hanging, the payload really travels through the process and back, a
+// refused call never reaches the plugin, and closing twice is not an error because the destructor
+// does it anyway.
+//
+// Run: make -C sculper/tests test
+
+#include "../plugins/session.h"
+
+#include <chrono>
+#include <cstdint>
+#include <cstdio>
+#include <string>
+#include <vector>
+
+#if defined(_WIN32)
+#include <io.h>
+#else
+#include <unistd.h>
+#endif
+
+namespace {
+
+int g_checks = 0;
+int g_failures = 0;
+
+void check(bool condition, const std::string& what, int line) {
+  ++g_checks;
+  if (!condition) {
+    ++g_failures;
+    std::printf("  FAIL (line %d): %s\n", line, what.c_str());
+  }
+}
+
+#define CHECK(cond) check((cond), #cond, __LINE__)
+
+using namespace sculper::plugins;
+
+const char* g_argv0 = nullptr;
+
+std::string executable_path(const char* name) {
+  const std::string binary(name);
+  std::vector<std::string> candidates = {"./" + binary, "./build/" + binary, "../" + binary};
+  if (g_argv0 != nullptr) {
+    const std::string self(g_argv0);
+    const std::size_t slash = self.find_last_of('/');
+    if (slash != std::string::npos) {
+      candidates.insert(candidates.begin(), self.substr(0, slash + 1) + binary);
+    }
+  }
+  for (const std::string& candidate : candidates) {
+#if defined(_WIN32)
+    if (::_access(candidate.c_str(), 0) == 0) return candidate;
+#else
+    if (::access(candidate.c_str(), X_OK) == 0) return candidate;
+#endif
+  }
+  return std::string();
+}
+
+std::string parent_directory(const std::string& path) {
+  const std::size_t slash = path.find_last_of('/');
+  return slash == std::string::npos ? std::string(".") : path.substr(0, slash);
+}
+
+/// The plan a real plugin gets: the capabilities it declares in its HELLO, and its own directory.
+LaunchPlan plan_for(const std::string& program) {
+  PluginManifest manifest;
+  manifest.plugin_id = 3;
+  manifest.capabilities.add(Capability::kGeometry);
+  manifest.capabilities.add(Capability::kSceneRead);
+  FileBroker broker(nullptr);
+  return plan_launch(manifest, parent_directory(program), "", broker);
+}
+
+SessionSettings settings_with(std::uint32_t call_timeout_ms, std::uint32_t hello_timeout_ms = 5000) {
+  SessionSettings settings;
+  settings.call_timeout_ms = call_timeout_ms;
+  settings.hello_timeout_ms = hello_timeout_ms;
+  settings.stop_grace_ms = 200;
+  return settings;
+}
+
+// ---- the sequence --------------------------------------------------------------------------
+
+void test_a_refused_plan_starts_no_process() {
+  FileBroker broker(nullptr);
+  PluginManifest network;
+  network.plugin_id = 4;
+  network.capabilities.add(Capability::kNetwork);
+  const LaunchPlan refused = plan_launch(network, "/tmp", "", broker);
+  CHECK(!refused.ok);
+
+  LaunchRequest request;
+  request.program = "/definitely/not/here/plugin";
+  PluginSession session = PluginSession::open(refused, request);
+  CHECK(!session.ok());
+  CHECK(!session.report().reason.empty());
+  CHECK(session.transport() == nullptr);
+  CHECK(session.stats().calls_sent == 0);
+  // A call on a session that never opened is "not ready", not a crash and not a hang.
+  const std::uint8_t byte = 1;
+  CHECK(session.call(RequestType::kAddMesh, &byte, 1, nullptr) == CallOutcome::kNotReady);
+}
+
+void test_a_real_plugin_announces_itself_and_takes_a_call() {
+  const std::string program = executable_path("plugin_echo");
+  if (program.empty()) {
+    std::printf("  note: plugin_echo not found next to the test - the session is not exercised\n");
+    return;
+  }
+  PluginSession session =
+      PluginSession::open(plan_for(program), LaunchRequest{program, {}}, settings_with(5000));
+  if (!session.ok()) std::printf("  note: %s\n", session.report().reason.c_str());
+  CHECK(session.ok());
+  CHECK(session.report().handshake.accepted);
+  // `plugin_echo` declares five capabilities; the session knows them because it read its HELLO.
+  CHECK(session.capabilities().has(Capability::kGeometry));
+  CHECK(session.capabilities().has(Capability::kSceneRead));
+  CHECK(!session.capabilities().has(Capability::kNetwork));
+
+  // The payload goes through the process and comes back incremented, byte for byte.
+  std::vector<std::uint8_t> request(64);
+  for (std::size_t index = 0; index < request.size(); ++index) {
+    request[index] = static_cast<std::uint8_t>(index * 3);
+  }
+  std::vector<std::uint8_t> reply;
+  const CallOutcome outcome =
+      session.call(RequestType::kAddMesh, request.data(),
+                   static_cast<std::uint32_t>(request.size()), &reply);
+  CHECK(outcome == CallOutcome::kOk);
+  CHECK(reply.size() == request.size());
+  bool incremented = reply.size() == request.size();
+  for (std::size_t index = 0; index < reply.size() && incremented; ++index) {
+    if (reply[index] != static_cast<std::uint8_t>(request[index] + 1)) incremented = false;
+  }
+  CHECK(incremented);
+  CHECK(session.report().calls_ok == 1);
+  CHECK(session.report().calls_failed == 0);
+  CHECK(session.stats().calls_completed == 1);
+
+  session.close();
+  CHECK(session.report().exit_code == 0 || session.report().exit_code == -1);
+  // Closing twice is what the destructor does; it must not be an error.
+  session.close();
+}
+
+void test_a_refused_call_never_leaves_and_says_why() {
+  const std::string program = executable_path("plugin_echo");
+  if (program.empty()) return;
+  PluginSession session =
+      PluginSession::open(plan_for(program), LaunchRequest{program, {}}, settings_with(2000));
+  if (!session.ok()) return;
+
+  // A payload the host limit forbids is refused before a byte moves - and the caller learns *which*
+  // refusal it was, not "pending". That distinction is the whole point: a pending answer is one a
+  // caller waits for.
+  std::vector<std::uint8_t> huge(session.settings().limits.max_payload_bytes + 1, 0);
+  const CallOutcome outcome =
+      session.call(RequestType::kAddMesh, huge.data(), static_cast<std::uint32_t>(huge.size()), nullptr);
+  CHECK(outcome == CallOutcome::kTooLarge);
+  CHECK(session.report().calls_refused == 1);
+  CHECK(session.report().calls_failed == 0);
+  CHECK(session.report().calls_ok == 0);
+  CHECK(session.stats().too_large == 1);
+  CHECK(session.stats().calls_sent == 0);  // nothing was sent: the plugin never saw it
+
+  // The session is still usable after a refusal: a refusal is about the call, not the plugin.
+  const std::uint8_t byte = 7;
+  CHECK(session.call(RequestType::kDrawPanel, &byte, 1, nullptr) == CallOutcome::kOk);
+  CHECK(session.report().calls_ok == 1);
+  session.close();
+}
+
+void test_a_plugin_that_never_answers_times_out() {
+  const std::string program = executable_path("plugin_echo");
+  if (program.empty()) return;
+  PluginSession session =
+      PluginSession::open(plan_for(program), LaunchRequest{program, {"mute"}}, settings_with(300));
+  if (!session.ok()) return;
+
+  const std::uint8_t byte = 1;
+  std::vector<std::uint8_t> reply;
+  const CallOutcome outcome = session.call(RequestType::kAddMesh, &byte, 1, &reply);
+  // The clock ended it, and the session says so instead of waiting for the plugin to change its mind.
+  CHECK(outcome == CallOutcome::kTimeout);
+  CHECK(reply.empty());
+  CHECK(session.report().calls_failed == 1);
+  session.close();
+}
+
+void test_a_plugin_that_dies_before_announcing_itself_says_so() {
+  const std::string program = executable_path("plugin_echo");
+  if (program.empty()) return;
+#if defined(_WIN32)
+  // There is no `/bin/true` here, and `cmd.exe` does not exit on its own: the two ways of being
+  // silent would collapse into one test, and the one that distinguishes "died" from "hangs" would be
+  // lost. Named rather than quietly counted as passed.
+  std::printf("  note: skipped on Windows - no program that starts and exits is guaranteed present\n");
+  return;
+#else
+  // The session must report a death, not wait out its own deadline. `/bin/true` starts, says
+  // nothing, and is gone: the pipe closes and the session sees it.
+  const std::string quiet = "/bin/true";
+  LaunchPlan plan = plan_for(program);
+  LaunchRequest request;
+  request.program = quiet;
+  const SessionSettings settings = settings_with(2000, 1500);
+  const auto started = std::chrono::steady_clock::now();
+  PluginSession session = PluginSession::open(plan, request, settings);
+  const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+                           std::chrono::steady_clock::now() - started)
+                           .count();
+  CHECK(!session.ok());
+  CHECK(session.report().reason.find("died") != std::string::npos);
+  std::printf("  note: a program that does not speak gave up after %lld ms: %s\n",
+              static_cast<long long>(elapsed), session.report().reason.c_str());
+  // It did not sit out the full hello deadline when the process was already gone.
+  CHECK(elapsed < 1500);
+#endif
+}
+
+void test_a_process_that_stays_silent_hits_the_hello_deadline() {
+  const std::string program = executable_path("plugin_echo");
+  if (program.empty()) return;
+  // `/bin/cat` is the honest stand-in for "something started and says nothing": it stays alive and
+  // answers only if spoken to, so the session cannot mistake its silence for a death. The deadline is
+  // what ends the wait - and the reason must name the deadline, not the death.
+#if defined(_WIN32)
+  const std::string silent = "cmd.exe";
+#else
+  const std::string silent = "/bin/cat";
+#endif
+  LaunchRequest request;
+  request.program = silent;
+  const auto started = std::chrono::steady_clock::now();
+  PluginSession session = PluginSession::open(plan_for(program), request, settings_with(2000, 250));
+  const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+                           std::chrono::steady_clock::now() - started)
+                           .count();
+  CHECK(!session.ok());
+  CHECK(session.report().reason.find("deadline") != std::string::npos);
+  // It waited about the deadline and not much longer: the bound is the point of having one.
+  std::printf("  note: silence lasted %lld ms with a 250 ms deadline\n", static_cast<long long>(elapsed));
+  CHECK(elapsed >= 200);
+  CHECK(elapsed < 2000);
+}
+
+void test_the_same_plugin_twice_is_two_sessions() {
+  const std::string program = executable_path("plugin_echo");
+  if (program.empty()) return;
+  PluginSession first =
+      PluginSession::open(plan_for(program), LaunchRequest{program, {}}, settings_with(2000));
+  PluginSession second =
+      PluginSession::open(plan_for(program), LaunchRequest{program, {}}, settings_with(2000));
+  CHECK(first.ok());
+  CHECK(second.ok());
+  CHECK(first.transport() != nullptr && second.transport() != nullptr);
+  // Two processes, not one: a session owns its child, so a second session cannot be driving the
+  // first one's pipe.
+  CHECK(first.transport()->child_pid() != second.transport()->child_pid());
+
+  const std::uint8_t byte = 1;
+  CHECK(first.call(RequestType::kAddMesh, &byte, 1, nullptr) == CallOutcome::kOk);
+  CHECK(second.call(RequestType::kAddMesh, &byte, 1, nullptr) == CallOutcome::kOk);
+  first.close();
+  // The first session is closed, the second is not.
+  CHECK(second.call(RequestType::kAddMesh, &byte, 1, nullptr) == CallOutcome::kOk);
+  second.close();
+}
+
+void run_all() {
+  test_a_refused_plan_starts_no_process();
+  test_a_real_plugin_announces_itself_and_takes_a_call();
+  test_a_refused_call_never_leaves_and_says_why();
+  test_a_plugin_that_never_answers_times_out();
+  test_a_plugin_that_dies_before_announcing_itself_says_so();
+  test_a_process_that_stays_silent_hits_the_hello_deadline();
+  test_the_same_plugin_twice_is_two_sessions();
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  std::printf("plugin session\n");
+  g_argv0 = argc > 0 ? argv[0] : nullptr;
+  run_all();
+  std::printf("  %d checks, %d failure(s)\n", g_checks, g_failures);
+  return g_failures == 0 ? 0 : 1;
+}

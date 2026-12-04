@@ -281,6 +281,13 @@ $(BUILD)/test_file_broker: test_file_broker.cc $(PLUGINS)/file_broker.cc $(PLUGI
 	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_file_broker.cc $(PLUGINS)/file_broker.cc
 
 # The launcher: a refused plan never reaches spawn, and a real plugin starts under the plan's policy.
+# The session: what a host holds. `test_pipe`, `test_launcher` and `test_supervisor` each rebuild the
+# same start sequence (spawn -> read HELLO -> handshake) by hand before they can test anything; the
+# session is that sequence once, and this test checks the promises that only exist across it - one
+# order, a deadline on the announcement, a deadline on the call, and a close that can be called twice.
+$(BUILD)/test_session: test_session.cc $(PLUGINS)/session.cc $(PLUGINS)/session.h $(PLUGINS)/launcher.cc $(PLUGINS)/launcher.h $(PLUGINS)/plugin_profile.cc $(PLUGINS)/plugin_profile.h $(PLUGINS)/file_broker.cc $(PLUGINS)/file_broker.h $(PLUGINS)/isolation.cc $(PLUGINS)/isolation.h $(PLUGINS)/pipe.cc $(PLUGINS)/pipe.h $(PLUGINS)/sandbox.cc $(PLUGINS)/sandbox.h $(PLUGINS)/host.cc $(PLUGINS)/host.h $(BUILD)/plugin_echo | $(BUILD)
+	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_session.cc $(PLUGINS)/session.cc $(PLUGINS)/launcher.cc $(PLUGINS)/plugin_profile.cc $(PLUGINS)/file_broker.cc $(PLUGINS)/isolation.cc $(PLUGINS)/pipe.cc $(PLUGINS)/sandbox.cc $(PLUGINS)/host.cc
+
 $(BUILD)/test_launcher: test_launcher.cc $(PLUGINS)/launcher.cc $(PLUGINS)/launcher.h $(PLUGINS)/plugin_profile.cc $(PLUGINS)/plugin_profile.h $(PLUGINS)/file_broker.cc $(PLUGINS)/file_broker.h $(PLUGINS)/isolation.cc $(PLUGINS)/isolation.h $(PLUGINS)/pipe.cc $(PLUGINS)/pipe.h $(PLUGINS)/sandbox.cc $(PLUGINS)/sandbox.h $(PLUGINS)/host.cc $(PLUGINS)/host.h $(BUILD)/plugin_echo | $(BUILD)
 	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_launcher.cc $(PLUGINS)/launcher.cc $(PLUGINS)/plugin_profile.cc $(PLUGINS)/file_broker.cc $(PLUGINS)/isolation.cc $(PLUGINS)/pipe.cc $(PLUGINS)/sandbox.cc $(PLUGINS)/host.cc
 
@@ -302,7 +309,7 @@ $(BUILD)/test_gpu_timing: test_gpu_timing.cc $(RHI)/gpu_timing.cc $(RHI)/gpu_tim
 $(BUILD)/governor_sim: governor_sim.cc $(CORE)/quality_governor.cc | $(BUILD)
 	$(CXX) $(CXXFLAGS) -o $@ governor_sim.cc $(CORE)/quality_governor.cc
 
-test: $(BUILD)/test_quality_governor $(BUILD)/test_mesh $(BUILD)/test_pipeline $(BUILD)/test_cluster $(BUILD)/test_lod $(BUILD)/test_shading $(BUILD)/test_plugins $(BUILD)/test_pipe $(BUILD)/test_supervisor $(BUILD)/test_sandbox $(BUILD)/test_isolation $(BUILD)/test_device_profile $(BUILD)/test_residency $(BUILD)/test_pso_cache $(BUILD)/test_null_device $(BUILD)/test_frame_graph $(BUILD)/test_barriers $(BUILD)/test_transients $(BUILD)/test_submit $(BUILD)/test_schedule $(BUILD)/test_async_frame $(BUILD)/test_overlay $(BUILD)/test_gpu_timing $(BUILD)/test_renderer $(BUILD)/test_text $(BUILD)/test_btheme_assignments $(BUILD)/test_btheme_offsets $(BUILD)/test_btheme_writer $(BUILD)/test_keymap $(BUILD)/test_dispatch $(BUILD)/test_scaling $(BUILD)/test_reflow $(BUILD)/test_editor_layout $(BUILD)/test_outliner $(BUILD)/test_properties $(BUILD)/test_viewport $(BUILD)/test_nodes $(BUILD)/test_timeline $(BUILD)/test_raster $(BUILD)/test_ttf_font $(BUILD)/test_sdf $(BUILD)/test_platform $(BUILD)/test_ime $(BUILD)/test_tablet $(BUILD)/test_ndof $(BUILD)/test_default_keymaps $(BUILD)/test_update_surface $(BUILD)/test_fsr $(BUILD)/test_tri_index $(BUILD)/test_plugin_profile $(BUILD)/test_file_broker $(BUILD)/test_launcher $(BUILD)/test_app
+test: $(BUILD)/test_quality_governor $(BUILD)/test_mesh $(BUILD)/test_pipeline $(BUILD)/test_cluster $(BUILD)/test_lod $(BUILD)/test_shading $(BUILD)/test_plugins $(BUILD)/test_pipe $(BUILD)/test_supervisor $(BUILD)/test_sandbox $(BUILD)/test_isolation $(BUILD)/test_device_profile $(BUILD)/test_residency $(BUILD)/test_pso_cache $(BUILD)/test_null_device $(BUILD)/test_frame_graph $(BUILD)/test_barriers $(BUILD)/test_transients $(BUILD)/test_submit $(BUILD)/test_schedule $(BUILD)/test_async_frame $(BUILD)/test_overlay $(BUILD)/test_gpu_timing $(BUILD)/test_renderer $(BUILD)/test_text $(BUILD)/test_btheme_assignments $(BUILD)/test_btheme_offsets $(BUILD)/test_btheme_writer $(BUILD)/test_keymap $(BUILD)/test_dispatch $(BUILD)/test_scaling $(BUILD)/test_reflow $(BUILD)/test_editor_layout $(BUILD)/test_outliner $(BUILD)/test_properties $(BUILD)/test_viewport $(BUILD)/test_nodes $(BUILD)/test_timeline $(BUILD)/test_raster $(BUILD)/test_ttf_font $(BUILD)/test_sdf $(BUILD)/test_platform $(BUILD)/test_ime $(BUILD)/test_tablet $(BUILD)/test_ndof $(BUILD)/test_default_keymaps $(BUILD)/test_update_surface $(BUILD)/test_fsr $(BUILD)/test_tri_index $(BUILD)/test_plugin_profile $(BUILD)/test_file_broker $(BUILD)/test_launcher $(BUILD)/test_session $(BUILD)/test_app
 	./$(BUILD)/test_quality_governor
 	./$(BUILD)/test_mesh
 	./$(BUILD)/test_pipeline
@@ -352,6 +359,7 @@ test: $(BUILD)/test_quality_governor $(BUILD)/test_mesh $(BUILD)/test_pipeline $
 	./$(BUILD)/test_plugin_profile
 	./$(BUILD)/test_file_broker
 	./$(BUILD)/test_launcher
+	./$(BUILD)/test_session
 	./$(BUILD)/test_app
 	./$(BUILD)/test_btheme_assignments
 	./$(BUILD)/test_btheme_offsets

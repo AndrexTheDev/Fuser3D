@@ -238,6 +238,8 @@ sculper_test(test_plugin_profile)
 sculper_test(test_file_broker)
 sculper_test(test_launcher)
 add_dependencies(test_launcher plugin_echo)
+sculper_test(test_session)
+add_dependencies(test_session plugin_echo)
 sculper_test(test_app)
 
 # The program. It has no window yet; `--self-check` is what it can prove.

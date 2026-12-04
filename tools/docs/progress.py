@@ -325,9 +325,17 @@ PLAN: tuple[Milestone, ...] = (
         # The bridge, split by what one machine can prove: a POSIX child process on two pipes is
         # testable here (and its call cost is measured), while the Windows named-pipe bridge, a
         # watchdog for a plugin that is alive but silent, and a sandbox for what it may touch are not.
-        Deliverable("Plugin-Pipe + Kindprozess-Start (POSIX)", 5.0, (
+        Deliverable("Plugin-Pipe + Kindprozess-Start (POSIX)", 4.5, (
             "sculper/plugins/pipe.h", "sculper/plugins/pipe.cc",
             "sculper/tests/test_pipe.cc", "sculper/tests/plugin_echo.cc",
+        )),
+        # The sequence as an object: start, read the HELLO, negotiate, and only then call. It was
+        # written five times by hand across `test_pipe`, `test_launcher` and `test_supervisor`, which
+        # is why it counts on its own - the deadlines (announcement, call) and the idempotent close
+        # only exist across those four parts and had no test that could fail.
+        Deliverable("Plugin-Session: Startsequenz, Deadlines, Close", 0.5, (
+            "sculper/plugins/session.h", "sculper/plugins/session.cc",
+            "sculper/tests/test_session.cc",
         )),
         # The watchdog is provable on this machine (a child stopped with SIGSTOP is alive and silent
         # without any hardware), so it counts; the Windows bridge and the sandbox do not.

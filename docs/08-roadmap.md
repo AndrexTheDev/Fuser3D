@@ -769,9 +769,25 @@ abgelehnt (die Form eines Bypasses), und ein Startfehler kommt in den Worten des
 `plugin_echo` startet unter der abgeleiteten Policy als Gegenbeweis, und der Isolationsbericht des
 Kindes wird gegen `isolation_available()` geprüft. 24 Checks.
 
-**Was noch fehlt:** der Host selbst — die Reihenfolge Handshake → Start → Call-Tabelle ist jetzt in
-allen Teilen vorhanden, aber es gibt noch kein Binary, das sie zusammenhält, und keine Store-Paketierung
-darum herum.
+**Und die Sitzung** (`sculper/plugins/session.{h,cc}`, `PluginSession`): die Reihenfolge als ein
+Objekt. `test_pipe`, `test_launcher` und `test_supervisor` bauten „Prozess starten, HELLO lesen,
+verhandeln" vorher jeweils von Hand nach, um überhaupt etwas prüfen zu können — fünfmal derselbe
+Ablauf, und keine Stelle, an der ein Fehler *in* der Reihenfolge auffallen konnte. Die Sitzung fügt
+vier Zusagen hinzu, die es nur über den Teilen gibt: ein abgelehnter Plan startet keinen Prozess
+(der einzige Einstieg geht durch `launch_plugin`, ein Call danach sagt `kNotReady` statt zu hängen),
+die **Meldung hat eine Frist** (`hello_timeout_ms` ist der Unterschied zwischen „kein Plugin" und
+„hängt" — und der Test misst beide Fälle getrennt: ein Prozess, der stirbt, wird in Millisekunden als
+gestorben gemeldet, ein Prozess, der lebt und schweigt, nach der Frist als Frist), der **Call
+blockiert, aber die Uhr gehört dem Aufrufer** (`call_timeout_ms` → `kTimeout`, als Fehler gezählt),
+und **Schließen ist idempotent und sagt, was es tat** (`stop` mit Frist, Exit-Code). Eine Ablehnung
+vor dem Senden wird dabei *benannt* statt als „noch offen" zurückgegeben: der Host kann für einen Call
+ohne Id nicht antworten, also liest die Sitzung den Zähler, der sich bewegt hat (`kTooLarge` u. a.).
+43 Checks. Ihr halbes Personenwochen-Gewicht kommt aus dem Pipe-Posten, nicht aus einem neuen: der
+Plan ist Wochen × Personen, und dieser Schritt benennt eine Schätzung genauer, statt sie zu erhöhen —
+deshalb bewegt sich die Fortschrittszahl nicht.
+
+**Was noch fehlt:** der Editor, der die Sitzung hält — die Reihenfolge existiert jetzt als Objekt und
+als Test, aber es gibt noch kein Fenster, das sie benutzt, und keine Store-Paketierung darum herum.
 
 **Exit:** Out-of-Process-Bridge mit < 2 ms/Call; 3 Pilot-Partner integriert; signierter Installer
 (Authenticode + Zeitstempel); Update-Kanäle (stable/beta/nightly); SmartScreen-Reputation
