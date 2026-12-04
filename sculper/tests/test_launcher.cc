@@ -172,6 +172,18 @@ void test_a_real_plugin_starts_under_the_plans_policy() {
     std::printf("  note: no isolation on this platform - the policy's files and sockets are not "
                 "enforced, and the report says so\n");
   }
+  if (!outcome.spawn.transport->alive()) {
+    // The child reported an isolation it then did not survive; say what the parent knows before the
+    // CHECK below turns into a bare line number. A failing test on a machine nobody can log into has
+    // to explain itself in the annotation.
+    std::printf("  note: the plugin exited right after it reported: mechanism=%s files=%d network=%d "
+                "isolation_ok=%d exit=%d\n",
+                outcome.spawn.isolation.mechanism.c_str(),
+                static_cast<int>(outcome.spawn.isolation.files),
+                static_cast<int>(outcome.spawn.isolation.network),
+                static_cast<int>(outcome.spawn.isolation.ok),
+                outcome.spawn.transport->exit_code());
+  }
   CHECK(outcome.spawn.transport->alive());
   outcome.spawn.transport->stop(2000);
 }

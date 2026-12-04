@@ -117,7 +117,14 @@ void test_a_real_plugin_announces_itself_and_takes_a_call() {
   }
   PluginSession session =
       PluginSession::open(plan_for(program), LaunchRequest{program, {}}, settings_with(5000));
-  if (!session.ok()) std::printf("  note: %s\n", session.report().reason.c_str());
+  if (!session.ok()) {
+    // The reason *and* what the parent saw around it: on a runner nobody can log into, a bare
+    // "checks, 1 failure(s)" is not a diagnosis.
+    std::printf("  note: %s (mechanism=%s isolation_ok=%d exit=%d)\n",
+                session.report().reason.c_str(),
+                session.report().isolation.mechanism.c_str(),
+                static_cast<int>(session.report().isolation.ok), session.report().exit_code);
+  }
   CHECK(session.ok());
   CHECK(session.report().handshake.accepted);
   // `plugin_echo` declares five capabilities; the session knows them because it read its HELLO.
