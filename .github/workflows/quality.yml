@@ -275,8 +275,13 @@ jobs:
           ctest --test-dir build -C Release --output-on-failure > ctest.log 2>&1
           status=$?
           tail -40 ctest.log
+          # The whole log, not its tail. The annotations used to be grepped from the last forty
+          # lines, and those are the *last* test's lines - so when two suites failed on macOS, only
+          # the second one was visible on the PR and the first had to be guessed from a log nobody
+          # can open.
           if [ $status -ne 0 ]; then
-            grep -E "Failed|FAIL \(line|checks, [0-9]+ failure|note:" ctest.log | head -40 | sed -e 's/%/%25/g' | while IFS= read -r line; do
+            grep -E "\\*\\*\\*Failed|FAIL \\(line|checks, [0-9]+ failure|note:|The following tests FAILED" ctest.log \
+              | head -50 | sed -e 's/%/%25/g' | while IFS= read -r line; do
               echo "::error title=ctest (${{ matrix.os }})::$line"
             done
           fi
