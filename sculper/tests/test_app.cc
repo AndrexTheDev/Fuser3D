@@ -250,6 +250,9 @@ void test_a_directory_is_an_error_and_not_an_exception() {
   std::string error;
   CHECK(!read_theme_file(scratch.directory.string(), &bytes, &error));
   CHECK(!error.empty());
+  // Named, not implied: the message says what it is, on all three platforms (Linux throws from the
+  // stream, macOS and Windows return zero bytes - the pre-check is what makes them agree).
+  CHECK(error.find("directory") != std::string::npos);
   const SelfCheckReport report = run_self_check(scratch.directory.string());
   CHECK(!report.ok);
   CHECK(report.summary().find("cannot read") != std::string::npos);

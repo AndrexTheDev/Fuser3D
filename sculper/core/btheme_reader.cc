@@ -5,6 +5,8 @@
 
 #include <cstring>
 #include <exception>
+#include <filesystem>
+#include <system_error>
 #include <fstream>
 #include <iterator>
 
@@ -95,6 +97,14 @@ bool read_theme_file(const std::string& path, std::vector<std::uint8_t>* bytes,
     if (error != nullptr) *error = "no destination for the theme bytes";
     return false;
   }
+  // A directory is refused by name, before the stream is opened. Linux throws out of the stream's
+  // `underflow`, macOS and Windows open it and hand back zero bytes - three behaviours, one sentence.
+  std::error_code kind_error;
+  if (std::filesystem::is_directory(path, kind_error)) {
+    if (error != nullptr) *error = "cannot read " + path + ": it is a directory";
+    return false;
+  }
+
   std::ifstream file(path, std::ios::binary);
   if (!file.is_open()) {
     if (error != nullptr) *error = "cannot open " + path;
