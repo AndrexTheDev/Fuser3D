@@ -126,6 +126,11 @@ SessionSettings settings_with(std::uint32_t call_timeout_ms, std::uint32_t hello
 
 /// Prints what the parent saw when a start failed, and reaps the child first so the numbers are real.
 void explain(const PluginSession& session) {
+  // Once. The same platform defect shows up in five tests, and five copies of the same paragraph
+  // push the actual failing line out of the ten annotations the runner keeps.
+  static bool explained = false;
+  if (explained) return;
+  explained = true;
   std::printf("  note: %s (mechanism=%s isolation_ok=%d\n", session.report().reason.c_str(),
               session.report().isolation.mechanism.c_str(),
               static_cast<int>(session.report().isolation.ok));
@@ -360,7 +365,10 @@ void test_the_same_plugin_twice_is_two_sessions() {
       PluginSession::open(plan_for(program), LaunchRequest{program, {}}, settings_with(2000));
   PluginSession second =
       PluginSession::open(plan_for(program), LaunchRequest{program, {}}, settings_with(2000));
-  if (!first.ok()) explain(first);
+  if (!first.ok()) {
+    explain(first);
+    if (platform_kills_the_loader(first)) return;
+  }
   CHECK(first.ok());
   CHECK(second.ok());
   CHECK(first.transport() != nullptr && second.transport() != nullptr);
