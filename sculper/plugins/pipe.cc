@@ -297,6 +297,7 @@ bool PipeTransport::alive() const {
   if (waited == pid_) {
     reaped_ = true;
     exit_code_ = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+    term_signal_ = WIFSIGNALED(status) ? WTERMSIG(status) : 0;
     return false;
   }
   if (waited < 0 && errno != EINTR) {

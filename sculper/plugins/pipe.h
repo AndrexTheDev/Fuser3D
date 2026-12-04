@@ -104,6 +104,12 @@ class PipeTransport : public Transport {
   /// The exit code once the child has been reaped, or -1 while it runs (or when a signal took it).
   int exit_code() const { return exit_code_; }
 
+  /// The signal that killed the child, or 0 when it exited on its own terms (or is still running).
+  /// "Started, then gone" is not a diagnosis: a plugin that exits 2 failed its first write, one that
+  /// was killed with SIGKILL was killed by somebody - and on a runner nobody can log into, this
+  /// number is the difference between a policy bug and a platform one.
+  int term_signal() const { return term_signal_; }
+
   /// Whether the read end has seen end-of-file: the child closed its stdout, so nothing more will
   /// ever arrive on this pipe.
   bool at_end_of_file() const { return eof_; }
@@ -126,6 +132,7 @@ class PipeTransport : public Transport {
   int pid_ = -1;
   mutable bool reaped_ = false;
   mutable int exit_code_ = -1;
+  mutable int term_signal_ = 0;
   mutable bool eof_ = false;
 };
 

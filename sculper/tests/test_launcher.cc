@@ -177,12 +177,13 @@ void test_a_real_plugin_starts_under_the_plans_policy() {
     // CHECK below turns into a bare line number. A failing test on a machine nobody can log into has
     // to explain itself in the annotation.
     std::printf("  note: the plugin exited right after it reported: mechanism=%s files=%d network=%d "
-                "isolation_ok=%d exit=%d\n",
+                "isolation_ok=%d exit=%d signal=%d end_of_file=%d\n",
                 outcome.spawn.isolation.mechanism.c_str(),
                 static_cast<int>(outcome.spawn.isolation.files),
                 static_cast<int>(outcome.spawn.isolation.network),
                 static_cast<int>(outcome.spawn.isolation.ok),
-                outcome.spawn.transport->exit_code());
+                outcome.spawn.transport->exit_code(), outcome.spawn.transport->term_signal(),
+                static_cast<int>(outcome.spawn.transport->at_end_of_file()));
   }
   CHECK(outcome.spawn.transport->alive());
   outcome.spawn.transport->stop(2000);

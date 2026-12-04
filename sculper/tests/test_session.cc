@@ -15,6 +15,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <thread>
 #include <cstdio>
 #include <filesystem>
 #include <string>
@@ -141,11 +142,20 @@ void test_a_real_plugin_announces_itself_and_takes_a_call() {
       PluginSession::open(plan_for(program), LaunchRequest{program, {}}, settings_with(5000));
   if (!session.ok()) {
     // The reason *and* what the parent saw around it: on a runner nobody can log into, a bare
-    // "checks, 1 failure(s)" is not a diagnosis.
-    std::printf("  note: %s (mechanism=%s isolation_ok=%d exit=%d)\n",
-                session.report().reason.c_str(),
+    // "checks, 1 failure(s)" is not a diagnosis. The child is given a moment to be reaped first,
+    // because "still running" and "killed by signal 9" are different sentences.
+    std::printf("  note: %s (mechanism=%s isolation_ok=%d\n", session.report().reason.c_str(),
                 session.report().isolation.mechanism.c_str(),
-                static_cast<int>(session.report().isolation.ok), session.report().exit_code);
+                static_cast<int>(session.report().isolation.ok));
+    if (session.transport() != nullptr) {
+      // 20 ms: long enough for a process that died to be a zombie rather than "still running".
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+      session.transport()->alive();  // reaps if it can, so the numbers below are real
+      std::printf("  note: the child: pid=%d exit=%d signal=%d end_of_file=%d\n",
+                  session.transport()->child_pid(), session.transport()->exit_code(),
+                  session.transport()->term_signal(),
+                  static_cast<int>(session.transport()->at_end_of_file()));
+    }
   }
   CHECK(session.ok());
   CHECK(session.report().handshake.accepted);
