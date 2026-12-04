@@ -88,6 +88,7 @@ LABELS: tuple[tuple[str, str], ...] = (
     ("test_btheme_writer", "Theme-Writer"),
     ("test_update_surface", "Update-Oberfläche"),
     ("test_fsr", "Upscaling"),
+    ("test_tri_index", "Dreiecksindex"),
 )
 
 # Suites that prove something with static asserts instead of a counter. They are built and run

@@ -634,6 +634,28 @@ void test_a_short_chain_is_exactly_as_long_as_asked() {
   }
 }
 
+void test_the_deviation_is_measured_through_the_index() {
+  // The chain measures every level's error by asking thousands of times "how far is this point from
+  // that surface". The answer comes from the BVH; the report says how much of the loop over every
+  // triangle that saved. The errors themselves must not move - `test_the_declared_error_bounds_the_
+  // measured_deviation` checks them against the brute-force distance.
+  LodOptions options;
+  options.max_levels = 4;
+  const LodChain chain = build_lod_chain(bumpy_grid(), options);
+  const LodReport& report = chain.report();
+  CHECK(report.levels >= 2);
+  CHECK(report.deviation_samples > 0);
+  CHECK(report.deviation_triangle_tests > 0);
+  CHECK(report.deviation_triangle_tests < report.deviation_brute_force);
+  const double saved = static_cast<double>(report.deviation_brute_force) /
+                       static_cast<double>(report.deviation_triangle_tests);
+  std::printf("  note: %llu deviation samples tested %llu triangle distances instead of %llu "
+              "(%.0fx less)\n",
+              static_cast<unsigned long long>(report.deviation_samples),
+              static_cast<unsigned long long>(report.deviation_triangle_tests),
+              static_cast<unsigned long long>(report.deviation_brute_force), saved);
+}
+
 void run_all() {
   test_the_distance_to_a_triangle_has_a_closed_form();
   test_the_distance_to_a_mesh_takes_the_nearest_triangle();
@@ -657,6 +679,7 @@ void run_all() {
   test_the_cut_picks_coarser_pages_the_farther_the_camera_is();
   test_the_cut_never_draws_a_page_with_its_ancestor();
   test_a_budget_that_fits_one_page_keeps_one_page();
+  test_the_deviation_is_measured_through_the_index();
 }
 
 }  // namespace

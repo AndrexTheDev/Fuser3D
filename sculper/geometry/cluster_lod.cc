@@ -466,12 +466,22 @@ LodChain build_lod_chain(const Mesh& mesh, const LodOptions& options) {
     }
 
     // Measure what this level actually costs in deviation, then declare the larger of the two.
+    // Through the index, and the same distance function underneath: the number is unchanged, the
+    // work is not. `deviation_brute_force` records what the loop over every triangle would have
+    // cost, so the saving is a figure in the report instead of a claim in a comment.
     const TriangleSoup soup = make_soup(simplified);
+    const TriIndex index(soup.corners);
     float measured = 0.0f;
     for (const Vec3& sample : samples) {
-      measured = std::max(measured, distance_to_soup(soup, sample));
+      QueryStats stats;
+      const float distance = index.distance(sample, &stats);
+      report.deviation_triangle_tests += stats.triangles_tested;
+      ++report.deviation_samples;
+      measured = std::max(measured, distance);
       if (!std::isfinite(measured)) break;
     }
+    report.deviation_brute_force +=
+        static_cast<std::uint64_t>(samples.size()) * static_cast<std::uint64_t>(soup.size());
     if (!std::isfinite(measured)) {
       report.stopped_empty = 1;
       break;

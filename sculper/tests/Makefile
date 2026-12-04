@@ -48,8 +48,8 @@ $(BUILD)/test_cluster: test_cluster.cc $(GEOMETRY)/cluster.cc $(GEOMETRY)/cluste
 
 # The LOD chain: vertex clustering, a measured error per level, and the page tree the streaming cut
 # already understands. Build-time code - it allocates, and it never runs in a frame.
-$(BUILD)/test_lod: test_lod.cc $(GEOMETRY)/cluster_lod.cc $(GEOMETRY)/cluster_lod.h $(GEOMETRY)/cluster.cc $(GEOMETRY)/cluster.h $(GEOMETRY)/streaming.h $(GEOMETRY)/pipeline.cc $(GEOMETRY)/pipeline.h $(GEOMETRY)/mesh.cc $(GEOMETRY)/mesh.h $(GEOMETRY)/vec3.h | $(BUILD)
-	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_lod.cc $(GEOMETRY)/cluster_lod.cc $(GEOMETRY)/cluster.cc $(GEOMETRY)/pipeline.cc $(GEOMETRY)/mesh.cc
+$(BUILD)/test_lod: test_lod.cc $(GEOMETRY)/cluster_lod.cc $(GEOMETRY)/cluster_lod.h $(GEOMETRY)/tri_index.cc $(GEOMETRY)/tri_index.h $(GEOMETRY)/cluster.cc $(GEOMETRY)/cluster.h $(GEOMETRY)/streaming.h $(GEOMETRY)/pipeline.cc $(GEOMETRY)/pipeline.h $(GEOMETRY)/mesh.cc $(GEOMETRY)/mesh.h $(GEOMETRY)/vec3.h | $(BUILD)
+	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_lod.cc $(GEOMETRY)/cluster_lod.cc $(GEOMETRY)/tri_index.cc $(GEOMETRY)/cluster.cc $(GEOMETRY)/pipeline.cc $(GEOMETRY)/mesh.cc
 
 # The material model, its 64-byte uniform block and the BRDF - on the CPU, because a normalisation
 # that is wrong is wrong in the equation and not in the driver. No GPU, no window, no file.
@@ -266,6 +266,11 @@ $(BUILD)/test_update_surface: test_update_surface.cc $(APP)/update_surface.cc $(
 $(BUILD)/test_fsr: test_fsr.cc $(RENDER)/fsr.cc $(RENDER)/fsr.h $(RENDER)/image.cc $(RENDER)/image.h | $(BUILD)
 	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_fsr.cc $(RENDER)/fsr.cc $(RENDER)/image.cc
 
+# The triangle index: the same distance as the loop over every triangle, at a fraction of the work.
+# The suite compares against the brute force and asserts equality, then counts what the query tested.
+$(BUILD)/test_tri_index: test_tri_index.cc $(GEOMETRY)/tri_index.cc $(GEOMETRY)/tri_index.h | $(BUILD)
+	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_tri_index.cc $(GEOMETRY)/tri_index.cc
+
 # GPU timing: results arrive late, sometimes never, and a stamp that runs backwards must not become
 # a fast frame. All of it is arithmetic over a slot ring, so it runs on a machine with no GPU.
 $(BUILD)/test_gpu_timing: test_gpu_timing.cc $(RHI)/gpu_timing.cc $(RHI)/gpu_timing.h | $(BUILD)
@@ -274,7 +279,7 @@ $(BUILD)/test_gpu_timing: test_gpu_timing.cc $(RHI)/gpu_timing.cc $(RHI)/gpu_tim
 $(BUILD)/governor_sim: governor_sim.cc $(CORE)/quality_governor.cc | $(BUILD)
 	$(CXX) $(CXXFLAGS) -o $@ governor_sim.cc $(CORE)/quality_governor.cc
 
-test: $(BUILD)/test_quality_governor $(BUILD)/test_mesh $(BUILD)/test_pipeline $(BUILD)/test_cluster $(BUILD)/test_lod $(BUILD)/test_shading $(BUILD)/test_plugins $(BUILD)/test_pipe $(BUILD)/test_supervisor $(BUILD)/test_sandbox $(BUILD)/test_isolation $(BUILD)/test_device_profile $(BUILD)/test_residency $(BUILD)/test_pso_cache $(BUILD)/test_null_device $(BUILD)/test_frame_graph $(BUILD)/test_barriers $(BUILD)/test_transients $(BUILD)/test_submit $(BUILD)/test_schedule $(BUILD)/test_async_frame $(BUILD)/test_overlay $(BUILD)/test_gpu_timing $(BUILD)/test_renderer $(BUILD)/test_text $(BUILD)/test_btheme_assignments $(BUILD)/test_btheme_offsets $(BUILD)/test_btheme_writer $(BUILD)/test_keymap $(BUILD)/test_dispatch $(BUILD)/test_scaling $(BUILD)/test_reflow $(BUILD)/test_editor_layout $(BUILD)/test_outliner $(BUILD)/test_properties $(BUILD)/test_viewport $(BUILD)/test_nodes $(BUILD)/test_timeline $(BUILD)/test_raster $(BUILD)/test_ttf_font $(BUILD)/test_sdf $(BUILD)/test_platform $(BUILD)/test_ime $(BUILD)/test_tablet $(BUILD)/test_ndof $(BUILD)/test_default_keymaps $(BUILD)/test_update_surface $(BUILD)/test_fsr
+test: $(BUILD)/test_quality_governor $(BUILD)/test_mesh $(BUILD)/test_pipeline $(BUILD)/test_cluster $(BUILD)/test_lod $(BUILD)/test_shading $(BUILD)/test_plugins $(BUILD)/test_pipe $(BUILD)/test_supervisor $(BUILD)/test_sandbox $(BUILD)/test_isolation $(BUILD)/test_device_profile $(BUILD)/test_residency $(BUILD)/test_pso_cache $(BUILD)/test_null_device $(BUILD)/test_frame_graph $(BUILD)/test_barriers $(BUILD)/test_transients $(BUILD)/test_submit $(BUILD)/test_schedule $(BUILD)/test_async_frame $(BUILD)/test_overlay $(BUILD)/test_gpu_timing $(BUILD)/test_renderer $(BUILD)/test_text $(BUILD)/test_btheme_assignments $(BUILD)/test_btheme_offsets $(BUILD)/test_btheme_writer $(BUILD)/test_keymap $(BUILD)/test_dispatch $(BUILD)/test_scaling $(BUILD)/test_reflow $(BUILD)/test_editor_layout $(BUILD)/test_outliner $(BUILD)/test_properties $(BUILD)/test_viewport $(BUILD)/test_nodes $(BUILD)/test_timeline $(BUILD)/test_raster $(BUILD)/test_ttf_font $(BUILD)/test_sdf $(BUILD)/test_platform $(BUILD)/test_ime $(BUILD)/test_tablet $(BUILD)/test_ndof $(BUILD)/test_default_keymaps $(BUILD)/test_update_surface $(BUILD)/test_fsr $(BUILD)/test_tri_index
 	./$(BUILD)/test_quality_governor
 	./$(BUILD)/test_mesh
 	./$(BUILD)/test_pipeline
@@ -320,6 +325,7 @@ test: $(BUILD)/test_quality_governor $(BUILD)/test_mesh $(BUILD)/test_pipeline $
 	./$(BUILD)/test_default_keymaps
 	./$(BUILD)/test_update_surface
 	./$(BUILD)/test_fsr
+	./$(BUILD)/test_tri_index
 	./$(BUILD)/test_btheme_assignments
 	./$(BUILD)/test_btheme_offsets
 	./$(BUILD)/test_btheme_writer

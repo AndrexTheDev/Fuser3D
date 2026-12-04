@@ -279,11 +279,16 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    die Kette stoppt, bevor sie den Mesh zerstört (`min_triangles`). Die Seiten sind **coarse-first**
    verkettet, sodass `streaming.h` ohne eine Zeile Änderung darauf läuft — der Test beweist es: eine
    Kamera bei 30/300/3.000/30.000 Einheiten wählt Stufe 0/1/2/…, keine Seite liegt mit ihrem
-   Vorfahren im Cut, und ein Budget, das genau eine Seite fasst, behält genau eine. 1.962 Checks;
-   5.000 Dreiecke ergeben sechs Stufen und zehn Seiten in 337 ms Bauzeit (nicht Frame-Zeit) — die
-   Messung ist O(Samples × Dreiecke), und `max_samples` begrenzt den ersten Faktor; ein
-   Fünf-Millionen-Dreiecke-Mesh bräuchte einen Raumindex, was hier als nächster Schritt steht statt
-   als vierzigminütiger Build entdeckt zu werden.
+   Vorfahren im Cut, und ein Budget, das genau eine Seite fasst, behält genau eine. 1.966 Checks.
+   Die Fehlermessung geht seit dem **Dreiecksindex** (`sculper/geometry/tri_index.{h,cc}`) durch einen
+   BVH statt durch jede Dreieckschleife: über 250.632 Dreiecke kostet eine Probe **68 statt 250.632**
+   Dreiecksabstände (0,027 %, 3.675× weniger), und der Index liefert **dieselbe** Distanz — der Test
+   vergleicht 1.500 Proben gegen die Brute-Force-Schleife und fordert Gleichheit bit für bit, nicht
+   eine Toleranz. Ein Index, der „nah genug" an der Referenz liegt, wäre ein zweiter Algorithmus unter
+   dem Namen des ersten. Was das für den Bau bedeutet: die Stufenfehler sind **unverändert**, nur die
+   Rechnung dahinter ist bezahlbar geworden — 7.200 Dreiecke brauchen 0,66 % der Arbeit, und der
+   `LodReport` zählt `deviation_triangle_tests` gegen `deviation_brute_force`, damit die Ersparnis
+   eine Zahl im Bericht ist und kein Satz im Kommentar.
 2. Shading v1 (35 Wochen) — der **CPU-Teil** steht, der Shader nicht.
    *Vorhanden (neu):* `sculper/shading/material.{h,cc}` — Materialmodell, Uniform-Block und BRDF, alles
    ohne GPU prüfbar, weil eine falsche Normierung in der Gleichung falsch ist und nicht im Treiber.

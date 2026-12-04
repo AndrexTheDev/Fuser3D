@@ -15,11 +15,12 @@
 //    sampled between the original surface and the simplified one. A bound that is too small culls
 //    detail a viewer would see; a bound that is too large only costs bytes. `bound_raised` counts
 //    the levels where the geometry disagreed with the arithmetic, because that is the number that
-//    tells whether the analysis can be trusted at all. The measurement is O(samples x triangles)
-//    and `max_samples` caps the first factor: at 2 048 samples a 5 000-triangle mesh builds its six
-//    levels in about a third of a second, and a five-million-triangle mesh would need a spatial
-//    index over the simplified level - named here as the next step instead of discovered as a
-//    forty-minute build.
+//    tells whether the analysis can be trusted at all. The measurement goes through the BVH in
+//    `tri_index.h`, so one sample costs a handful of nodes instead of every triangle, and
+//    `max_samples` still caps the first factor. The index returns the *same* distance as the
+//    brute-force loop - the suite asserts bit equality, not a tolerance - so the speedup cannot
+//    move a single level's error. `LodReport::deviation_triangle_tests` counts what was actually
+//    tested against `deviation_brute_force`, which is what the loop would have cost.
 //
 //  * **Vertex clustering, not edge collapse.** Rossignac-Borrel: snap every vertex to its grid
 //    cell, keep one representative per cell, drop the faces that collapse. It is O(n) with no
@@ -57,72 +58,10 @@
 #include "mesh.h"
 #include "pipeline.h"
 #include "streaming.h"
+#include "tri_index.h"
 #include "vec3.h"
 
 namespace sculper::geometry {
-
-/// The distance from `point` to the closest point of the triangle `abc`.
-///
-/// The standard region test (vertex / edge / interior), written out rather than sampling the
-/// triangle: a sampled distance is an over-estimate, and an over-estimated error is exactly the
-/// number a LOD system must not compute. A triangle that spans no area answers with the closest of
-/// its three corners - there is no interior to be near.
-inline float distance_point_triangle(const Vec3& point, const Vec3& a, const Vec3& b,
-                                     const Vec3& c) {
-  const Vec3 ab = b - a;
-  const Vec3 ac = c - a;
-  const Vec3 normal = cross(ab, ac);
-  if (!(length_squared(normal) > 1e-24f)) {
-    const float da = length(point - a);
-    const float db = length(point - b);
-    const float dc = length(point - c);
-    return da < db ? (da < dc ? da : dc) : (db < dc ? db : dc);
-  }
-
-  const Vec3 ap = point - a;
-  const float d1 = dot(ab, ap);
-  const float d2 = dot(ac, ap);
-  if (d1 <= 0.0f && d2 <= 0.0f) return length(ap);  // vertex region a
-
-  const Vec3 bp = point - b;
-  const float d3 = dot(ab, bp);
-  const float d4 = dot(ac, bp);
-  if (d3 >= 0.0f && d4 <= d3) return length(bp);  // vertex region b
-
-  const float vc = d1 * d4 - d3 * d2;
-  if (vc <= 0.0f && d1 >= 0.0f && d3 <= 0.0f) {  // edge ab
-    const float v = d1 / (d1 - d3);
-    return length(point - (a + ab * v));
-  }
-
-  const Vec3 cp = point - c;
-  const float d5 = dot(ab, cp);
-  const float d6 = dot(ac, cp);
-  if (d6 >= 0.0f && d5 <= d6) return length(cp);  // vertex region c
-
-  const float vb = d5 * d2 - d1 * d6;
-  if (vb <= 0.0f && d2 >= 0.0f && d6 <= 0.0f) {  // edge ac
-    const float w = d2 / (d2 - d6);
-    return length(point - (a + ac * w));
-  }
-
-  const float va = d3 * d6 - d5 * d4;
-  if (va <= 0.0f && (d4 - d3) >= 0.0f && (d5 - d6) >= 0.0f) {  // edge bc
-    const float w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
-    return length(point - (b + (c - b) * w));
-  }
-
-  const float denominator = va + vb + vc;
-  if (!(std::fabs(denominator) > 0.0f)) {
-    const float da = length(point - a);
-    const float db = length(point - b);
-    const float dc = length(point - c);
-    return da < db ? (da < dc ? da : dc) : (db < dc ? db : dc);
-  }
-  const float v = vb / denominator;
-  const float w = vc / denominator;
-  return length(point - (a + ab * v + ac * w));  // interior
-}
 
 /// What one simplification step did.
 struct SimplifyReport {
@@ -187,6 +126,9 @@ struct LodReport {
   std::uint32_t stopped_flat = 0;    ///< even the largest cell removed too little
   std::uint32_t stopped_empty = 0;   ///< the next level would have been empty
   std::uint32_t bad_options = 0;
+  std::uint64_t deviation_samples = 0;       ///< samples the deviation was measured at
+  std::uint64_t deviation_triangle_tests = 0;  ///< triangle distances the index actually computed
+  std::uint64_t deviation_brute_force = 0;     ///< what those samples would have cost without it
 
   bool clean() const { return bad_options == 0 && levels > 0; }
 };

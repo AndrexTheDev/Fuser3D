@@ -65,6 +65,7 @@ add_library(sculper_core STATIC
   # path is measured against.
   sculper/render/image.cc
   sculper/render/fsr.cc
+  sculper/geometry/tri_index.cc
   sculper/rhi/gpu_timing.cc
   sculper/rhi/device.cc
   sculper/rhi/pso_cache.cc
@@ -222,6 +223,7 @@ sculper_test(test_async_frame)
 sculper_test(test_overlay)
 sculper_test(test_update_surface)
 sculper_test(test_fsr)
+sculper_test(test_tri_index)
 sculper_test(test_gpu_timing)
 sculper_test(test_btheme_assignments)
 sculper_test(test_btheme_writer)
