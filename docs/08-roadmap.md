@@ -782,7 +782,7 @@ blockiert, aber die Uhr gehört dem Aufrufer** (`call_timeout_ms` → `kTimeout`
 und **Schließen ist idempotent und sagt, was es tat** (`stop` mit Frist, Exit-Code). Eine Ablehnung
 vor dem Senden wird dabei *benannt* statt als „noch offen" zurückgegeben: der Host kann für einen Call
 ohne Id nicht antworten, also liest die Sitzung den Zähler, der sich bewegt hat (`kTooLarge` u. a.).
-43 Checks. Ihr halbes Personenwochen-Gewicht kommt aus dem Pipe-Posten, nicht aus einem neuen: der
+44 Checks. Ihr halbes Personenwochen-Gewicht kommt aus dem Pipe-Posten, nicht aus einem neuen: der
 Plan ist Wochen × Personen, und dieser Schritt benennt eine Schätzung genauer, statt sie zu erhöhen —
 deshalb bewegt sich die Fortschrittszahl nicht.
 

@@ -137,6 +137,9 @@ add_library(sculper_core STATIC
   sculper/plugins/file_broker.cc
   # The one call that starts a plugin: policy in, process out, refusal without a process.
   sculper/plugins/launcher.cc
+  # The sequence as an object: start, read the announcement, negotiate, then call - with a deadline
+  # on the announcement and on the call.
+  sculper/plugins/session.cc
   # The program's own self-check and the theme reader it needs: what `sculper --self-check` proves
   # without a window.
   sculper/app/self_check.cc

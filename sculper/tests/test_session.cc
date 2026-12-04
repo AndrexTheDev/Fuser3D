@@ -146,9 +146,15 @@ void test_a_real_plugin_announces_itself_and_takes_a_call() {
   CHECK(session.stats().calls_completed == 1);
 
   session.close();
-  CHECK(session.report().exit_code == 0 || session.report().exit_code == -1);
-  // Closing twice is what the destructor does; it must not be an error.
+  // Closing stops the process and keeps what it observed. The *value* of the exit code is the
+  // child's business - under a sanitizer the child's own leak check can make it nonzero, and a
+  // plugin killed by a signal has none at all - so what is asserted is that it is gone and that a
+  // second close does not rewrite the story. Closing twice is what the destructor does; it must not
+  // be an error, and it must not be a second, different answer either.
+  CHECK(!session.transport()->alive());
+  const int observed = session.report().exit_code;
   session.close();
+  CHECK(session.report().exit_code == observed);
 }
 
 void test_a_refused_call_never_leaves_and_says_why() {
