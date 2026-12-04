@@ -801,6 +801,20 @@ Bisektion des Profils — oder der Nachweis, dass `sandbox_init` vor `exec` auf 
 mehr mit einer signierten Binärdatei zusammengeht (`libsystem_secinit`); dann ist die macOS-Isolation
 selbst ein eigener Posten und keine Zeile in diesem.
 
+**Und die Erlaubnis kommt vom Plan, nicht vom Plugin** (`Host::require_capabilities`, 20 Checks in
+`test_plugins`): bis hierher glaubte der Host, was das HELLO behauptete — `capabilities_ =
+manifest.capabilities`, ohne Vergleich. Die Policy regelt Dateien und Sockets; welche **Anfragen**
+der Host ausführt, entscheidet die Capability-Maske. Ein Plugin, dessen Deskriptor „lesen“ verspricht
+und das „schreiben“ und „Panel zeichnen“ dazuerfindet, hätte also Rechte bekommen, die ihm niemand
+gegeben hat — der einzige Ort im ganzen Haus, an dem nicht der Plan, sondern der Plugin-Autor die
+Rechte bestimmte. Jetzt gilt: was angekündigt wird, muss eine Teilmenge des Gewährten sein (weniger
+ist erlaubt — ein Plugin, das mehr deklariert als es nutzt, ist ehrlich); sonst wird der Handshake
+abgelehnt, `unrequested_capabilities` sagt wie viele, `capabilities()` bleibt leer und `ready` falsch,
+und der erste Call ist `kNotReady`. Dieselbe Zeile steht im Supervisor-Pfad (`PipePlugin`), damit
+nicht die eine Tür offen bleibt, die keinen Plan hat. Der Plan trägt dafür seine gewährte Menge
+selbst (`LaunchPlan::granted`), und ein abgelehnter Plan trägt eine **leere** — „abgelehnt“ darf nicht
+als „alles erlaubt“ gelesen werden.
+
 **Was noch fehlt:** der Editor, der die Sitzung hält — die Reihenfolge existiert jetzt als Objekt und
 als Test, aber es gibt noch kein Fenster, das sie benutzt, und keine Store-Paketierung darum herum.
 

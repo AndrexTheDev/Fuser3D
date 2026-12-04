@@ -105,13 +105,21 @@ std::string make_scratch() {
   return candidate.string();
 }
 
-/// The plan a real plugin gets: the capabilities it declares in its HELLO, its own directory and a
-/// place to write.
-LaunchPlan plan_for(const std::string& program) {
+PluginManifest manifest_with(std::uint32_t plugin_id,
+                             std::initializer_list<Capability> capabilities) {
   PluginManifest manifest;
-  manifest.plugin_id = 3;
-  manifest.capabilities.add(Capability::kGeometry);
-  manifest.capabilities.add(Capability::kSceneRead);
+  manifest.plugin_id = plugin_id;
+  for (const Capability capability : capabilities) manifest.capabilities.add(capability);
+  return manifest;
+}
+
+/// The plan a real plugin gets: the capabilities its descriptor promises, its own directory and a
+/// place to write. `plugin_echo` announces five capabilities, so a plan that grants five is the
+/// honest one for it - a narrower plan is a *refusal* now, and that has its own test.
+LaunchPlan plan_for(const std::string& program) {
+  const PluginManifest manifest =
+      manifest_with(3, {Capability::kGeometry, Capability::kShading, Capability::kSceneRead,
+                        Capability::kSceneWrite, Capability::kUiPanel});
   FileBroker broker(nullptr);
   return plan_launch(manifest, parent_directory(program), g_scratch, broker);
 }
@@ -239,6 +247,31 @@ void test_a_real_plugin_announces_itself_and_takes_a_call() {
   const int observed = session.report().exit_code;
   session.close();
   CHECK(session.report().exit_code == observed);
+}
+
+void test_a_plugin_that_claims_more_than_its_plan_is_refused() {
+  const std::string program = executable_path("plugin_echo");
+  if (program.empty()) return;
+  // The descriptor promised "geometry" and the plugin announces five capabilities. The host would
+  // forward every request those five allow - so the plan, not the plugin, has to be the authority,
+  // and the refusal has to arrive before the first call, not at the first refused one.
+  const PluginManifest narrow = manifest_with(3, {Capability::kGeometry});
+  FileBroker broker(nullptr);
+  const LaunchPlan plan = plan_launch(narrow, parent_directory(program), g_scratch, broker);
+  CHECK(plan.ok);
+  CHECK(plan.granted.count() == 1);
+
+  PluginSession session = PluginSession::open(plan, LaunchRequest{program, {}}, settings_with(2000));
+  if (!session.ok()) explain(session);
+  if (session.ok() && platform_kills_the_loader(session)) return;
+  CHECK(!session.ok());
+  CHECK(!session.report().handshake.accepted);
+  // Four more than the plan granted: geometry, the one it was allowed, is not part of the count.
+  CHECK(session.report().handshake.unrequested_capabilities == 4);
+  CHECK(session.report().reason.find("capability") != std::string::npos);
+  CHECK(session.capabilities().count() == 0);  // nothing is believed from a refused plugin
+  const std::uint8_t byte = 1;
+  CHECK(session.call(RequestType::kAddMesh, &byte, 1, nullptr) == CallOutcome::kNotReady);
 }
 
 void test_a_refused_call_never_leaves_and_says_why() {
@@ -388,6 +421,7 @@ void test_the_same_plugin_twice_is_two_sessions() {
 void run_all() {
   g_scratch = make_scratch();
   test_a_refused_plan_starts_no_process();
+  test_a_plugin_that_claims_more_than_its_plan_is_refused();
   test_a_real_plugin_announces_itself_and_takes_a_call();
   test_a_refused_call_never_leaves_and_says_why();
   test_a_plugin_that_never_answers_times_out();

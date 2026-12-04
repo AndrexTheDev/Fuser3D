@@ -246,6 +246,21 @@ HandshakeReport Host::handshake(const PluginManifest& manifest) {
     ready_ = false;
     return report;
   }
+  // The plugin is not the authority on what it may do. A manifest that announces more than the caller
+  // granted - a descriptor promising "read the scene" and a plugin claiming "write the scene" too -
+  // would otherwise end up with a host that forwards exactly those requests, because the capability
+  // mask decides which request types are allowed. The plan is the permission; the announcement is a
+  // claim, and a claim outside the permission is a refusal, not a negotiation.
+  if (check_granted_) {
+    const CapabilitySet extra = manifest.capabilities.without(granted_);
+    if (extra.count() != 0) {
+      ++stats_.capability_escalations;
+      report.unrequested_capabilities = extra.count();
+      handshake_ = report;
+      ready_ = false;
+      return report;
+    }
+  }
   report.accepted = true;
   report.agreed = ProtocolVersion{limits_.version.major, manifest.version.minor};
   handshake_ = report;

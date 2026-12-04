@@ -414,6 +414,10 @@ bool PipePlugin::start() {
     stop();
     return false;
   }
+  // Same rule as in the session, and for the same reason: the manifest this object was built with is
+  // what the plugin was expected to be, so it is also what it may announce. Without this the
+  // supervisor's path would be the one door where a plugin declares its own rights.
+  host_->require_capabilities(manifest_.capabilities);
   if (!host_->handshake(announced).accepted) {
     stop();
     return false;

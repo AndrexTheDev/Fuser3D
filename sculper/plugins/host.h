@@ -134,6 +134,16 @@ class CapabilitySet {
     mask_ |= 1u << bit;
     return true;
   }
+  /// The capabilities in this set that `allowed` does not contain. Empty means "nothing extra", and
+  /// that is the whole rule a handshake needs: a plugin may announce less than it was granted, never
+  /// more.
+  CapabilitySet without(const CapabilitySet& allowed) const {
+    CapabilitySet result;
+    result.mask_ = mask_ & ~allowed.mask_;
+    return result;
+  }
+  bool operator==(const CapabilitySet& other) const { return mask_ == other.mask_; }
+  bool operator!=(const CapabilitySet& other) const { return mask_ != other.mask_; }
   std::uint32_t mask() const { return mask_; }
   std::uint32_t count() const {
     std::uint32_t total = 0;
@@ -261,6 +271,7 @@ struct HostStats {
   std::uint32_t too_large = 0;
   std::uint32_t stale_replies = 0;    ///< answers to ids that are no longer live
   std::uint32_t rejected_manifests = 0; ///< HELLO payloads that did not decode
+  std::uint32_t capability_escalations = 0; ///< HELLOs that announced more than the caller granted
   std::uint32_t malformed_frames = 0;
   std::uint32_t plugin_gone = 0;      ///< calls failed because the transport died
   std::uint64_t bytes_out = 0;
@@ -278,6 +289,11 @@ struct HandshakeReport {
   /// The HELLO payload did not decode, so nothing was negotiated. The value is the `ManifestVerdict`
   /// as a number, which is how a plugin learns *which* part of its manifest was refused.
   std::uint32_t bad_manifest = 0;
+  /// The plugin announced capabilities the caller never granted. The value is how many, so the
+  /// sentence can say "two" instead of "some". A plugin that declares its own rights is not a plugin
+  /// with a version problem; it is the one case where the *plugin* decides what the host may do for
+  /// it, and it is refused before a single call can be made.
+  std::uint32_t unrequested_capabilities = 0;
 };
 
 /// The byte pipe to a plugin process. The host never blocks on it: `receive` returns what is there,
@@ -312,6 +328,16 @@ class Host {
   /// Negotiates the protocol and remembers the plugin's capabilities. A refused handshake leaves the
   /// host unready: every later call is refused with `kNotReady` and counted, because a plugin that
   /// was never accepted must not be able to do anything.
+  /// What the caller granted this plugin - for a launched plugin, its plan. A manifest that announces
+  /// capabilities outside this set is refused in `handshake` with `unrequested_capabilities` set.
+  /// Without this call nothing is checked, which is what the tests and the earlier call paths rely
+  /// on; every path that has a plan is expected to set it, because a plugin is not the authority on
+  /// what it may do.
+  void require_capabilities(const CapabilitySet& granted) {
+    granted_ = granted;
+    check_granted_ = true;
+  }
+
   HandshakeReport handshake(const PluginManifest& manifest);
 
   /// The same handshake, from the bytes a plugin actually sent: decodes the HELLO payload first. A
@@ -379,6 +405,8 @@ class Host {
   std::uint32_t receive_fill_ = 0;
   std::uint64_t last_frame_ms_ = 0;
   bool ready_ = false;
+  CapabilitySet granted_{};      ///< what the caller allowed; meaningful only when checking
+  bool check_granted_ = false;   ///< off unless `require_capabilities` was called
   CapabilitySet capabilities_{};
   HandshakeReport handshake_{};
   HostStats stats_{};

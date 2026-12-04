@@ -93,6 +93,11 @@ struct LaunchPlan {
   bool ok = false;
   PluginProfile profile;
   SandboxPolicy policy;  ///< meaningful only when `ok`; empty otherwise, so nothing spawns on a refusal
+  /// What the manifest declared, and therefore the most the plugin may announce at handshake. A plugin
+  /// that claims more than its descriptor promised is refused there (`Host::require_capabilities`),
+  /// because the capability mask - not the policy - is what decides which request types the host
+  /// forwards. Empty on a refusal, like the policy.
+  CapabilitySet granted;
   std::string reason;
 };
 

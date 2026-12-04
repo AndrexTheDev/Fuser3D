@@ -317,6 +317,9 @@ void test_a_refused_manifest_produces_no_policy_to_spawn_on() {
   FileBroker no_dialog(nullptr);
   const auto by_network = plan_launch(network, kPlugin, kScratch, no_dialog);
   CHECK(!by_network.ok);
+  // A refused plan grants nothing either - the plugin's own announcement is measured against this
+  // set, and an empty set must not read as "anything goes".
+  CHECK(by_network.granted.count() == 0);
   CHECK(by_network.policy.read_only_paths.empty());
   CHECK(by_network.policy.read_write_paths.empty());
   CHECK(!by_network.policy.asks_for_anything());
@@ -347,6 +350,10 @@ void test_a_granted_plugin_gets_profile_plus_grants() {
   const auto plan = plan_launch(manifest, kPlugin, kScratch, broker);
   CHECK(plan.ok);
   CHECK(plan.reason.empty());
+  // What was granted is exactly what the descriptor promised: the handshake compares the plugin's
+  // claim against this, so a copy of the *narrowed* policy would be the wrong thing here.
+  CHECK(plan.granted.count() == manifest.capabilities.count());
+  CHECK(plan.granted == manifest.capabilities);
   CHECK(plan.policy.deny_network);
   CHECK(plan.policy.require);
 

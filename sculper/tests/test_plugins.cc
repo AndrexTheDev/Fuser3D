@@ -302,6 +302,72 @@ void test_a_refused_handshake_leaves_a_host_that_can_do_nothing() {
   CHECK(transport.sent.empty());  // nothing left the host
 }
 
+void test_a_plugin_may_announce_less_than_it_was_granted_but_never_more() {
+  FakeTransport transport;
+
+  // What the plan granted this plugin: geometry and reading the scene. It may use both, or fewer.
+  CapabilitySet granted;
+  granted.add(Capability::kGeometry);
+  granted.add(Capability::kSceneRead);
+
+  // 1. The plugin announces exactly what its descriptor promised.
+  {
+    Host host(HostLimits{}, &transport);
+    host.require_capabilities(granted);
+    const HandshakeReport report =
+        host.handshake(manifest_with(1, {Capability::kGeometry, Capability::kSceneRead}));
+    CHECK(report.accepted);
+    CHECK(report.unrequested_capabilities == 0);
+    CHECK(host.ready());
+    CHECK(host.capabilities().count() == 2);
+  }
+
+  // 2. A subset is a plugin that declared more than it uses - honest, and accepted.
+  {
+    Host host(HostLimits{}, &transport);
+    host.require_capabilities(granted);
+    CHECK(host.handshake(manifest_with(1, {Capability::kGeometry})).accepted);
+    CHECK(host.capabilities().count() == 1);
+    CHECK(!host.capabilities().has(Capability::kSceneRead));  // it did not claim it, so not offered
+  }
+
+  // 3. One capability more than the plan granted is an escalation, and the only thing the plugin
+  //    gets to decide is what it *asked* for: the refusal comes before any call can be made.
+  {
+    Host host(HostLimits{}, &transport);
+    host.require_capabilities(granted);
+    const HandshakeReport report =
+        host.handshake(manifest_with(1, {Capability::kGeometry, Capability::kSceneRead,
+                                        Capability::kSceneWrite}));
+    CHECK(!report.accepted);
+    CHECK(report.unrequested_capabilities == 1);
+    CHECK(!report.version_skew && !report.major_mismatch);  // the version was fine; the claim was not
+    CHECK(!host.ready());
+    CHECK(host.capabilities().count() == 0);  // nothing is believed from a refused plugin
+    CHECK(host.stats().capability_escalations == 1);
+    const std::vector<std::uint8_t> payload = bytes_of({1});
+    CHECK(!host.call(RequestType::kModifyScene, payload.data(), 1, 0).valid());
+    CHECK(host.stats().not_ready == 1);
+    CHECK(transport.sent.empty());  // and nothing left the host
+  }
+
+  // 4. Three more is three: the count is what the sentence says it is.
+  {
+    Host host(HostLimits{}, &transport);
+    host.require_capabilities(granted);
+    const HandshakeReport report = host.handshake(full_manifest());
+    CHECK(!report.accepted);
+    CHECK(report.unrequested_capabilities == 3);
+  }
+
+  // 5. Nothing required, nothing checked - the older call paths keep working until they have a plan.
+  {
+    Host host(HostLimits{}, &transport);
+    CHECK(host.handshake(full_manifest()).accepted);
+    CHECK(host.ready());
+  }
+}
+
 void test_broken_limits_are_reported_at_construction() {
   FakeTransport transport;
   for (const std::uint32_t in_flight : {0u, 257u}) {
@@ -933,6 +999,7 @@ void run_all() {
   test_every_request_knows_its_capability();
   test_the_version_is_negotiated_down_and_never_up();
   test_a_refused_handshake_leaves_a_host_that_can_do_nothing();
+  test_a_plugin_may_announce_less_than_it_was_granted_but_never_more();
   test_broken_limits_are_reported_at_construction();
   test_a_call_without_its_capability_never_reaches_the_wire();
   test_an_answer_finds_its_call();

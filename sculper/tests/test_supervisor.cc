@@ -613,6 +613,15 @@ void test_a_plugin_with_the_wrong_identity_is_refused() {
   PipePlugin missing("/nonexistent/sculper-plugin", echo_manifest());
   CHECK(!missing.start());
   CHECK(missing.start_attempts() == 1);
+
+  // And the same door for capabilities: a manifest that expects only "read the scene" does not get to
+  // run a plugin that announces five. The start fails, and it fails before anything is called.
+  PluginManifest narrow = echo_manifest();
+  narrow.capabilities = sculper::plugins::CapabilitySet{};
+  narrow.capabilities.add(sculper::plugins::Capability::kSceneRead);
+  PipePlugin greedy(path, narrow);
+  CHECK(!greedy.start());
+  CHECK(!greedy.alive());
 }
 
 #endif  // !defined(_WIN32)

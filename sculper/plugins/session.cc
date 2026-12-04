@@ -104,10 +104,21 @@ PluginSession PluginSession::open(const LaunchPlan& plan, const LaunchRequest& r
   }
 
   session.host_ = std::make_unique<Host>(settings.limits, session.transport_.get());
+  // The plan said what this plugin may be; the HELLO says what it claims to be. The second may be a
+  // subset of the first and nothing else.
+  session.host_->require_capabilities(plan.granted);
   session.report_.handshake =
       session.host_->handshake_from_hello(hello.data(), static_cast<std::uint32_t>(hello.size()));
   if (!session.report_.handshake.accepted) {
-    session.report_.reason = "the handshake was refused";
+    const std::uint32_t extra = session.report_.handshake.unrequested_capabilities;
+    if (extra != 0) {
+      // Its own sentence, because this one has an author on the other end: the plugin announced more
+      // than its descriptor promised, and the fix is in the plugin, not in the host's version.
+      session.report_.reason = "the plugin announced " + std::to_string(extra) +
+                               " capability(ies) the plan did not grant";
+    } else {
+      session.report_.reason = "the handshake was refused";
+    }
     return session;
   }
 

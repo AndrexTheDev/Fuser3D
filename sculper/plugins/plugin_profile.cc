@@ -89,6 +89,7 @@ LaunchPlan plan_launch(const PluginManifest& manifest, const std::string& plugin
     return plan;
   }
   plan.policy = policy_with_grants(plan.profile.policy, broker);
+  plan.granted = manifest.capabilities;
   plan.ok = true;
   return plan;
 }
