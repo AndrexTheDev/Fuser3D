@@ -19,6 +19,7 @@
 #include <thread>
 #include <cstdio>
 #include <filesystem>
+#include <initializer_list>
 #include <string>
 #include <system_error>
 #include <vector>
@@ -66,6 +67,18 @@ std::string executable_path(const char* name) {
     if (::_access(candidate.c_str(), 0) == 0) return candidate;
 #else
     if (::access(candidate.c_str(), X_OK) == 0) return candidate;
+#endif
+  }
+  return std::string();
+}
+
+/// The first of `candidates` that exists and may be executed, or an empty string.
+std::string first_executable(std::initializer_list<const char*> candidates) {
+  for (const char* candidate : candidates) {
+#if defined(_WIN32)
+    if (::_access(candidate, 0) == 0) return candidate;
+#else
+    if (::access(candidate, X_OK) == 0) return candidate;
 #endif
   }
   return std::string();
@@ -283,9 +296,14 @@ void test_a_plugin_that_dies_before_announcing_itself_says_so() {
   std::printf("  note: skipped on Windows - no program that starts and exits is guaranteed present\n");
   return;
 #else
-  // The session must report a death, not wait out its own deadline. `/bin/true` starts, says
-  // nothing, and is gone: the pipe closes and the session sees it.
-  const std::string quiet = "/bin/true";
+  // The session must report a death, not wait out its own deadline. A program that starts, says
+  // nothing and is gone: the pipe closes and the session sees it. Which program that is, is the
+  // platform's business - `/bin/true` is a Linux path, macOS keeps it in `/usr/bin`.
+  const std::string quiet = first_executable({"/bin/true", "/usr/bin/true"});
+  if (quiet.empty()) {
+    std::printf("  note: no `true` on this system - the death case is not exercised here\n");
+    return;
+  }
   LaunchPlan plan = plan_for(program);
   LaunchRequest request;
   request.program = quiet;
@@ -313,7 +331,8 @@ void test_a_process_that_stays_silent_hits_the_hello_deadline() {
 #if defined(_WIN32)
   const std::string silent = "cmd.exe";
 #else
-  const std::string silent = "/bin/cat";
+  const std::string silent = first_executable({"/bin/cat", "/usr/bin/cat"});
+  if (silent.empty()) return;
 #endif
   LaunchRequest request;
   request.program = silent;
