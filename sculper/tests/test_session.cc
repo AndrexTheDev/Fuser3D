@@ -263,7 +263,7 @@ void test_a_plugin_that_claims_more_than_its_plan_is_refused() {
 
   PluginSession session = PluginSession::open(plan, LaunchRequest{program, {}}, settings_with(2000));
   if (!session.ok()) explain(session);
-  if (session.ok() && platform_kills_the_loader(session)) return;
+  if (!session.ok() && platform_kills_the_loader(session)) return;
   CHECK(!session.ok());
   CHECK(!session.report().handshake.accepted);
   // Four more than the plan granted: geometry, the one it was allowed, is not part of the count.
