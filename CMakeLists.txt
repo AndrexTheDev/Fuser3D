@@ -133,6 +133,8 @@ add_library(sculper_core STATIC
   sculper/plugins/isolation.cc
   # The policy a plugin earns from its manifest - narrows the shared default, never adds to it.
   sculper/plugins/plugin_profile.cc
+  # The one door in the allowlist: the user picks the file, the plugin gets a handle.
+  sculper/plugins/file_broker.cc
   # The Outliner's draw pass: a flat row model, a visible window computed with two divisions, and a
   # hit test that shares its arithmetic with the draw. No window, no GPU, no font file.
   sculper/shell/editors/outliner_draw.cc
@@ -227,6 +229,7 @@ sculper_test(test_update_surface)
 sculper_test(test_fsr)
 sculper_test(test_tri_index)
 sculper_test(test_plugin_profile)
+sculper_test(test_file_broker)
 sculper_test(test_gpu_timing)
 sculper_test(test_btheme_assignments)
 sculper_test(test_btheme_writer)

@@ -36,6 +36,7 @@
 #include <cstdint>
 #include <string>
 
+#include "file_broker.h"
 #include "host.h"
 #include "isolation.h"
 
@@ -71,5 +72,13 @@ struct PluginProfile {
 /// says so.
 PluginProfile profile_for(const CapabilitySet& capabilities, const std::string& plugin_directory,
                           const std::string& scratch_directory);
+
+/// The plugin's profile plus the files the user has granted it through the dialog (`file_broker.h`).
+///
+/// Adding only, and to the *policy*: the two lists grow, `deny_network` and `require` are untouched,
+/// and a path that is already in the list is not added twice - a policy that grows a duplicate on
+/// every grant is a policy that eventually fails to apply for a reason nobody can read. A spent grant
+/// contributes nothing, because `readable_paths` already says so.
+SandboxPolicy policy_with_grants(const SandboxPolicy& policy, const FileBroker& broker);
 
 }  // namespace sculper::plugins

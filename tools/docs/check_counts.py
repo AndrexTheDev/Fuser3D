@@ -90,6 +90,7 @@ LABELS: tuple[tuple[str, str], ...] = (
     ("test_fsr", "Upscaling"),
     ("test_tri_index", "Dreiecksindex"),
     ("test_plugin_profile", "Plugin-Profil"),
+    ("test_file_broker", "Datei-Broker"),
 )
 
 # Suites that prove something with static asserts instead of a counter. They are built and run

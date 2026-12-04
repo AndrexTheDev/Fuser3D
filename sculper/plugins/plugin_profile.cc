@@ -68,4 +68,14 @@ PluginProfile profile_for(const CapabilitySet& capabilities, const std::string& 
   return profile;
 }
 
+SandboxPolicy policy_with_grants(const SandboxPolicy& policy, const FileBroker& broker) {
+  SandboxPolicy extended = policy;
+  auto add = [](std::vector<std::string>& paths, const std::string& path) {
+    if (std::find(paths.begin(), paths.end(), path) == paths.end()) paths.push_back(path);
+  };
+  for (const std::string& path : broker.readable_paths()) add(extended.read_only_paths, path);
+  for (const std::string& path : broker.writable_paths()) add(extended.read_write_paths, path);
+  return extended;
+}
+
 }  // namespace sculper::plugins

@@ -729,8 +729,19 @@ Host-Fehler aussieht. 31 Kombinationen, 237 Checks.
 
 **Offen und nicht gezählt (2,5 PW):** ein Durchlauf auf einer **fremden** Maschine (fremdes Konto,
 echter Virenschutz) und die Store-Einreichung.
-Ein Datei-Dialog-Broker für Plugins fehlt ebenfalls: das Profil sagt, *was* ein Plugin erreichen darf,
-aber ein Plugin kann noch nicht um eine Datei *bitten*.
+Der **Datei-Dialog-Broker** (`sculper/plugins/file_broker.{h,cc}`) schließt die Lücke, die das Profil
+offen ließ: ein Plugin kann jetzt um eine Datei *bitten* — und der Host besitzt den Dialog, weil ein
+Dialog im Plugin ein Dialog ist, der sich skripten lässt. Eine Anfrage, die einen Pfad nennt, wird
+**ungelesen** verweigert (kein `stat`, keine Anzeige: „existiert diese Datei" ist schon die
+Beobachtung, die die Allowlist verhindern soll), ein Abbruch ist eine Ablehnung statt eines leeren
+Pfads, ein Grant ist eine Datei mit Verbrauch (ein falscher Modus kostet kein Budget), und der
+gespeicherte Pfad ist der zur Vergabezeit **aufgelöste** — ein danach umgehängter Symlink leitet das
+Grant nicht um. Das Plugin erfährt den Pfad nie, nur Handle und Anzeigename; `policy_with_grants` legt
+die vergebenen Pfade zur Policy, `revoke_all` nimmt sie wieder heraus. 89 Checks.
+
+**Was noch fehlt:** das *Zusammenbauen* — ein Host, der beim Plugin-Start Profil und Grants zu einer
+Policy zusammensetzt und die Datei-Ein-/Ausgabe über den Broker führt, statt dem Plugin den Pfad in
+einer erweiterten Landlock-Regel zu geben. Das ist Host-Assemblierung, nicht Broker-Logik.
 
 **Exit:** Out-of-Process-Bridge mit < 2 ms/Call; 3 Pilot-Partner integriert; signierter Installer
 (Authenticode + Zeitstempel); Update-Kanäle (stable/beta/nightly); SmartScreen-Reputation

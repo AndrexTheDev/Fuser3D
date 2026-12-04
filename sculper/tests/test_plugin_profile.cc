@@ -10,14 +10,21 @@
 //
 // Run: make -C sculper/tests test
 
+#include "../plugins/file_broker.h"
 #include "../plugins/plugin_profile.h"
 
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <cstdio>
 #include <set>
 #include <string>
 #include <vector>
 
+using sculper::plugins::FileAccess;
+using sculper::plugins::FileBroker;
+using sculper::plugins::FileRequest;
+using sculper::plugins::policy_with_grants;
 using sculper::plugins::Capability;
 using sculper::plugins::CapabilitySet;
 using sculper::plugins::default_plugin_policy;
@@ -250,6 +257,47 @@ void test_the_same_manifest_gives_the_same_profile() {
         first.policy.read_only_paths);
 }
 
+
+// ---- the profile and the broker, together ---------------------------------------------------
+
+void test_a_granted_file_joins_the_policy_and_a_revocation_leaves_it() {
+  namespace fs = std::filesystem;
+  std::error_code error;
+  const fs::path directory =
+      fs::temp_directory_path(error) / "sculper-profile-grant";
+  fs::create_directories(directory, error);
+  const fs::path file = directory / "granted.png";
+  { std::ofstream out(file); out << "pixels"; }
+
+  FileBroker broker([&](const FileRequest&) { return file.string(); });
+  const PluginProfile profile = profile_for(set_of({Capability::kSceneRead}), kPlugin, kScratch);
+  CHECK(profile.ok());
+
+  FileRequest request;
+  request.access = FileAccess::kRead;
+  request.purpose = "Select a texture";
+  CHECK(broker.request(request).refusal == sculper::plugins::BrokerRefusal::kNone);
+
+  const SandboxPolicy with = policy_with_grants(profile.policy, broker);
+  const std::set<std::string> paths = as_set(with.read_only_paths);
+  CHECK(paths.count(fs::canonical(file).string()) == 1);
+  // The profile's own rights are unchanged and the granted file added nothing to the write side:
+  // the dialog chose a file to read, not a directory to write in.
+  CHECK(with.read_write_paths == profile.policy.read_write_paths);
+  CHECK(with.deny_network);
+  CHECK(with.require);
+  CHECK(with.read_only_paths.size() == profile.policy.read_only_paths.size() + 1);
+
+  // Twice through the same broker does not duplicate the path.
+  CHECK(policy_with_grants(with, broker).read_only_paths.size() == with.read_only_paths.size());
+
+  broker.revoke_all();
+  const SandboxPolicy after = policy_with_grants(profile.policy, broker);
+  CHECK(after.read_only_paths == profile.policy.read_only_paths);
+
+  fs::remove_all(directory, error);
+}
+
 void run_all() {
   test_a_manifest_without_capabilities_is_refused();
   test_a_manifest_without_a_directory_is_refused();
@@ -261,6 +309,7 @@ void run_all() {
   test_an_empty_scratch_directory_is_not_an_error();
   test_the_profile_asks_for_isolation();
   test_the_same_manifest_gives_the_same_profile();
+  test_a_granted_file_joins_the_policy_and_a_revocation_leaves_it();
 }
 
 }  // namespace
