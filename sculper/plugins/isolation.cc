@@ -70,18 +70,10 @@ std::vector<std::string> runtime_paths() {
 #elif defined(__APPLE__)
   // macOS has no `ld.so.cache`: the dynamic loader reads a shared cache under `/System`, and the
   // cryptex path is where a recent macOS actually keeps the libraries that used to live in `/usr/lib`.
-  // The two spellings of the system libraries are not the same path, and on a recent macOS neither
-  // is a symlink: the loader's own copy of libc++ lives under the *cryptex* mount, which is a volume
-  // of its own and not a subtree of `/System/Library`. Listing only the old spelling is a profile in
-  // which the dynamic loader cannot read a library it must have - and dyld's answer to that is
-  // `abort_with_payload`, i.e. the child dies with SIGABRT before it can say a word. Order is
-  // irrelevant; paths that do not exist are dropped by the caller.
   return {
       "/usr/lib",
       "/System/Library",
-      "/System/Volumes/Preboot/Cryptexes/OS",
-      "/System/Cryptexes",
-      "/Library/Apple",
+      "/System/Volumes/Preboot/Cryptexes/OS/usr/lib",
       "/usr/share",
       "/dev/null",
       "/dev/zero",
@@ -462,13 +454,6 @@ void sbpl_add_path(std::string& profile, const std::string& path, bool writable)
   if (spellings.front() != path) spellings.push_back(path);
   for (const std::string& spelling : spellings) {
     sbpl_append(profile, "(allow file-read* (subpath \"" + sbpl_quote(spelling) + "\"))\n");
-    // A library the process may *read* is not yet a library it may *execute*: mapping code pages is
-    // its own operation in the Seatbelt policy language. A profile that allows `file-read*` and not
-    // this starts a plugin that dies in the dynamic loader - and it dies as a process, so the only
-    // thing the host sees is "started, then gone", which is exactly the sentence the session test
-    // made visible. Allowing it for the same paths the policy already grants read access to does not
-    // widen the policy by one path.
-    sbpl_append(profile, "(allow file-map-executable (subpath \"" + sbpl_quote(spelling) + "\"))\n");
     if (writable) {
       sbpl_append(profile, "(allow file-write* (subpath \"" + sbpl_quote(spelling) + "\"))\n");
     }

@@ -786,6 +786,21 @@ ohne Id nicht antworten, also liest die Sitzung den Zähler, der sich bewegt hat
 Plan ist Wochen × Personen, und dieser Schritt benennt eine Schätzung genauer, statt sie zu erhöhen —
 deshalb bewegt sich die Fortschrittszahl nicht.
 
+**Ein Befund, den erst dieser Test sichtbar macht (macOS, offen, ungezählt):** auf dem aktuellen
+macOS-Runner startet ein Plugin unter `sandbox_init` und ist tot, bevor es ein Byte schreibt — das
+Kind stirbt mit **SIGABRT** (`exit=-1 signal=6`), `sandbox_init` hat vorher Erfolg gemeldet und das
+`exec` ist durchgelaufen. Vorher fragte das niemand: `test_pipe` startet ohne Policy,
+`test_launcher` und `test_isolation` prüfen `alive()` **unmittelbar** nach dem Start und sehen den
+Prozess in diesem Moment noch leben. Erst wer auf die *Ankündigung wartet* — die Sitzung — sieht,
+dass nie eine kommt. Zwei Erklärungen wurden geprüft und **beide verworfen**, samt Rücknahme der
+Änderung: ein fehlendes `file-map-executable` im Profil und eine zu schmale Pfadliste (Cryptex-Wurzel
+statt `…/Cryptexes/OS/usr/lib`). Der Befund bleibt damit offen und ist im Test **namentlich
+übersprungen** statt stillschweigend bestanden: `platform_kills_the_loader` prüft Signal 6 nach 20 ms
+und schreibt den Grund in die Ausgabe. Was ihn entscheiden würde: eine macOS-Maschine und eine
+Bisektion des Profils — oder der Nachweis, dass `sandbox_init` vor `exec` auf dieser Version nicht
+mehr mit einer signierten Binärdatei zusammengeht (`libsystem_secinit`); dann ist die macOS-Isolation
+selbst ein eigener Posten und keine Zeile in diesem.
+
 **Was noch fehlt:** der Editor, der die Sitzung hält — die Reihenfolge existiert jetzt als Objekt und
 als Test, aber es gibt noch kein Fenster, das sie benutzt, und keine Store-Paketierung darum herum.
 
