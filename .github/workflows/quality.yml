@@ -280,7 +280,7 @@ jobs:
           # the second one was visible on the PR and the first had to be guessed from a log nobody
           # can open.
           if [ $status -ne 0 ]; then
-            grep -E "\\*\\*\\*Failed|FAIL \\(line|checks, [0-9]+ failure|note:|The following tests FAILED" ctest.log \
+            grep -E "\\*\\*\\*Failed|FAIL \\(line|checks, [0-9]+ failure|note:|dyld|Library not loaded|Symbol not found|abort|The following tests FAILED" ctest.log \
               | head -50 | sed -e 's/%/%25/g' | while IFS= read -r line; do
               echo "::error title=ctest (${{ matrix.os }})::$line"
             done

@@ -70,10 +70,18 @@ std::vector<std::string> runtime_paths() {
 #elif defined(__APPLE__)
   // macOS has no `ld.so.cache`: the dynamic loader reads a shared cache under `/System`, and the
   // cryptex path is where a recent macOS actually keeps the libraries that used to live in `/usr/lib`.
+  // The two spellings of the system libraries are not the same path, and on a recent macOS neither
+  // is a symlink: the loader's own copy of libc++ lives under the *cryptex* mount, which is a volume
+  // of its own and not a subtree of `/System/Library`. Listing only the old spelling is a profile in
+  // which the dynamic loader cannot read a library it must have - and dyld's answer to that is
+  // `abort_with_payload`, i.e. the child dies with SIGABRT before it can say a word. Order is
+  // irrelevant; paths that do not exist are dropped by the caller.
   return {
       "/usr/lib",
       "/System/Library",
-      "/System/Volumes/Preboot/Cryptexes/OS/usr/lib",
+      "/System/Volumes/Preboot/Cryptexes/OS",
+      "/System/Cryptexes",
+      "/Library/Apple",
       "/usr/share",
       "/dev/null",
       "/dev/zero",
