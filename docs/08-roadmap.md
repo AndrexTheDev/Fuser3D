@@ -748,8 +748,17 @@ eine kurze Lesung, ein Schreib-Stream zählt seine *Bytes* gegen ein Limit (nich
 wäre „einmal 64 MiB" durch Umsetzen auf Offset 0 beliebig oft gratis), und ein widerrufenes Grant
 schließt seine Ströme. 144 Checks im Broker, 278 im Profil.
 
-**Was noch fehlt:** der echte `CreateProcess`/`execve`-Aufruf, der diese Entscheidung konsumiert — es
-gibt noch keinen zusammengebauten Host, nur die Teile, aus denen er besteht.
+**Und der Start** (`sculper/plugins/launcher.{h,cc}`, `launch_plugin`): der eine Aufruf, der die
+Entscheidung konsumiert. Er prüft selbst statt sich auf den Aufrufer zu verlassen — ein abgelehnter
+Plan erreicht `spawn` nie (das Programm wird nicht einmal angesehen, damit eine Ablehnung im Log nicht
+wie ein fehlgeschlagenes `exec` aussieht), ein handgebauter Plan mit `ok = true` und leerer Policy wird
+abgelehnt (die Form eines Bypasses), und ein Startfehler kommt in den Worten des Betriebssystems.
+`plugin_echo` startet unter der abgeleiteten Policy als Gegenbeweis, und der Isolationsbericht des
+Kindes wird gegen `isolation_available()` geprüft. 24 Checks.
+
+**Was noch fehlt:** der Host selbst — die Reihenfolge Handshake → Start → Call-Tabelle ist jetzt in
+allen Teilen vorhanden, aber es gibt noch kein Binary, das sie zusammenhält, und keine Store-Paketierung
+darum herum.
 
 **Exit:** Out-of-Process-Bridge mit < 2 ms/Call; 3 Pilot-Partner integriert; signierter Installer
 (Authenticode + Zeitstempel); Update-Kanäle (stable/beta/nightly); SmartScreen-Reputation
