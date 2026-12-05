@@ -40,7 +40,7 @@ void print_usage() {
   std::printf("  --frames N          run the application for N frames and render a real window\n");
   std::printf("  --size WxH          the window size in pixels (default: 1600x900)\n");
   std::printf("  --scale FACTOR      the user scale, 1.0 to 2.5 (default: 1.0)\n");
-  std::printf("  --out PATH          write the last frame as a binary PPM\n");
+  std::printf("  --out PATH          write the last frame as a PNG or a binary PPM (by extension)\n");
   std::printf("  --descriptor PATH   the plugin's descriptor (default: plugin.json next to it)\n");
   std::printf("  --capability LIST   declare the capabilities on the command line instead\n");
   std::printf("  --version           print the version and exit\n\n");
@@ -50,6 +50,23 @@ void print_usage() {
   std::printf("There is no window yet: the shell, the editors and the GPU backends are separate\n");
   std::printf("pieces (docs/08-roadmap.md). This build can tell you what it is, whether its theme\n");
   std::printf("matches its tokens, and whether a plugin is accepted.\n");
+}
+
+}  // namespace
+
+namespace {
+
+/// The extension decides the format: a user who types `--out frame.png` gets a file Windows Photos
+/// opens with a double click, and one who types `.ppm` gets the format the tests read.
+bool ends_with_ignore_case(const std::string& text, const std::string& suffix) {
+  if (text.size() < suffix.size()) return false;
+  for (std::size_t i = 0; i < suffix.size(); ++i) {
+    const char a = text[text.size() - suffix.size() + i];
+    const char b = suffix[i];
+    const char lower_a = (a >= 'A' && a <= 'Z') ? static_cast<char>(a - 'A' + 'a') : a;
+    if (lower_a != b) return false;
+  }
+  return true;
 }
 
 }  // namespace
@@ -158,6 +175,14 @@ int main(int argc, char** argv) {
       settings.height = std::atoi(size_argument.substr(x + 1).c_str());
     }
     settings.theme_path = theme_path.empty() ? sculper::app::default_theme_path() : theme_path;
+    // A missing theme is not fatal - the shell has colours without one - but it is a *different*
+    // picture, and a user who ran the binary from the wrong folder would otherwise get a plausible
+    // grey window and no hint that the theme never loaded.
+    if (settings.theme_path.empty()) {
+      std::fprintf(stderr,
+                   "sculper: no theme found (looked for branding/theme/dist/btheme.bin); "
+                   "using the built-in colours\n");
+    }
 
     sculper::app::Application application;
     std::string reason;
@@ -185,7 +210,10 @@ int main(int argc, char** argv) {
 
     if (!out_path.empty()) {
       std::string error;
-      if (!application.write_ppm(out_path, &error)) {
+      const bool as_png = ends_with_ignore_case(out_path, ".png");
+      const bool wrote = as_png ? application.write_png(out_path, &error)
+                                : application.write_ppm(out_path, &error);
+      if (!wrote) {
         std::printf("sculper: %s\n", error.c_str());
         return 1;
       }

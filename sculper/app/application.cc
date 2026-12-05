@@ -464,4 +464,8 @@ bool Application::write_ppm(const std::string& path, std::string* error) const {
   return surface_.write_ppm(path, error);
 }
 
+bool Application::write_png(const std::string& path, std::string* error) const {
+  return surface_.write_png(path, error);
+}
+
 }  // namespace sculper::app

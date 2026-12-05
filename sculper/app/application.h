@@ -92,6 +92,10 @@ class Application {
   /// Writes the last rendered frame as a binary PPM. `error` gets the reason on failure.
   bool write_ppm(const std::string& path, std::string* error) const;
 
+  /// The same frame as a PNG: the format a user double-clicks. Same pixels, same hash - the encoder
+  /// lives in `Surface` so that a test can check both files against one surface.
+  bool write_png(const std::string& path, std::string* error) const;
+
  private:
   void compose_display_list();
   void load_palette();

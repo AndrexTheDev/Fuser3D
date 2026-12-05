@@ -196,4 +196,116 @@ bool Surface::write_ppm(const std::string& path, std::string* error) const {
   return true;
 }
 
+namespace {
+
+std::uint32_t crc32_of(const std::uint8_t* data, std::size_t size) {
+  static std::uint32_t table[256];
+  static bool built = false;
+  if (!built) {
+    for (std::uint32_t i = 0; i < 256; ++i) {
+      std::uint32_t value = i;
+      for (int bit = 0; bit < 8; ++bit) {
+        value = (value & 1u) != 0u ? (value >> 1) ^ 0xEDB88320u : value >> 1;
+      }
+      table[i] = value;
+    }
+    built = true;
+  }
+  std::uint32_t crc = 0xFFFFFFFFu;
+  for (std::size_t i = 0; i < size; ++i) {
+    crc = table[(crc ^ data[i]) & 0xFFu] ^ (crc >> 8);
+  }
+  return crc ^ 0xFFFFFFFFu;
+}
+
+void put_be32(std::string& out, std::uint32_t value) {
+  out.push_back(static_cast<char>((value >> 24) & 0xFFu));
+  out.push_back(static_cast<char>((value >> 16) & 0xFFu));
+  out.push_back(static_cast<char>((value >> 8) & 0xFFu));
+  out.push_back(static_cast<char>(value & 0xFFu));
+}
+
+void put_chunk(std::string& out, const char* type, const std::string& payload) {
+  put_be32(out, static_cast<std::uint32_t>(payload.size()));
+  const std::size_t start = out.size();
+  out.append(type, 4);
+  out += payload;
+  const std::uint8_t* bytes = reinterpret_cast<const std::uint8_t*>(out.data() + start);
+  put_be32(out, crc32_of(bytes, 4 + payload.size()));
+}
+
+/// A zlib stream whose deflate blocks are all "stored" (BTYPE 00): no Huffman tables, no matcher,
+/// nothing that could differ between two compilers. `deflate` is only required to *offer* this.
+std::string zlib_stored(const std::string& raw) {
+  std::string out;
+  out.push_back(static_cast<char>(0x78));  // CM 8 (deflate), CINFO 7 (32 KiB window)
+  out.push_back(static_cast<char>(0x01));  // no dictionary, fastest level
+  std::size_t offset = 0;
+  constexpr std::size_t kMaxBlock = 65535;
+  do {
+    const std::size_t size = raw.size() - offset < kMaxBlock ? raw.size() - offset : kMaxBlock;
+    const bool last = offset + size >= raw.size();
+    out.push_back(static_cast<char>(last ? 1 : 0));
+    out.push_back(static_cast<char>(size & 0xFFu));
+    out.push_back(static_cast<char>((size >> 8) & 0xFFu));
+    out.push_back(static_cast<char>((~size) & 0xFFu));
+    out.push_back(static_cast<char>(((~size) >> 8) & 0xFFu));
+    out.append(raw, offset, size);
+    offset += size;
+  } while (offset < raw.size());
+  std::uint32_t a = 1;
+  std::uint32_t b = 0;
+  for (std::size_t i = 0; i < raw.size(); ++i) {
+    a = (a + static_cast<std::uint8_t>(raw[i])) % 65521u;
+    b = (b + a) % 65521u;
+  }
+  put_be32(out, (b << 16) | a);
+  return out;
+}
+
+}  // namespace
+
+bool Surface::write_png(const std::string& path, std::string* error) const {
+  if (!valid()) {
+    if (error != nullptr) *error = "the surface is empty";
+    return false;
+  }
+  std::ofstream file(path, std::ios::binary);
+  if (!file) {
+    if (error != nullptr) *error = "the file could not be opened for writing";
+    return false;
+  }
+  std::string raw;
+  const std::size_t stride = static_cast<std::size_t>(width_) * 3 + 1;  // one filter byte per row
+  raw.reserve(stride * static_cast<std::size_t>(height_));
+  for (std::int32_t y = 0; y < height_; ++y) {
+    raw.push_back('\0');  // filter: none, so the bytes are the pixels and a test can compare them
+    for (std::int32_t x = 0; x < width_; ++x) {
+      const Rgba value = pixel(x, y);
+      raw.push_back(static_cast<char>(value.r));
+      raw.push_back(static_cast<char>(value.g));
+      raw.push_back(static_cast<char>(value.b));
+    }
+  }
+  std::string png("\x89PNG\r\n\x1a\n", 8);
+  std::string header;
+  put_be32(header, static_cast<std::uint32_t>(width_));
+  put_be32(header, static_cast<std::uint32_t>(height_));
+  header.push_back(8);  // bit depth
+  header.push_back(2);  // colour type: truecolour RGB
+  header.push_back(0);  // deflate
+  header.push_back(0);  // adaptive filtering
+  header.push_back(0);  // no interlace
+  put_chunk(png, "IHDR", header);
+  put_chunk(png, "IDAT", zlib_stored(raw));
+  put_chunk(png, "IEND", std::string());
+  file.write(png.data(), static_cast<std::streamsize>(png.size()));
+  file.flush();
+  if (!file) {
+    if (error != nullptr) *error = "the image could not be written to the end";
+    return false;
+  }
+  return true;
+}
+
 }  // namespace sculper::shell

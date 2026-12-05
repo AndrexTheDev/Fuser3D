@@ -76,6 +76,13 @@ class Surface {
   /// golden frame that cannot be looked at is a golden frame nobody will update correctly.
   bool write_ppm(const std::string& path, std::string* error) const;
 
+  /// Writes an 8-bit RGB PNG (colour type 2, no filtering). No library and no compressed stream: the
+  /// deflate blocks are *stored*, which is legal PNG that every viewer opens, at the price of a file
+  /// roughly as large as the pixels. That price is paid on purpose - this build has no zlib, and a
+  /// frame nobody can look at on a machine without GIMP is a frame nobody checks. Alpha is dropped the
+  /// same way the PPM drops it: the RGB of a premultiplied pixel is the composite over black.
+  bool write_png(const std::string& path, std::string* error) const;
+
  private:
   std::size_t offset(std::int32_t x, std::int32_t y) const {
     return (static_cast<std::size_t>(y) * static_cast<std::size_t>(width_) +

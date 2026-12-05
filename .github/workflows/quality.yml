@@ -906,6 +906,10 @@ jobs:
           "$app" --frames 30 --size 1024x640 --out /tmp/window.ppm | grep -q "picture stable"
           head -c 2 /tmp/window.ppm | grep -q "P6"
           head -c 16 /tmp/window.ppm | grep -q "1024 640"
+          # And the file a user opens with a double click: a PNG, by the extension, with no library
+          # behind it - the signature and the header are the check, on every runner.
+          "$app" --frames 1 --size 1024x640 --out /tmp/window.png | grep -q "bytes on disk"
+          head -c 8 /tmp/window.png | od -An -tx1 | tr -d ' \n' | grep -q "^89504e470d0a1a0a$"
           # The same settings produce the same picture: the hash is the frame's identity, and a frame
           # that changes between two runs of the same binary is not a frame anybody can diff.
           first=$("$app" --frames 1 --size 1024x640 | grep -o 'hash [0-9a-f]*')
