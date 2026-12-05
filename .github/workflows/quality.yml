@@ -310,14 +310,16 @@ jobs:
           cat > "$stage/HOW-TO-RUN.txt" <<'NOTE'
           Sculper, unsigned build from CI.
 
-          1. Unzip this folder anywhere.
-          2. Open a terminal in it (Shift + right click -> "Open PowerShell window here").
-          3. Run:  .\sculper.exe --frames 30 --out fenster.png
-          4. Open fenster.png.
+          1. Unzip this folder anywhere - the program needs the branding folder next to it.
+          2. Shift + right click on an empty spot in the folder -> "Open PowerShell window here".
+          3. A real window:    .\sculper.exe --window
+             Frames to a file:  .\sculper.exe --frames 30 --out fenster.png
+          4. Close the window to end the program.
 
-          What you get is the reference rasteriser: theme, layout, outliner and properties inside a
-          1600x900 frame, no GPU and no window - the platform window is not built yet. Exit code 2
-          means the argument was refused, and the sentence says why.
+          The window is a Win32 window drawn by the reference rasteriser: theme, layout, outliner
+          and properties, no GPU. `--window` exists on Windows only; the frame path works everywhere.
+          Windows may warn about an unknown publisher - the build is not signed. Exit code 2 means an
+          argument was refused, and the sentence printed next to it says why.
           NOTE
           # As packaged: run from inside the folder, so the theme path is the one the note promises.
           ( cd "$stage" && ./sculper.exe --version | grep -q "Sculper" )
