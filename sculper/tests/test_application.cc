@@ -50,6 +50,9 @@ using sculper::shell::Rgba;
 
 const char* g_argv0 = nullptr;
 
+/// The row of the hairline under the top bar: the top bar is 28 logical pixels high at 100 %.
+constexpr std::int32_t kHairlineRow = 27;
+
 /// The theme this build writes. The suite skips the theme cases when it is not there (a checkout
 /// without a generated theme is a checkout that has not run the theme tools) and says so.
 ///
@@ -118,15 +121,17 @@ void test_the_application_opens_and_draws_a_window() {
   // The structure the layout promised, as three pixels: the top bar, a panel, the seam between the
   // first two editors. A frame painted in the wrong order fails one of these.
   const Rgba top = app.surface().pixel(800, 10);
-  const Rgba panel = app.surface().pixel(100, 300);
+  const Rgba hairline = app.surface().pixel(800, kHairlineRow);
+  const Rgba outliner = app.surface().pixel(100, 300);
+  const Rgba viewport = app.surface().pixel(900, 300);
   const Rgba seam = app.surface().pixel(280, 300);
-  CHECK(top != panel);
-  CHECK(seam != panel);
+  CHECK(top != hairline);       // the top bar has an edge, or it is part of the panel
+  CHECK(outliner != top);
+  CHECK(outliner != viewport);  // the theme gives each editor its own ground
+  CHECK(viewport != app.surface().pixel(1400, 300));  // ... and the properties editor is the third
+  CHECK(seam != outliner);      // the seam is drawn, not implied by a colour change alone
   // The status bar is the same chrome as the top bar: two edges of the same window.
   CHECK(app.surface().pixel(800, 890) == top);
-  // All three editors share a ground colour: they are the same kind of thing.
-  CHECK(app.surface().pixel(900, 300) == panel);
-  CHECK(app.surface().pixel(1400, 300) == panel);
 }
 
 void test_two_runs_produce_the_same_frame() {

@@ -32,6 +32,8 @@
 #include <string>
 #include <vector>
 
+#include "../shell/editors/outliner_draw.h"
+#include "../shell/editors/properties_draw.h"
 #include "../shell/editors/reflow_draw.h"
 #include "../shell/paint.h"
 #include "../shell/renderer.h"
@@ -93,6 +95,7 @@ class Application {
  private:
   void compose_display_list();
   void load_palette();
+  void draw_editor_content();
 
   ApplicationSettings settings_{};
   sculper::shell::Surface surface_{};
@@ -102,6 +105,17 @@ class Application {
   sculper::shell::Plan plan_{};
   sculper::shell::editors::Layout layout_{};
   sculper::shell::editors::Palette palette_{};
+  /// One palette per editor kind: a theme names three different backgrounds, and a window whose
+  /// panels all share one colour reads as a single dark rectangle.
+  std::array<sculper::shell::editors::Palette, 3> area_palettes_{};
+  sculper::shell::Rgba chrome_{};  ///< separators and hairlines
+  /// The two content passes' palettes, mapped from the theme the same way as the chrome.
+  sculper::shell::editors::OutlinerPalette outliner_palette_{};
+  sculper::shell::editors::PropertiesPalette properties_palette_{};
+  /// Scratch for the properties layout: the pass hands back one item per row drawn, into caller
+  /// storage, because nothing on the frame path allocates.
+  std::vector<sculper::shell::editors::PropertyItem> property_items_{};
+  sculper::shell::Rgba header_{};  ///< the top and status bars
   std::vector<std::uint8_t> theme_bytes_{};
   std::vector<sculper::shell::Item> items_{};      ///< display-list storage, sized once
   std::vector<sculper::shell::ItemId> ids_{};
