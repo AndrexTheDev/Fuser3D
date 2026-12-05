@@ -4,7 +4,7 @@
 #include "surface.h"
 
 #include <algorithm>
-#include <cstdio>
+#include <fstream>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -160,12 +160,14 @@ bool Surface::write_ppm(const std::string& path, std::string* error) const {
     if (error != nullptr) *error = "the surface is empty";
     return false;
   }
-  std::FILE* file = std::fopen(path.c_str(), "wb");
-  if (file == nullptr) {
+  // A stream, not `fopen`: the C file API is deprecated on MSVC, and this build treats warnings as
+  // errors - the same finding that took a plugin check red two steps ago.
+  std::ofstream file(path, std::ios::binary);
+  if (!file) {
     if (error != nullptr) *error = "the file could not be opened for writing";
     return false;
   }
-  std::fprintf(file, "P6\n%d %d\n255\n", width_, height_);
+  file << "P6\n" << width_ << " " << height_ << "\n255\n";
   // Premultiplied to straight for the viewer: a PPM has no alpha, and a premultiplied dark panel
   // would read as a washed-out one. Over black, that is exactly the RGB; over anything else the
   // caller sees the composite against the surface's own background, which is what a screenshot is.
@@ -179,15 +181,19 @@ bool Surface::write_ppm(const std::string& path, std::string* error) const {
       row.push_back(value.g);
       row.push_back(value.b);
     }
-    if (std::fwrite(row.data(), 1, row.size(), file) != row.size()) {
-      std::fclose(file);
+    file.write(reinterpret_cast<const char*>(row.data()),
+               static_cast<std::streamsize>(row.size()));
+    if (!file) {
       if (error != nullptr) *error = "the image could not be written to the end";
       return false;
     }
   }
-  const bool closed = std::fclose(file) == 0;
-  if (!closed && error != nullptr) *error = "the file could not be closed";
-  return closed;
+  file.flush();
+  if (!file) {
+    if (error != nullptr) *error = "the file could not be closed";
+    return false;
+  }
+  return true;
 }
 
 }  // namespace sculper::shell
