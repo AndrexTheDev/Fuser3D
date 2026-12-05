@@ -856,8 +856,12 @@ Coverage in den Eckquadraten, ganzzahlig, ohne Zeit, ohne Threads — sie existi
 einer Maschine ohne GPU entsteht und damit ein echter Backend ein zweites Bild zum Vergleichen hat.
 Deterministisch bis aufs Byte: derselbe Aufruf gibt denselben 64-Bit-Hash, und genau das ist die
 Assertion, mit der CI prüft, dass „die Anwendung läuft" (30 Frames, PPM-Kopfzeile, gleicher Hash bei
-zwei Läufen, anderer bei 200 %, PNG-Signatur, Ablehnung unter 640×400). Was noch fehlt, ist der Weg zum Fenster —
-X11/Win32, Swapchain, echter Text — nicht mehr das Bild selbst.
+zwei Läufen, anderer bei 200 %, PNG-Signatur, Ablehnung unter 640×400). Der Weg zum Fenster ist seit dem dreiunddreißigsten Schritt halb
+gegangen: `--window` öffnet auf Windows ein echtes Win32-Fenster, rendert hinein, nimmt Größen-
+änderungen aus der Nachrichtenschleife an und schließt auf Wunsch nach N Frames — CI öffnet es
+bei jedem Lauf. Auf jeder anderen Plattform sagt dasselbe Programm in einem Satz, dass es dort
+noch kein Backend gibt, und gibt 1 aus; X11 und Cocoa sind damit die nächsten zwei Dateien, nicht
+die nächste Unbekannte. Was wirklich fehlt, ist Text (Font-Atlas) und die GPU — nicht der Rahmen.
 
 **Was noch fehlt:** der Editor, der die Sitzung hält — die Reihenfolge existiert jetzt als Objekt und
 als Test, aber es gibt noch kein Fenster, das sie benutzt, und keine Store-Paketierung darum herum.

@@ -322,6 +322,19 @@ jobs:
           ( cd "$stage" && head -c 2 packaged.ppm | grep -q "P6" )
           ls -l "$stage"
 
+      # The window itself, on the one platform whose backend exists: the program opens a real Win32
+      # window, renders thirty frames into it, presents each one, and closes on its own count. This is
+      # the only check anywhere that proves pixels reached a window rather than a file.
+      - name: A real window, opened and drawn into
+        if: matrix.os == 'windows-latest'
+        shell: bash
+        run: |
+          set -e
+          ./build/Release/sculper.exe --window --frames 30 --size 800x600 --out windowed.png \
+            | tee windowed.log
+          grep -q "30 frame(s), picture stable" windowed.log
+          head -c 8 windowed.png | od -An -tx1 | tr -d ' \n' | grep -q "^89504e470d0a1a0a$"
+
       - name: Upload the runnable folder
         if: matrix.os == 'windows-latest'
         uses: actions/upload-artifact@v4
@@ -966,7 +979,11 @@ jobs:
           test "$status" -eq 2
           status=0; "$app" --frames 1 --size nonsense > /dev/null 2>&1 || status=$?
           test "$status" -eq 2
-          echo "the application renders and refuses as documented: 0 / 0 / 2 / 2"
+          # 1: a window was asked for on a platform whose build has none. Not 2 - the request was
+          # understood; the build simply cannot do it, and it says so in a sentence.
+          status=0; "$app" --window --frames 1 > /dev/null 2>&1 || status=$?
+          test "$status" -eq 1
+          echo "the application renders and refuses as documented: 0 / 0 / 2 / 2 / 1"
 
       # The other thing the program can do without a window, and the only place where a plugin author,
       # a CI job and the editor get the same answer: start a plugin under its plan, negotiate, call it

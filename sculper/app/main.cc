@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: 2026 the Sculper contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// The program. It has no window yet - the shell, the editors and the GPU backends are separate
-// pieces that build and test on their own (docs/08-roadmap.md) - so what it does today is say what it
-// is and prove what it can. Two things it can do without a window: `--self-check` loads the theme the
+// The program. Two ways to see a frame: headless into a file (`--frames N --out PATH`, every
+// platform), and in a real window (`--window`, Win32 today; elsewhere the program says so and exits
+// 1 instead of pretending). The second one is what the shell was built for - the first one is what
+// made it checkable on machines without a display. Two things it can do without a window: `--self-check` loads the theme the
 // application would start with and checks it against the tables this build was generated from, and
 // `--plugin-check` starts a plugin under the plan its declared capabilities earn, negotiates with it,
 // calls it once and stops it again.
@@ -18,11 +19,15 @@
 #include "plugin_check.h"
 #include "self_check.h"
 
+#include "../shell/platform_window.h"
+
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <cstring>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -41,6 +46,7 @@ void print_usage() {
   std::printf("  --size WxH          the window size in pixels (default: 1600x900)\n");
   std::printf("  --scale FACTOR      the user scale, 1.0 to 2.5 (default: 1.0)\n");
   std::printf("  --out PATH          write the last frame as a PNG or a binary PPM (by extension)\n");
+  std::printf("  --window            show the frames in a real window (Win32; elsewhere a sentence)\n");
   std::printf("  --descriptor PATH   the plugin's descriptor (default: plugin.json next to it)\n");
   std::printf("  --capability LIST   declare the capabilities on the command line instead\n");
   std::printf("  --version           print the version and exit\n\n");
@@ -84,6 +90,7 @@ int main(int argc, char** argv) {
   int frames = -1;        // -1: the application is not asked to run
   float scale = 1.0f;
   bool overlay = false;
+  bool window_mode = false;
 
   for (int index = 1; index < argc; ++index) {
     const std::string argument = argv[index];
@@ -132,6 +139,8 @@ int main(int argc, char** argv) {
         return 2;
       }
       out_path = argv[++index];
+    } else if (argument == "--window") {
+      window_mode = true;
     } else if (argument == "--overlay") {
       overlay = true;
     } else if (argument == "--descriptor") {
@@ -161,7 +170,7 @@ int main(int argc, char** argv) {
     return 0;
   }
 
-  if (frames > 0) {
+  if (frames > 0 || window_mode) {
     sculper::app::ApplicationSettings settings;
     settings.scale = scale;
     settings.overlay = overlay;
@@ -193,10 +202,55 @@ int main(int argc, char** argv) {
 
     sculper::app::FrameReport first;
     sculper::app::FrameReport last;
-    for (int frame = 0; frame < frames; ++frame) {
-      const sculper::app::FrameReport report = application.render();
-      if (frame == 0) first = report;
-      last = report;
+    int rendered = 0;
+    if (window_mode) {
+      sculper::shell::PlatformWindow window;
+      std::string why;
+      if (!window.open(settings.width, settings.height, "Sculper", &why)) {
+        std::printf("sculper: %s\n", why.c_str());
+        return 1;
+      }
+      // With no `--frames`, the window stays until somebody closes it; with a count, the loop ends on
+      // its own - which is how CI renders a real window without a person sitting in front of it.
+      bool running = true;
+      while (running && (frames <= 0 || rendered < frames)) {
+        running = window.pump();
+        std::int32_t asked_width = 0;
+        std::int32_t asked_height = 0;
+        if (window.take_resize(&asked_width, &asked_height) &&
+            (asked_width != settings.width || asked_height != settings.height)) {
+          std::string resize_reason;
+          if (application.resize(asked_width, asked_height, &resize_reason)) {
+            settings.width = asked_width;
+            settings.height = asked_height;
+          } else if (asked_width >= 320 && asked_height >= 240) {
+            // Too small for three editors is a real answer, not an error: the window keeps the old
+            // layout and the sentence goes to stderr once per attempt.
+            std::fprintf(stderr, "sculper: %s\n", resize_reason.c_str());
+          }
+        }
+        const sculper::app::FrameReport report = application.render();
+        if (rendered == 0) first = report;
+        last = report;
+        std::string failure;
+        if (!window.present(application.surface(), &failure)) {
+          std::printf("sculper: %s\n", failure.c_str());
+          window.close();
+          return 1;
+        }
+        ++rendered;
+        // A window that renders as fast as the CPU allows is a window that heats a laptop for
+        // nothing: the frame is static, so one every sixteenth of a second is enough.
+        std::this_thread::sleep_for(std::chrono::milliseconds(16));
+      }
+      window.close();
+    } else {
+      for (int frame = 0; frame < frames; ++frame) {
+        const sculper::app::FrameReport report = application.render();
+        if (frame == 0) first = report;
+        last = report;
+        ++rendered;
+      }
     }
     std::printf("window: %dx%d at %.2f, %u editor(s), theme %s\n", settings.width,
                 settings.height, static_cast<double>(settings.scale), first.areas,
@@ -204,7 +258,7 @@ int main(int argc, char** argv) {
     std::printf("frame 0: %u items, %u batches, %u quads, %llu pixels, damage %u\u2030\n", first.items,
                 first.batches, first.quads, static_cast<unsigned long long>(first.pixels),
                 first.damage_permille);
-    std::printf("%d frame(s), picture %s (hash %016llx)\n", frames,
+    std::printf("%d frame(s), picture %s (hash %016llx)\n", rendered,
                 first.hash == last.hash ? "stable" : "changed between frames",
                 static_cast<unsigned long long>(last.hash));
 

@@ -97,6 +97,7 @@ LABELS: tuple[tuple[str, str], ...] = (
     ("test_descriptor", "Plugin-Deskriptor"),
     ("test_surface", "Fläche und Farbe"),
     ("test_application", "Anwendung"),
+    ("test_platform_window", "Fenster"),
     ("test_app", "Selbstprüfung"),
 )
 

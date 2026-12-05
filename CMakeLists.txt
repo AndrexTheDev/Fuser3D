@@ -148,6 +148,7 @@ add_library(sculper_core STATIC
   # The pixel stage and the application: a frame that exists without a GPU.
   sculper/shell/surface.cc
   sculper/shell/paint.cc
+  sculper/shell/platform_window.cc
   sculper/app/application.cc
   # `sculper --plugin-check`: the same session the editor will hold, reachable from the binary.
   sculper/app/plugin_check.cc
@@ -195,6 +196,12 @@ endif()
 
 target_include_directories(sculper_core PUBLIC include)
 target_link_libraries(sculper_core PUBLIC sculper_warnings Threads::Threads)
+
+# The window backend is Win32: GDI for the device bitmap, user32 for the messages. Everywhere else the
+# same source compiles to a refusal, and the libraries do not exist to link.
+if(WIN32)
+  target_link_libraries(sculper_core PUBLIC user32 gdi32)
+endif()
 
 enable_testing()
 
@@ -253,6 +260,7 @@ sculper_test(test_session)
 add_dependencies(test_session plugin_echo)
 sculper_test(test_surface)
 sculper_test(test_application)
+sculper_test(test_platform_window)
 sculper_test(test_descriptor)
 sculper_test(test_plugin_check)
 add_dependencies(test_plugin_check plugin_echo)
