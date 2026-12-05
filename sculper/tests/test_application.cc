@@ -256,11 +256,14 @@ void test_a_frame_can_be_written_for_a_human() {
   std::string reason;
   CHECK(app.open(settings_for(800, 600), &reason));
   app.render();
+  std::error_code ignored;
+  const std::filesystem::path image =
+      std::filesystem::temp_directory_path(ignored) / "sculper-app-frame.ppm";
   std::string error;
-  CHECK(app.write_ppm("/tmp/sculper-app-frame.ppm", &error));
+  CHECK(app.write_ppm(image.string(), &error));
   CHECK(error.empty());
 
-  std::ifstream file("/tmp/sculper-app-frame.ppm", std::ios::binary);
+  std::ifstream file(image.string(), std::ios::binary);
   CHECK(file.good());
   std::string header;
   std::getline(file, header);
@@ -268,8 +271,7 @@ void test_a_frame_can_be_written_for_a_human() {
   std::string dimensions;
   std::getline(file, dimensions);
   CHECK(dimensions == "800 600");
-  std::error_code ignored;
-  const std::uintmax_t size = std::filesystem::file_size("/tmp/sculper-app-frame.ppm", ignored);
+  const std::uintmax_t size = std::filesystem::file_size(image, ignored);
   // "P6\n" + "800 600\n" + "255\n" + three bytes per pixel; computed, so a changed header shows up.
   const std::uintmax_t header_bytes = 3u + dimensions.size() + 1u + 4u;
   CHECK(size == header_bytes + 800u * 600u * 3u);

@@ -23,6 +23,7 @@
 #include "../shell/surface.h"
 
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
 #include <cstdint>
 #include <string>
@@ -167,13 +168,18 @@ void test_a_ppm_can_be_looked_at() {
   Surface surface(3, 2);
   surface.clear(kBlack);
   surface.fill(Rect{0, 0, 1, 2}, kRed, surface.bounds());
+  // The scratch path comes from the system: a hard-coded `/tmp` is a path that does not exist on
+  // Windows, and a test that only writes files on two of three platforms is a test that lies.
+  std::error_code ignored;
+  const std::filesystem::path image =
+      std::filesystem::temp_directory_path(ignored) / "sculper-surface-test.ppm";
   std::string error;
-  CHECK(surface.write_ppm("/tmp/sculper-surface-test.ppm", &error));
+  CHECK(surface.write_ppm(image.string(), &error));
   CHECK(error.empty());
 
   // A stream, not `fopen`: the C file API is deprecated on MSVC and this build treats warnings as
   // errors. The test reads the file the same way the writer wrote it.
-  std::ifstream file("/tmp/sculper-surface-test.ppm", std::ios::binary);
+  std::ifstream file(image.string(), std::ios::binary);
   CHECK(file.good());
   if (!file) return;
   char header[32] = {};
@@ -187,10 +193,12 @@ void test_a_ppm_can_be_looked_at() {
   CHECK(text.size() >= 11 + 18);
 
   Surface empty;
-  CHECK(!empty.write_ppm("/tmp/sculper-surface-empty.ppm", &error));
+  CHECK(!empty.write_ppm(image.string(), &error));
   CHECK(!error.empty());
 
-  CHECK(!surface.write_ppm("/nonexistent-directory/frame.ppm", &error));
+  const std::filesystem::path missing_directory =
+      std::filesystem::temp_directory_path(ignored) / "sculper-no-such-directory" / "frame.ppm";
+  CHECK(!surface.write_ppm(missing_directory.string(), &error));
   CHECK(!error.empty());
 }
 
