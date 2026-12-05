@@ -14,10 +14,13 @@
 //   2  no window in this build, a usage error, or a plugin that never started - not a failure of the
 //      build
 
+#include "application.h"
 #include "plugin_check.h"
 #include "self_check.h"
 
 #include <cstdio>
+#include <cstdlib>
+#include <filesystem>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -34,6 +37,10 @@ void print_usage() {
   std::printf("  --self-check        load the theme and verify it against this build's tables\n");
   std::printf("  --theme PATH        the theme file to check (default: the repository copy)\n");
   std::printf("  --plugin-check PATH start a plugin, negotiate with it, call it once, stop it\n");
+  std::printf("  --frames N          run the application for N frames and render a real window\n");
+  std::printf("  --size WxH          the window size in pixels (default: 1600x900)\n");
+  std::printf("  --scale FACTOR      the user scale, 1.0 to 2.5 (default: 1.0)\n");
+  std::printf("  --out PATH          write the last frame as a binary PPM\n");
   std::printf("  --descriptor PATH   the plugin's descriptor (default: plugin.json next to it)\n");
   std::printf("  --capability LIST   declare the capabilities on the command line instead\n");
   std::printf("  --version           print the version and exit\n\n");
@@ -54,7 +61,12 @@ int main(int argc, char** argv) {
   std::string plugin_path;
   std::string capability_list;
   std::string descriptor_path;
+  std::string out_path;
+  std::string size_argument;
   bool capability_given = false;
+  int frames = -1;        // -1: the application is not asked to run
+  float scale = 1.0f;
+  bool overlay = false;
 
   for (int index = 1; index < argc; ++index) {
     const std::string argument = argv[index];
@@ -75,6 +87,36 @@ int main(int argc, char** argv) {
       }
       capability_list = argv[++index];
       capability_given = true;
+    } else if (argument == "--frames") {
+      if (index + 1 >= argc) {
+        std::printf("sculper: --frames needs a count\n");
+        return 2;
+      }
+      frames = std::atoi(argv[++index]);
+      if (frames < 1) {
+        std::printf("sculper: --frames needs a count of at least 1\n");
+        return 2;
+      }
+    } else if (argument == "--size") {
+      if (index + 1 >= argc) {
+        std::printf("sculper: --size needs WxH\n");
+        return 2;
+      }
+      size_argument = argv[++index];
+    } else if (argument == "--scale") {
+      if (index + 1 >= argc) {
+        std::printf("sculper: --scale needs a factor\n");
+        return 2;
+      }
+      scale = static_cast<float>(std::atof(argv[++index]));
+    } else if (argument == "--out") {
+      if (index + 1 >= argc) {
+        std::printf("sculper: --out needs a path\n");
+        return 2;
+      }
+      out_path = argv[++index];
+    } else if (argument == "--overlay") {
+      overlay = true;
     } else if (argument == "--descriptor") {
       if (index + 1 >= argc) {
         std::printf("sculper: --descriptor needs a path\n");
@@ -99,6 +141,59 @@ int main(int argc, char** argv) {
 
   if (version) {
     std::printf("%s %s\n", kName, kVersion);
+    return 0;
+  }
+
+  if (frames > 0) {
+    sculper::app::ApplicationSettings settings;
+    settings.scale = scale;
+    settings.overlay = overlay;
+    if (!size_argument.empty()) {
+      const std::size_t x = size_argument.find('x');
+      if (x == std::string::npos) {
+        std::printf("sculper: --size takes WxH, like 1600x900\n");
+        return 2;
+      }
+      settings.width = std::atoi(size_argument.substr(0, x).c_str());
+      settings.height = std::atoi(size_argument.substr(x + 1).c_str());
+    }
+    settings.theme_path = theme_path.empty() ? sculper::app::default_theme_path() : theme_path;
+
+    sculper::app::Application application;
+    std::string reason;
+    if (!application.open(settings, &reason)) {
+      std::printf("sculper: %s\n", reason.c_str());
+      return 2;
+    }
+
+    sculper::app::FrameReport first;
+    sculper::app::FrameReport last;
+    for (int frame = 0; frame < frames; ++frame) {
+      const sculper::app::FrameReport report = application.render();
+      if (frame == 0) first = report;
+      last = report;
+    }
+    std::printf("window: %dx%d at %.2f, %u editor(s), theme %s\n", settings.width,
+                settings.height, static_cast<double>(settings.scale), first.areas,
+                application.theme_name().empty() ? "(none)" : application.theme_name().c_str());
+    std::printf("frame 0: %u items, %u batches, %u quads, %llu pixels, damage %u\u2030\n", first.items,
+                first.batches, first.quads, static_cast<unsigned long long>(first.pixels),
+                first.damage_permille);
+    std::printf("%d frame(s), picture %s (hash %016llx)\n", frames,
+                first.hash == last.hash ? "stable" : "changed between frames",
+                static_cast<unsigned long long>(last.hash));
+
+    if (!out_path.empty()) {
+      std::string error;
+      if (!application.write_ppm(out_path, &error)) {
+        std::printf("sculper: %s\n", error.c_str());
+        return 1;
+      }
+      std::error_code size_error;
+      const std::uintmax_t written = std::filesystem::file_size(out_path, size_error);
+      std::printf("wrote %s: %dx%d, %llu bytes on disk\n", out_path.c_str(), settings.width,
+                  settings.height, static_cast<unsigned long long>(size_error ? 0 : written));
+    }
     return 0;
   }
 

@@ -900,6 +900,27 @@ jobs:
           test "$status" -eq 1
           echo "the program behaves as documented: 0 / 0 / 0 / 2 / 2 / 1"
 
+          # The application, rendered without a GPU: theme, layout, five editors' chrome, the frame.
+          # This is the only check in CI that produces a picture, and it is the one that answers
+          # "does the thing draw anything at all?".
+          "$app" --frames 30 --size 1024x640 --out /tmp/window.ppm | grep -q "picture stable"
+          head -c 2 /tmp/window.ppm | grep -q "P6"
+          head -c 16 /tmp/window.ppm | grep -q "1024 640"
+          # The same settings produce the same picture: the hash is the frame's identity, and a frame
+          # that changes between two runs of the same binary is not a frame anybody can diff.
+          first=$("$app" --frames 1 --size 1024x640 | grep -o 'hash [0-9a-f]*')
+          second=$("$app" --frames 1 --size 1024x640 | grep -o 'hash [0-9a-f]*')
+          test -n "$first" && test "$first" = "$second"
+          # A scale change really changes the picture, and 200 % still lays three editors out.
+          scaled=$("$app" --frames 1 --size 1024x640 --scale 2.0 | grep -o 'hash [0-9a-f]*')
+          test "$scaled" != "$first"
+          # 2: a window too small for three editors, and a size that is not WxH - a sentence, not a frame.
+          status=0; "$app" --frames 1 --size 100x100 > /dev/null 2>&1 || status=$?
+          test "$status" -eq 2
+          status=0; "$app" --frames 1 --size nonsense > /dev/null 2>&1 || status=$?
+          test "$status" -eq 2
+          echo "the application renders and refuses as documented: 0 / 0 / 2 / 2"
+
       # The other thing the program can do without a window, and the only place where a plugin author,
       # a CI job and the editor get the same answer: start a plugin under its plan, negotiate, call it
       # once, stop it. The exit codes are the contract - 0 accepted, 1 the plugin misbehaved, 2

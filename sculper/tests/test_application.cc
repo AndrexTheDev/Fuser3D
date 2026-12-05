@@ -1,0 +1,310 @@
+// SPDX-FileCopyrightText: 2026 the Sculper contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// The application, end to end: open a theme, lay three editors out, render a frame, change the window,
+// render again - and get the same bytes twice.
+//
+// The claims:
+//
+//  * **A frame is measured, not asserted.** Items, batches, quads, pixels and a hash come back from
+//    `render()`, so "the application drew something" is a number and not an opinion.
+//  * **The picture has the structure the layout promised.** The top bar's colour is the header colour,
+//    the three panels share the panel colour, and the seam between the first two is a different
+//    colour - a frame whose panels were painted in the wrong place would still be a frame, and these
+//    three pixels are what tells the two apart.
+//  * **Deterministic.** Two applications opened with the same settings produce the same hash; the
+//    same application renders the same hash on the second frame. A screenshot that changes between
+//    runs is not a screenshot.
+//  * **It refuses before it draws.** A theme that does not read, a window too small for three editors,
+//    a scale outside the shell's range: each is a sentence from `open`, not a grey frame.
+//
+// Run: make -C sculper/tests test
+
+#include "../app/application.h"
+
+#include <cstdio>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <system_error>
+
+namespace {
+
+int g_checks = 0;
+int g_failures = 0;
+
+void check(bool condition, const std::string& what, int line) {
+  ++g_checks;
+  if (!condition) {
+    ++g_failures;
+    std::printf("  FAIL (line %d): %s\n", line, what.c_str());
+  }
+}
+
+#define CHECK(cond) check((cond), #cond, __LINE__)
+
+using sculper::app::Application;
+using sculper::app::ApplicationSettings;
+using sculper::shell::Rgba;
+
+const char* g_argv0 = nullptr;
+
+/// The theme this build writes. The suite skips the theme cases when it is not there (a checkout
+/// without a generated theme is a checkout that has not run the theme tools) and says so.
+///
+/// The candidates are relative to the working directory and to the binary, because the two build
+/// systems disagree about both: `make` runs the suite from `sculper/tests`, CMake's `ctest` from the
+/// build directory. A theme test that only works in one of them is a theme test that proves nothing
+/// in the other - the same lesson as the `.exe` that was not found on Windows.
+std::string theme_path() {
+  std::vector<std::string> candidates = {
+      "branding/theme/dist/btheme.bin",
+      "../branding/theme/dist/btheme.bin",
+      "../../branding/theme/dist/btheme.bin",
+  };
+  if (g_argv0 != nullptr) {
+    const std::string self(g_argv0);
+    const std::size_t slash = self.find_last_of("/\\");
+    if (slash != std::string::npos) {
+      const std::string directory = self.substr(0, slash + 1);
+      candidates.insert(candidates.begin(), directory + "../branding/theme/dist/btheme.bin");
+      candidates.insert(candidates.begin(), directory + "branding/theme/dist/btheme.bin");
+    }
+  }
+  std::error_code error;
+  for (const std::string& candidate : candidates) {
+    if (std::filesystem::is_regular_file(candidate, error)) return candidate;
+  }
+  return std::string();
+}
+
+ApplicationSettings settings_for(std::int32_t width, std::int32_t height) {
+  ApplicationSettings settings;
+  settings.width = width;
+  settings.height = height;
+  settings.scale = 1.0f;
+  settings.theme_path = theme_path();
+  return settings;
+}
+
+void test_the_application_opens_and_draws_a_window() {
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1600, 900), &reason));
+  CHECK(reason.empty());
+  CHECK(app.is_open());
+  CHECK(app.surface().width() == 1600);
+  CHECK(app.surface().height() == 900);
+  CHECK(app.layout().size() == 3);  // outliner, viewport, properties
+  // The name comes from the theme, when a theme was found. Written so that the check itself exists
+  // in both cases - a check that disappears with its fixture is a check count that depends on where
+  // the suite was started from.
+  CHECK(app.theme_name().empty() || app.theme_name() == "Sculper Dark");
+
+  const sculper::app::FrameReport frame = app.render();
+  CHECK(frame.frame == 0);
+  CHECK(frame.areas == 3);
+  CHECK(frame.items > 0);
+  CHECK(frame.items_dropped == 0);  // the storage was sized for this window
+  CHECK(frame.batches > 0);
+  CHECK(frame.quads > 0);
+  CHECK(frame.quads_refused == 0);
+  CHECK(frame.pixels > 100000);      // a 1600x900 window is 1.44 M pixels
+  CHECK(frame.damage_permille == 1000);
+  CHECK(frame.hash != 0);
+  CHECK(app.surface().distinct_colours(64) > 1);  // not a single flat colour
+
+  // The structure the layout promised, as three pixels: the top bar, a panel, the seam between the
+  // first two editors. A frame painted in the wrong order fails one of these.
+  const Rgba top = app.surface().pixel(800, 10);
+  const Rgba panel = app.surface().pixel(100, 300);
+  const Rgba seam = app.surface().pixel(280, 300);
+  CHECK(top != panel);
+  CHECK(seam != panel);
+  // The status bar is the same chrome as the top bar: two edges of the same window.
+  CHECK(app.surface().pixel(800, 890) == top);
+  // All three editors share a ground colour: they are the same kind of thing.
+  CHECK(app.surface().pixel(900, 300) == panel);
+  CHECK(app.surface().pixel(1400, 300) == panel);
+}
+
+void test_two_runs_produce_the_same_frame() {
+  Application first;
+  Application second;
+  std::string reason;
+  CHECK(first.open(settings_for(1280, 720), &reason));
+  CHECK(second.open(settings_for(1280, 720), &reason));
+  const auto a = first.render();
+  const auto b = second.render();
+  CHECK(a.hash == b.hash);
+  CHECK(a.quads == b.quads);
+  CHECK(a.pixels == b.pixels);
+
+  // And the same application renders the same frame twice: no clock, no history.
+  const auto c = first.render();
+  CHECK(c.hash == a.hash);
+  CHECK(c.frame == 1);  // the counter moves, the picture does not
+}
+
+void test_the_overlay_is_a_frame_argument_not_a_global() {
+  Application plain;
+  Application with_overlay;
+  std::string reason;
+  CHECK(plain.open(settings_for(1280, 720), &reason));
+  ApplicationSettings overlay_settings = settings_for(1280, 720);
+  overlay_settings.overlay = true;
+  CHECK(with_overlay.open(overlay_settings, &reason));
+
+  const auto without = plain.render();
+  const auto with = with_overlay.render();
+  CHECK(with.items == without.items + 1);
+  CHECK(with.hash != without.hash);
+}
+
+void test_a_resize_relays_out_and_repaints() {
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1280, 720), &reason));
+  const auto before = app.render();
+
+  CHECK(app.resize(1920, 1080, &reason));
+  CHECK(app.surface().width() == 1920);
+  CHECK(app.surface().height() == 1080);
+  CHECK(app.layout().size() == 3);
+  const auto after = app.render();
+  CHECK(after.hash != before.hash);
+  CHECK(after.pixels > before.pixels);   // a bigger window is more pixels
+  CHECK(after.areas == 3);
+  CHECK(after.frame == 0);               // a new size starts a new sequence
+
+  // A window that cannot hold three editors is refused, and the old one stays.
+  CHECK(!app.resize(320, 200, &reason));
+  CHECK(!reason.empty());
+  CHECK(app.surface().width() == 1920);
+}
+
+void test_a_scale_changes_the_layout_and_the_picture() {
+  Application small;
+  Application large;
+  std::string reason;
+  CHECK(small.open(settings_for(1600, 900), &reason));
+  ApplicationSettings big = settings_for(1600, 900);
+  big.scale = 2.0f;
+  CHECK(large.open(big, &reason));
+
+  const auto at_one = small.render();
+  const auto at_two = large.render();
+  CHECK(at_one.hash != at_two.hash);
+
+  // The outliner is 280 logical wide; at 200 % it is 560 device pixels wide, so the seam moves.
+  const sculper::shell::editors::PlacedArea* outliner =
+      small.layout().find(sculper::shell::editors::EditorKind::kOutliner);
+  const sculper::shell::editors::PlacedArea* outliner_big =
+      large.layout().find(sculper::shell::editors::EditorKind::kOutliner);
+  CHECK(outliner != nullptr);
+  CHECK(outliner_big != nullptr);
+  if (outliner != nullptr && outliner_big != nullptr) {
+    CHECK(outliner_big->outer.w == outliner->outer.w * 2);
+    CHECK(outliner_big->line_height >= outliner->line_height);
+  }
+
+  // Out of range is a sentence, not a guess.
+  ApplicationSettings too_big = settings_for(1600, 900);
+  too_big.scale = 9.0f;
+  Application refused;
+  CHECK(!refused.open(too_big, &reason));
+  CHECK(reason.find("scale") != std::string::npos);
+  CHECK(!refused.is_open());
+}
+
+void test_a_broken_theme_is_a_sentence_not_a_grey_window() {
+  ApplicationSettings settings = settings_for(1600, 900);
+  std::string reason;
+
+  settings.theme_path = "/nonexistent/sculper-theme.bin";
+  Application missing;
+  CHECK(!missing.open(settings, &reason));
+  CHECK(reason.find("theme") != std::string::npos);
+  CHECK(!missing.is_open());
+
+  // A file that exists and is not a theme: the writer's verdict, passed through.
+  const std::string garbage = std::string("not a theme at all, not even close, really not");
+  const std::filesystem::path path =
+      std::filesystem::temp_directory_path() / "sculper-not-a-theme.bin";
+  {
+    std::ofstream out(path, std::ios::binary);
+    out << garbage;
+  }
+  settings.theme_path = path.string();
+  Application broken;
+  CHECK(!broken.open(settings, &reason));
+  CHECK(!reason.empty());
+  CHECK(!broken.is_open());
+  std::error_code error;
+  std::filesystem::remove(path, error);
+
+  // A window too small is refused for the same reason: the application says what is wrong instead of
+  // showing a layout it had to drop editors to fit.
+  Application tiny;
+  CHECK(!tiny.open(settings_for(200, 100), &reason));
+  CHECK(reason.find("smaller") != std::string::npos);
+}
+
+void test_a_frame_can_be_written_for_a_human() {
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(800, 600), &reason));
+  app.render();
+  std::string error;
+  CHECK(app.write_ppm("/tmp/sculper-app-frame.ppm", &error));
+  CHECK(error.empty());
+
+  std::ifstream file("/tmp/sculper-app-frame.ppm", std::ios::binary);
+  CHECK(file.good());
+  std::string header;
+  std::getline(file, header);
+  CHECK(header == "P6");
+  std::string dimensions;
+  std::getline(file, dimensions);
+  CHECK(dimensions == "800 600");
+  std::error_code ignored;
+  const std::uintmax_t size = std::filesystem::file_size("/tmp/sculper-app-frame.ppm", ignored);
+  // "P6\n" + "800 600\n" + "255\n" + three bytes per pixel; computed, so a changed header shows up.
+  const std::uintmax_t header_bytes = 3u + dimensions.size() + 1u + 4u;
+  CHECK(size == header_bytes + 800u * 600u * 3u);
+}
+
+void test_closed_is_closed() {
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(800, 600), &reason));
+  app.close();
+  CHECK(!app.is_open());
+  CHECK(app.surface().bytes() == 0);
+  // Rendering a closed application is an empty report, not a crash and not a frame.
+  const auto report = app.render();
+  CHECK(report.items == 0);
+  CHECK(report.hash == 0);
+}
+
+void run_all() {
+  test_the_application_opens_and_draws_a_window();
+  test_two_runs_produce_the_same_frame();
+  test_the_overlay_is_a_frame_argument_not_a_global();
+  test_a_resize_relays_out_and_repaints();
+  test_a_scale_changes_the_layout_and_the_picture();
+  test_a_broken_theme_is_a_sentence_not_a_grey_window();
+  test_a_frame_can_be_written_for_a_human();
+  test_closed_is_closed();
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  g_argv0 = argc > 0 ? argv[0] : nullptr;
+  std::printf("application\n");
+  run_all();
+  std::printf("  %d checks, %d failure(s)\n", g_checks, g_failures);
+  return g_failures == 0 ? 0 : 1;
+}

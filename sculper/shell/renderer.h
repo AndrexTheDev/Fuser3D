@@ -128,6 +128,15 @@ class DisplayList {
 
   DisplayList(const DisplayList&) = delete;
   DisplayList& operator=(const DisplayList&) = delete;
+  /// Moving is copying three pointers - the list owns no storage, the caller does. A window that
+  /// resizes hands the same arrays to a new list, and that is a move, not an allocation.
+  DisplayList(DisplayList&&) noexcept = default;
+  DisplayList& operator=(DisplayList&&) noexcept = default;
+
+  /// Empties the list and keeps the storage. The generation counter deliberately keeps counting: an
+  /// id from before the reset must name nothing afterwards, or a widget that was destroyed by the
+  /// reset would repaint the item that took its slot.
+  void reset();
 
   /// Append an item, or return `kNoItem` when the list is full (counted in `dropped()`).
   ItemId add(const Item& item);

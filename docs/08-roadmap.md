@@ -844,6 +844,20 @@ trotzdem, und der Handshake verweigert weiterhin ein Plugin, das mehr ankündigt
 `sculper --plugin-check PATH` liest die Datei neben dem Binary; `--capability` bleibt für den
 Einzeiler, und wenn beides da ist, müssen sie übereinstimmen („a declaration has one source").
 
+**Und die Anwendung rendert** (`sculper/shell/surface.{h,cc}`, `sculper/shell/paint.{h,cc}`,
+`sculper/app/application.{h,cc}`, 59 + 76 Checks): jede Schicht war gebaut und geprüft — Theme,
+Tokens, Layout, fünf Draw-Passes, Befehlsliste, Damage, Batches — und **kein einziges Bild** war
+daraus je entstanden. `sculper --frames 30 --size 1024x640 --out window.ppm` macht jetzt einen Frame:
+Theme lesen, drei Editoren legen (Outliner | Viewport | Properties zwischen Kopf- und Statusleiste),
+Befehlsliste bauen, Damage, Plan, und eine Referenz-Rasterisierung in eine RGBA8-Fläche, die als PPM
+herausfällt. Die Pixelstufe ist bewusst die langsame: Rechtecke und gerundete Rechtecke mit 4×4-
+Coverage in den Eckquadraten, ganzzahlig, ohne Zeit, ohne Threads — sie existiert, damit ein Frame auf
+einer Maschine ohne GPU entsteht und damit ein echter Backend ein zweites Bild zum Vergleichen hat.
+Deterministisch bis aufs Byte: derselbe Aufruf gibt denselben 64-Bit-Hash, und genau das ist die
+Assertion, mit der CI prüft, dass „die Anwendung läuft" (30 Frames, PPM-Kopfzeile, gleicher Hash bei
+zwei Läufen, anderer bei 200 %, Ablehnung unter 640×400). Was noch fehlt, ist der Weg zum Fenster —
+X11/Win32, Swapchain, echter Text — nicht mehr das Bild selbst.
+
 **Was noch fehlt:** der Editor, der die Sitzung hält — die Reihenfolge existiert jetzt als Objekt und
 als Test, aber es gibt noch kein Fenster, das sie benutzt, und keine Store-Paketierung darum herum.
 

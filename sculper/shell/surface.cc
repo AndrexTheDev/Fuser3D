@@ -1,0 +1,193 @@
+// SPDX-FileCopyrightText: 2026 the Sculper contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "surface.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <string>
+#include <unordered_set>
+#include <vector>
+
+namespace sculper::shell {
+namespace {
+
+/// 4x4 subsamples per pixel: 16 positions, each worth 1/16 coverage. Enough for a corner at 100 %,
+/// and small enough that a frame of an editor is cheap to produce on a CI machine without a GPU.
+constexpr std::uint32_t kSubSamples = 4;
+constexpr std::uint32_t kCoverageOne = kSubSamples * kSubSamples;
+
+/// How much of pixel `(x, y)` lies inside a rounded rectangle, in sixteenths.
+///
+/// Only the four corner squares can have partial pixels; everywhere else the answer is the rectangle
+/// test. Inside a corner square a subsample counts when it lies within `radius` of the corner's
+/// centre, so a 1-pixel radius still looks like a corner instead of a missing pixel. All of it is
+/// integer arithmetic in eighths of a pixel, which is what makes the result identical on every
+/// compiler.
+std::uint32_t corner_coverage(std::int32_t x, std::int32_t y, const Rect& rect, std::int32_t radius) {
+  if (radius <= 0) return kCoverageOne;
+  const std::int32_t right = rect.right();
+  const std::int32_t bottom = rect.bottom();
+
+  const bool near_left = x < rect.x + radius;
+  const bool near_right = x >= right - radius;
+  const bool near_top = y < rect.y + radius;
+  const bool near_bottom = y >= bottom - radius;
+  if (!((near_left || near_right) && (near_top || near_bottom))) return kCoverageOne;
+
+  const std::int32_t centre_x = near_left ? rect.x + radius : right - radius;
+  const std::int32_t centre_y = near_top ? rect.y + radius : bottom - radius;
+  const std::int64_t limit = static_cast<std::int64_t>(radius) * 8;
+  const std::int64_t limit_squared = limit * limit;
+
+  std::uint32_t inside = 0;
+  for (std::int32_t sample_y = 0; sample_y < static_cast<std::int32_t>(kSubSamples); ++sample_y) {
+    for (std::int32_t sample_x = 0; sample_x < static_cast<std::int32_t>(kSubSamples); ++sample_x) {
+      const std::int64_t dx = static_cast<std::int64_t>(x - centre_x) * 8 + (2 * sample_x + 1);
+      const std::int64_t dy = static_cast<std::int64_t>(y - centre_y) * 8 + (2 * sample_y + 1);
+      if (dx * dx + dy * dy <= limit_squared) ++inside;
+    }
+  }
+  return inside;
+}
+
+}  // namespace
+
+Surface::Surface(std::int32_t width, std::int32_t height)
+    : width_(width > 0 ? width : 0), height_(height > 0 ? height : 0) {
+  pixels_.assign(static_cast<std::size_t>(width_) * static_cast<std::size_t>(height_) * 4, 0);
+}
+
+void Surface::clear(const Rgba& color) {
+  for (std::size_t index = 0; index < pixels_.size(); index += 4) {
+    pixels_[index + 0] = color.r;
+    pixels_[index + 1] = color.g;
+    pixels_[index + 2] = color.b;
+    pixels_[index + 3] = color.a;
+  }
+}
+
+void Surface::blend_pixel(std::int32_t x, std::int32_t y, const Rgba& color,
+                          std::uint32_t coverage) {
+  if (x < 0 || y < 0 || x >= width_ || y >= height_) return;
+  const std::size_t at = offset(x, y);
+  if (coverage >= kCoverageOne) {
+    pixels_[at + 0] = color.r;
+    pixels_[at + 1] = color.g;
+    pixels_[at + 2] = color.b;
+    pixels_[at + 3] = color.a;
+    return;
+  }
+  // Sources are premultiplied, so covering a pixel with part of a colour is multiplicative in every
+  // channel - including alpha, which is what keeps a rounded corner from darkening the pixel behind
+  // it. Integer only: `src * coverage / 16` and `dst * (255 - a_eff) / 255`.
+  const std::uint32_t alpha = (static_cast<std::uint32_t>(color.a) * coverage) / kCoverageOne;
+  const std::uint32_t keep = 255u - alpha;
+  const std::uint8_t channels[4] = {color.r, color.g, color.b, color.a};
+  for (std::size_t channel = 0; channel < 4; ++channel) {
+    const std::uint32_t source = (static_cast<std::uint32_t>(channels[channel]) * coverage) / kCoverageOne;
+    const std::uint32_t destination = (static_cast<std::uint32_t>(pixels_[at + channel]) * keep) / 255u;
+    const std::uint32_t value = source + destination;
+    pixels_[at + channel] = static_cast<std::uint8_t>(value > 255u ? 255u : value);
+  }
+}
+
+std::size_t Surface::fill(const Rect& rect, const Rgba& color, const Rect& clip) {
+  const Rect area = intersect(intersect(rect, clip), bounds());
+  if (area.empty()) return 0;
+  for (std::int32_t y = area.y; y < area.bottom(); ++y) {
+    for (std::int32_t x = area.x; x < area.right(); ++x) {
+      blend_pixel(x, y, color, kCoverageOne);
+    }
+  }
+  return static_cast<std::size_t>(area.w) * static_cast<std::size_t>(area.h);
+}
+
+std::size_t Surface::fill_rounded(const Rect& rect, std::uint16_t radius, const Rgba& color,
+                                  const Rect& clip) {
+  const Rect area = intersect(intersect(rect, clip), bounds());
+  if (area.empty()) return 0;
+  const std::int32_t edge = std::min<std::int32_t>(
+      static_cast<std::int32_t>(radius), std::min(rect.w, rect.h) / 2);
+  std::size_t touched = 0;
+  for (std::int32_t y = area.y; y < area.bottom(); ++y) {
+    for (std::int32_t x = area.x; x < area.right(); ++x) {
+      const std::uint32_t coverage = corner_coverage(x, y, rect, edge);
+      if (coverage == 0) continue;
+      blend_pixel(x, y, color, coverage);
+      ++touched;
+    }
+  }
+  return touched;
+}
+
+Rgba Surface::pixel(std::int32_t x, std::int32_t y) const {
+  if (x < 0 || y < 0 || x >= width_ || y >= height_) return Rgba{0, 0, 0, 0};
+  const std::size_t at = offset(x, y);
+  return Rgba{pixels_[at + 0], pixels_[at + 1], pixels_[at + 2], pixels_[at + 3]};
+}
+
+std::uint64_t Surface::hash() const {
+  std::uint64_t value = 1469598103934665603ull;  // FNV-1a, 64 bit
+  const auto feed = [&value](std::uint64_t byte) {
+    value ^= byte;
+    value *= 1099511628211ull;
+  };
+  for (const std::uint8_t byte : pixels_) feed(byte);
+  for (int shift = 0; shift < 32; shift += 8) {
+    feed(static_cast<std::uint64_t>(static_cast<std::uint32_t>(width_) >> shift) & 0xFFu);
+    feed(static_cast<std::uint64_t>(static_cast<std::uint32_t>(height_) >> shift) & 0xFFu);
+  }
+  return value;
+}
+
+std::size_t Surface::distinct_colours(std::size_t limit) const {
+  std::unordered_set<std::uint32_t> seen;
+  seen.reserve(limit < 4096 ? limit * 2 : 8192);
+  for (std::size_t index = 0; index < pixels_.size(); index += 4) {
+    const std::uint32_t colour = (static_cast<std::uint32_t>(pixels_[index + 0]) << 24) |
+                                 (static_cast<std::uint32_t>(pixels_[index + 1]) << 16) |
+                                 (static_cast<std::uint32_t>(pixels_[index + 2]) << 8) |
+                                 static_cast<std::uint32_t>(pixels_[index + 3]);
+    seen.insert(colour);
+    if (seen.size() >= limit) break;
+  }
+  return seen.size();
+}
+
+bool Surface::write_ppm(const std::string& path, std::string* error) const {
+  if (!valid()) {
+    if (error != nullptr) *error = "the surface is empty";
+    return false;
+  }
+  std::FILE* file = std::fopen(path.c_str(), "wb");
+  if (file == nullptr) {
+    if (error != nullptr) *error = "the file could not be opened for writing";
+    return false;
+  }
+  std::fprintf(file, "P6\n%d %d\n255\n", width_, height_);
+  // Premultiplied to straight for the viewer: a PPM has no alpha, and a premultiplied dark panel
+  // would read as a washed-out one. Over black, that is exactly the RGB; over anything else the
+  // caller sees the composite against the surface's own background, which is what a screenshot is.
+  std::vector<std::uint8_t> row;
+  row.reserve(static_cast<std::size_t>(width_) * 3);
+  for (std::int32_t y = 0; y < height_; ++y) {
+    row.clear();
+    for (std::int32_t x = 0; x < width_; ++x) {
+      const Rgba value = pixel(x, y);
+      row.push_back(value.r);
+      row.push_back(value.g);
+      row.push_back(value.b);
+    }
+    if (std::fwrite(row.data(), 1, row.size(), file) != row.size()) {
+      std::fclose(file);
+      if (error != nullptr) *error = "the image could not be written to the end";
+      return false;
+    }
+  }
+  const bool closed = std::fclose(file) == 0;
+  if (!closed && error != nullptr) *error = "the file could not be closed";
+  return closed;
+}
+
+}  // namespace sculper::shell

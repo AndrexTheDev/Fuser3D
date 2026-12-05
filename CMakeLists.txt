@@ -145,6 +145,10 @@ add_library(sculper_core STATIC
   sculper/app/self_check.cc
   # A plugin's descriptor file: one format, read strictly, every refusal a sentence.
   sculper/plugins/descriptor.cc
+  # The pixel stage and the application: a frame that exists without a GPU.
+  sculper/shell/surface.cc
+  sculper/shell/paint.cc
+  sculper/app/application.cc
   # `sculper --plugin-check`: the same session the editor will hold, reachable from the binary.
   sculper/app/plugin_check.cc
   sculper/core/btheme_reader.cc
@@ -247,6 +251,8 @@ sculper_test(test_launcher)
 add_dependencies(test_launcher plugin_echo)
 sculper_test(test_session)
 add_dependencies(test_session plugin_echo)
+sculper_test(test_surface)
+sculper_test(test_application)
 sculper_test(test_descriptor)
 sculper_test(test_plugin_check)
 add_dependencies(test_plugin_check plugin_echo)

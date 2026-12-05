@@ -123,6 +123,15 @@ DisplayList::DisplayList(Item* items, ItemId* ids, std::uint32_t capacity)
   }
 }
 
+void DisplayList::reset() {
+  if (ids_ != nullptr) {
+    std::memset(ids_, 0, sizeof(ItemId) * static_cast<std::size_t>(capacity_));
+  }
+  size_ = 0;
+  dropped_ = 0;
+  removed_ = 0;
+}
+
 ItemId DisplayList::add(const Item& item) {
   if (items_ == nullptr || ids_ == nullptr) {
     ++dropped_;
