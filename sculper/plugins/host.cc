@@ -6,6 +6,9 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
 
 namespace sculper::plugins {
 namespace {
@@ -97,6 +100,49 @@ Capability required_capability(RequestType type) {
   // declared set and is refused, which is the safe answer for a protocol that grew a case this host
   // does not know.
   return Capability::kNetwork;
+}
+
+namespace {
+
+struct NamedCapability {
+  const char* name;
+  Capability capability;
+};
+
+/// The one table. Six entries, in protocol order, one per bit.
+constexpr NamedCapability kCapabilityNames[] = {
+    {"geometry", Capability::kGeometry},
+    {"shading", Capability::kShading},
+    {"scene-read", Capability::kSceneRead},
+    {"scene-write", Capability::kSceneWrite},
+    {"ui-panel", Capability::kUiPanel},
+    {"network", Capability::kNetwork},
+};
+
+}  // namespace
+
+const char* capability_name(Capability capability) {
+  for (const NamedCapability& entry : kCapabilityNames) {
+    if (entry.capability == capability) return entry.name;
+  }
+  // No capability has no name; "unknown" is the honest answer for a value from outside this build.
+  return "unknown";
+}
+
+bool capability_from_name(std::string_view name, Capability* out) {
+  for (const NamedCapability& entry : kCapabilityNames) {
+    if (name == entry.name) {
+      if (out != nullptr) *out = entry.capability;
+      return true;
+    }
+  }
+  return false;
+}
+
+std::vector<std::string> capability_names() {
+  std::vector<std::string> names;
+  for (const NamedCapability& entry : kCapabilityNames) names.emplace_back(entry.name);
+  return names;
 }
 
 std::size_t encode_manifest(const PluginManifest& manifest, std::uint8_t* out,

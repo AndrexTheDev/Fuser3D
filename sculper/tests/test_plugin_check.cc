@@ -13,11 +13,13 @@
 // Run: make -C sculper/tests test
 
 #include "../app/plugin_check.h"
+#include "../plugins/descriptor.h"
 
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <system_error>
 #include <vector>
@@ -114,6 +116,27 @@ std::string a_program_that_is_not_a_plugin() {
 #endif
 }
 
+/// A path that certainly does not exist, for the cases that declare on the command line. A test whose
+/// meaning depends on whether somebody left a `plugin.json` in the build directory is the same class
+/// of bug as a test that cannot find its plugin: it passes for the wrong reason.
+std::string no_descriptor_path() {
+  std::error_code error;
+  const std::filesystem::path candidate =
+      std::filesystem::temp_directory_path(error) / "sculper-no-such-descriptor.json";
+  std::filesystem::remove(candidate, error);
+  return candidate.string();
+}
+
+/// The command-line form: what `--capability ...` produces, with no descriptor in sight.
+PluginCheckReport check_declared(const std::string& program, const CapabilitySet& declared) {
+  PluginCheckRequest request;
+  request.program = program;
+  request.declared = declared;
+  request.declared_on_command_line = true;
+  request.descriptor_path = no_descriptor_path();
+  return run_plugin_check(request);
+}
+
 CapabilitySet all_of_plugin_echo() {
   CapabilitySet set;
   set.add(Capability::kGeometry);
@@ -189,7 +212,7 @@ void test_an_accepted_plugin_is_actually_called() {
     std::printf("  note: plugin_echo not found next to the test - the verdicts are not exercised\n");
     return;
   }
-  const PluginCheckReport report = run_plugin_check(program, all_of_plugin_echo());
+  const PluginCheckReport report = check_declared(program, all_of_plugin_echo());
   if (!report.ok()) {
     // On the current macOS a program under `sandbox_init` dies in the loader before main; the check
     // then reports "it did not get to work" and exit code 1, which is the honest verdict - not a
@@ -219,11 +242,13 @@ void test_a_plan_refusal_never_starts_a_process() {
   // `network` is not grantable in this build at all, so this verdict does not depend on any platform.
   CapabilitySet network;
   network.add(Capability::kNetwork);
-  const PluginCheckReport report = run_plugin_check(program, network);
+  const PluginCheckReport report = check_declared(program, network);
   CHECK(report.exit_code == 2);
-  CHECK(report.checks.size() == 2);  // the path exists, the plan refuses - and then it stops
+  // Three lines: the path exists, there is no descriptor (the capabilities are on the command line),
+  // and then the plan refuses - before any process exists.
+  CHECK(report.checks.size() == 3);
   CHECK(report.checks[0].ok);
-  CHECK(!report.checks[1].ok);
+  CHECK(!report.checks.back().ok);
   CHECK(report.verdict.find("refuses") != std::string::npos);
 }
 
@@ -234,7 +259,7 @@ void test_a_plugin_that_claims_more_than_it_was_granted_is_a_usage_error() {
   // between the descriptor and the program - exit 2, not 1.
   CapabilitySet narrow;
   narrow.add(Capability::kGeometry);
-  const PluginCheckReport report = run_plugin_check(program, narrow);
+  const PluginCheckReport report = check_declared(program, narrow);
   if (report.exit_code == 1) {
     // Could not even start (the macOS loader defect); the claim about exit 2 cannot be observed.
     std::printf("  note: not observed here: %s\n", report.verdict.c_str());
@@ -245,8 +270,103 @@ void test_a_plugin_that_claims_more_than_it_was_granted_is_a_usage_error() {
   CHECK(report.verdict.find("did not get to work") != std::string::npos);
 }
 
+/// A copy of a real plugin in a directory of its own, so a descriptor written next to it is the only
+/// one the check can find. Copying the binary is cheaper than making the test depend on the build
+/// directory's contents - and the build directory is shared with every other suite.
+std::string scratch_directory(const std::string& name) {
+  std::error_code error;
+  const std::filesystem::path base = std::filesystem::temp_directory_path(error);
+  const std::filesystem::path directory = base / name;
+  std::filesystem::remove_all(directory, error);
+  std::filesystem::create_directories(directory, error);
+  return directory.string();
+}
+
+bool write_text(const std::string& path, const std::string& text) {
+  std::ofstream out(path, std::ios::binary);
+  out << text;
+  return out.good();
+}
+
+std::string descriptor_text(const std::string& id, const std::string& capabilities) {
+  return "{\n  \"schema\": 1,\n  \"id\": \"" + id +
+         "\",\n  \"name\": \"Scratch Echo\",\n  \"version\": \"0.1.0\",\n"
+         "  \"capabilities\": [" + capabilities + "]\n}\n";
+}
+
+void test_a_descriptor_next_to_the_program_decides() {
+  const std::string source = executable_path("plugin_echo");
+  if (source.empty()) {
+    std::printf("  note: plugin_echo not found next to the test - the descriptor cases are skipped\n");
+    return;
+  }
+  const std::string directory = scratch_directory("sculper-plugin-check-descriptor");
+  const std::string program =
+      directory + "/plugin_echo" +
+#if defined(_WIN32)
+      ".exe";
+#else
+      "";
+#endif
+  std::error_code error;
+  std::filesystem::copy_file(source, program, std::filesystem::copy_options::overwrite_existing,
+                             error);
+  if (error) {
+    std::printf("  note: the plugin could not be copied (%s) - the descriptor cases are skipped\n",
+                error.message().c_str());
+    return;
+  }
+
+  const std::string descriptor =
+      directory + "/" + sculper::plugins::kDescriptorFileName;
+  CHECK(write_text(descriptor, descriptor_text("dev.sculper.echo",
+                                               "\"geometry\", \"shading\", \"scene-read\", "
+                                               "\"scene-write\", \"ui-panel\"")));
+
+  // No `--capability`: the file decides. Seven lines when it is accepted, and the first one that can
+  // differ is "the descriptor reads".
+  PluginCheckRequest by_descriptor;
+  by_descriptor.program = program;
+  const PluginCheckReport accepted = run_plugin_check(by_descriptor);
+  CHECK(accepted.exit_code == 0 || accepted.exit_code == 1);
+  bool read_line = false;
+  for (const PluginCheckLine& line : accepted.checks) {
+    if (line.text.find("the descriptor reads") != std::string::npos) read_line = line.ok;
+  }
+  CHECK(read_line);
+
+  // The command line and the descriptor must agree - two declarations that disagree are worse than
+  // one, because the author would not know which one the host used.
+  CapabilitySet narrow;
+  narrow.add(Capability::kGeometry);
+  PluginCheckRequest both;
+  both.program = program;                       // descriptor next to the program, plus --capability
+  both.declared = narrow;
+  both.declared_on_command_line = true;
+  const PluginCheckReport disagreeing = run_plugin_check(both);
+  CHECK(disagreeing.exit_code == 2);
+  CHECK(disagreeing.verdict.find("disagree") != std::string::npos);
+  CHECK(disagreeing.verdict.find("one source") != std::string::npos);
+
+  // A descriptor that is refused stops the check before a process exists, and the sentence travels.
+  CHECK(write_text(descriptor, descriptor_text("Dev.Sculper.Echo", "\"geometry\"")));
+  const PluginCheckReport refused = run_plugin_check(by_descriptor);
+  CHECK(refused.exit_code == 2);
+  CHECK(refused.verdict.find("the descriptor is refused") != std::string::npos);
+  CHECK(refused.verdict.find("uppercase") != std::string::npos);
+
+  // And without a descriptor, without `--capability`, there is nothing to plan with.
+  std::filesystem::remove(descriptor, error);
+  const PluginCheckReport nothing = run_plugin_check(by_descriptor);
+  CHECK(nothing.exit_code == 2);
+  CHECK(nothing.verdict.find("no descriptor") != std::string::npos);
+  CHECK(nothing.checks.size() == 2);  // the path exists, and then the declaration is missing
+
+  std::filesystem::remove_all(directory, error);
+}
+
 void test_a_path_that_is_not_there_is_exit_two() {
-  const PluginCheckReport report = run_plugin_check("/definitely/not/here/plugin", all_of_plugin_echo());
+  const PluginCheckReport report = check_declared("/definitely/not/here/plugin", all_of_plugin_echo());
   CHECK(report.exit_code == 2);
   CHECK(report.checks.size() == 1);
   CHECK(!report.checks[0].ok);
@@ -261,7 +381,7 @@ void test_a_program_that_is_not_a_plugin_exits_one() {
     std::printf("  note: no stand-in program on this system - the not-a-plugin verdict is not checked\n");
     return;
   }
-  const PluginCheckReport report = run_plugin_check(program, all_of_plugin_echo());
+  const PluginCheckReport report = check_declared(program, all_of_plugin_echo());
   CHECK(report.exit_code == 1);
   CHECK(report.verdict.find("did not get to work") != std::string::npos);
   // The path check passed, so it is not the path that is wrong.
@@ -275,6 +395,7 @@ void run_all() {
   test_an_accepted_plugin_is_actually_called();
   test_a_plan_refusal_never_starts_a_process();
   test_a_plugin_that_claims_more_than_it_was_granted_is_a_usage_error();
+  test_a_descriptor_next_to_the_program_decides();
   test_a_path_that_is_not_there_is_exit_two();
   test_a_program_that_is_not_a_plugin_exits_one();
 }

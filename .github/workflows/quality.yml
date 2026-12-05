@@ -929,6 +929,38 @@ jobs:
           test "$status" -eq 2
           echo "the plugin check behaves as documented: 0 / 2 / 2 / 2 / 2"
 
+          # And the declaration can come from the file a plugin author actually ships, which is the
+          # path that needs no argument. Every refusal is provoked, because a reader whose refusals are
+          # never executed is a reader that will accept something it should not.
+          descriptor=sculper/tests/build/plugin.json
+          cat > "$descriptor" <<'JSON'
+          {
+            "schema": 1,
+            "id": "dev.sculper.echo",
+            "name": "Echo",
+            "version": "0.1.0",
+            "capabilities": ["geometry", "shading", "scene-read", "scene-write", "ui-panel"]
+          }
+          JSON
+
+          # 0: the descriptor next to the binary decides, and no argument says what it may do.
+          "$app" --plugin-check "$plugin" | grep -q "the descriptor reads: dev.sculper.echo"
+          # 2: the command line and the descriptor disagree - a declaration has one source.
+          status=0; "$app" --plugin-check "$plugin" --capability geometry > /dev/null 2>&1 || status=$?
+          test "$status" -eq 2
+          # 2: a descriptor with a mistake in it, and the sentence names the line and the reason.
+          sed -i.bak 's/"dev.sculper.echo"/"Dev.Sculper.Echo"/' "$descriptor"
+          status=0; "$app" --plugin-check "$plugin" > /tmp/descriptor.log 2>&1 || status=$?
+          test "$status" -eq 2
+          grep -q "uppercase" /tmp/descriptor.log
+          # 2: a key nobody knows is named, and the near miss is suggested.
+          sed -i.bak 's/"capabilities"/"capabilties"/' "$descriptor"
+          status=0; "$app" --plugin-check "$plugin" > /tmp/descriptor.log 2>&1 || status=$?
+          test "$status" -eq 2
+          grep -q "did you mean \"capabilities\"" /tmp/descriptor.log
+          rm -f "$descriptor" "$descriptor.bak"
+          echo "the descriptor is read and refused as documented: 0 / 2 / 2 / 2"
+
       - name: Standalone CMake build
         run: |
           cmake -S sculper -B build-core -DCMAKE_BUILD_TYPE=Release

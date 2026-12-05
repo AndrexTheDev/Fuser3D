@@ -32,6 +32,7 @@
 #include <string>
 #include <vector>
 
+#include "../plugins/descriptor.h"
 #include "../plugins/host.h"
 
 namespace sculper::app {
@@ -50,8 +51,9 @@ struct PluginCheckReport {
   bool ok() const { return exit_code == 0; }
 };
 
-/// The names this build accepts on the command line, in the order the usage text lists them. One
-/// table, so the parser, the message and the documentation cannot drift apart.
+/// The names this build accepts on the command line, in the order the usage text lists them. The one
+/// table lives in the protocol (`plugins/host.cc`); this is the same list, so the parser, the usage
+/// text and the documentation cannot drift apart.
 std::vector<std::string> capability_names();
 
 /// Parses `geometry,scene-read` into a capability set. Returns false and fills `unknown` with the
@@ -61,8 +63,22 @@ bool parse_capabilities(const std::string& text,
                         sculper::plugins::CapabilitySet* out,
                         std::string* unknown);
 
-/// Starts `program` under the plan its declared `expected` capabilities earn, negotiates, makes one
-/// call and stops it again. Never throws; the report says what happened.
+/// What to check: a program, and where its declaration comes from.
+struct PluginCheckRequest {
+  std::string program;
+  /// What `--capability` said. Empty means "the descriptor decides".
+  sculper::plugins::CapabilitySet declared;
+  bool declared_on_command_line = false;
+  /// Where the descriptor is. Empty means "next to the program", which is the path an author does not
+  /// have to configure.
+  std::string descriptor_path;
+};
+
+/// Starts the plugin under the plan its declaration earns, negotiates, makes one call and stops it
+/// again. Never throws; the report says what happened.
+PluginCheckReport run_plugin_check(const PluginCheckRequest& request);
+
+/// The same with the declaration on the command line - the shape a one-liner uses.
 PluginCheckReport run_plugin_check(const std::string& program,
                                    const sculper::plugins::CapabilitySet& expected);
 

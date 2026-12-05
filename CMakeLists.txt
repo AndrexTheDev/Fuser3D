@@ -143,6 +143,8 @@ add_library(sculper_core STATIC
   # The program's own self-check and the theme reader it needs: what `sculper --self-check` proves
   # without a window.
   sculper/app/self_check.cc
+  # A plugin's descriptor file: one format, read strictly, every refusal a sentence.
+  sculper/plugins/descriptor.cc
   # `sculper --plugin-check`: the same session the editor will hold, reachable from the binary.
   sculper/app/plugin_check.cc
   sculper/core/btheme_reader.cc
@@ -245,6 +247,7 @@ sculper_test(test_launcher)
 add_dependencies(test_launcher plugin_echo)
 sculper_test(test_session)
 add_dependencies(test_session plugin_echo)
+sculper_test(test_descriptor)
 sculper_test(test_plugin_check)
 add_dependencies(test_plugin_check plugin_echo)
 sculper_test(test_app)

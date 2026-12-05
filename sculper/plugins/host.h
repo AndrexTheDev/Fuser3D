@@ -45,6 +45,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
+#include <string_view>
 #include <vector>
 
 namespace sculper::plugins {
@@ -156,6 +158,21 @@ class CapabilitySet {
  private:
   std::uint32_t mask_ = 0;
 };
+
+/// The protocol's words for the capabilities, and the one mapping to and from them.
+///
+/// The protocol carries a bitmask, so the *names* never travel: they exist in the handshake's prose,
+/// in a plugin's descriptor file, in the command line and in every log line that says which right a
+/// plugin asked for. Four places that must agree, so they read one table.
+const char* capability_name(Capability capability);
+
+/// Parses a capability name. Returns false for anything that is not one of the six - a caller that
+/// treated an unknown name as "no capability" would check a plugin against a smaller permission than
+/// its author declared, which is the wrong kind of pass.
+bool capability_from_name(std::string_view name, Capability* out);
+
+/// All six names, in protocol order.
+std::vector<std::string> capability_names();
 
 /// The request types this protocol version knows, and what each of them requires.
 enum class RequestType : std::uint16_t {

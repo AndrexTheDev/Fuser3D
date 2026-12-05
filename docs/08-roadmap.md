@@ -828,6 +828,22 @@ Tabelle: sechs Namen, jeder zurückgelesen, ein Tippfehler wird benannt statt st
 zu führen. Auf macOS liefert der Modus heute ehrlich die 1 aus dem Loader-Befund weiter — dieselbe
 Aussage, nur an einer Stelle, die ein Autor ohne C++-Kenntnisse lesen kann.
 
+**Und ein Plugin sagt jetzt selbst, was es ist** (`sculper/plugins/descriptor.{h,cc}`, 155 Checks in
+`test_descriptor`): bis hierher war der „Deskriptor" ein `PluginManifest`, das ein Host im Speicher
+zusammensetzte — auf die Frage „wie sagt ein Plugin-Autor uns, was er braucht?" gab es keine Antwort
+außer einem C++-Test. Jetzt gibt es eine Datei, `plugin.json` neben dem Binary, mit vier Fakten
+(`schema`, `id`, `name`, `version`) und einer Liste von Capabilities. Gelesen wird eine **exakt
+dokumentierte Teilmenge** von JSON, und alles andere wird mit einem Satz abgelehnt: verschachtelte
+Objekte, Fließkomma, `true`/`null`, Kommentare, Komma am Ende, BOM, Text nach dem Objekt, ein
+Schlüssel zweimal, ein Surrogat als Escape. Unbekannte Schlüssel und unbekannte Capabilities werden
+**benannt, mit Vorschlag** (`"capabilties"` → `"capabilities"`, `"scene_read"` → `"scene-read"`) —
+denn beides still zu schlucken hieße: ein Plugin mit weniger Rechten als gemeint, und ein Fehler, der
+erst beim ersten Call auffällt. Die Grenze bleibt dieselbe wie überall in dieser Schicht: die Datei
+ist eine *Deklaration*, keine Gewährung — `network` darf darin stehen, `plan_launch` verweigert es
+trotzdem, und der Handshake verweigert weiterhin ein Plugin, das mehr ankündigt als gewährt wurde.
+`sculper --plugin-check PATH` liest die Datei neben dem Binary; `--capability` bleibt für den
+Einzeiler, und wenn beides da ist, müssen sie übereinstimmen („a declaration has one source").
+
 **Was noch fehlt:** der Editor, der die Sitzung hält — die Reihenfolge existiert jetzt als Objekt und
 als Test, aber es gibt noch kein Fenster, das sie benutzt, und keine Store-Paketierung darum herum.
 

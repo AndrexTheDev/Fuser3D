@@ -30,22 +30,6 @@ using sculper::plugins::PluginSession;
 using sculper::plugins::RequestType;
 using sculper::plugins::required_capability;
 
-struct NamedCapability {
-  const char* name;
-  Capability capability;
-};
-
-/// The one table. Names are the protocol's words, hyphenated: they appear in the usage text, in the
-/// error message for a typo and in the documentation, and a table is how those three stay the same.
-constexpr NamedCapability kNames[] = {
-    {"geometry", Capability::kGeometry},
-    {"shading", Capability::kShading},
-    {"scene-read", Capability::kSceneRead},
-    {"scene-write", Capability::kSceneWrite},
-    {"ui-panel", Capability::kUiPanel},
-    {"network", Capability::kNetwork},
-};
-
 std::string parent_directory(const std::string& path) {
   const std::size_t slash = path.find_last_of("/\\");
   return slash == std::string::npos ? std::string(".") : path.substr(0, slash);
@@ -92,11 +76,7 @@ const char* request_name(RequestType type) {
 
 }  // namespace
 
-std::vector<std::string> capability_names() {
-  std::vector<std::string> names;
-  for (const NamedCapability& entry : kNames) names.emplace_back(entry.name);
-  return names;
-}
+std::vector<std::string> capability_names() { return sculper::plugins::capability_names(); }
 
 bool parse_capabilities(const std::string& text, CapabilitySet* out, std::string* unknown) {
   if (out == nullptr) return false;
@@ -111,18 +91,12 @@ bool parse_capabilities(const std::string& text, CapabilitySet* out, std::string
     const std::string name = text.substr(start, comma == std::string::npos ? std::string::npos
                                                                           : comma - start);
     if (!name.empty()) {
-      bool found = false;
-      for (const NamedCapability& entry : kNames) {
-        if (name == entry.name) {
-          out->add(entry.capability);
-          found = true;
-          break;
-        }
-      }
-      if (!found) {
+      Capability capability = Capability::kGeometry;
+      if (!sculper::plugins::capability_from_name(name, &capability)) {
         if (unknown != nullptr) *unknown = name;
         return false;
       }
+      out->add(capability);
       any = true;
     }
     if (comma == std::string::npos) break;
@@ -131,7 +105,8 @@ bool parse_capabilities(const std::string& text, CapabilitySet* out, std::string
   return any;
 }
 
-PluginCheckReport run_plugin_check(const std::string& program, const CapabilitySet& expected) {
+PluginCheckReport run_plugin_check(const PluginCheckRequest& request) {
+  const std::string& program = request.program;
   PluginCheckReport report;
   // Every check brings its own sentence for both outcomes: "FAIL the program exists" is not a
   // diagnosis, and a report whose failing line reads like a success is worse than no report.
@@ -164,11 +139,60 @@ PluginCheckReport run_plugin_check(const std::string& program, const CapabilityS
   add(exists, "the program exists: " + program, "there is no program at " + program);
   if (!exists) return finish(2);
 
-  // 2. What the descriptor promised. The id is not a permission - the plugin owns it, and the session
-  //    compares capabilities, not ids - so zero is honest here.
+  // 2. Where the declaration comes from. A descriptor next to the binary is the path an author does
+  //    not have to configure; `--capability` is the one-liner, and when both exist they have to
+  //    agree - two sources of truth that disagree are worse than one.
+  const std::string descriptor_path =
+      request.descriptor_path.empty()
+          ? parent_directory(program) + "/" + sculper::plugins::kDescriptorFileName
+          : request.descriptor_path;
+  std::error_code descriptor_error;
+  const bool have_descriptor =
+      std::filesystem::is_regular_file(descriptor_path, descriptor_error) && !descriptor_error;
+
   PluginManifest manifest;
   manifest.plugin_id = 0;
-  manifest.capabilities = expected;
+  if (have_descriptor) {
+    const sculper::plugins::DescriptorReport descriptor =
+        sculper::plugins::read_descriptor(descriptor_path);
+    if (!descriptor.ok) {
+      add(false, "", "the descriptor is refused: " + descriptor.reason);
+      std::error_code cleanup;
+      std::filesystem::remove_all(make_scratch(), cleanup);
+      return finish(2);
+    }
+    const sculper::plugins::PluginDescriptor& declared = descriptor.descriptor;
+    add(true,
+        "the descriptor reads: " + declared.id + " " + declared.version + ", " +
+            std::to_string(declared.capabilities.count()) + " declared capability(ies)",
+        "");
+    if (request.declared_on_command_line &&
+        request.declared != declared.capabilities) {
+      add(false, "",
+          "the command line and the descriptor disagree: " + std::to_string(request.declared.count()) +
+              " capability(ies) there, " + std::to_string(declared.capabilities.count()) +
+              " here; a declaration has one source");
+      std::error_code cleanup;
+      std::filesystem::remove_all(make_scratch(), cleanup);
+      return finish(2);
+    }
+    if (request.declared_on_command_line) {
+      add(true, "the command line and the descriptor declare the same capability(ies)", "");
+    }
+    manifest = declared.manifest();
+  } else if (request.declared_on_command_line) {
+    // No descriptor: the id is not a permission, and the session compares capabilities, not ids, so
+    // zero is honest here.
+    manifest.capabilities = request.declared;
+    add(true, "there is no descriptor next to the program; the capabilities came from the command line",
+        "");
+  } else {
+    add(false, "",
+        "there is no descriptor at " + descriptor_path +
+            " and no --capability was given; the format is four keys and one array (plugin.json)");
+    return finish(2);
+  }
+  const CapabilitySet expected = manifest.capabilities;
   const std::string scratch = make_scratch();
   FileBroker broker(nullptr);
   const LaunchPlan plan = plan_launch(manifest, parent_directory(program), scratch, broker);
@@ -180,9 +204,9 @@ PluginCheckReport run_plugin_check(const std::string& program, const CapabilityS
     return finish(2);
   }
 
-  LaunchRequest request;
-  request.program = program;
-  PluginSession session = PluginSession::open(plan, request);
+  LaunchRequest launch;
+  launch.program = program;
+  PluginSession session = PluginSession::open(plan, launch);
   if (!session.ok()) {
     const std::uint32_t unrequested = session.report().handshake.unrequested_capabilities;
     add(false, "", "it did not get to work: " + session.report().reason);
@@ -225,6 +249,14 @@ PluginCheckReport run_plugin_check(const std::string& program, const CapabilityS
   bool all_ok = true;
   for (const PluginCheckLine& line : report.checks) all_ok = all_ok && line.ok;
   return finish(all_ok ? 0 : 1);
+}
+
+PluginCheckReport run_plugin_check(const std::string& program, const CapabilitySet& expected) {
+  PluginCheckRequest request;
+  request.program = program;
+  request.declared = expected;
+  request.declared_on_command_line = true;
+  return run_plugin_check(request);
 }
 
 }  // namespace sculper::app

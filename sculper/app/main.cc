@@ -34,7 +34,8 @@ void print_usage() {
   std::printf("  --self-check        load the theme and verify it against this build's tables\n");
   std::printf("  --theme PATH        the theme file to check (default: the repository copy)\n");
   std::printf("  --plugin-check PATH start a plugin, negotiate with it, call it once, stop it\n");
-  std::printf("  --capability LIST   what the plugin's descriptor promises, comma-separated\n");
+  std::printf("  --descriptor PATH   the plugin's descriptor (default: plugin.json next to it)\n");
+  std::printf("  --capability LIST   declare the capabilities on the command line instead\n");
   std::printf("  --version           print the version and exit\n\n");
   std::printf("Capabilities: ");
   for (const std::string& name : sculper::app::capability_names()) std::printf("%s ", name.c_str());
@@ -52,6 +53,8 @@ int main(int argc, char** argv) {
   std::string theme_path;
   std::string plugin_path;
   std::string capability_list;
+  std::string descriptor_path;
+  bool capability_given = false;
 
   for (int index = 1; index < argc; ++index) {
     const std::string argument = argv[index];
@@ -71,6 +74,13 @@ int main(int argc, char** argv) {
         return 2;
       }
       capability_list = argv[++index];
+      capability_given = true;
+    } else if (argument == "--descriptor") {
+      if (index + 1 >= argc) {
+        std::printf("sculper: --descriptor needs a path\n");
+        return 2;
+      }
+      descriptor_path = argv[++index];
     } else if (argument == "--theme") {
       if (index + 1 >= argc) {
         std::printf("sculper: --theme needs a path\n");
@@ -93,19 +103,23 @@ int main(int argc, char** argv) {
   }
 
   if (!plugin_path.empty()) {
-    sculper::plugins::CapabilitySet expected;
-    std::string unknown;
-    if (!sculper::app::parse_capabilities(capability_list, &expected, &unknown)) {
-      if (!unknown.empty()) {
-        std::printf("sculper: unknown capability '%s'\n", unknown.c_str());
-      } else {
-        std::printf("sculper: --plugin-check needs --capability with at least one name\n");
+    sculper::app::PluginCheckRequest request;
+    request.program = plugin_path;
+    request.descriptor_path = descriptor_path;
+    if (capability_given) {
+      std::string unknown;
+      if (!sculper::app::parse_capabilities(capability_list, &request.declared, &unknown)) {
+        if (!unknown.empty()) {
+          std::printf("sculper: unknown capability '%s'\n", unknown.c_str());
+        } else {
+          std::printf("sculper: --capability needs at least one name\n");
+        }
+        print_usage();
+        return 2;
       }
-      print_usage();
-      return 2;
+      request.declared_on_command_line = true;
     }
-    const sculper::app::PluginCheckReport report =
-        sculper::app::run_plugin_check(plugin_path, expected);
+    const sculper::app::PluginCheckReport report = sculper::app::run_plugin_check(request);
     for (const sculper::app::PluginCheckLine& line : report.checks) {
       std::printf("  %s %s\n", line.ok ? "ok  " : "FAIL", line.text.c_str());
     }
