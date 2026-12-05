@@ -1,0 +1,1058 @@
+# SPDX-FileCopyrightText: 2026 the Sculper contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Sculper quality gates (Phase 0/1)
+#
+# These jobs are cheap and run on every push. They encode the rules that are easy to
+# break by accident: brand consistency, generated-artifact drift, link rot, unit tests.
+# The performance contract (bench/budgets.yaml) is validated here; measuring against it needs
+# the application and a GPU runner, which is M3. DNA parity needs a reference Blender build.
+
+name: quality
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  # Regenerating the exporter goldens has to happen somewhere with a complete CPython: the
+  # container's self-built interpreter has no `_ctypes`, and the glTF exporter imports `ctypes`
+  # for Draco. `tests/exporters/run.py --write` on this runner, artifact uploaded, committed by
+  # hand - a gate that rewrites its own golden file is a gate that agrees with last night.
+  workflow_dispatch:
+    inputs:
+      write_goldens:
+        description: "regenerate tests/exporters/golden.json here and upload it"
+        type: boolean
+        default: false
+
+jobs:
+  # Separate job on purpose: this one installs packages from PyPI, and a mirror hiccup must
+  # not paint the other gates red. Everything else in "gates" runs offline.
+  provenance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install the pinned toolchain
+        run: tools/toolchain/bootstrap.sh
+
+      - name: Report the runner's capabilities
+        run: python3 tools/toolchain/doctor.py
+
+      # The Python half of the warning contract. `-Werror` on the C++ side was never matched by
+      # anything on the Python side: an unused name, a function defined twice (which the
+      # interpreter silently resolves to the last one - that had already happened once) or a
+      # typo inside a name are invisible until somebody runs the line. Ruff's F rules are
+      # pyflakes, which is exactly that class of defect and nothing about style.
+      #
+      # B, PLE and PLW joined later and for the same reason: they are the rules that describe
+      # defects a reader misses (a bare `except` that swallows the exit status, a loop variable
+      # overwritten before it is used, `zip()` silently truncating, `raise` inside `except`
+      # hiding the real cause). Still no style rule: no line length, no import order.
+      - name: Python correctness (pyflakes + defect rules B/PLE/PLW)
+        run: .toolchain/venv/bin/ruff check --select F,E9,B,PLE,PLW tools tests bench
+
+      # The type half of the same contract. Ruff finds names that are wrong; mypy finds uses that
+      # are wrong - an attribute `setUpClass` assigns, a value that may be `None`, a call with the
+      # wrong arguments. Production modules must be at zero; the baseline freezes test-side debt so
+      # the check could start green at 328 errors and be paid down instead of switched off.
+      - name: Python types (mypy, production at zero)
+        run: .toolchain/venv/bin/python tools/quality/mypy_gate.py --check --summary
+
+      - name: Committed outlines match the vendored font
+        run: .toolchain/venv/bin/python tools/branding/extract_wordmark_glyphs.py --check
+
+      # The compressed reference needs zstandard, which only this job installs; the other jobs
+      # skip those tests. Running them here means the default save format is covered on every push.
+      - name: Real .blend reference, including the zstd container
+        run: .toolchain/venv/bin/python -m unittest discover -s tools/compat -t tools/compat -v
+
+      # Same reason as above, two other dependencies: the release workflow lint needs a YAML
+      # parser, the golden-image metric needs numpy and Pillow. The offline "gates" job skips
+      # both suites rather than pretending they passed.
+      - name: Release workflow lint and golden-image metric
+        run: |
+          .toolchain/venv/bin/python -m unittest discover -s tools/packaging -t tools/packaging -v
+          .toolchain/venv/bin/python -m unittest discover -s tools/bench -t tools/bench -v
+
+  # The add-on corpus, bundled half. This installs the same `bpy` wheel the toolchain pins, because
+  # the compatibility claim is about *that* Blender, and then enables thirteen add-ons that ship
+  # inside it. No network beyond the wheel, no tarballs: the twenty-seven pinned third-party add-ons
+  # need 250 MB of history, which is what the nightly workflow is for.
+  bpy:
+    name: bpy reference checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      # The manylinux wheel links against X11, GL and audio even in background mode: without them
+      # `import bpy` dies in the dynamic loader before any Python runs. The toolchain builds stubs
+      # for this container; on a runner the honest fix is to install the real thing.
+      - name: System libraries the wheel links against
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            libx11-6 libxi6 libxxf86vm1 libxfixes3 libxrender1 libxkbcommon0 \
+            libgl1 libegl1 libsm6 libice6 libpulse0 libasound2t64 || true
+
+      # Same pin as tools/compat/headless/stub_libs.py. A version range here would mean the corpus
+      # quietly starts measuring a different Blender than the SDNA reference.
+      - name: Install the reference Blender as a Python module
+        run: python -m pip install --quiet bpy==5.2.5
+
+      # Its own step so that a broken wheel/loader combination fails here, with its own message,
+      # instead of as "the corpus gate exited 1" three steps later.
+      - name: Prove the reference build imports
+        run: python -c "import bpy; print(bpy.app.version_string, bpy.utils.system_resource('SCRIPTS'))"
+
+      - name: Enable every bundled add-on
+        shell: bash
+        run: |
+          set +e
+          python tests/addons/run.py --bundled-only --report /tmp/addons-bundled.json > /tmp/addons.log 2>&1
+          status=$?
+          cat /tmp/addons.log
+          if [ $status -ne 0 ]; then
+            grep -E "^(FAIL|skip|addons:)" /tmp/addons.log | head -20 | sed -e 's/%/%25/g' | while IFS= read -r line; do
+              echo "::error title=add-on corpus::$line"
+            done
+            tail -15 /tmp/addons.log | sed -e 's/%/%25/g' | while IFS= read -r line; do
+              echo "::error title=add-on corpus (tail)::$line"
+            done
+          fi
+          exit $status
+
+      - name: Regenerate the exporter goldens
+        if: inputs.write_goldens
+        run: python tests/exporters/run.py --write
+
+      - name: Upload the regenerated golden file
+        if: inputs.write_goldens
+        uses: actions/upload-artifact@v4
+        with:
+          name: golden
+          path: tests/exporters/golden.json
+          retention-days: 7
+
+      # The other half of the compatibility claim: the bytes the reference Blender writes when it
+      # exports. OBJ, STL and PLY are measured here; glTF and GLB need a complete CPython, which
+      # this runner has and the container the toolchain is built in does not.
+      - name: Exporter golden files
+        if: ${{ !inputs.write_goldens }}
+        shell: bash
+        run: |
+          set +e
+          python tests/exporters/run.py --report /tmp/exporters.json > /tmp/exporters.log 2>&1
+          status=$?
+          cat /tmp/exporters.log
+          if [ $status -ne 0 ]; then
+            grep -E "^(FAIL|skip|exporters:)" /tmp/exporters.log | head -20 | sed -e 's/%/%25/g' | while IFS= read -r line; do
+              echo "::error title=exporter goldens::$line"
+            done
+            tail -15 /tmp/exporters.log | sed -e 's/%/%25/g' | while IFS= read -r line; do
+              echo "::error title=exporter goldens (tail)::$line"
+            done
+          fi
+          exit $status
+
+      # Blender's own tests, pinned by git blob. This runner has the complete CPython the
+      # container lacks, so the two files that need `_ctypes` and `_bz2` are measured here
+      # instead of being skipped everywhere.
+      - name: Blender's Python tests (pinned subset)
+        shell: bash
+        env:
+          # Raises the API limit while fetching the pinned blobs; the files are public, so the
+          # fetch also works without it (60 requests an hour is enough for 23 files).
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set +e
+          python tests/python/fetch.py > /tmp/fetch.log 2>&1 && \
+            python tests/python/run.py --report /tmp/python-tests.json > /tmp/pytests.log 2>&1
+          status=$?
+          cat /tmp/fetch.log /tmp/pytests.log
+          if [ $status -ne 0 ]; then
+            grep -E "^(FAIL|manifest:|tests/python:)" /tmp/pytests.log /tmp/fetch.log | head -20 | sed -e 's/%/%25/g' | while IFS= read -r line; do
+              echo "::error title=upstream python tests::$line"
+            done
+            tail -15 /tmp/pytests.log | sed -e 's/%/%25/g' | while IFS= read -r line; do
+              echo "::error title=upstream python tests (tail)::$line"
+            done
+          fi
+          exit $status
+
+      # The parity gates that need the reference build itself. They were written months ago and
+      # were run by hand; a gate nobody runs is a paragraph in a document.
+      - name: SDNA parity against the reference file
+        run: python tools/compat/sdna_hash.py sdna/ref-5.2.blend --expect sdna/ref-5.2.json
+
+      - name: bpy API surface matches the pinned reference
+        run: python tools/compat/bpy_surface.py --check
+
+      # The keymap half of document 06's promise. Two separate questions, so two separate steps:
+      # is the committed reference still what this Blender produces, and can the C++ vocabulary
+      # express every key name that reference binds. The reference is rebuilt from the keymap data
+      # file inside the *installed* wheel, so a different Blender fails here before any human
+      # notices a shortcut that does nothing.
+      - name: Factory keymaps match the committed reference
+        run: python tools/compat/keymap_dump.py --check
+
+      - name: The C++ key vocabulary covers every bound key name
+        run: python tools/compat/keymap_dump.py --coverage
+
+      # The scenes the performance contract is measured on. Built here, from code, and compared
+      # with the recorded numbers: a budget that says "5 M triangles" is worth nothing if the
+      # scene quietly contains four. Two of the eight are recorded at 1 % because 3,2 GB of
+      # textures does not fit a runner either - the reference says so per entry, and this step
+      # checks the numbers that were recorded, not the ones that would be convenient.
+      - name: Scene corpus (built and compared)
+        shell: bash
+        run: |
+          set +e
+          python bench/scenes/run.py --report /tmp/scenes.json > /tmp/scenes.log 2>&1
+          status=$?
+          cat /tmp/scenes.log
+          if [ $status -ne 0 ]; then
+            grep -E "^(fail|scenes:)" /tmp/scenes.log | head -20 | sed -e 's/%/%25/g' | while IFS= read -r line; do
+              echo "::error title=scene corpus::$line"
+            done
+            tail -15 /tmp/scenes.log | sed -e 's/%/%25/g' | while IFS= read -r line; do
+              echo "::error title=scene corpus (tail)::$line"
+            done
+          fi
+          exit $status
+
+      - name: Self-tests of the corpus tooling
+        run: |
+          python -m unittest discover -s tests/addons -t tests/addons -v
+          python -m unittest discover -s tests/exporters -t tests/exporters -v
+          python -m unittest discover -s tests/python -t tests/python -v
+
+  # The core is the part that builds without the upstream Blender tree - so it is the part that
+  # must build everywhere. Windows is not a formality here: it is the release platform.
+  core:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -S . -B build -DSCULPER_WARNINGS_AS_ERRORS=ON
+
+      # The compiler's answer, re-emitted as annotations: on a Windows runner the interesting line
+      # is inside a log nobody opens, and "exit code 1" three steps away from the compiler is not a
+      # diagnosis. Percent signs are escaped because the workflow command parser eats them.
+      - name: Build
+        shell: bash
+        run: |
+          set +e
+          cmake --build build --config Release > build.log 2>&1
+          status=$?
+          cat build.log
+          if [ $status -ne 0 ]; then
+            grep -iE "error C[0-9]+|error LNK|error:|warning C[0-9]+" build.log \
+              | head -40 | sed -e 's/%/%25/g' | while IFS= read -r line; do
+              echo "::error title=build (${{ matrix.os }})::$line"
+            done
+          fi
+          exit $status
+
+      # A failing CTest test names itself in an annotation; without this the only visible fact on the
+      # PR is "Test -> failure" and the name is three clicks into a log.
+      - name: Test
+        shell: bash
+        run: |
+          set +e
+          ctest --test-dir build -C Release --output-on-failure > ctest.log 2>&1
+          status=$?
+          tail -40 ctest.log
+          # The whole log, not its tail. The annotations used to be grepped from the last forty
+          # lines, and those are the *last* test's lines - so when two suites failed on macOS, only
+          # the second one was visible on the PR and the first had to be guessed from a log nobody
+          # can open.
+          if [ $status -ne 0 ]; then
+            # The last lines carry ctest's own verdict - *which* test failed - and without them the
+            # annotations say only "tests failed", which is not a diagnosis.
+            echo "::error title=ctest tail (${{ matrix.os }})::$(tail -6 ctest.log | tr '\n' ' ' | sed -e 's/%/%25/g')"
+            grep -E "\\*\\*\\*Failed|FAIL \\(line|checks, [0-9]+ failure|note:|dyld|Library not loaded|Symbol not found|abort|The following tests FAILED|reported client size|present failed|open failed" ctest.log \
+              | head -50 | sed -e 's/%/%25/g' | while IFS= read -r line; do
+              echo "::error title=ctest (${{ matrix.os }})::$line"
+            done
+          fi
+          exit $status
+
+      # An executable a Windows user can double-click, straight from the run page. The build is
+      # reproducible and unsigned, and without this the only way to see the application on Windows is
+      # to install a compiler - which is exactly the wall the project keeps hitting when somebody
+      # other than its author wants to look at a frame. The theme travels with it, because the binary
+      # looks for `branding/theme/dist/btheme.bin` relative to the working directory, and the folder
+      # is rendered once *as packaged* so that a wrong layout fails here and not in somebody's hands.
+      - name: Package what a person can run
+        if: matrix.os == 'windows-latest'
+        shell: bash
+        run: |
+          set -e
+          stage="$RUNNER_TEMP/sculper-windows"
+          rm -rf "$stage"
+          mkdir -p "$stage/branding/theme/dist"
+          cp build/Release/sculper.exe "$stage/"
+          cp branding/theme/dist/btheme.bin "$stage/branding/theme/dist/"
+          cp README.md LICENSE "$stage/"
+          cat > "$stage/HOW-TO-RUN.txt" <<'NOTE'
+          Sculper, unsigned build from CI.
+
+          1. Unzip this folder anywhere - the program needs the branding folder next to it.
+          2. Shift + right click on an empty spot in the folder -> "Open PowerShell window here".
+          3. A real window:    .\sculper.exe --window
+             Frames to a file:  .\sculper.exe --frames 30 --out fenster.png
+          4. Close the window to end the program.
+
+          The window is a Win32 window drawn by the reference rasteriser: theme, layout, outliner
+          and properties, no GPU. `--window` exists on Windows only; the frame path works everywhere.
+          Windows may warn about an unknown publisher - the build is not signed. Exit code 2 means an
+          argument was refused, and the sentence printed next to it says why.
+          NOTE
+          # As packaged: run from inside the folder, so the theme path is the one the note promises.
+          ( cd "$stage" && ./sculper.exe --version | grep -q "Sculper" )
+          ( cd "$stage" && ./sculper.exe --frames 2 --size 800x600 --out packaged.ppm | grep -q "picture stable" )
+          ( cd "$stage" && head -c 2 packaged.ppm | grep -q "P6" )
+          ls -l "$stage"
+
+      # The window itself, on the one platform whose backend exists: the program opens a real Win32
+      # window, renders thirty frames into it, presents each one, and closes on its own count. This is
+      # the only check anywhere that proves pixels reached a window rather than a file.
+      - name: A real window, opened and drawn into
+        if: matrix.os == 'windows-latest'
+        shell: bash
+        run: |
+          set -e
+          ./build/Release/sculper.exe --window --frames 30 --size 800x600 --out windowed.png \
+            | tee windowed.log
+          grep -q "30 frame(s), picture stable" windowed.log
+          head -c 8 windowed.png | od -An -tx1 | tr -d ' \n' | grep -q "^89504e470d0a1a0a$"
+
+      - name: Upload the runnable folder
+        if: matrix.os == 'windows-latest'
+        uses: actions/upload-artifact@v4
+        with:
+          name: sculper-windows-unsigned
+          path: ${{ runner.temp }}/sculper-windows
+          if-no-files-found: error
+
+      # The promise in document 06, checked as a gate rather than as a paragraph: the shell dumps
+      # the keymaps it actually holds - its own Keymap objects, not the table they were built from -
+      # and the dump is compared with the pinned reference. A binding the shell cannot represent, a
+      # binding dropped for want of capacity, or a property lost on the way shows up here.
+      - name: Keymaps identical to the reference
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        run: |
+          ./build/test_default_keymaps --dump "$RUNNER_TEMP/keymaps-cpp.json"
+          python3 tools/compat/keymap_dump.py --cpp "$RUNNER_TEMP/keymaps-cpp.json"
+
+  # The installer is a second product surface: an AppId that changed, an installer that asks for
+  # admin, an association taken silently. `tools/packaging/installer.py --check` catches those
+  # without Windows - but "it compiles at all" needs Inno Setup, and Inno Setup needs Windows. This
+  # job is that sentence: the real script, compiled by the real compiler, with stub binaries and
+  # without a certificate (SCULPER_SKIP_SIGNING), because the signing step belongs to a release and
+  # not to every pull request.
+  installer:
+    name: Installer (Inno Setup)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup --no-progress -y
+
+      - name: The script's invariants
+        run: python tools/packaging/installer.py --check
+
+      - name: Stub build output and generate the file list
+        shell: bash
+        run: |
+          mkdir -p build/bin/plugins
+          : > build/bin/sculper.exe
+          : > build/bin/sculper-launcher.exe
+          : > build/bin/plugins/example-renderer.dll
+          python tools/packaging/installer.py --files build/bin
+
+      - name: Compile the installer
+        shell: bash
+        env:
+          SCULPER_VERSION: "0.0.0"
+          SCULPER_SKIP_SIGNING: "1"
+        run: |
+          # Where the compiler landed is the first thing that can go wrong, and a `No such file` in a
+          # log nobody can fetch is not a diagnosis. Both Program Files spellings, then bail loudly.
+          ISCC=""
+          for candidate in "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" \
+                           "/c/Program Files/Inno Setup 6/ISCC.exe"; do
+            if [ -x "$candidate" ]; then ISCC="$candidate"; break; fi
+          done
+          if [ -z "$ISCC" ]; then
+            echo "::error title=iscc::ISCC.exe not found after choco install"
+            ls "/c/Program Files (x86)" || true
+            exit 1
+          fi
+          echo "using $ISCC"
+          set +e
+          "$ISCC" packaging/installer/setup.iss > iscc.log 2>&1
+          status=$?
+          tail -30 iscc.log
+          if [ $status -ne 0 ]; then
+            # Inno's output is short and every line of it matters: annotate all of it.
+            head -30 iscc.log | sed -e 's/%/%25/g' | while IFS= read -r line; do
+              echo "::error title=iscc::$line"
+            done
+          fi
+          exit $status
+
+      - name: The output is where the release job expects it
+        shell: bash
+        run: |
+          ls -l build/installer/*.exe
+          test -f "build/installer/Sculper-0.0.0-setup.exe"
+
+      # The updater's signature check is the one claim in this repository that cannot be proven on
+      # Linux: the tool is `signtool` and the trust store is Windows'. So it runs here, on the
+      # installer this job just built, with a **throwaway** certificate - the release certificate is a
+      # secret and this is a pull request. What is proven is the code path: a signed file passes, a
+      # file with bytes appended after signing is refused, an unsigned file is refused, and nothing
+      # unverified is left where an installer would be expected.
+      #
+      # Split into small steps on purpose: when one of them waits instead of failing, the job's step
+      # list is the only diagnosis a log-less runner leaves, and "which one" is most of the answer.
+      - name: Find signtool in the Windows SDK
+        shell: pwsh
+        timeout-minutes: 3
+        run: |
+          $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" `
+            -ErrorAction SilentlyContinue | Sort-Object FullName | Select-Object -Last 1
+          if (-not $signtool) {
+            Write-Output "::error title=signtool::signtool.exe not found in the Windows SDK"
+            Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin" -ErrorAction SilentlyContinue
+            exit 1
+          }
+          Write-Output "using $($signtool.FullName)"
+          "SIGNTOOL=$($signtool.FullName)" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          # The updater calls `signtool` by name, the way the released program will: putting the real
+          # directory on PATH is what makes this the same code path and not a special case.
+          Split-Path $signtool.FullName | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+
+      - name: Create a throwaway code-signing certificate
+        shell: pwsh
+        timeout-minutes: 4
+        run: |
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert `
+            -Subject "CN=Sculper CI, O=Sculper, C=DE" -CertStoreLocation Cert:\CurrentUser\My `
+            -NotAfter (Get-Date).AddDays(2)
+          "CERT_THUMBPRINT=$($cert.Thumbprint)" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          $cer = Join-Path $env:RUNNER_TEMP "sculper-ci.cer"
+          $pfx = Join-Path $env:RUNNER_TEMP "sculper-ci.pfx"
+          Export-Certificate -Cert $cert -FilePath $cer | Out-Null
+          Export-PfxCertificate -Cert $cert -FilePath $pfx `
+            -Password (ConvertTo-SecureString "ci" -AsPlainText -Force) | Out-Null
+          "CI_CER=$cer" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          "CI_PFX=$pfx" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          Write-Output "certificate $($cert.Thumbprint) written as .cer and .pfx"
+
+      - name: Trust it for this run
+        shell: pwsh
+        timeout-minutes: 3
+        run: |
+          # `/pa` checks the Authenticode policy, which includes a chain to a trusted root: the
+          # certificate has to be trusted *by this machine*, or the verification below would refuse a
+          # file it just signed - correctly.
+          #
+          # The per-user root store is what the certificate UI writes to, and on a runner with nobody
+          # to click a dialog that write waits instead of failing (`certutil -user -addstore` sat there
+          # until the step timed out). The machine store is the one an elevated runner can write
+          # without a prompt - and the runners are elevated.
+          Import-Certificate -FilePath $env:CI_CER -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
+          $trusted = Get-ChildItem Cert:\LocalMachine\Root | Where-Object { $_.Thumbprint -eq $env:CERT_THUMBPRINT }
+          if (-not $trusted) { throw "the certificate is not in the machine root store" }
+          Write-Output "trusted $($env:CERT_THUMBPRINT) for the machine"
+
+      - name: Sign the installer with it
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          & $env:SIGNTOOL sign /f $env:CI_PFX /p ci /fd SHA256 "build\installer\Sculper-0.0.0-setup.exe"
+          if ($LASTEXITCODE -ne 0) { throw "signtool sign failed with $LASTEXITCODE" }
+          & $env:SIGNTOOL verify /pa /all "build\installer\Sculper-0.0.0-setup.exe"
+          if ($LASTEXITCODE -ne 0) { throw "signtool verify refused the installer it just signed" }
+
+      # An installer that compiles is not an installer that installs. These three steps are the
+      # runbook `docs/12-signierung.md` describes, executed on a fresh machine: install silently,
+      # check every promise the script makes about files and registry, uninstall, check that what was
+      # promised to survive survived and what was not is gone.
+      #
+      # Stub binaries are enough for this: the question is whether Inno's script puts files where it
+      # says and takes them away again, not whether the executable runs.
+      - name: Install silently into an empty directory
+        shell: pwsh
+        timeout-minutes: 6
+        run: |
+          $installer = (Resolve-Path "build\installer\Sculper-0.0.0-setup.exe").Path
+          $dir = Join-Path $env:RUNNER_TEMP "SculperInstall"
+          if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
+          $log = Join-Path $env:RUNNER_TEMP "install.log"
+          $process = Start-Process -FilePath $installer -Wait -PassThru -ArgumentList @(
+            "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-", "/LOG=$log", "/DIR=$dir"
+          )
+          if ($process.ExitCode -ne 0) {
+            if (Test-Path $log) { Get-Content $log -Tail 40 | ForEach-Object { Write-Output "::error title=inno::$_" } }
+            throw "the installer exited with $($process.ExitCode)"
+          }
+          "SCULPER_INSTALL=$dir" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          Write-Output "installed into $dir"
+
+      - name: The installation is where the script says it is
+        shell: pwsh
+        timeout-minutes: 3
+        run: |
+          # Everything is collected first and reported together: a runner's log cannot be fetched
+          # afterwards, and "which of nine promises failed" is most of the answer. Registry values are
+          # read through the .NET API because the provider hides REG_NONE values - and `OpenWithProgids`
+          # is exactly that kind of value.
+          $ErrorActionPreference = "Stop"
+          $dir = $env:SCULPER_INSTALL
+          $problems = [System.Collections.Generic.List[string]]::new()
+          $facts = [System.Collections.Generic.List[string]]::new()
+
+          foreach ($name in "sculper.exe", "sculper-launcher.exe", "plugins\example-renderer.dll", "unins000.exe") {
+            if (-not (Test-Path (Join-Path $dir $name))) { $problems.Add("missing file: $name") }
+          }
+
+          $install = "HKCU:\Software\Sculper\Install"
+          if (-not (Test-Path $install)) {
+            $problems.Add("no HKCU:\Software\Sculper\Install key - the updater would not find this installation")
+          } else {
+            $key = Get-Item $install
+            $installdir = [string]$key.GetValue("InstallDir")
+            $channel = [string]$key.GetValue("Channel")
+            $version = [string]$key.GetValue("Version")
+            $facts.Add("install: dir='$installdir' channel='$channel' version='$version'")
+            if ($installdir.TrimEnd('\') -ne $dir.TrimEnd('\')) {
+              $problems.Add("InstallDir is '$installdir', the installer was told '$dir'")
+            }
+            if ($channel -ne "stable") { $problems.Add("Channel is '$channel', expected stable") }
+            if ($version -ne "0.0.0") { $problems.Add("Version is '$version', expected 0.0.0") }
+          }
+
+          $entry = Get-ChildItem "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall" -ErrorAction SilentlyContinue |
+            ForEach-Object { Get-ItemProperty $_.PSPath } |
+            Where-Object { $_.DisplayName -like "Sculper 0.0.0*" }
+          $facts.Add("uninstall entry: '$(($entry | Select-Object -First 1).DisplayName)'")
+          if (-not $entry) { $problems.Add("no uninstall entry for Sculper 0.0.0 - it would not appear in Apps & Features") }
+
+          $scheme_key = "HKCU:\Software\Classes\sculper"
+          $scheme = if (Test-Path $scheme_key) { [string](Get-Item $scheme_key).GetValue("") } else { "<missing>" }
+          $facts.Add("sculper:// scheme: '$scheme'")
+          if ($scheme -ne "URL:Sculper Protocol") { $problems.Add("the sculper:// scheme is not registered (got '$scheme')") }
+
+          $open_with_key = "HKCU:\Software\Classes\.blend\OpenWithProgids"
+          $names = if (Test-Path $open_with_key) { (Get-Item $open_with_key).GetValueNames() } else { @() }
+          $facts.Add("open-with values: $($names -join ', ')")
+          if ($names -notcontains "Sculper3D.blend") {
+            $problems.Add("Sculper is not offered in the 'Open with' list for .blend")
+          }
+
+          # The product promise: offered, never taken.
+          $blend_key = "HKCU:\Software\Classes\.blend"
+          $handler = if (Test-Path $blend_key) { [string](Get-Item $blend_key).GetValue("") } else { "" }
+          $facts.Add(".blend default handler: '$handler'")
+          if ($handler -eq "Sculper3D.blend") {
+            $problems.Add(".blend was associated with Sculper without the user asking")
+          }
+
+          $shortcut = Join-Path ([Environment]::GetFolderPath("Programs")) "Sculper\Sculper.lnk"
+          $facts.Add("start-menu shortcut: $(Test-Path $shortcut) at $shortcut")
+          if (-not (Test-Path $shortcut)) { $problems.Add("no Start-menu shortcut at $shortcut") }
+
+          # What an uninstall must not throw away: settings and add-ons.
+          $settings = Join-Path $env:APPDATA "Sculper"
+          New-Item -ItemType Directory -Force $settings | Out-Null
+          Set-Content -Path (Join-Path $settings "settings.txt") -Value "must survive an uninstall"
+
+          if ($problems.Count -gt 0) {
+            foreach ($problem in $problems) { Write-Output "::error title=install::$problem" }
+            foreach ($fact in $facts) { Write-Output "::error title=fact::$fact" }
+            Get-ChildItem -Recurse $dir -ErrorAction SilentlyContinue | Select-Object -First 30 |
+              ForEach-Object { Write-Output "::error title=file::$($_.FullName)" }
+            exit 1
+          }
+          foreach ($fact in $facts) { Write-Output "ok: $fact" }
+          Write-Output "every promise the installer makes about files, shortcuts and registry holds"
+
+      - name: The uninstaller takes what it installed and keeps what it promised
+        shell: pwsh
+        timeout-minutes: 8
+        run: |
+          $ErrorActionPreference = "Stop"
+          $dir = $env:SCULPER_INSTALL
+          $settings = Join-Path $env:APPDATA "Sculper"
+          $uninstaller = Join-Path $dir "unins000.exe"
+          $log = Join-Path $env:RUNNER_TEMP "uninstall.log"
+          $problems = [System.Collections.Generic.List[string]]::new()
+          $facts = [System.Collections.Generic.List[string]]::new()
+
+          Start-Process -FilePath $uninstaller -Wait -ArgumentList @(
+            "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=$log"
+          ) | Out-Null
+          # Inno copies the uninstaller to %TEMP% and works from there, so the original process exits
+          # before the work is done. Waiting for the *work* instead of the process is the difference
+          # between a test and a race.
+          $deadline = (Get-Date).AddMinutes(3)
+          while ((Get-Date) -lt $deadline) {
+            $busy = Get-Process -Name "unins*" -ErrorAction SilentlyContinue
+            if (-not $busy -and -not (Test-Path (Join-Path $dir "sculper.exe"))) { break }
+            Start-Sleep -Seconds 2
+          }
+
+          $facts.Add("sculper.exe gone: $(-not (Test-Path (Join-Path $dir "sculper.exe")))")
+          $facts.Add("directory exists: $(Test-Path $dir)")
+          if (Test-Path (Join-Path $dir "sculper.exe")) { $problems.Add("sculper.exe survived the uninstall in $dir") }
+
+          $entry = Get-ChildItem "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall" -ErrorAction SilentlyContinue |
+            ForEach-Object { Get-ItemProperty $_.PSPath } |
+            Where-Object { $_.DisplayName -like "Sculper 0.0.0*" }
+          $facts.Add("uninstall entry still there: $([bool]$entry)")
+          if ($entry) { $problems.Add("the uninstall entry is still there - Apps & Features would offer a ghost") }
+
+          foreach ($key in "HKCU:\Software\Classes\sculper", "HKCU:\Software\Classes\Sculper3D.blend") {
+            $facts.Add("$key still there: $(Test-Path $key)")
+            if (Test-Path $key) { $problems.Add("$key survived the uninstall") }
+          }
+          $shortcut = Join-Path ([Environment]::GetFolderPath("Programs")) "Sculper\Sculper.lnk"
+          $facts.Add("shortcut still there: $(Test-Path $shortcut)")
+          if (Test-Path $shortcut) { $problems.Add("the Start-menu shortcut survived the uninstall") }
+
+          $install_key = "HKCU:\Software\Sculper\Install"
+          if (-not (Test-Path $install_key)) {
+            $problems.Add("the install key is gone entirely - the channel choice was thrown away")
+          } else {
+            $key = Get-Item $install_key
+            $channel = [string]$key.GetValue("Channel")
+            $installdir = [string]$key.GetValue("InstallDir")
+            $version = [string]$key.GetValue("Version")
+            $facts.Add("left behind: channel='$channel' dir='$installdir' version='$version'")
+            if ($installdir -ne "") { $problems.Add("InstallDir survived the uninstall and points at a directory that is gone") }
+            if ($version -ne "") { $problems.Add("Version survived the uninstall") }
+            if ($channel -ne "stable") { $problems.Add("Channel is '$channel' after the uninstall") }
+          }
+
+          $kept = Test-Path (Join-Path $settings "settings.txt")
+          $facts.Add("%APPDATA%\Sculper kept: $kept")
+          if (-not $kept) {
+            $problems.Add("the uninstaller threw away %APPDATA%\Sculper - settings and add-ons must survive")
+          }
+
+          if ($problems.Count -gt 0) {
+            foreach ($problem in $problems) { Write-Output "::error title=uninstall::$problem" }
+            foreach ($fact in $facts) { Write-Output "::error title=fact::$fact" }
+            if (Test-Path $log) { Get-Content $log -Tail 20 | ForEach-Object { Write-Output "::error title=inno::$_" } }
+            exit 1
+          }
+          foreach ($fact in $facts) { Write-Output "ok: $fact" }
+          Write-Output "installed, checked, uninstalled, and the settings are still there"
+
+      - name: The updater runs the check and refuses what it cannot verify
+        shell: bash
+        timeout-minutes: 5
+        run: |
+          # The probe's every line matters and a runner's log is not reachable afterwards, so the
+          # output goes into annotations whether it passed or not.
+          set +e
+          python tools/packaging/signature_probe.py \
+            --installer build/installer/Sculper-0.0.0-setup.exe \
+            --workdir build/signature-probe > probe.log 2>&1
+          status=$?
+          head -40 probe.log | sed -e 's/%/%25/g' | while IFS= read -r line; do
+            echo "::error title=signature-probe::$line"
+          done
+          exit $status
+
+  # Windows is the release platform. This job proves the core compiles under the Windows ABI
+  # from Linux - no SDK, no runner with Windows, no excuses about "cannot check locally".
+  cross:
+    name: Cross-build for Windows (x64 and ARM64)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install the pinned toolchain (includes zig)
+        run: tools/toolchain/bootstrap.sh
+
+      - name: Build and verify every target
+        run: python3 tools/build/cross_compile.py --check
+
+  # One job per tool directory instead of a loop. A loop reports "Tool self-tests failed" and then
+  # the interesting part - which directory - is inside a log that needs a second click; a matrix
+  # puts the directory in the job name, and the ten suites run in parallel instead of in series.
+  self-tests:
+    name: self-tests (${{ matrix.dir }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        dir:
+          - tools/rebrand
+          - tools/theme
+          - tools/build
+          - tools/compat
+          - tools/legal
+          - tools/branding
+          - tools/packaging
+          - tools/toolchain
+          - tools/bench
+          - tools/docs
+          - tools/quality
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # Failures are re-emitted as annotations. A unittest log is hundreds of lines of noise
+      # around three lines of answer, and the answer is the only part anyone reads - on the PR page
+      # it shows up as a comment on the change instead of inside a collapsed log.
+      - name: ${{ matrix.dir }}
+        shell: bash
+        run: |
+          set +e
+          python -m unittest discover -s "${{ matrix.dir }}" -v > /tmp/out.log 2>&1
+          status=$?
+          cat /tmp/out.log
+          if [ $status -ne 0 ]; then
+            grep -E "^(FAIL|ERROR):" /tmp/out.log | while IFS= read -r line; do
+              echo "::error title=${{ matrix.dir }}::$line"
+            done
+            tail -30 /tmp/out.log | while IFS= read -r line; do
+              echo "::error title=${{ matrix.dir }} (tail)::$line"
+            done
+          fi
+          exit $status
+
+  gates:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Brand consistency (no legacy names, incl. binaries)
+        run: python tools/rebrand/rebrand.py --check --strict-binary
+
+      - name: Theme artifacts match tokens
+        run: python tools/theme/gen_theme.py --check
+
+      - name: Logo and wordmark match their generators
+        run: |
+          python tools/branding/render_logo.py --check
+          python tools/branding/render_wordmark.py --check
+
+      - name: MSIX identity and tiles match the packaging config
+        run: |
+          python tools/packaging/msix.py --check
+          python tools/packaging/render_assets.py --check
+
+      - name: Signing chain is consistent without a certificate
+        run: python tools/packaging/sign.py --check
+
+      - name: Theme bytes match the tokens at the measured offsets
+        run: |
+          python tools/theme/write_btheme.py --check
+          python tools/theme/write_btheme.py --verify
+
+      - name: Theme offset headers match the generator
+        run: python tools/theme/gen_offsets.py --check
+
+      - name: Theme layout reference matches a fresh compiler probe
+        run: python tools/compat/sdna_layout.py --check
+
+      - name: bTheme field catalogue matches pinned DNA
+        run: python tools/theme/extract_btheme.py --check
+
+      - name: Theme mapping is valid and current
+        run: |
+          python tools/theme/map_btheme.py --check
+          python tools/theme/map_btheme.py --report
+
+      - name: CMake presets match upstream lock
+        run: |
+          python tools/build/bootstrap.py --write-presets --presets-out /tmp/CMakePresets.json
+          diff -u CMakePresets.json /tmp/CMakePresets.json
+
+      - name: Performance budget contract holds up
+        run: |
+          python bench/check_budgets.py --check
+          python bench/check_budgets.py --report
+
+      - name: License texts (byte-exact, hashed, no deferral)
+        run: python tools/legal/check_licenses.py
+
+      - name: Dependency lock is fully pinned
+        run: python tools/build/bootstrap.py --plan-deps
+
+      - name: Documentation links
+        run: python tools/docs/check_links.py
+
+      - name: Commands in the documentation point at programs that exist
+        run: python tools/docs/check_paths.py
+
+      # The progress estimate is only worth something while its weights still match the roadmap.
+      - name: Progress estimate matches the roadmap
+        run: python tools/docs/progress.py --check
+
+      - name: SPDX headers in tooling
+        run: |
+          set -e
+          missing=0
+          for f in $(git ls-files 'tools/**/*.py'); do
+            if ! head -5 "$f" | grep -q "SPDX-License-Identifier"; then
+              echo "missing SPDX header: $f"
+              missing=1
+            fi
+          done
+          exit $missing
+
+  # The suite under sanitizers. Everything in this repository is arithmetic over caller-owned
+  # arrays, so the interesting bugs are one-past-the-end and signed overflow - both of which a
+  # release build is happy to compile and hide. ASan/UBSan turn them into a stack trace.
+  cpp-sanitizers:
+    name: C++ core under ASan + UBSan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # The same annotation trick as the clang and Windows jobs: a sanitizer report or a failing CHECK
+      # is one grep away from the step summary instead of buried in a log nobody can fetch.
+      - name: Build and run with sanitizers
+        shell: bash
+        run: |
+          set +e
+          make -C sculper/tests test \
+            CXXFLAGS="-std=c++20 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Werror -Wshadow -Wconversion" \
+            > sanitizers.log 2>&1
+          status=$?
+          tail -60 sanitizers.log
+          if [ $status -ne 0 ]; then
+            grep -E "FAIL \(line|error:|runtime error|AddressSanitizer|LeakSanitizer|SUMMARY:|failure\(s\)|note:" sanitizers.log \
+              | head -40 | sed -e 's/%/%25/g' | while IFS= read -r line; do
+                echo "::error title=sanitizers::$line"
+              done
+          fi
+          exit $status
+
+  # The second compiler. GCC's -Wconversion and clang's are not the same flag: clang also enables
+  # -Wsign-conversion, and that found the first real warning in this tree. macOS ships AppleClang,
+  # so "it builds with GCC" was never the whole claim.
+  cpp-clang:
+    name: C++ core with clang
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: clang version
+        run: clang++ --version
+
+      # The same treatment the Windows job gets, for the same reason: when a second compiler is the
+      # gate, the failure has to say *which* diagnostic, not "exit code 2" in a log nobody opens.
+      - name: Build and run with clang
+        shell: bash
+        run: |
+          set +e
+          make -C sculper/tests test CXX=clang++ > clang.log 2>&1
+          status=$?
+          tail -40 clang.log
+          if [ $status -ne 0 ]; then
+            grep -E "error:|undefined reference|ld returned|warning:|FAIL \\(line" clang.log \
+              | head -40 | sed -e 's/%/%25/g' | while IFS= read -r line; do
+              echo "::error title=clang::$line"
+            done
+          fi
+          exit $status
+
+      - name: Documented check counts match the clang binaries
+        run: python tools/docs/check_counts.py --check
+
+  # The documented offline path: no CMake, no network, just a compiler and make.
+  cpp-core-make:
+    name: C++ core via make (no CMake)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compiler version
+        run: g++ --version
+
+      - name: Unit tests
+        shell: bash
+        run: |
+          set +e
+          make -C sculper/tests test > make.log 2>&1
+          status=$?
+          tail -40 make.log
+          if [ $status -ne 0 ]; then
+            grep -E "error:|undefined reference|ld returned|FAIL \(line|note:" make.log \
+              | head -40 | sed -e 's/%/%25/g' | while IFS= read -r line; do
+              echo "::error title=make::$line"
+            done
+          fi
+          exit $status
+
+      # The numbers in docs/10 and the README are claims about this build. Comparing them with
+      # what the binaries printed is the only way a stale count can be caught by CI instead of by
+      # a reader who happens to add up a list.
+      - name: Documented check counts match the binaries
+        run: python tools/docs/check_counts.py --check
+
+      - name: Simulation gate (must not pump)
+        run: make -C sculper/tests sim
+
+      # The program itself, not only its checks: `main.cc` is the first thing in this tree with an
+      # exit code, and an argument parser that nobody runs is a parser that stops working quietly.
+      # Each line asserts the code that a script would branch on.
+      - name: The program starts and reports its own state
+        shell: bash
+        run: |
+          set -e
+          make -C sculper/tests app
+          app=sculper/tests/build/sculper_app
+
+          # 0: the theme it would start with is the one this build writes.
+          "$app" --self-check
+          # 0: it can say what it is.
+          "$app" --version | grep -q "Sculper"
+          # 0: help is not an error.
+          "$app" --help > /dev/null
+          # 2: no window in this build, and that is not a build failure.
+          status=0; "$app" > /dev/null 2>&1 || status=$?
+          test "$status" -eq 2
+          # 2: an unknown argument is a usage error, not a silent success.
+          status=0; "$app" --nonsense > /dev/null 2>&1 || status=$?
+          test "$status" -eq 2
+          # 1: a theme that is not the theme is a finding.
+          status=0; "$app" --self-check --theme /dev/null > /dev/null 2>&1 || status=$?
+          test "$status" -eq 1
+          echo "the program behaves as documented: 0 / 0 / 0 / 2 / 2 / 1"
+
+          # The application, rendered without a GPU: theme, layout, five editors' chrome, the frame.
+          # This is the only check in CI that produces a picture, and it is the one that answers
+          # "does the thing draw anything at all?".
+          "$app" --frames 30 --size 1024x640 --out /tmp/window.ppm | grep -q "picture stable"
+          head -c 2 /tmp/window.ppm | grep -q "P6"
+          head -c 16 /tmp/window.ppm | grep -q "1024 640"
+          # And the file a user opens with a double click: a PNG, by the extension, with no library
+          # behind it - the signature and the header are the check, on every runner.
+          "$app" --frames 1 --size 1024x640 --out /tmp/window.png | grep -q "bytes on disk"
+          head -c 8 /tmp/window.png | od -An -tx1 | tr -d ' \n' | grep -q "^89504e470d0a1a0a$"
+          # The same settings produce the same picture: the hash is the frame's identity, and a frame
+          # that changes between two runs of the same binary is not a frame anybody can diff.
+          first=$("$app" --frames 1 --size 1024x640 | grep -o 'hash [0-9a-f]*')
+          second=$("$app" --frames 1 --size 1024x640 | grep -o 'hash [0-9a-f]*')
+          test -n "$first" && test "$first" = "$second"
+          # A scale change really changes the picture, and 200 % still lays three editors out.
+          scaled=$("$app" --frames 1 --size 1024x640 --scale 2.0 | grep -o 'hash [0-9a-f]*')
+          test "$scaled" != "$first"
+          # 2: a window too small for three editors, and a size that is not WxH - a sentence, not a frame.
+          status=0; "$app" --frames 1 --size 100x100 > /dev/null 2>&1 || status=$?
+          test "$status" -eq 2
+          status=0; "$app" --frames 1 --size nonsense > /dev/null 2>&1 || status=$?
+          test "$status" -eq 2
+          # 1: a window was asked for on a platform whose build has none. Not 2 - the request was
+          # understood; the build simply cannot do it, and it says so in a sentence.
+          status=0; "$app" --window --frames 1 > /dev/null 2>&1 || status=$?
+          test "$status" -eq 1
+          echo "the application renders and refuses as documented: 0 / 0 / 2 / 2 / 1"
+
+      # The other thing the program can do without a window, and the only place where a plugin author,
+      # a CI job and the editor get the same answer: start a plugin under its plan, negotiate, call it
+      # once, stop it. The exit codes are the contract - 0 accepted, 1 the plugin misbehaved, 2
+      # nothing ran - and every one of them is provoked here, because a verdict nobody branches on is
+      # a verdict that rots.
+      - name: A plugin is started from the binary, not just from a test
+        shell: bash
+        run: |
+          set -e
+          make -C sculper/tests app build/plugin_echo
+          app=sculper/tests/build/sculper_app
+          plugin=sculper/tests/build/plugin_echo
+
+          # 0: it starts, announces itself, is accepted, answers a call and stops.
+          "$app" --plugin-check "$plugin" --capability geometry,shading,scene-read,scene-write,ui-panel \
+            | grep -q "bytes back"
+          # 2: the descriptor says less than the plugin claims - a disagreement, not a plugin failure.
+          status=0; "$app" --plugin-check "$plugin" --capability geometry > /dev/null 2>&1 || status=$?
+          test "$status" -eq 2
+          # 2: `network` is not grantable in this build at all, before any process exists.
+          status=0; "$app" --plugin-check "$plugin" --capability network > /dev/null 2>&1 || status=$?
+          test "$status" -eq 2
+          # 2: a path that is not there, and a capability that does not exist.
+          status=0; "$app" --plugin-check /nonexistent/plugin --capability geometry > /dev/null 2>&1 || status=$?
+          test "$status" -eq 2
+          status=0; "$app" --plugin-check "$plugin" --capability geometry,geometryy > /dev/null 2>&1 || status=$?
+          test "$status" -eq 2
+          echo "the plugin check behaves as documented: 0 / 2 / 2 / 2 / 2"
+
+          # And the declaration can come from the file a plugin author actually ships, which is the
+          # path that needs no argument. Every refusal is provoked, because a reader whose refusals are
+          # never executed is a reader that will accept something it should not.
+          descriptor=sculper/tests/build/plugin.json
+          cat > "$descriptor" <<'JSON'
+          {
+            "schema": 1,
+            "id": "dev.sculper.echo",
+            "name": "Echo",
+            "version": "0.1.0",
+            "capabilities": ["geometry", "shading", "scene-read", "scene-write", "ui-panel"]
+          }
+          JSON
+
+          # 0: the descriptor next to the binary decides, and no argument says what it may do.
+          "$app" --plugin-check "$plugin" | grep -q "the descriptor reads: dev.sculper.echo"
+          # 2: the command line and the descriptor disagree - a declaration has one source.
+          status=0; "$app" --plugin-check "$plugin" --capability geometry > /dev/null 2>&1 || status=$?
+          test "$status" -eq 2
+          # 2: a descriptor with a mistake in it, and the sentence names the line and the reason.
+          sed -i.bak 's/"dev.sculper.echo"/"Dev.Sculper.Echo"/' "$descriptor"
+          status=0; "$app" --plugin-check "$plugin" > /tmp/descriptor.log 2>&1 || status=$?
+          test "$status" -eq 2
+          grep -q "uppercase" /tmp/descriptor.log
+          # 2: a key nobody knows is named, and the near miss is suggested.
+          sed -i.bak 's/"capabilities"/"capabilties"/' "$descriptor"
+          status=0; "$app" --plugin-check "$plugin" > /tmp/descriptor.log 2>&1 || status=$?
+          test "$status" -eq 2
+          grep -q "did you mean \"capabilities\"" /tmp/descriptor.log
+          rm -f "$descriptor" "$descriptor.bak"
+          echo "the descriptor is read and refused as documented: 0 / 2 / 2 / 2"
+
+      - name: Standalone CMake build
+        run: |
+          cmake -S sculper -B build-core -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-core -j 2
+          ctest --test-dir build-core --output-on-failure

@@ -1,1 +1,182 @@
-# Fuser3D
+# Sculper
+
+<img src="branding/logo/sculper-mark.png" width="112" alt="Sculper">
+
+**Eine performante, iGPU-first 3D-Suite für Windows — funktional deckungsgleich mit Blender, architektonisch neu gebaut.**
+
+> Status: **M0, M2, M4 und M6 abgeschlossen; M5 (Geometrie + Shading) und M7 (Plugin-Host) laufen in
+> ihren CPU-prüfbaren Teilen, M1 wartet auf die Build-Maschine — belegter Stand: 64,4 % des Aufwands** (Herleitung in [Dokument 08, §1.1](docs/08-roadmap.md),
+> berechnet von
+> `tools/docs/progress.py`). Das Repository enthält den vollständigen
+> Forschungs-, Architektur- und Umsetzungsplan (Dokumente 00–11) sowie die Werkzeuge, die
+> Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
+> SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files, Blenders eigene
+> Python-Testsuite und der Keymap-Abgleich — zusammen ein Performance-Vertrag mit 880
+> Python-Tests, 43.886 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
+> ASan+UBSan+LSan, ein zweiter Compiler (clang), die Pyflakes-Regeln für Python, mypy über alle
+> Werkzeuge (Produktionscode bei null Fehlern), die
+> SDNA-Parität gegen die Referenz und ein Gate, das die **hier genannten Zahlen** mit dem
+> vergleicht, was die Testbinaries tatsächlich ausgeben.
+> Der erste Produktionscode steht: der **Adaptive Quality Governor** in [`sculper/core/`](sculper/)
+> (baut und testet ohne den Upstream-Baum), der **Draw-Layer** der Shell
+> ([`sculper/shell/renderer.h`](sculper/shell/renderer.h)) und die **Text-Hälfte ohne Rasterizer**
+> ([`sculper/shell/text/font.h`](sculper/shell/text/font.h)) samt der Eingabe-Schicht
+> ([`sculper/shell/input/keymap.h`](sculper/shell/input/keymap.h)), deren Vokabular gegen Blenders
+> 137 gebundene Tastennamen geprüft wird. Die Anwendung selbst entsteht ab M1 auf Basis von
+> Blender 5.2 LTS. Die Paritätsprüfung hat ihre Referenzen: [`sdna/ref-5.2.blend`](sdna/) wurde von
+> Blender 5.2.5 selbst geschrieben, alle Theme-Strukturen haben darin exakt die Größe, die unser
+> Compiler-Probe gemessen hat, und [`sdna/bpy-api-5.2.json`](sdna/) hält fest, welche API ein
+> Add-on dort vorfindet (46 Module, 4.171 Klassen, 18.601 Properties).
+
+---
+
+## Worum es geht
+
+Sculper soll für Anwender:innen ununterscheidbar von Blender sein — gleiche Funktionen, gleiche
+Tastenkürzel, gleiche `.blend`-Dateien, gleiche Python-API (`bpy`), gleiche Add-on-Schnittstellen,
+gleiche Render-Engine-Schnittstelle, gleiche Exporte (glTF, FBX, USD, Alembic, OBJ, STL, PLY),
+gleiche Kommandozeile. **Anders ist die Architektur**: ein eigens entwickelter Renderer-Unterbau,
+ein neuartiger Evaluierungs-Scheduler, eine GPU-residente Geometrie-Pipeline und eine UI-Schicht,
+die auf schwacher Hardware (Intel UHD / Iris Xe, 8 GB RAM, 2 GB Shared VRAM) flüssig bleibt.
+
+Die einzige bewusst sichtbare Abweichung ist das Erscheinungsbild: dunkle Oberfläche mit
+**grünen und gelben Akzenten** statt Blender-Orange/Blau.
+
+**Die zentrale Erkenntnis der Recherche:** Ein „1:1-Klon" istökonomisch nur als **GPL-konformer
+Fork mit gestufter Neu-Architektur** erreichbar. Ein Clean-Room-Nachbau, der `bpy`-Semantik,
+DNA-Dateilayout und Exporter-Ausgaben byte-genau trifft, ist ein Jahrzehnte-Projekt. Sculper
+geht deshalb den Weg: **Kompatibilitätskern erben, Perfomance-Substrat ersetzen.**
+
+## Dokumentation
+
+| Dokument | Inhalt |
+| --- | --- |
+| [00 — Executive Summary](docs/00-executive-summary.md) | Empfehlung, Kennzahlen, Kosten, Zeitplan in 2 Seiten |
+| [01 — Recherche: Blender-Baseline](docs/01-recherche-blender-baseline.md) | Wie Blender intern gebaut ist, wo die Performance weh tut (mit Quellen) |
+| [02 — Strategieoptionen & Entscheidung](docs/02-strategie-optionen.md) | 4 Wege im Vergleich, Entscheidungsmatrix, ADRs |
+| [03 — Zielarchitektur](docs/03-architektur.md) | Modulkarte, Sculper RHI, Sculper Graph, Sculper Geometry, Sculper Shell |
+| [04 — Performance-Playbook](docs/04-performance-playbook.md) | Budgets, iGPU-Taktiken, Adaptive-Quality-Regler, Messmethodik |
+| [05 — UI-Design-System](docs/05-ui-design-system.md) | Dark-Green/Yellow-Theme, Tokens, Komponenten, Barrierefreiheit |
+| [06 — Kompatibilitätskontrakt](docs/06-kompatibilitaetskontrakt.md) | `.blend`/DNA, `bpy`, Add-ons, RenderEngines, Exporte, CLI — und wie man sie prüft |
+| [07 — Recht, Lizenz, Marke](docs/07-recht-lizenz-marke.md) | GPL-Pflichten, Markenrecht, Logo-Originalität, Geschäftsmodell |
+| [08 — Roadmap & Team](docs/08-roadmap.md) | M0–M8, Exit-Kriterien, Personal, Budget |
+| [09 — Risikoregister](docs/09-risiken.md) | Risiken, Frühwarnindikatoren, Gegenmaßnahmen |
+| [10 — QA & CI](docs/10-qa-ci.md) | Gates, Hardware-Lab, Golden Files, Determinismus |
+| [11 — Rebranding](docs/11-rebranding.md) | Runbook: wie die gesamte Anwendung systematisch auf „Sculper" umgestellt wird |
+| [12 — Signierung](docs/12-signierung.md) | Runbook: Zertifikat, MSIX-Identity, Package Family Name, SmartScreen |
+| [Branding](branding/README.md) | Logo, Logo-Spezifikation, Theme-Tokens |
+| [Toolchain](tools/toolchain/README.md) | Gepinnte Werkzeugumgebung — was die Runner können, was nicht |
+
+Maschinenlesbare Artefakte:
+
+- [`bench/budgets.yaml`](bench/budgets.yaml) — Performance-SLOs als CI-Vertrag
+- [`branding/theme/tokens.json`](branding/theme/tokens.json) — Design-Tokens (single source of truth)
+- [`sculper/shell/renderer.h`](sculper/shell/renderer.h) — Draw-Layer der Shell: Display-Liste mit stabilen Ids, disjunkte Damage-Region, Batching über Farbe/Radius/Layer/Atlas
+- [`sculper/shell/text/font.h`](sculper/shell/text/font.h) — Text ohne Rasterizer: UTF-8, Atlas-Packer, Umbruch/Ausrichtung, `emit()` in die Display-Liste
+- [`sculper/shell/input/keymap.h`](sculper/shell/input/keymap.h) — Ereignisse, Bindings, Keymap-Stack (vordere Keymap gewinnt, auch bei deaktiviertem Treffer) und Gesten-Werte `CLICK`/`DOUBLE_CLICK`/`CLICK_DRAG`
+- [`sculper/shell/input/dispatch.h`](sculper/shell/input/dispatch.h) — Gesten-Erkennung ohne Uhr im Matcher: Press sofort, Drag als zusätzliches Press, `CLICK` beim Loslassen, `DOUBLE_CLICK` nur beim genau zweiten Klick
+- [`sculper/shell/scaling.h`](sculper/shell/scaling.h) — UI-Skalierung 100–250 %: Kanten statt Größen runden (keine Nähte), sichtbare Haarlinien bleiben 1 px, Restverteilung ohne Lücke, Monitorwahl nach größter Schnittfläche
+- [`sculper/shell/input/ime.h`](sculper/shell/input/ime.h) — Eingabemethoden: Komposition (Enter schließt ab, Escape verwirft, sonst schluckt sie die Tastatur), Todes-Tasten aus 291 erzeugten Unicode-Paaren, Kandidatenfenster, das auf dem Monitor bleibt
+- [`sculper/shell/input/default_keymaps.h`](sculper/shell/input/default_keymaps.h) — Blenders 280 Factory-Keymaps / 3.095 Bindings als echte `Keymap`-Objekte, und ein JSON-Dump, der beweisbar identisch mit der Referenz ist (der Diff läuft über die Datenstrukturen der Shell, nicht über die Tabelle, aus der sie gebaut wurden)
+- [`sculper/shell/input/tablet.h`](sculper/shell/input/tablet.h) — Stift und Finger: Druck je Gerät normalisiert („unten" ist nie Gewicht null), Windows-Azimut/Altitude zu zwei Neigungen, Handballen wird verworfen statt modelliert
+- [`sculper/shell/input/ndof.h`](sculper/shell/input/ndof.h) — 3D-Maus: Dead Zone als Umrechnung statt Abschneiden, und ein ruhendes Gerät ist exakt null, damit der Viewport stehen bleibt
+- [`sculper/shell/input/platform_events.h`](sculper/shell/input/platform_events.h) — Win32-Nachrichten und X11-Events auf einen `Event`: Scan-Codes vs. Keysyms, NumLock, AltGr, Surrogatpaare, Uhr-Überlauf, Raststufen statt Rad-Nachrichten
+- [`sculper/shell/scaling_reflow.h`](sculper/shell/scaling_reflow.h) — was beim Monitorwechsel passiert: logische Größe bleibt, Hysterese gegen Layout-Flattern an der Grenze, Klemmung ans Zielgerät, und ein Plan, der sich nicht selbst erneut auslöst
+- [`sdna/keymap-5.2.json`](sdna/keymap-5.2.json) — Blenders Factory-Keymaps: 280 Keymaps, 3.095 Bindings, 137 Tastennamen, 1.160 Operatoren; geprüft von `tools/compat/keymap_dump.py --check`
+- [`provenance/third-party.md`](provenance/third-party.md) — jeder fremde Byte mit Pin, Hash und Lizenz; geprüft von `check_licenses.py`
+- [`tools/compat/sdna_hash.py`](tools/compat/sdna_hash.py) — SDNA-Konformanzprüfer für `.blend`-Dateien
+- [`tools/build/upstream.lock.json`](tools/build/upstream.lock.json) — gepinnter Upstream (Blender `v5.2.5`, `5f2fd03c…`)
+- [`tools/build/deps.lock.json`](tools/build/deps.lock.json) — 7 Dependencies mit `sha256` und Herkunftsqualität
+- [`sculper/core/quality_governor.h`](sculper/core/quality_governor.h) — Frame-Budget-Regler (C++20, header-dokumentiert)
+- [`sculper/core/device_profile.h`](sculper/core/device_profile.h) — Geräteklassifikation T0/T1/T2, Safe Mode, Feature-Freigaben
+- [`sculper/core/residency.h`](sculper/core/residency.h) — VRAM-Budget, Eviction-Rangfolge, „nie OOM" als Ablehnung mit Grund
+- [`sculper/graph/graph.h`](sculper/graph/graph.h) — Frame-Graph: deklarierte Kanten, transitives Culling, deterministische Reihenfolge
+- [`sculper/graph/execute.h`](sculper/graph/execute.h) — Barrieren-Planung: Zustand pro Ressource, Read-after-read kostenlos
+- [`sculper/rhi/device.h`](sculper/rhi/device.h) — RHI-Vertrag (Handles, Deskriptoren, Caps) mit [`null_device`](sculper/rhi/null_device.cc) als headless Referenz
+- [`sculper/rhi/pso_cache.h`](sculper/rhi/pso_cache.h) — Pipeline-Cache: Zustandsmaschine, LRU ohne laufende Kompilierung, deterministischer Blob
+- [`licenses/licenses.lock.json`](licenses/licenses.lock.json) — GPL-3.0- und Apache-2.0-Volltext, byte-exakt mit Herkunft und SHA-256
+- [`sdna/btheme-5.2.json`](sdna/btheme-5.2.json) — alle 3.564 `bTheme`-Felder, geparst aus der gepinnten Upstream-DNA
+- [`sdna/layout-theme-5.2.5-lp64.json`](sdna/layout-theme-5.2.5-lp64.json) — gemessene Byte-Offsets (19 Strukturen, 405 Felder, gcc)
+- [`branding/theme/dist/btheme.bin`](branding/theme/dist/btheme.bin) — „Sculper Dark" als `bTheme`-Bytes (15.576 B, 194 Farben)
+- [`include/sculper/btheme_offsets.h`](include/sculper/btheme_offsets.h) — Feld-Offsets als C++-Konstanten, gegen `offsetof()` geprüft
+- [`sculper/core/btheme_writer.cc`](sculper/core/btheme_writer.cc) — schreibt das Theme zur Laufzeit, byte-identisch zur Python-Referenz
+- [`branding/theme/btheme-map.json`](branding/theme/btheme-map.json) — Token → `bTheme`-Feld (194 Felder, geprüft)
+- [`branding/wordmark/glyphs.json`](branding/wordmark/glyphs.json) — gepinnte Inter-Umrisse für die Wortmarke (OFL 1.1)
+- [`packaging/msix/AppxManifest.xml`](packaging/msix/AppxManifest.xml) — MSIX-Identität, geprüft gegen `identity.json`
+- [`tools/toolchain/requirements.txt`](tools/toolchain/requirements.txt) — exakt gepinnte Werkzeugumgebung (`fonttools`, `cmake`, `ninja`, `numpy`, `pillow`, …)
+- [`sdna/bpy-api-5.2.json`](sdna/bpy-api-5.2.json) — die `bpy`-Oberfläche, die ein Add-on vorfindet (46 Module, 4.171 Klassen, 18.601 Properties)
+- [`bench/golden.yaml`](bench/golden.yaml) — die zehn Bilder des Render-/Layout-Gates, mit Toleranzen und Status "pending"
+- [`branding/wordmark/fonts/FONT.json`](branding/wordmark/fonts/FONT.json) — die vendorte Inter-Datei, aus der die Wortmarke stammt
+
+## Werkzeuge benutzen
+
+```bash
+tools/toolchain/bootstrap.sh      # gepinnte Umgebung in .toolchain/venv (fonttools, cmake, ninja …)
+eval "$(tools/toolchain/bootstrap.sh --env)"
+python3 tools/toolchain/doctor.py # was diese Maschine kann: Compiler, ImageMagick, Chromium …
+
+for d in tools/*/; do python3 -m unittest discover -s "$d" || break; done
+
+# C++-Kern bauen und testen (Linux, Windows, macOS)
+cmake -S . -B build -G Ninja && cmake --build build && ctest --test-dir build --output-on-failure
+
+# Windows-Binaries von Linux aus bauen und prüfen (PE32+, x64 und ARM64)
+python3 tools/build/cross_compile.py --check
+```
+
+Die Umgebung selbst ist flüchtig, das Rezept ist es nicht: `tools/toolchain/requirements.txt`
+ist exakt gepinnt, `bootstrap.sh` baut daraus in Sekunden eine lauffähige Umgebung — auch
+`cmake` und `ninja`, die vorher als „fehlt in der Sandbox" galten.
+
+Wenn eine Sitzung bei null anfängt (kein `.toolchain/`, Interpreter und `bpy`-Wheel weg), ist
+`python3 tools/toolchain/restore.py` der eine Befehl: venv, CPython 3.13 mit zlib, `bpy`-Wheel
+samt Abhängigkeiten — und danach zwei echte Import-Prüfungen statt eines „Verzeichnis existiert".
+Das Rezept dafür steht in [`tools/toolchain/README.md`](tools/toolchain/README.md), inklusive
+dem Fall, dass ein Checkout auf seinen Basis-Commit zurückgefallen ist.
+
+## Die vier Leitentscheidungen
+
+1. **Fork statt Nachbau.** Basis: Blender **5.2 LTS** (Release 14.07.2026, Support bis 07/2028),
+   GPL-3.0-or-later. Upstream-Sync bleibt dauerhaft möglich; unsere Patches bleiben klein und
+   liegen hinter Adaptern.
+2. **Der Kompatibilitätskern ist unantastbar.** DNA/RNA/`bpy`, Node-Systeme, Modifier, Operatoren
+   und Exporter werden nicht „nachgebaut", sondern geerbt und durch CI gegen ein Referenz-Blender
+   geprüft. Parität ist eine **build-brechende Invariante**, kein Ziel.
+3. **Performance wird dort gebaut, wo sie entsteht.** Ein eigener RHI mit explizitem
+   GPU-Speicher-Management, ein Frame-Budget-Regler und Cluster-LOD ersetzen genau die Schichten,
+   die auf iGPUs heute versagen (VRAM-Überlauf, Shader-Kompilier-Ruckler, Draw-Call-Overhead).
+4. **Der Name ist eine Variable, kein Literal.** Produktname, EXE, Python-Namespace, Pfade und
+   Domains stehen in [`brand/brand.json`](brand/brand.json); ein Werkzeug wendet sie an und ein
+   CI-Gate beweist, dass kein Altname überlebt (Dokument 11).
+
+## Marke: Sculper
+
+„Sculper" = der Meißel. Das Logo zeigt einen Block, aus dem drei Flächen geschlagen sind; der
+gelbe Punkt ist der Kontaktpunkt des Meißels. Dunkle Flächen, **grün** für „hier arbeite ich",
+**gelb** für „darauf achten". Details: [Branding](branding/README.md),
+[Logo-Spezifikation](branding/logo-spezifikation.md), [Design-System](docs/05-ui-design-system.md).
+
+```bash
+python tools/rebrand/rebrand.py --check --strict-binary   # CI-Gate: kein Altname, auch nicht in Binaries
+python tools/theme/gen_theme.py --check                   # Theme-Artefakte == Tokens?
+python tools/build/bootstrap.py --check-env               # Buildumgebung vollständig?
+python tools/branding/render_logo.py --check              # Logo-Artefakte == Generator?
+python tools/legal/check_licenses.py                      # Lizenztexte byte-exakt, SPDX-Header?
+```
+
+## Referenzhardware (Zielkorridor)
+
+| Tier | Beispiel | RAM | Ziel |
+| --- | --- | --- | --- |
+| **T0** | Intel UHD 620 / Iris Xe, 4 Kerne | 8 GB | 60 fps @1080p mit 1 Mio. Dreiecken, < 700 MB VRAM |
+| **T1** | GTX 1650 / MX550, 6 Kerne | 16 GB | 60 fps @1440p mit 5 Mio. Dreiecken |
+| **T2** | RTX 3060+ | 32 GB | 60 fps @4K mit 20 Mio. Dreiecken |
+
+## Lizenz
+
+Sculper folgt dem Lizenzmodell von Blender: **GPL-3.0-or-later**. Das ist keine Wahl, sondern
+eine Folge der Architekturentscheidung (Fork). Details, Pflichten und das Geschäftsmodell, das
+damit vereinbar ist: [docs/07-recht-lizenz-marke.md](docs/07-recht-lizenz-marke.md).
+
+> **Hinweis:** Dieses Dokument enthält Rechtsanalyse, keine Rechtsberatung. Vor M1 ist eine
+> anwaltliche Prüfung eingeplant (Gate G1 im Roadmap-Dokument).

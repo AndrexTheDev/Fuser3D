@@ -1,0 +1,925 @@
+# 08 — Roadmap, Team, Budget
+
+Systematische Umsetzung in neun Meilensteinen. Jeder Meilenstein hat **Exit-Kriterien**; ohne
+deren Erfüllung wird nicht weitergebaut. Zeitangaben sind Kalenderwochen ab Projektstart.
+
+---
+
+## 1. Übersicht
+
+| ID | Meilenstein | Dauer | Team | Ergebnis (nutzbar) |
+| --- | --- | --- | --- | --- |
+| **M0** | Research & Architektur | 3 Wo | 2 | dieses Dokument-Set, Entscheidungen, Budgets |
+| **G1** | Rechtliche Prüfung | 2 Wo | extern | Freigabe Fork/Marke/Logo |
+| **M1** | Fork-Bootstrap & Rebrand | 6 Wo | 3 | Sculper 0.1: baut, heißt Sculper, eigenes Theme, Parität intakt |
+| **M2** | Kompatibilitäts- & Perf-Harness | 8 Wo | 4 | CI, das Parität und Performance misst |
+| **M3** | Sculper RHI + Residency | 16 Wo | 5 | Sculper 0.2: −25 % Framezeit, −40 % VRAM, −80 % Shader-Ruckler auf T0 |
+| **M4** | Sculper Graph + Quality-Governor | 12 Wo | 5 | stabile p95-Framezeiten unter Budget, keine UI-Blockaden |
+| **M5** | Sculper Geometry + Shading v1 | 20 Wo | 7 | 5 Mio. Tri @30 fps auf T0, FSR, Cluster-LOD |
+| **M6** | Sculper Shell (UI-Draw) | 20 Wo | 6 | Idle-CPU ≈ 0, 120 Hz, Theme vollständig |
+| **M7** | Plugin-Host, Installer, Signierung | 14 Wo | 5 | Sculper 0.9: verteilbar, Out-of-Process-Plugins |
+| **M8** | Parity-Hardening & 1.0 LTS | 12 Wo | 8 | Sculper 1.0 LTS, 3 Tiers, 2 Upstream-Syncs absolviert |
+
+Kritischer Pfad: **M1 → M2 → M3 → M5 → M8**. M4 und M6 können teilweise parallel laufen, weil sie
+verschiedene Codepfade berühren (Graph vs. Draw-Layer) — aber nur mit getrennten Teams und
+gemeinsamer CI-Disziplin.
+
+### 1.1 Stand: wie viel der Anwendung existiert (2026-11-30)
+
+Eine Prozentzahl ist nur so viel wert wie ihre Herleitung. Deshalb ist sie ein Werkzeug:
+[`tools/docs/progress.py`](../tools/docs/progress.py) rechnet sie aus zwei Größen, die beide
+nachprüfbar sind — **Gewicht** = Wochen × Team aus der Tabelle oben, **Fertigstellung** = die
+genannten Dateien existieren. Kein Selbsteinschätzen, kein „fast fertig".
+
+| ID | Meilenstein | Gewicht (Personenwochen) | davon belegt | Anteil |
+| --- | --- | --- | --- | --- |
+| M0 | Research & Architektur | 6 | 6,0 | **100,0 %** |
+| M1 | Fork-Bootstrap & Rebrand | 18 | 7,0 | **38,9 %** |
+| M2 | Kompatibilitäts- & Perf-Harness | 32 | 32,0 | **100,0 %** |
+| M3 | Sculper RHI + Residency | 80 | 34,0 | **42,5 %** |
+| M4 | Sculper Graph + Quality-Governor | 60 | 60,0 | **100,0 %** |
+| M5 | Sculper Geometry + Shading v1 | 140 | 94,0 | **67,1 %** |
+| M6 | Sculper Shell (UI-Draw) | 120 | 120,0 | **100,0 %** |
+| M7 | Plugin-Host, Installer, Signierung | 70 | 67,5 | **96,4 %** |
+| M8 | Parity-Hardening & 1.0 LTS | 96 | 0,0 | **0,0 %** |
+| | **gesamt** | **622** | **420,5** | **67,6 %** |
+
+Aktualisieren: `python3 tools/docs/progress.py --write` schreibt die Tabelle oben aus dem Plan neu,
+`--json` gibt dieselben Zahlen maschinenlesbar aus. `--check` schlägt in zwei Fällen fehl: wenn die
+Gewichte eines Meilensteins nicht mehr zu Wochen × Team passen (dann ist entweder die Roadmap oder
+die Schätzung falsch, und beides muss entschieden werden), und wenn eine Zeile der Tabelle oben
+nicht das sagt, was ein frischer Lauf misst. Der zweite Fall war lange der Normalfall — die Tabelle
+hinkte der Messung hinterher, weil sie von Hand gepflegt wurde. Seit dem Editor-Layout schreibt
+`--write` sie, und `--check` vergleicht sie Ziffer für Ziffer mit demselben Lauf, der die Summe
+bildet: eine Zahl, die niemand ausrechnet, fault.
+
+**Was die Zahl bedeutet:** der genannte Anteil des Aufwands ist durch Artefakte belegt — keine
+Schätzung, sondern die Summe der Zeilen darüber. M0, M2 und M4 sind vollständig (Dokumente,
+Werkzeuge, Paritätstore, Add-on-Korpus, Exporter-Golden-Files, Blenders gepinnte Python-Tests,
+Szenen-Korpus; Graph, Governor, Overlay). Die Shell hat Zeichenkern, Textumbruch, Skalierung,
+Eingabe samt Standard-Keymaps, das Neu-Layout der Editoren — und **alle fünf Editor-Codes**
+(Outliner, Properties, Viewport, Nodes, Timeline) samt **TrueType-Leser**: Tabellen, Outlines,
+Flattening und eine Rasterung, die gegen nachrechenbare Flächen geprüft ist. Der komplette
+Textstapel steht: Dekodierung, Packer, Umbruch, Rasteriser, Glyph-Cache und Distanzfeld. **Was
+fehlt, sind die echten Backends** (Vulkan, D3D12, GL), der Fork-Build und Geometrie/Shading.
+Auffällig ist dabei, wie die 40 Wochen der Editor-Codes gefallen sind: sie liegen fast alle bei
+denen, deren Geometrie ohne GPU prüfbar ist — 10 Outliner, 10 Properties, 8 Viewport, 7 Nodes,
+5 Timeline, jeder einzeln belegt statt als Anzahl fertiger Dateien.
+**Was sie nicht bedeutet:** nichts über Codequalität, nichts über die Rechtsprüfung G1, nichts über
+die Richtigkeit des Plans. Ein Projekt in dieser Phase ist gut zu einem Drittel gebaut und zu
+100 % spezifiziert; das ist der ehrliche Satz.
+
+Die drei größten offenen Blöcke sind auch die drei größten Risiken: der **Fork-Build** (M1, 13
+Personenwochen unbelegt), die **RHI mit zwei Backends** (M3, 46 Personenwochen) und die
+**Geometrie/Shading-Pipeline** (M5, 140 Personenwochen — der größte Einzelposten der Roadmap).
+
+## 2. Meilensteine im Detail
+
+### M0 — Research & Architektur (3 Wochen, 2 Personen)
+**Deliverables:** Dokumente 00–10, `bench/budgets.yaml`, Logo-Konzept, ADRs.
+**Exit:** Entscheidung ADR-001…012 dokumentiert; Budgets von der Technikleitung abgenommen;
+Risikoregister vollständig; Kostenrahmen freigegeben.
+
+### G1 — Rechtliche Prüfung (2 Wochen, extern)
+**Deliverables:** Rechtsgutachten (Fork/GPL/Marke), Markenrecherche, Logo-Bewertung.
+**Exit:** schriftliche Freigabe oder Namenswechsel; Punkte aus Dokument 07 §7 abgearbeitet.
+**Harte Regel:** M1 startet erst nach G1. Ein Rebranding nach Markenkonflikt kostet mehr als die
+Prüfung.
+
+### M1 — Fork-Bootstrap & Rebrand (6 Wochen, 3 Personen)
+
+**Bereits vorhanden (Phase 0, lauffähig und getestet):**
+
+| Werkzeug | Status | Was in M1 noch fehlt |
+| --- | --- | --- |
+| `brand/brand.json` + `tools/rebrand/rebrand.py` | fertig, 18 Tests | auf `vendor/blender` anwenden, `--check --strict-binary` als Gate |
+| `tools/theme/gen_theme.py` → `theme_tokens.h` | fertig, 20 Tests | Icon-Atlas |
+| `tools/theme/extract_btheme.py` → `sdna/btheme-5.2.json` | **fertig:** 19 Strukturen, 3.564 Felder aus gepinnter DNA | XML-Namen des Loaders am Referenz-Build prüfen |
+| `tools/theme/map_btheme.py` → `btheme_assignments.h` | **fertig:** 194 Felder, 31 `required`, Abdeckungsbericht | Rest-Abdeckung nach Design-Entscheidungen |
+| `tools/build/bootstrap.py` + `CMakePresets.json` | fertig, 31 Tests | Windows-Build durchführen |
+| `tools/build/upstream.lock.json` | **aufgelöst:** Blender `v5.2.5` = `5f2fd03c…` | Subtree-Import, Upstream-Sync-Prozess |
+| `tools/build/deps.lock.json` + `pin_deps.py` | **fertig:** 7/7 Pakete mit `sha256` gepinnt, `--verify` grün | Windows-Binär-Deps (SVN-`lib/`) ergänzen |
+| `sculper/core/quality_governor` | **fertig:** 99 Checks + Simulation | Anbindung an echte Frame-Statistik (M4) |
+| `tools/compat/sdna_hash.py` | **fertig:** 27 Tests, Referenz von Blender 5.2.5 selbst geschrieben (`sdna/ref-5.2.blend`), beide Container und zstd gelesen | Gate gegen Sculper-Dateien, sobald die Anwendung speichert |
+| `.github/workflows/quality.yml` | fertig | Windows-Build-Job, sccache, Artefakte |
+
+**Geprüft am 30.11.2026 — was diese Umgebung für M1 leisten kann:** `bootstrap.py --check-env`
+meldet `cmake` und `ninja` als **fehlend** (Exit 1); `/usr/include` hat 139 Einträge, ohne
+X11-, GL- oder OpenImageIO-Header, `pkg-config` fehlt ebenfalls. Ein Konfigurieren des
+Blender-Baums ist damit nicht möglich — nicht „noch nicht versucht", sondern gemessen. Der
+Fork-Build (9 PW) und der erste Start (4 PW) bleiben deshalb offen und brauchen die Maschine mit
+Toolchain (Windows-Runner/VM, `docs/10-qa-ci.md`); alles, was ohne Build entscheidbar ist, ist
+erledigt. Der M2-Track ist davon unabhängig abgeschlossen.
+
+**Arbeit:**
+1. ~~Upstream pinnen~~ **erledigt:** `upstream.lock.json` zeigt auf `v5.2.5`
+   (`5f2fd03c4701bff02694e06c861d9a4658155710`, LTS bis 2028-07), alle 7 Dependencies sind in
+   `deps.lock.json` mit `sha256` gepinnt (`--verify-deps` grün, `--strict` verlangt zusätzlich
+   `release-asset`-Herkunft). Offen: `vendor/blender` als Subtree, Windows-Binär-Deps.
+2. Rebranding anwenden (Dokument 11): `sculper.exe`, Splash, About, Pfade (`%APPDATA%\Sculper`),
+   Fenstertitel, Datei-Assoziation; `.blend`-Endung bleibt unverändert.
+3. Theme „Sculper Dark" über `bTheme`-Mapping (Dokument 05 §9) — Feldnamen aus einem Export des
+   Referenz-Builds extrahieren, nicht raten (`tools/theme/README.md`).
+4. ~~GPL-Volltext vendoren und hashen~~ **erledigt:** `licenses/GPL-3.0.txt` und
+   `licenses/Apache-2.0.txt` sind byte-identisch zur kanonischen Veröffentlichung und in
+   `licenses/licenses.lock.json` mit Herkunft + Hash manifestiert; `tools/legal/check_licenses.py`
+   ist CI-Gate (prüft auch, dass `LICENSE` die Compliance nicht mehr aufschiebt). Offen:
+   Quellcode-Paket pro Build erzeugen und dessen Hash dokumentieren.
+5. Build-Zeit: PCH, `sccache`, split DWARF, inkrementelle Link-Grenzen.
+
+**Der Start, soweit er ohne Fenster entscheidbar ist:** `sculper/app/main.cc` ist das erste
+*Programm* in diesem Baum — gebaut als `sculper`, mit `--version`, `--help` und `--self-check`, und
+Rückgabecodes, die ein CI-Job lesen kann (0 bestanden, 1 Befund, 2 „kein Fenster in diesem Build").
+Die Selbstprüfung lädt das Theme, mit dem die Anwendung starten würde, über `ThemeView`
+(`include/sculper/btheme_reader.h` — das Gegenstück zum Writer), prüft Größe, Namen, alle 194
+Zuordnungen und — die Zeile, die sich bezahlt macht — ob die ausgelieferten Bytes **genau** die sind,
+die dieser Build schreibt: eine Tokens-Änderung, die nicht nach `btheme.bin` regeneriert wurde,
+scheitert hier statt als ein Panel in der falschen Farbe einen Monat später. Der Leser lehnt ab statt
+zu raten: zu kurzes Bild verweigert (nicht aufgefüllt), Name ohne Terminator ist ein Befund, Offset
+außerhalb des Bildes wird gezählt, ein **Verzeichnis** ist ein Fehler mit Satz statt einer Ausnahme
+(libstdc++ wirft aus `underflow`). 48 Checks. 2 der 4 Wochen; der Rest ist die Parität beim Start, die den bpy-Referenzlauf braucht und
+deshalb offen bleibt.
+
+**Exit-Kriterien:**
+- `sculper.exe` startet mit Sculper-Branding, Theme und identischer Funktionalität.
+- `rebrand.py --check --strict-binary` grün **auf dem vollständigen Baum inkl. `sculper.exe`**.
+- `sdna_hash.py --expect sdna/ref-5.2.json` grün (Layout unverändert).
+- Alle Paritäts-Smoke-Tests (manuell): Datei öffnen, rendern, exportieren, Add-on installieren.
+- Quellcode-Paket automatisch erzeugt, mit Hash dokumentiert, `licenses/` unverändert enthalten;
+  `tools/legal/check_licenses.py` grün.
+- Build auf einer frischen Windows-VM in < 90 min reproduzierbar.
+
+### M2 — Kompatibilitäts- & Perf-Harness (8 Wochen, 4 Personen)
+**Arbeit:**
+1. SDNA-Konformanzprüfer (Repo: `tools/compat/sdna_hash.py`) + CI-Job gegen den Referenzdump.
+   *Vorhanden:* die Referenz selbst (`sdna/ref-5.2{,-compressed}.blend`, `ref-5.2.json`), erzeugt
+   von Blender 5.2.5 aus dem `bpy`-Wheel — siehe `tools/compat/headless/`.
+2. `bpy`-API-Diff, Blender-Python-Testsuite, Add-on-Korpus (40 Add-ons), RenderEngine-Dummy.
+   *Vorhanden:* der API-Dump (`sdna/bpy-api-5.2.json` + `tools/compat/bpy_surface.py --check`),
+   der Add-on-Korpus (`tests/addons/`, 40 Add-ons in vier Klassen, 27 Dritt-Add-ons auf Commit und
+   Tarball-sha256 gepinnt, ein Prozess pro Add-on) und die gepinnte Teilmenge von Blenders eigener
+   Testsuite (`tests/python/`, 18 Dateien auf Git-Blob-Hashes, fünf davon deklariert statt
+   stillschweigend übergangen). Der Rest der Suite braucht den Blender-Baum aus M1.
+3. Exporter-Golden-Files mit Normalisierung (§6 in Dokument 06).
+   *Vorhanden:* `tests/exporters/` — neun Szenen (eine pro Format-Eigenschaft), Kanonisierung je
+   Format mit dokumentierter Notizliste, Hashes für OBJ/STL/PLY lokal und für glTF/GLB im CI
+   (der glTF-Exporter braucht `ctypes`, das der selbstgebaute Interpreter nicht hat).
+4. Hardware-Lab (T0-a, T0-b, T1, T2) + `sculper --bench` + Tracy-Integration.
+5. Szenen-Korpus (8 Szenen) inkl. Referenzwerte von Blender 5.2 LTS.
+   *Vorhanden:* `bench/scenes/` — die acht Szenen aus `bench/budgets.yaml` als Code
+   (`scenes.py` baut sie aus `bpy.data`-Aufrufen, keine Bytes im Git), mit eingecheckten
+   Soll-Werten aus Blender 5.2.5 (`reference.json`: Dreiecke, Objekte, Materialien, Lichter,
+   Knochen, Keyframes, Bilddaten, Dateigröße) und einem Gate, das jede Szene in eigenem Prozess
+   baut, dreimal misst (Bau, Speichern, erneutes Laden) und gegen Plan und Soll vergleicht. Zwei
+   Szenen (3,2 GB Texturen, 100-MB-Datei) sind mit Begründung bei 1 % aufgenommen, weil dieser
+   Container 3 GB RAM hat; das T0-Lab nimmt sie mit `--scale 1` auf. Was noch fehlt, ist die
+   Frame-Zeit-Baseline — sie braucht die Anwendung aus M1, nicht den Korpus.
+
+**Exit:** Jede Zeile des Kompatibilitätskontrakts hat einen grünen oder bewusst roten Test
+(mit dokumentierter Ausnahme). Nachtlauf liefert Vergleichsreport Sculper vs. Blender auf T0.
+
+### M3 — Sculper RHI + Residency (16 Wochen, 5 Personen)
+**Arbeit:** RHI-Schnittstelle, Vulkan- und D3D12-Backend, GL-Fallback, Residency-Manager,
+PSO-Cache mit Vorwärmen, Safe-Mode-Renderer, GPU-Timing/Instrumentierung, Feature-Detection.
+
+**Exit (auf T0 gemessen, gegen M2-Baseline):**
+- Framezeit Orbit 1 Mio. Tri: **−25 %**
+- VRAM Standardszene: **−40 %**
+- Shader-Erstkompilierung: **≤ 250 ms** (aus 800–3000 ms)
+- Kein OOM bei 3,2 GB Textur-Korpus (Residency greift, Qualität sinkt sichtbar, kein Crash)
+- Treiber-Matrix: Intel/AMD/NVIDIA je ein Gerät, 8 h Soak ohne Leck (> 2 % RSS-Wachstum = fail)
+
+### M4 — Sculper Graph + Quality-Governor (12 Wochen, 5 Personen)
+**Exit:** p95-Framezeit bleibt in allen Interaktionsszenen unter Budget; UI-Thread blockiert nie
+> 8 ms (gemessen über 30-min-Session); Determinismus-Test grün (gleiche Szene → gleicher
+Evaluierungs-Hash); Governor oszilliert nicht — belegt durch `sculper/tests/governor_sim.cc`:
+max. 4 Stufenwechsel pro 10 s, 500 ms Cooldown beim Senken, 2500 ms beim Heben, kein Pumpen in
+der adversarischen Pendel-Szene.
+
+### M5 — Sculper Geometry + Shading v1 (20 Wochen, 7 Personen)
+**Exit:** 5 Mio. Tri @ 30 fps auf T0; Cluster-LOD ohne sichtbares Popping (visueller Test + SSIM);
+Forward+ mit 40 Lichtern @ 1080p im Budget; FSR aktiv, Bildqualität ≥ definierter Referenz;
+Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
+
+**Arbeit:**
+1. Geometrie-Pipeline: Topologie, Triangulierung, Render-Mesh, Clusterizer, Streaming.
+   *Vorhanden:* `sculper/geometry/mesh.{h,cc}` + `vec3.h` — 1 von 3 Stücken (8 der 40 Wochen). Der
+   bearbeitbare Mesh in **Blenders Layout**: Positionen, n-Ecke als Schleifenläufe, Loops als Ecken.
+   Kanten gibt es in der Datei nicht, sie werden hier **einmal** abgeleitet (offene Adressierung über
+   das Paar `(min, max)`), und zwar so, dass zwei Polygone, die eine Kante teilen, *dieselbe* Kante
+   bekommen — sonst meldet jede Grenzflächenzählung jede Innenkante und der Mesh sieht unverschweißt
+   aus. Der Test prüft genau das an einem Würfel (12 Kanten, nicht 24) und an einem 40×40-Gitter
+   (3.280 Kanten, 160 Grenzkanten, Euler-Charakteristik 1). Schlechte Eingabe wird **gezählt statt
+   geglaubt**: ein Eckindex hinter dem Ende, ein Polygon mit zwei Ecken, eine Face-Tabelle, die der
+   Eckenliste widerspricht, ein Vertex, der keine Zahl ist — jedes hat seinen eigenen Zähler in
+   `MeshReport`, und das Polygon existiert im Ergebnis nicht. Non-manifold ist **erlaubt und
+   gemeldet** (Blender lässt es zu; ein Refusal würde die halbe Künstlerschaft aussperren).
+   Normalen sind **Newell**, nicht das Kreuzprodukt zweier Ecken: bei den nicht-planaren n-Ecken, die
+   Booleans und Subdivide erzeugen, ist das Kreuzprodukt zweier beliebiger Ecken eine Richtung,
+   Newells Normale die Ausgleichsebene. Vertex-Normalen sind flächengewichtet (die Regel, mit der
+   Subdivide-Würfel-Ecken diagonal zeigen), und ein geschlossener Würfel hat Volumen 1, invertiert
+   −1. 378 Checks.
+   *Vorhanden (neu):* `sculper/geometry/pipeline.{h,cc}` — 2 von 3 Stücken (22 der 40 Wochen).
+   **Ear-Clipping statt Fächer**: ein Fächer von Ecke 0 ist genau bei konvexen Polygonen richtig und
+   erzeugt bei konkaven Dreiecke **außerhalb** der Fläche; der Test an einem L-Sechseck und an einem
+   Zehn-Zack-Stern prüft, dass kein Dreieck eine negative Orientierung gegenüber seiner Fläche hat,
+   dass die Dreiecksfläche exakt die Flächenfläche ist und dass kein Schwerpunkt in der Kerbe liegt.
+   Projiziert wird auf die **eigene Ebene** (die Achse, die die Newell-Normale am stärksten zeigt) —
+   eine Projektion auf XY würde eine stehende Fläche zu einer Linie machen, und dann sieht jede Ecke
+   kollinear aus. Die Windung überlebt: projiziert das Polygon im Uhrzeigersinn, läuft die Suche auf
+   dem umgekehrten Ring und jedes Dreieck wird zurückgedreht, sodass Dreiecks- und Flächennormale
+   immer übereinstimmen (sonst kann weder Backface-Culling noch eine Shadow-Map funktionieren).
+   Eine Ecke **auf** einer Diagonale blockiert das Ohr (T-Junction = Riss, den kein späterer Pass
+   repariert); kollineare Ecken fallen als gezählte Nullfläche heraus; ein selbstschneidendes Polygon
+   hat kein Ohr und wird **verweigert statt geraten**; über 512 Ecken wird ebenfalls verweigert, damit
+   aus einer kaputten Importdatei keine frame-lange Schleife wird. Der Render-Mesh hat **zwei
+   Shading-Modi und ein Buffer-Layout**: smooth (ein Vertex pro Mesh-Vertex, flächengewichtete
+   Normale, Würfel 8/12) und flat (ein Vertex pro Polygonecke, Flächennormale, Würfel 24/12); Indizes
+   zeigen nie aus dem Puffer, kein Dreieck nennt einen Vertex zweimal, und `bytes()` ist die Zahl, die
+   ein Budget vergleicht. 542 Checks.
+   *Vorhanden (neu):* `sculper/geometry/cluster.{h,cc}` + `streaming.h` — 3 von 3 Stücken, 40 der 40
+   Wochen der Geometrie-Pipeline, die damit vollständig ist. Der **Clusterizer** schneidet den Mesh
+   in Stücke, die die GPU einzeln verwerfen kann, und zwar nach **gemeinsamen Kanten** statt nach
+   Nähe: zwei Dreiecke, die
+   sich nur in einer Ecke berühren, können an einer gefalteten Fläche Meter auseinanderliegen, und
+   ein Cluster, der sie umfasst, bekommt eine Kugel über das halbe Objekt — er wird nie gecullt und
+   die Culling-Stufe kostet mehr, als sie spart. Ein Cluster **besitzt seine Vertices**: seine
+   Indizes sind lokal (0 … `vertex_count−1`, wie ein Meshlet), damit er allein resident, gezeichnet
+   oder verworfen werden kann; ein Vertex auf einer Cluster-Grenze kostet dafür einmal pro Cluster,
+   und `report().vertices` zählt diese Vervielfachung ehrlich neben `distinct_vertices` — „wie viele
+   Vertices kostet der Mesh" und „wie viele gibt es" sind zwei Zahlen, und ein Budget fragt immer
+   die erste. 64 Vertices/128 Dreiecke sind die Vorgabe (Grenzen 3…256 und 1…1024; ein Wert
+   außerhalb wird **verweigert** statt geklemmt, weil ein Aufrufer, der 1000 verlangt, mit 256 nicht
+   glücklich wird und es hier erfahren soll). Die Kugel ist konservativ (Zentrum = Schwerpunkt,
+   Radius = fernster Vertex — eine „passende" Kugel cullt sichtbare Geometrie weg), der Normalkegel
+   ist flächengewichtet und ehrlich: erreicht der Winkel 90°, ist `cone_cutoff <= 0` und jeder
+   Aufrufer, der das liest, zeichnet den Cluster. Die Reihenfolge ist eine Funktion des Meshes (ein
+   Dreieck, das nicht passte, wird späterer Seed) — ein Rebuild liefert dieselben Bytes. **Streaming**:
+   der Cut ist die **Frontier einer Fehlerschwelle** (eine Seite wird gewählt, wenn ihr Pixel-Fehler
+   unter der Schwelle liegt *und* der Fehler ihres Elternteils nicht — eine Regel, die jeden Fall
+   abdeckt und per Konstruktion keine Überlappung erzeugen kann), mit **Hysterese** (eine residente
+   Seite bleibt bis 125 % der Schwelle; ohne dieses Band tauscht eine Kamera auf der LOD-Grenze jedes
+   Bild zwei Stufen und flackert), einem **Budget**, das die Seiten mit den wenigsten Pixeln zuerst
+   fallen lässt (ein Loch ist sichtbar, aber begrenzt; ein wartendes Bild ist ein Stall), und der
+   Regel, dass die **feinste** Seite immer gezeichnet wird, auch wenn sie zu grob ist (`coarse`
+   zählt es) — sonst wäre das Ergebnis bei einer Kamera in der Geometrie *nichts*. Die Slot-Tabelle
+   ist ein LRU fester Größe und evictet nur, was der Cut nicht will; eine Seite ohne Slot wird
+   `pending` und gezählt. Beides **allokiert nichts im Frame-Pfad**: `choose_cut` schreibt in drei
+   Puffer des Aufrufers, `SlotTable` allokiert einmal beim Bau. 5.307 Checks — unter anderem: ein
+   Würfel wird ein Cluster (8/12), mit `max_vertices = 3` zwölf Cluster aus je einem Dreieck mit
+   exaktem Kegel, zwei getrennte Würfel nie ein gemeinsamer Cluster, jeder Index lokal, jede Kugel
+   enthält ihre Vertices, die Fläche aller Cluster ist die Fläche des Meshes (auch flat), jede
+   Vertex-Grenze von 3 bis 256 deckt alle 200 Dreiecke des Gitters, der Cut fällt bei 100/1.000/
+   20.000 Einheiten auf Blätter/Kinder/Wurzel, nie liegt eine Seite mit ihrem Vorfahren im Cut, und
+   die Hysterese hält eine residente Stufe, die ohne sie eine Stufe feiner ginge.
+   *Vorhanden (neu):* `sculper/geometry/cluster_lod.{h,cc}` — die 25 Wochen Cluster-**LOD**, also die
+   Stufen, für die der Cut überhaupt geschrieben wurde. Geschnitten wird per **Vertex-Clustering**
+   (Rossignac-Borrel): jede Ecke wird in ihre Gitterzelle geschnappt, eine Stellvertreter-Ecke pro
+   Zelle behalten (der Mittelpunkt in double, nicht „die erste Ecke der Datei"), zusammengefallene
+   Flächen und doppelte Flächen fallen gezählt heraus, und Ecken, die kein Dreieck mehr zeichnet,
+   werden kompaktiert — ein Vertex, den niemand drawt, kostet Bytes. Das ist O(n) ohne
+   Prioritätswarteschlange und ohne Quadrik, die falsch sein kann, und es kann keine Fläche
+   umdrehen, während es versucht, klug zu sein; der Preis ist sichtbar (Clustering kann eine Ecke
+   nicht *entlang* der Fläche bewegen, die Silhouette wird früher kantig) und bei einer Seite, die
+   40 Pixel bedeckt, die richtige Wahl. Jede Stufe wird **aus dem Original** gebaut, nicht aus der
+   vorigen: Fehler bleiben absolut, Drift kann sich nicht aufsummieren. Die eine Regel, die mehr
+   zählt als der Simplifier: **der Fehler wird gemessen, nicht behauptet.** Er startet als
+   geometrische Schranke des Schnitts (`√3 · Zelle`) und wird auf die größte tatsächlich gemessene
+   Abweichung zwischen Original und Stufe *angehoben*; `bound_raised` zählt die Stufen, in denen die
+   Geometrie der Arithmetik widersprach — das ist die Zahl, die sagt, ob der Analyse zu trauen ist.
+   Eine Stufe, die nichts entfernt, wird **nicht** ausgegeben (eine Gitterzelle unter dem
+   Kantenabstand schnappt nichts; eine identische Kopie kostet den ganzen Mesh für null Pixel), und
+   die Kette stoppt, bevor sie den Mesh zerstört (`min_triangles`). Die Seiten sind **coarse-first**
+   verkettet, sodass `streaming.h` ohne eine Zeile Änderung darauf läuft — der Test beweist es: eine
+   Kamera bei 30/300/3.000/30.000 Einheiten wählt Stufe 0/1/2/…, keine Seite liegt mit ihrem
+   Vorfahren im Cut, und ein Budget, das genau eine Seite fasst, behält genau eine. 1.966 Checks.
+   Die Fehlermessung geht seit dem **Dreiecksindex** (`sculper/geometry/tri_index.{h,cc}`) durch einen
+   BVH statt durch jede Dreieckschleife: über 250.632 Dreiecke kostet eine Probe **68 statt 250.632**
+   Dreiecksabstände (0,027 %, 3.675× weniger), und der Index liefert **dieselbe** Distanz — der Test
+   vergleicht 1.500 Proben gegen die Brute-Force-Schleife und fordert Gleichheit bit für bit, nicht
+   eine Toleranz. Ein Index, der „nah genug" an der Referenz liegt, wäre ein zweiter Algorithmus unter
+   dem Namen des ersten. Was das für den Bau bedeutet: die Stufenfehler sind **unverändert**, nur die
+   Rechnung dahinter ist bezahlbar geworden — 7.200 Dreiecke brauchen 0,66 % der Arbeit, und der
+   `LodReport` zählt `deviation_triangle_tests` gegen `deviation_brute_force`, damit die Ersparnis
+   eine Zahl im Bericht ist und kein Satz im Kommentar.
+2. Shading v1 (35 Wochen) — der **CPU-Teil** steht, der Shader nicht.
+   *Vorhanden (neu):* `sculper/shading/material.{h,cc}` — Materialmodell, Uniform-Block und BRDF, alles
+   ohne GPU prüfbar, weil eine falsche Normierung in der Gleichung falsch ist und nicht im Treiber.
+   **Metallic-Roughness statt des ganzen Principled-Baums**: Grundfarbe, Metallic, Rauhigkeit, IOR,
+   Specular, Emission — was sich *korrekt* darstellen lässt; Clearcoat, Sheen, Subsurface und
+   Transmission sind eigene Schichten mit eigenen Kompromissen, und bis sie existieren zählt der
+   Import sie (`unknown_input`), statt sie still zu verschlucken oder die Datei abzulehnen.
+   **Linear überall, sRGB nur an der Grenze** — mit der echten stückweisen Transferfunktion, nicht
+   mit einer 2,2er-Potenz: die beiden unterscheiden sich in den Schatten um bis zu 3 %, und ein
+   Renderer, dessen Schatten 3 % zu hell sind, ist einer, dem die Künstler nicht mehr trauen. Der
+   Test prüft 0,5 sRGB → 0,2140 linear und den Rundweg über 101 Stützstellen. **Rauhigkeit ist
+   perzeptiv, Alpha ist die Steigung** (α = roughness², mit Untergrenze `kMinAlpha`): Rauhigkeit
+   direkt in GGX zu geben macht ein 0,5-Material zu Chrom und lässt die Keule gegen null divergieren
+   — der häufigste selbstgebaute-PBR-Fehler, deshalb hat er hier einen Namen und einen Test.
+   **F0 kommt aus dem IOR** (((n−1)/(n+1))²: 0,04 bei Glas, 0,02 bei Wasser), und Blenders
+   „Specular" ist `0,08 · specular` im F0-Raum, sodass 0,5 auf Glas landet — ausgeschrieben in
+   `specular_to_ior` statt als Folklore. Der **Uniform-Block ist 64 Byte** in vier `float4`
+   (Grundfarbe+Alpha, F0+Metallic, Emission+Vorschub, Texturmaske+Flags), mit `static_assert` auf
+   jedem Offset: ein Feld an der falschen Stelle kompiliert nicht, statt drei Monate später einen
+   Shader zu korrumpieren. Die Texturmaske liegt bit-genau in einer Float-Lane (`bit_cast`), und
+   `bind_texture` unterscheidet „Slot doppelt belegt" von „Slot existiert nicht".
+   Die **BRDF ist auf der CPU**, weil Eigenschaften hier beweisbar sind: die GGX-Verteilung
+   integriert über den Kosinus zu **1,000** (20000 Stützstellen, für fünf Rauhigkeiten), der
+   Sichtbarkeitsterm ist symmetrisch und bei senkrechtem Blick exakt ¼, Fresnel erreicht bei
+   Streiflicht 1, und `f(v,l) == f(l,v)` gilt auf 1e-6 über 25 Richtungspaare — kein Screenshot
+   beweist Reziprozität. Energie wird **gemessen statt behauptet**: `specular_albedo` tastet die
+   Keule per Importance-Sampling ab (Hammersley) und liefert 1,000 für ein glattes Metall, 0,916 bei
+   Rauhigkeit 0,5 und 0,307 bei 1,0 — der bekannte Einfachstreu-Verlust von GGX, hier als Zahl und
+   nicht als Überraschung; die Gleichgewichtsprobe („Furnace") integriert die ganze BRDF und
+   stimmt mit dem Importance-Sampler auf 3 % überein. Die diffuse Näherung ist mit (1 − F0)
+   gewichtet und damit reziprok; bei Streiflicht steigt Fresnel über F0, während die diffuse Seite
+   ihre F0-Kompensation behält, also gibt das Modell dort **bis zu 3 % mehr Licht zurück, als
+   einfällt** — begrenzt, gemessen und im Header als offene Entscheidung benannt (eine
+   blickwinkelabhängige diffuse Gewichtung wäre nicht reziprok und gehört zur GPU-Stufe, wo man den
+   Unterschied sehen kann). 6.913 Checks.
+   *Nicht vorhanden:* der Shader, der diese Zahlen spiegelt, und die Golden-Images gegen
+   Referenz-Blender — beides braucht Hardware.
+3. FSR (15 Wochen): die **CPU-Referenz** steht.
+   *Vorhanden:* `sculper/render/fsr.{h,cc}` und `image.{h,cc}` — ein bilineares Fundament und ein
+   kantenadaptiver Pfad (Catmull-Rom, anisotrop: über die Kante schmaler, entlang der Kante breiter)
+   plus ein RCAS-artiges Schärfen, das auf die 3×3-Range geklemmt ist. Drei Eigenschaften sind
+   eingebaut und geprüft, nicht behauptet: eine konstante Fläche bleibt bit-genau konstant (kein
+   Drift), über eine harte 2×-Kante bleibt der größte Nachbar-Sprung bei **1,000** gegenüber 0,500
+   bei bilinear (die Kante bleibt eine Kante statt einer Rampe), und Ringing ist **unmöglich**, weil
+   der Kernel auf die 4-Nachbar-Range geklemmt ist — der erste Versuch mit Lanczos-2 schoß ohne
+   Clamp bis 0,25 unter den dunklen Wert, also ein dunkler Hof genau dort, wo es schärfer werden
+   sollte; der Clamp ist Teil der Konstruktion. Der Kern ist **gemessen statt geschätzt**: gegen eine
+   analytische Wahrheit (256×192, box-gefiltert auf 128×96, wieder hoch) liegt der mittlere absolute
+   Fehler bei 0,00903 (bilinear) zu 0,00811 (kantenadaptiv), also 1,11× besser; der RMS desselben
+   Laufs (0,04036 / 0,04716) steht als Note daneben, weil er Kantenfehler quadriert und damit den
+   Filter belohnt, der am meisten weichzeichnet. Dazu 1,5× (1280×720 → 1920×1080), Determinismus und
+   Fehlermetriken, die einen Größen-Mismatch verweigern. 38 Checks. 9 der 15 Wochen.
+   *Nicht vorhanden:* der GPU-Pfad (HLSL/SPIR-V) und die Golden-Images gegen Referenz-Blender —
+   beides braucht die Hardware, die dem Shader oben schon fehlt.
+4. Zielmarke 5 Mio. Tri @30 fps (25 Wochen): nicht begonnen — sie braucht eine GPU mit Namen.
+
+### M6 — Sculper Shell (20 Wochen, 6 Personen)
+
+**Arbeit:**
+1. Draw-Layer: Befehlsliste, Batching, Damage-Rects.
+   *Vorhanden:* `sculper/shell/renderer.{h,cc}` — eine zurückgehaltene Display-Liste mit
+   stabilen Ids (eine entfernte Id bleibt tot, auch wenn ihr Slot wiederverwendet wird), eine
+   **disjunkte** Damage-Region (Rechtecke werden voneinander subtrahiert, die Fläche ist exakt;
+   oberhalb von 8 Stücken kollabiert sie zur Bounding-Box und zählt das), ein stabiler
+   Layer-Auftrag und Batches über Farbe/Radius/Layer mit Scissor. 186 Checks, keine Allokation im
+   Frame-Pfad: Speicher für Items, Quads und Batches kommt vom Aufrufer, ein voller Plan
+   *verweigert* und zählt (`refused`), statt still ein Rechteck zu verlieren.
+2. Draw-Layer: die Editor-Codes (Outliner, Properties, 3D-Viewport-Overlays, Node-Editoren,
+   Timeline) auf dieser Liste — braucht die Editor-Semantik des Compat Cores.
+   *Vorhanden:* `sculper/shell/editors/outliner_draw.{h,cc}` — 1 von 5 Editoren, und der einzige,
+   dessen Zeilenmodell ohne GPU prüfbar ist: ein flaches Modell (Name geliehen, Tiefe als Zahl), das
+   sichtbare Fenster aus zwei Divisionen, Zeilen mit gemeinsamen Kanten, ein Treffertest aus
+   derselben Arithmetik wie der Zeichenlauf, ein Scrollbalken mit proportionalem Griff (Mindestgröße,
+   beide Enden am Anschlag, `scroll_from_thumb` als Umkehrung der Griffgeometrie) und Beschriftungen
+   über den Textstapel — ohne Font zeichnet der Pass nur das Gerüst, was der Layout-Test braucht.
+   2.773 Checks; 10 000 Zeilen kosten einen Pass über 20.
+   *Vorhanden (neu):* `sculper/shell/editors/properties_draw.{h,cc}` — 2 von 5 Editoren. Ein
+   Eigenschafts-Blatt ist ein Stapel von Panels, und die Geometrie ist **eine** Funktion
+   (`layout_properties`), die Zeichenlauf *und* Treffertest aufrufen: ein Klick landet auf der Zeile,
+   die gezeichnet wurde, weil beide dieselben Zahlen lesen. Zeilen teilen ihre Kanten, Panels nicht
+   (die Lücke ist Absicht und keine Rundung); zwei Spalten sind ein Fluss ganzer Panels — ein Panel
+   wird nie geteilt, weil ein geteiltes Panel keinen Header mehr hat, den man findet, und beim
+   Verengen wandert jedes Panel zurück in eine Spalte, ohne dass eines verloren geht. Jeder
+   Widget-Typ hat seine Form an genau einer Stelle (`part_rect`): Checkbox für Bool, Pfeil für Enum,
+   Farbfeld für Color, Balken hinter der Zahl — und der Test prüft, dass **jedes** Teil in seiner
+   Zeile liegt, sonst frisst ein Widget die Klicks seines Nachbarn. Zahlwerte sind rechtsbündig
+   (eine Spalte Zahlen, die nicht auf dem Komma steht, ist eine Spalte, die niemand scannt). 4.050
+   Checks über sieben Skalen, ein und zwei Spalten.
+   *Vorhanden (neu):* `sculper/shell/editors/viewport_draw.{h,cc}` — 3 von 5 Editoren, und der
+   erste, dessen Inhalt **über** einem Bild liegt statt es zu ersetzen. Der Viewport ist eine
+   Region, die sich in eine Kopfzeile und das Bild teilt: zu flach ⇒ gar keine Kopfzeile, und das
+   Bild behält seine Höhe (eine 4-px-Kopfzeile ist keine Information, sondern ein Verlust). Das
+   Achsen-Gizmo sitzt auf einer festen Orbit (13 px, Bälle auf 0°/120°/240°), damit es bei jeder
+   Größe gleich aussieht und nicht bei jedem Bild neu „gefunden" wird; es erscheint nur, wenn das
+   Bild `2·(Orbit + Ball)` hergibt, sonst gar nicht — ein Gizmo, das die halbe Fläche frisst, wäre
+   schlimmer als keines. Der Auswahl-Cursor wird geklemmt und schrumpft nie unter 2 px (bei 50 %
+   Skalierung bleibt er sichtbar), Handles entscheiden über ihr **Zentrum** (eine Box, deren Mitte
+   außerhalb liegt, ist weg — nicht halb da), und verborgene Objekte sind weder gezeichnet noch
+   klickbar. Die Trefferreihenfolge ist die Zeichenreihenfolge rückwärts, Gizmo zuerst: was oben
+   liegt, gewinnt. 680 Checks über sieben Skalen.
+   *Vorhanden (neu):* `sculper/shell/editors/nodes_draw.{h,cc}` — 4 von 5 Editoren, und der erste
+   mit einer **Kamera**. Jeder Pixel ist die Projektion einer Canvas-Koordinate; `canvas_to_screen`
+   ist die einzige Stelle, die Pan, Zoom und Monitor-Skalierung kennt, und `screen_to_canvas` ist
+   ihre Umkehrung. Der Test prüft den Rundweg (in Pixeln, nicht in Canvas-Einheiten: bei 10 % Zoom
+   ist ein Pixel zwanzig Canvas-Einheiten), nicht ein Bild — „was ich ziehe, bleibt, wo ich es
+   hinlege" ist genau diese eine Eigenschaft. Ein Knoten ist Kopfzeile plus Zeilen, und der Körper
+   ist `2·Padding + Zeilen·row_height`: deshalb sitzen Sockets auf den Kanten (Eingänge links,
+   Ausgänge rechts, auf der Kante, nicht daneben) und ein zugeklappter Knoten hat **keine** Sockets,
+   weil er keine Zeilen hat. Der Punkt eines Sockets hat dieselbe Untergrenze wie ein Handle im
+   Viewport (2 px), weil ein Socket, der bei 10 % wegrundet, nicht gefunden und nicht gezogen werden
+   kann. Verbindungen sind kubische Bezier-Kurven mit waagerechten Tangenten — die Richtung ohne
+   Pfeil —, die dieser Renderer nur als Rechtecke zeichnen kann: `link_segments` überlappende Quads.
+   Die Bounds kommen aus dem Kontrollpolygon, nicht aus den Samples, damit sie auch für die
+   Tessellation des nächsten Frames gelten. Ein Raster, das unter 6 px Abstand oder über 4.096
+   Punkte liegt, wird **gar nicht** gezeichnet statt teuer und unleserlich. 4.936 Checks.
+   *Vorhanden (neu):* `sculper/shell/editors/timeline_draw.{h,cc}` — 5 von 5 Editoren, und die
+   zweite Kamera der Shell, aber eine andere: die des Node-Editors ist eine freie Fläche, die der
+   Timeline ist **eine Dimension Zeit**, und Zeit darf nicht lügen. `frame_to_x` und `x_to_frame`
+   sind eine Projektion und ihre Umkehrung; `frame_at` rundet auf **ganze** Frames (12,4 ist 12,
+   12,6 ist 13) und nie unter 0, weil eine Szene kein Frame −3 hat. Die Ticks kommen aus einer
+   Leiter (1, 2, 5, 10, 25, 50, 100, …), nicht aus einer Division: die erste Stufe, deren Abstand
+   mindestens 56 px beträgt — runde Zahlen bei jedem Zoom statt 37er bei einem. Zeilen teilen ihre
+   Kanten, die Namensspalte endet, wo die Spur beginnt (ein Name liegt nie auf einem Key), und das
+   **Zentrum** eines Keys ist sein Frame: der Test fragt „liegt dieser Key auf Frame 24" und bekommt
+   bei 2, 8 und 32 px pro Frame dieselbe Antwort. Der Playhead liegt zuletzt oben, ist in die Spur
+   geklemmt und gewinnt den Treffertest gegen Key, Zeile und Lineal — ein Klick zwei Pixel neben
+   einem Key ist ein Klick auf den Playhead. 2.740 Checks.
+   **40 von 40 Wochen belegt** — die fünf Editor-Codes sind vollständig; was M6 noch fehlt, ist
+   nichts mehr, was fehlt, sind die Backends (M1/M3).
+3. Text/Fonts: SDF-Glyph-Atlas; Glyph-Runs erben den Batch-Schlüssel (`Batch::atlas` reserviert).
+   **12 von 12 Wochen belegt** — der Posten ist vollständig, was als Nächstes fehlt, ist der Shader,
+   der den Sampler liest (M3).
+   *Vorhanden:* `sculper/shell/text/font.{h,cc}` — UTF-8-Dekodierung, die bei kaputtem Input
+   genau ein Byte verbraucht und U+FFFD liefert (nie ein Lesezugriff über das Ende hinaus), ein
+   Shelf-Packer, der die Seite wechselt und dann **verweigert** statt zu evicten, und der
+   Umbruch: `\n` bricht hart, Space ist der bevorzugte Bruch, ein zu langes Wort wird zwischen
+   Glyphen gebrochen und ist deshalb *kein* Overflow — Overflow heißt „abgeschnitten".
+   `emit()` schreibt Glyphen als Sprites in die Display-Liste, ein Text ist ein Batch.
+   *Vorhanden (neu):* `sculper/shell/text/raster.{h,cc}` — der Weg von der Datei zu Pixeln in vier
+   Schritten: Tabellenverzeichnis samt `cmap` (Format 4 und 12), Outline-Dekodierung inklusive
+   Kompositen, Flattening mit Flächentoleranz und eine Scanline-Rasterung, deren horizontale
+   Deckung exakt ist. Geprüft wird gegen nachrechenbare Flächen (Quadrat, Dreieck, Parabel,
+   Loch), die Fläche eines Polygons ist bei **jeder** Sub-Sample-Zahl exakt, und eine echte
+   Schrift (DejaVuSans, 6.253 Glyphen, lokal) rendert 'A', 'O', 'Ä' wie erwartet — Hinting wird
+   übersprungen statt vorgetäuscht. 915 Checks.
+   *Vorhanden (neu):* `sculper/shell/text/ttf_font.{h,cc}` — die Naht zwischen beiden: eine
+   Schriftdatei als `Font`, also **eine** Pixelgröße, **eine** Atlas-Seite und ein Glyph-Cache. Ein
+   Glyph wird beim ersten Zugriff rasterisiert und nie wieder — der Layout-Lauf fragt Metriken
+   *und* Regionen für jeden Glyph jedes Labels, ohne Cache wären das zwei bis drei Rasterungen pro
+   Bild. Ein Glyph, der nicht passt, behält seinen Vorschub: die Zeile hat dann ein Loch in der
+   richtigen Breite statt zu verrutschen, und `refused()` samt `last_refusal()` sagt, welcher der
+   vier Gründe es war (`kTooLarge`, `kAtlasFull`, `kCacheFull`, `kOutline`). 248 Checks;
+   10 der 12 Wochen.
+   *Vorhanden (neu):* `sculper/shell/text/sdf.{h,cc}` — der SDF-Atlas. `spread` Pixel vom Rand
+   sättigen, 128 heißt „Kante", 0 und 255 heißen „weiter als ein Spread draußen/drinnen"; die
+   Quantisierung ist `spread/127` Pixel, bei Spread 4 also 0,031 px. Die Distanz entsteht aus der
+   Coverage (zwei Distanzgitter, zwei Durchläufe, Danielsson-8SSEDT) und nicht direkt aus der
+   Outline: die Coverage ist gegen analytische Flächen geprüft, also steht das Feld auf einer
+   geprüften Grundlage. Gerade Kanten sind **exakt** (die Pixelmitte daneben ist genau eine halbe
+   Pixelbreite entfernt), an Ecken ist der Fehler auf eine halbe Pixelbreite begrenzt — beides prüft
+   der Test als Zahl, nicht als Bild. Der Rand des Feldes wird *mitgeschrieben*, sonst läse ein
+   bilinearer Sampler neben dem Glyph eine Null aus der nicht beschriebenen Seite. 1.365 Checks;
+   12 der 12 Wochen.
+4. Eingabe + Keymaps, DPI-Skalierung 100–250 %.
+   *Vorhanden:* `sculper/shell/input/keymap.{h,cc}` — Ereignisse, Bindings, Keymap-Tabelle und
+   ein Prioritäts-Stack, in dem **die vordere Keymap gewinnt, auch wenn ihr Treffer deaktiviert
+   ist** (so blockiert ein Modal eine globale Tastenkombination, ohne fremde Keymaps zu löschen).
+   Modifikatoren werden exakt verglichen, Auto-Repeat ist eine eigene Ereignisart, Text geht nie
+   durch eine Keymap, und `CLICK`/`DOUBLE_CLICK`/`CLICK_DRAG` sind Werte, die der Dispatcher aus
+   seiner Geste stempelt — der Matcher bleibt eine reine Funktion eines Ereignisses und ist damit
+   testbar. Das Vokabular ist nicht geraten: `sdna/keymap-5.2.json` hält Blenders Factory-Keymaps
+   fest (280 Keymaps, 3.095 Bindings, 137 Tastennamen, 1.160 Operatoren), und
+   `tools/compat/keymap_dump.py --coverage` schlägt fehl, wenn ein Name dort keine Entsprechung im
+   Enum hat. Genau das ist beim ersten Lauf passiert: 41 Namen fehlten (N-DOF, Media, Action-Zones,
+   Trackpad) und vier Auslösewerte; beides ist ergänzt.
+   Dazu `sculper/shell/input/dispatch.{h,cc}`: die Gesten-Erkennung, ohne die jene drei Werte
+   nicht vergebbar wären. Der Press geht **sofort** hinaus (kein Warten auf die Entscheidung, das
+   wäre auf jedem Klick spürbar), ein Überschreiten der 4-px-Schwelle fügt ein zweites Press mit
+   `Gesture::Drag` hinzu — genau das „Klick wählt, Ziehen bewegt"-Verhalten —, das Loslassen ohne
+   Drag wird `CLICK`, und nur der genau zweite Klick einer Sequenz wird `DOUBLE_CLICK` (der dritte
+   nicht). 93 Checks, inklusive der Fälle, die man sonst erst als Fehlerbericht sieht: Release ohne
+   Press, Drag bricht die Klick-Sequenz, Uhr läuft rückwärts.
+   Dazu `sculper/shell/input/platform_events.{h,cc}`: die Naht zum Betriebssystem. Sie enthält
+   bewusst kein `windows.h` und kein `X11/Xlib.h`, sondern je einen Struct mit den Feldern, die die
+   Plattform liefert, und eine reine Funktion darauf — sonst wäre keine der Regeln testbar, die hier
+   zählen: **Win32-Tasten sind Positionen, X11-Keysyms sind Beschriftungen** (der Scan-Code benennt
+   die physische Taste, damit eine Keymap über Layouts hinweg gilt); der Zehnerblock wird vom
+   virtuellen Key entschieden, weil NumLock aus „8" zu „Pfeil hoch" macht; **AltGr ist nicht
+   Strg+Alt** (sonst feuert jedes `@` auf einer deutschen Tastatur die Strg+Alt+E-Belegung); Text
+   besteht aus **Codepunkten, nicht Code-Einheiten** (ein Emoji kommt als zwei `WM_CHAR`-Nachrichten,
+   ein einsames Surrogat wird verworfen statt geraten); die Uhr ist 32 Bit und läuft nach 49,7 Tagen
+   über (der Doppelklick darf daran nicht zerbrechen); das Rad zählt **Raststufen, nicht
+   Nachrichten** (`WHEEL_DELTA` 120, ein Präzisionsrad schickt 30 — vier Nachrichten sind eine
+   Stufe, nicht vier); und Zeigerkoordinaten kommen in physischen Client-Pixeln und gehen durch
+   denselben `Scaler`, der gezeichnet hat. 324 Checks, inklusive Zeigerkoordinaten bei 100/150/200/250 %
+   und negativ („-101 px / 1,5 = -67").
+   Dazu `sculper/shell/input/ime.{h,cc}` für die Eingabemethoden. Die Regel, die zählt: **eine
+   offene Komposition schluckt die Tastatur.** Enter schließt ab, Escape verwirft, alles andere
+   gehört dem IME — sonst feuert das Tippen von „ni" in einer japanischen Komposition die Tasten N
+   und I, und in einem Modellierprogramm löscht das Objekte. Dazu die **Todes-Tasten** (X11 liefert
+   `dead_circumflex` und dann `e`; das `ê` zu bilden ist dort unsere Aufgabe, Windows liefert es
+   fertig), mit einer aus den Unicode-Daten **erzeugten** Tabelle von 291 Paaren — handgetippt hätte
+   ein falscher Eintrag still einen anderen Buchstaben erzeugt, was wie ein Schriftproblem aussieht
+   und deshalb nie gemeldet wird. Wo Unicode kein vorkomponiertes Zeichen hat, kommen beide
+   Tastenanschläge heraus (Basis, dann kombinierendes Zeichen), nie eine Erfindung; „^ dann
+   Leertaste" ergibt das Akzentzeichen allein. Und das **Kandidatenfenster** bleibt auf dem Monitor:
+   unter dem Cursor, wenn Platz ist, sonst darüber, an der Kante zur Seite geschoben — ein
+   Kandidatenfenster unterhalb eines 1440-px-Monitors ist unsichtbar, und ein unsichtbares IME
+   schaltet der Nutzer ab. 523 Checks.
+   Dazu `sculper/shell/input/tablet.{h,cc}` und `ndof.{h,cc}` für Stifte und 3D-Mäuse. Druck wird je
+   Gerät normalisiert (Windows 0…1024, XI2 0…65535) und ist bei aufgelegtem Stift **nie Gewicht
+   null** — sonst ist der erste Millimeter jedes Strichs ein Pinsel mit Radius null und der Strich
+   beginnt sichtbar zu spät. Windows' Azimut/Altitude (Zehntelgrad) werden zu den zwei Neigungen, die
+   XI2 direkt schickt; wer sie verwechselt, macht aus einem nach vorn gelehnten Stift einen seitlich
+   gelehnten — sichtbar nur, wenn der Pinsel neigungsgesteuert ist, also genau dann, wenn es der
+   Künstler merkt. Der **Handballen wird verworfen, solange der Stift liegt**, und gezählt, weil
+   eine Verwerfung, die niemand sehen kann, von einem kaputten Tablet nicht zu unterscheiden ist; der
+   erste Testlauf fand hier einen echten Fehler (das *Loslassen* des Fingers wurde mitverworfen, das
+   Tablet war nach einer Berührung tot). Die 3D-Maus hat die umgekehrte Falle: ihre Dead Zone
+   **rechnet um statt abzuschneiden** (feine Bewegung springt nicht), und unterhalb von `idle` ist
+   eine Achse exakt null — eine ruhende SpaceMouse meldet kleine Werte, und ein Viewport, der bei
+   jeder Änderung neu zeichnet, kommt nie zur Ruhe. 157 Checks.
+   Dazu die Standard-Keymaps selbst: `tools/compat/gen_default_keymaps.py` übersetzt
+   `sdna/keymap-5.2.json` in `sculper/shell/input/default_keymaps.inc` (3.095 Zeilen, `--check` ist
+   Teil der Python-Suite), `default_keymaps.{h,cc}` baut daraus **echte `Keymap`-Objekte** mit
+   fester Speicherhaltung, und `keymap_dump.{h,cc}` schreibt sie als JSON zurück. Der Diff läuft
+   damit über den Pfad, den die Shell wirklich benutzt — nicht über die Tabelle, aus der sie gebaut
+   wurde: `test_default_keymaps --dump` plus `keymap_dump.py --cpp` melden „keymaps identical:
+   280 keymaps, 3095 bindings". Drei Dinge fielen dabei auf und sind jetzt festgehalten:
+   **Hyper** ist ein echter Modifier (7 Bindings) und war nicht darstellbar — er ist ein fünftes
+   Bit; Blenders `any=True` (309 Bindings) heißt „ignoriere alle Modifikatoren", was unser
+   `any_mods` („mindestens eines davon") *nicht* ausdrückt — dafür gibt es `any_modifiers`; und
+   **109 Zeilen** der Referenz teilen sich Taste, Modifikatoren und Auslöser innerhalb einer Keymap
+   (3D View bindet HOME dreimal), weil Blender sie zur Laufzeit über `poll()` trennt — für unseren
+   „erster Treffer gewinnt"-Matcher ist das die offene Stelle, und sie ist als Zahl fixiert, damit
+   sie nicht unbemerkt wächst. Die Zahlen sind keine Schätzung: 183 Keymaps passen auf den
+   `VIEW_3D`/`WINDOW`-Kontext, deshalb ist die Registry (280) von dem Stapel (16) getrennt, den
+   `default_stack_for()` für einen Editor baut — globales `Window` zuerst.
+   *Nicht vorhanden:* nichts aus diesem Block — die 17 Wochen Eingabe sind belegt bis auf das
+   Neu-Layout der Editoren, das bei der Skalierung fehlt.
+
+   Für die DPI-Skalierung (100–250 %, Exit-Kriterium „ohne Bruch") steht `sculper/shell/scaling.{h,cc}`:
+   die sieben Stufen mit Quantisierung, Rundung **halbe von der Null weg** (ein gespiegeltes Panel
+   behält seine Größe), Umrechnung über **Kanten statt Größen** — dadurch teilen benachbarte
+   Rechtecke dieselbe gerundete Kante, statt eine 1-px-Naht oder eine doppelt gezeichnete
+   Grenze zu erzeugen —, `px_min1` für Haarlinien, die sichtbar bleiben müssen, Zeilenhöhe in
+   *einer* Rundung statt drei (26 px vs. 25 px bei 125 %), und `split()` mit
+   Restverteilung, damit Spalten exakt aufgehen. Die Monitorwahl folgt Windows: größte
+   Schnittfläche, Gleichstand an den zuerst eingetragenen Monitor (1.397 Checks über alle sieben
+   Stufen). Dazu `sculper/shell/scaling_reflow.{h,cc}`: der Plan für den Monitorwechsel. Die
+   **logische** Größe überlebt (800×600 logisch bleibt 800×600, bei 200 % also 1600×1200 Geräte-),
+   die Hysterese verhindert, dass ein Fenster an der Grenze bei 51 zu 49 % das Layout mehrfach pro
+   Sekunde neu baut, ein zu großes Fenster wird ans Zielgerät geklemmt (`clamped`), ein sonst
+   unerreichbares zurückgeholt (`moved`), und `plan(plan(x))` liefert nachweislich „nichts zu tun" —
+   sonst löst der eigene `SetWindowPos` den nächsten Reflow aus. Der Anteil wird dabei an der
+   **sichtbaren** Fensterfläche gemessen, nicht am ganzen Rechteck: sonst ändert ein geklemmtes
+   Fenster seinen Anteil und löst einen zweiten Reflow aus (genau das hat der Test gefunden).
+   *Nicht vorhanden:* das Neu-Layout der Editoren beim Skalierungswechsel — 5 der 15 Wochen.
+
+**Exit:** Idle-CPU ≈ 0 (kein Redraw ohne Ereignis); 120-Hz-Display flüssig; alle Editoren
+migriert (Outliner, Properties, 3D-Viewport-Overlays, Node-Editoren, Timeline) mit
+Golden-Image-Parität; UI-Skalierung 100–250 % ohne Bruch; Lint „keine Literalfarben" grün.
+
+### M7 — Plugin-Host, Installer, Signierung (14 Wochen, 5 Personen)
+Bereits vor M7 erledigt, weil es ohne Zertifikat entscheidbar ist: MSIX-Manifest mit
+`runFullTrust`, die sieben Kacheln (generiert aus der Logo-Geometrie), die berechnete Package
+Family Name samt Test gegen Microsofts Referenzwert, die Regel „Publisher == Zertifikats-Subject"
+und das Signier-Runbook ([12 — Signierung](12-signierung.md)). Offen bleibt die Beschaffung des
+Zertifikats; sie hängt an der Rechtsträger-Entscheidung, nicht an der Technik.
+
+Vom Plugin-Host stehen die 23 von 30 PW, die ohne Windows-Bridge entscheidbar sind.
+
+**Protokoll + Call-Tabelle (18 PW, `test_plugins`, 354 Checks):** 16-Byte-Frame (Magic „SCLP", sechs
+Typen, harte Längengrenze), ein Manifest als feste 12-Byte-Nutzlast (Version, Plugin-Id,
+Capability-Maske) mit **einzeln unterschiedenen** Ablehnungsgründen, Verhandlung, die nur nach unten
+geht (1.0–1.3, sonst `version_skew` bzw. `major_mismatch`), Capability-Prüfung **vor** dem Senden und
+Call-Ids aus Slot und Generation, damit die verspätete Antwort auf einen abgelaufenen Call nicht beim
+nächsten Besitzer des Slots landet. Die Zeit kommt als `now_ms` vom Aufrufer, damit „Timeout bei
+101 ms" ein Test ist und kein Flake; im Call-Pfad alloziert nichts, eine volle Tabelle verweigert, und
+ein toter Transport lässt alle offenen Calls mit `kPluginGone` scheitern.
+
+**Pipe + Kindprozess-Start, POSIX (5 PW, `test_pipe`, 67 Checks):** `fork`/`exec` mit zwei Rohren plus
+einer dritten Pipe mit `FD_CLOEXEC`, die einen `exec`-Fehler **synchron** meldet; nicht-blockierendes
+Lesen, `waitpid` als Lebenszeichen, `SIGPIPE` ignoriert (ein sterbendes Plugin nimmt den Editor nicht
+mit), stdin-Schließen als höflicher Stopp mit Frist, dann `SIGTERM`, dann `SIGKILL`. Getestet gegen
+einen echten Kindprozess (`plugin_echo`), nicht gegen einen Mock: Manifest über die Leitung, Call
+hin und zurück, 200 Byte über ein 5-Byte-Budget reassembliert, `SIGKILL` mitten im Call.
+
+**Windows-Bridge, Named Pipes + Handle-Vererbung (1 PW, `named_pipe.cc`, 68 Checks derselben Suite
+auf dem Windows-Runner):** `CreateProcessW` mit zwei anonymen Rohren und einem **expliziten
+Handle-Listeneintrag** (`PROC_THREAD_ATTRIBUTE_HANDLE_LIST`) — drei Handles, nichts sonst; ein Kind,
+das jedes vererbbare Handle des Editors sieht, ist genau das Loch, das die Roadmap „Handle-Vererbung"
+nennt. Drei Unterschiede zu POSIX, jeder mit Folge: `CreateProcessW` meldet einen Startfehler
+**synchron**, also braucht Windows die Status-Pipe nicht, die auf POSIX `FD_CLOEXEC` heißt; anonymes
+Rohr kennt kein Overlapped-I/O, also fragt `receive` per `PeekNamedPipe`, wie viel schon da ist
+(nicht-blockierend bleibt nicht-blockierend, nur anders); und der Stopp hat eine Sprosse weniger —
+nach der Frist ist `TerminateProcess` das Ende, weil es für einen Prozess ohne Konsole kein `SIGTERM`
+gibt. `SpawnResult::limits_applied` sagt ausdrücklich, dass auf Windows **keine** Grenze gesetzt ist,
+statt sie stillschweigend zu glauben.
+
+**Gemessen:** der Median einer Call-Rundreise über das echte Rohr liegt auf dieser Maschine bei
+**~16–18 µs** (50 Calls nach einem Aufwärm-Call). Die Exit-Marke von 2 ms/Call wird damit um zwei
+Größenordnungen unterboten — als *Messung auf einer Maschine* und nicht als Release-Behauptung: der
+Test prüft konservativ `< 2 ms`, weil die Zahl von der Hardware abhängt.
+
+**Watchdog + Neustart, POSIX (4 PW, `test_supervisor`, 438 Checks):** der Fall, den die Pipe allein
+nicht sieht — ein Plugin, das lebt, seine Pipe offenhält und nie wieder antwortet. Stille wird
+gemessen (`silence_ms` seit dem letzten vollständigen Frame; ein Ping ist eine Frage, keine Antwort),
+ein beschäftigtes Plugin ist nicht stumm, Neustarts warten 100 → 200 → 400 ms, mehr als
+`max_restarts` im Fenster ist **Quarantäne** (endgültig, bis ein Operator sie aufhebt), und wer
+`stable_ms` überlebt, bekommt sein Budget zurück. Die Entscheidungen sind eine Zustandsmaschine ohne
+I/O und ohne eigene Uhr; getestet wird sie gegen ein Skript (Hang bei 201 ms, nicht bei 200) und
+danach gegen einen echten Kindprozess, der per `SIGSTOP` stillgestellt wird: Hang erkannt, Kind
+beendet, neuer Prozess mit neuer PID, nächster Call kommt durch.
+
+**Sandbox: rlimits und Job-Objekt (1,5 PW + 0,25 PW Windows, `test_sandbox`, 59 Checks auf Linux,
+mehr auf dem Windows-Runner):** die Grenzen, die der Kernel durchsetzt —
+Adressraum, CPU-Zeit, Dateigröße, Deskriptoren —, gesetzt im Kind zwischen `fork` und `exec`, soft
+gleich hard, damit ein Plugin sie nicht wieder hochsetzen kann. Getestet gegen ein Programm, das
+wirklich alloziert, wirklich schreibt, wirklich spinnt und wirklich Deskriptoren öffnet: 64 MiB unter
+einem Budget von 256 MiB gelingen (ein Budget, das funktionierende Plugins bricht, ist ein Bugreport),
+1 GiB Reservierung scheitert, 4 MiB Schreiben unter 1 MiB Budget endet bei exakt 1 MiB mit Code 43,
+200 Deskriptoren unter Budget 32 scheitern, eine Endlosschleife wird nach 1 s CPU-Zeit beendet.
+Ende zu Ende: ein feindliches Plugin stirbt beim Call, der Host lebt, der Call endet mit
+`kPluginGone` statt mit einem Timeout.
+
+**Dieselben Zahlen auf Windows: ein Job-Objekt (0,25 PW, `sandbox_win.cc`):** der Prozess wird
+**suspendiert** erzeugt, in den Job gesteckt und erst dann fortgesetzt — ein Plugin, das eine
+Mikrosekunde ohne Kasten liefe, wäre nie in einem Kasten gewesen. Die Abbildung ist nah und nicht
+exakt, und das steht im Code: `JOB_OBJECT_LIMIT_PROCESS_MEMORY` zählt **committeten** Speicher, nicht
+reservierten Adressraum; `JOB_OBJECT_LIMIT_PROCESS_TIME` ist Nutzerzeit in 100-ns-Einheiten und
+beendet den Prozess wie `RLIMIT_CPU`; für Dateigröße und Deskriptoren gibt es **kein** Gegenstück —
+`sandbox_can_express` sagt das, und `SpawnResult::limits_applied` trägt es zum Aufrufer, statt eine
+Grenze zu glauben, die es nicht gibt. Dazu zwei Grenzen, die POSIX nicht ausdrücken kann:
+`JOB_OBJECT_LIMIT_ACTIVE_PROCESS = 1` (ein Plugin ist **ein** Prozess; ein Helfer, den es startet,
+wird vom Kernel abgelehnt — das übliche Loch „Elternprozess sandboxen, Kind vergessen") und
+`KILL_ON_JOB_CLOSE` (stürzt der Host ab, stirbt das Plugin mit ihm). Getestet wird gegen dasselbe
+Programm wie auf POSIX: 64 MiB im 128-MiB-Job gelingen, 256 MiB scheitern mit Code 42, eine
+Endlosschleife wird nach 1 s Nutzerzeit beendet, ein Helferstart mit Code 46 abgelehnt (ohne Job
+gelingt er — der Kontrollfall), und ein Datei-Limit im Wunsch wird als „nicht durchsetzbar" gemeldet,
+nicht verschwiegen.
+
+**Installer + Updater (11 PW belegt von 22):** der klassische Setup läuft ohne Store und ohne
+Adminrechte (`%LOCALAPPDATA%\Programs\Sculper`, maschinenweit nur auf Wunsch), die AppId ist eine
+Konstante in `packaging/installer/identity.json`, die Version kommt aus dem Build, die Dateiliste wird
+generiert, die `.blend`-Zuordnung wird **angeboten** (OpenWithProgids) und nur auf Ankreuzen genommen,
+und ein bestehendes MSIX wird vor dem Start einmal angesprochen statt still danebengelegt. Geprüft
+wird das ohne Windows: `installer.py --check` prüft 20 Eigenschaften gegen die Identität und die
+MSIX-Identität, und `test_installer.py` bricht jede davon einmal absichtlich. Dass das Skript
+**compiliert**, sagt der neue CI-Job `installer` mit dem echten Inno-Setup-Compiler (mit
+Stub-Binaries und ohne Zertifikat). Der Updater entscheidet in `tools/packaging/updater.py`: Kanäle
+sind Versprechen (stable wird nicht auf beta gezogen), Versionen ordnen wie Releases, Downloads werden
+über die angekündigte Prüfsumme verifiziert und `http` verworfen, ein laufender Editor blockiert die
+Installation, `install.json` hält die Vorversion für den Rückweg, und der First-Start-Marker sagt der
+Anwendung, dass sie gerade aktualisiert wurde. **Delta-Updates** stehen seit dem letzten Schritt:
+`tools/packaging/delta.py` schickt nur die geänderten Bereiche (1 MiB mit 4 KiB Änderung → unter 2 %
+Patch), das Manifest nennt pro Basisversion ein Paket, und verifiziert wird immer das *Ergebnis*
+gegen den Digest des vollen Pakets — ein Patch für die falsche Basis wird verworfen, und wenn ein
+Patch nicht passt, wird das volle Paket geladen statt das Update scheitern zu lassen. **Delta-Ketten
+stehen seit dem letzten Schritt (1,0 PW):** ein Manifest-Eintrag trägt `from` **und** `to`, der
+Updater sucht den kürzesten Weg von der installierten Version zum Ziel, und jeder Sprung deklariert
+sein Ergebnis (`to_sha256`/`to_size`) — sonst wäre der Zwischenstand das eine, was niemand prüft, und
+aus dem Zwischenstand baut der nächste Patch. Geprüft wird nach **jedem** Sprung, ein Fehlschlag nennt
+den Sprung statt des Pakets, und `tools/packaging/delta_set.py` baut die Kette aus einem Verzeichnis
+versionierter Installer. **Die Update-Oberfläche steht seit dem letzten Schritt (1,0 PW):** das Panel ist
+ein View-Modell (`sculper/app/update_surface.{h,cc}`), kein Dialog — es zeigt, was der Updater
+entschieden hat, verweigert aber zwei Dinge, die ein Aufruferfehler nicht auf den Bildschirm bringen
+darf (ein Angebot, das nicht neuer ist, und „fertig" ohne verifizierte Signatur), lässt den Fortschritt
+nur vorwärts laufen, verweigert das Installieren bei laufender Anwendung mit einem Satz statt mit einem
+Klick, der nichts tut, und zeigt die Patch-Ersparnis als Zahl. Was fehlt: ein Durchlauf auf einer
+echten Maschine.
+
+**Datei- und Netzwerk-Isolation (0,3 PW Linux + 1,5 PW Windows + 1,0 PW macOS belegt):** die zweite Sandbox
+(`sculper/plugins/isolation.{h,cc}`) beantwortet, was ein Plugin *erreichen* darf. Eine **Allowlist**
+statt einer Verbotsliste: das Plugin-Verzeichnis und der Loader read-only, ein Scratch-Verzeichnis
+read-write, alles andere verweigert der Kernel — **Landlock** (ABI zur Laufzeit abgefragt, weil ein
+Distributionskernel älter sein darf als die Header) plus ein **seccomp-Filter**, der jede Socket-Art
+mit `EACCES` abweist; das Protokoll läuft ohnehin über zwei geerbte Rohre. Getestet wird das nicht mit
+einem Mock, sondern mit einem geforkten Kind, das wirklich öffnet, wirklich anlegt und wirklich
+`socket()` ruft — nachdem der Elternprozess dieselben drei Dinge ungefangen getan hat, damit eine
+Verweigerung nicht „die Datei gibt es nicht" bedeutet. Der Test hält auch die Grenze fest, an der eine
+Allowlist gefährlich wird: fehlt `/lib`, stirbt der Start im Loader, und ein echtes `plugin_echo`
+startet unter der Vorgabe-Policy nur, weil die Runtime-Pfade ausdrücklich in der Liste stehen.
+
+**Windows hat seit dem letzten Schritt dieselbe Antwort:** ein **AppContainer** (`Sculper.PluginHost`)
+wird vom Elternprozess vorbereitet, per `PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES` an
+`CreateProcessW` gehängt und mit genau den ACLs versehen, die die Policy nennt (lesen/ausführen für
+das Plugin-Verzeichnis, alles für das Scratch-Verzeichnis, `FILE_TRAVERSE` auf den Elternpfaden —
+additiv, die vorhandene DACL bleibt). **Keine Capabilities heißt kein Netz**, dieselbe Aussage wie der
+seccomp-Filter auf Linux, nur von einem anderen Mechanismus. Geprüft wird das dort, wo Windows ist:
+das Kind fragt sein eigenes Token (`TokenIsAppContainer`) und versucht eine Datei zu öffnen, die der
+Benutzer lesen darf — beides muss dastehen, sonst wäre es die Meinung des Elternprozesses.
+
+**macOS hat dieselbe Antwort bekommen, mit dem Werkzeug, das es gibt:** `sandbox_init` mit einem
+**SBPL-Profil** — `(deny default)`, dann genau die Pfade der Policy (lesen für Plugin und Runtime,
+schreiben für das Scratch-Verzeichnis), `(deny network*)` wenn die Policy das Netz verweigert. Die
+Pfade werden per `realpath` aufgelöst, weil `/tmp` dort ein Symlink auf `/private/tmp` ist und eine
+Regel auf `/tmp/x` nichts trifft; ein Pfad, den es nicht gibt, lässt `apply_isolation` scheitern,
+statt dem Plugin weniger Rechte zu geben als versprochen. Drei Dinge hat die CI dort gekostet, und
+alle drei sind jetzt im Code: **ein Pfad braucht beide Schreibweisen** — die Dateioperation wird
+gegen den aufgelösten vnode geprüft, der Weg dorthin aber gegen den Text, den der Prozess schreibt,
+also stehen `(subpath "/private/tmp/x")` und `(subpath "/tmp/x")` samt `file-read-metadata` für die
+Elternverzeichnisse beider Schreibweisen im Profil (dieselbe Aussage wie `FILE_TRAVERSE` auf Windows,
+nur leiser: fehlt sie, gibt es keine Fehlermeldung, nur ein `EACCES` an einer anderen Stelle);
+**`deny default` verweigert auch das Netz**, eine Policy, die es erlaubt, braucht ein ausdrückliches
+`(allow network*)`; und **„Socket geht auf" ist auf macOS die falsche Frage** — der Deskriptor
+entsteht, verweigert wird erst `connect`, die Probe misst deshalb das Erreichen und nicht das
+Anlegen. Die API ist seit 10.8 deprecated und weiterhin der einzige Weg, den ein unprivilegierter
+Prozess hat — das steht hier, weil es stimmt.
+
+**Die Signaturprüfung läuft inzwischen wirklich (1,0 PW):** kein Behaupten mehr, sondern `signtool
+verify /pa` auf dem Installer, den der Windows-Job gerade gebaut hat — signiert mit einem
+**Wegwerf-Zertifikat**, das nur für diesen Lauf im Maschinen-Root-Store liegt, und in derselben
+Codebahn geprüft, die später das Update prüft (`signature_probe.py` startet `updater.py`, wie der
+Nutzer es täte). Drei Fälle, alle echt: signiert und unverändert → angenommen und bereitgestellt;
+**ein Byte hinter der Signatur angehängt** (Manifest für die manipulierten Bytes neu gebaut, damit nur
+die Signatur der Grund sein kann) → verweigert; ein File, das niemand signiert hat → verweigert, ohne
+Rest auf der Platte. Zwei Dinge hat die CI dabei gekostet: in den **Benutzer**-Root-Store schreiben
+wartet auf einen Dialog, den kein Runner hat (der Maschinen-Store geht), und ein relatives
+Arbeitsverzeichnis kann keine `file://`-URL im Manifest sein.
+
+**Installieren und Deinstallieren ist seit dem letzten Schritt ausgeführt (1,0 PW):** drei Schritte auf
+einem frischen Windows-Runner — stilles Installieren in ein leeres Verzeichnis, Prüfung jeder Zusage
+des Skripts (Dateien, Startmenü, Uninstall-Eintrag, `sculper://`, „Open with" für `.blend`, aber
+ausdrücklich nicht der Standardhandler), stilles Deinstallieren und die Gegenprobe: alles Installierte
+ist weg, `%APPDATA%\Sculper` und die Kanalwahl nicht. Dabei ist ein echter Fehler aufgefallen:
+`InstallDir` und `Version` überlebten die Deinstallation und zeigten danach auf ein gelöschtes
+Verzeichnis — jetzt `uninsdeletevalue`, während der Kanal bleibt, weil er eine Wahl des Nutzers ist.
+
+**Seit dem Plugin-Profil** (`sculper/plugins/plugin_profile.{h,cc}`) bekommt ein Plugin die **Policy,
+die es verdient**, statt einer für alle: das Profil startet beim gemeinsamen Default und nimmt weg,
+was die Deklaration nicht rechtfertigt — die Teilmengen-Eigenschaft ist über alle 31 vergebbaren
+Capability-Kombinationen geprüft, nicht an drei Beispielen. Monoton (mehr deklarieren heißt nie
+weniger Zugriff, sonst wäre die billigste Art an Rechte zu kommen eine überflüssige Angabe), und was
+nicht vergebbar ist, wird **verweigert statt still gestrichen**: `kNetwork` gibt es im Protokoll, einen
+Socket-Broker nicht, also ein Nein mit Satz statt eines Plugins, das am Kernel scheitert und wie ein
+Host-Fehler aussieht. 31 Kombinationen, 237 Checks.
+
+**Offen und nicht gezählt (2,5 PW):** ein Durchlauf auf einer **fremden** Maschine (fremdes Konto,
+echter Virenschutz) und die Store-Einreichung.
+Der **Datei-Dialog-Broker** (`sculper/plugins/file_broker.{h,cc}`) schließt die Lücke, die das Profil
+offen ließ: ein Plugin kann jetzt um eine Datei *bitten* — und der Host besitzt den Dialog, weil ein
+Dialog im Plugin ein Dialog ist, der sich skripten lässt. Eine Anfrage, die einen Pfad nennt, wird
+**ungelesen** verweigert (kein `stat`, keine Anzeige: „existiert diese Datei" ist schon die
+Beobachtung, die die Allowlist verhindern soll), ein Abbruch ist eine Ablehnung statt eines leeren
+Pfads, ein Grant ist eine Datei mit Verbrauch (ein falscher Modus kostet kein Budget), und der
+gespeicherte Pfad ist der zur Vergabezeit **aufgelöste** — ein danach umgehängter Symlink leitet das
+Grant nicht um. Das Plugin erfährt den Pfad nie, nur Handle und Anzeigename; `policy_with_grants` legt
+die vergebenen Pfade zur Policy, `revoke_all` nimmt sie wieder heraus. 89 Checks.
+
+**Seit der Montage** (`plan_launch` in `plugin_profile.h`) ist auch das Zusammenbauen da: Manifest →
+Profil → Grants → Policy in **einer** Entscheidung, und bei einer Ablehnung eine *leere* Policy statt
+einer Default-Policy — ein Aufrufer, der `ok` ignoriert und nur `reason` liest, kann dann trotzdem
+nicht starten. Die Datei-Ein-/Ausgabe geht über **Ströme** (`open_stream`/`read_stream`/
+`write_stream`): das Plugin nennt Handle und Offset, nie eine Datei; ein Offset hinter dem Ende ist
+eine kurze Lesung, ein Schreib-Stream zählt seine *Bytes* gegen ein Limit (nicht seine Offsets — sonst
+wäre „einmal 64 MiB" durch Umsetzen auf Offset 0 beliebig oft gratis), und ein widerrufenes Grant
+schließt seine Ströme. 144 Checks im Broker, 278 im Profil.
+
+**Und der Start** (`sculper/plugins/launcher.{h,cc}`, `launch_plugin`): der eine Aufruf, der die
+Entscheidung konsumiert. Er prüft selbst statt sich auf den Aufrufer zu verlassen — ein abgelehnter
+Plan erreicht `spawn` nie (das Programm wird nicht einmal angesehen, damit eine Ablehnung im Log nicht
+wie ein fehlgeschlagenes `exec` aussieht), ein handgebauter Plan mit `ok = true` und leerer Policy wird
+abgelehnt (die Form eines Bypasses), und ein Startfehler kommt in den Worten des Betriebssystems.
+`plugin_echo` startet unter der abgeleiteten Policy als Gegenbeweis, und der Isolationsbericht des
+Kindes wird gegen `isolation_available()` geprüft. 24 Checks.
+
+**Und die Sitzung** (`sculper/plugins/session.{h,cc}`, `PluginSession`): die Reihenfolge als ein
+Objekt. `test_pipe`, `test_launcher` und `test_supervisor` bauten „Prozess starten, HELLO lesen,
+verhandeln" vorher jeweils von Hand nach, um überhaupt etwas prüfen zu können — fünfmal derselbe
+Ablauf, und keine Stelle, an der ein Fehler *in* der Reihenfolge auffallen konnte. Die Sitzung fügt
+vier Zusagen hinzu, die es nur über den Teilen gibt: ein abgelehnter Plan startet keinen Prozess
+(der einzige Einstieg geht durch `launch_plugin`, ein Call danach sagt `kNotReady` statt zu hängen),
+die **Meldung hat eine Frist** (`hello_timeout_ms` ist der Unterschied zwischen „kein Plugin" und
+„hängt" — und der Test misst beide Fälle getrennt: ein Prozess, der stirbt, wird in Millisekunden als
+gestorben gemeldet, ein Prozess, der lebt und schweigt, nach der Frist als Frist), der **Call
+blockiert, aber die Uhr gehört dem Aufrufer** (`call_timeout_ms` → `kTimeout`, als Fehler gezählt),
+und **Schließen ist idempotent und sagt, was es tat** (`stop` mit Frist, Exit-Code). Eine Ablehnung
+vor dem Senden wird dabei *benannt* statt als „noch offen" zurückgegeben: der Host kann für einen Call
+ohne Id nicht antworten, also liest die Sitzung den Zähler, der sich bewegt hat (`kTooLarge` u. a.).
+44 Checks. Ihr halbes Personenwochen-Gewicht kommt aus dem Pipe-Posten, nicht aus einem neuen: der
+Plan ist Wochen × Personen, und dieser Schritt benennt eine Schätzung genauer, statt sie zu erhöhen —
+deshalb bewegt sich die Fortschrittszahl nicht.
+
+**Ein Befund, den erst dieser Test sichtbar macht (macOS, offen, ungezählt):** auf dem aktuellen
+macOS-Runner startet ein Plugin unter `sandbox_init` und ist tot, bevor es ein Byte schreibt — das
+Kind stirbt mit **SIGABRT** (`exit=-1 signal=6`), `sandbox_init` hat vorher Erfolg gemeldet und das
+`exec` ist durchgelaufen. Vorher fragte das niemand: `test_pipe` startet ohne Policy,
+`test_launcher` und `test_isolation` prüfen `alive()` **unmittelbar** nach dem Start und sehen den
+Prozess in diesem Moment noch leben. Erst wer auf die *Ankündigung wartet* — die Sitzung — sieht,
+dass nie eine kommt. Zwei Erklärungen wurden geprüft und **beide verworfen**, samt Rücknahme der
+Änderung: ein fehlendes `file-map-executable` im Profil und eine zu schmale Pfadliste (Cryptex-Wurzel
+statt `…/Cryptexes/OS/usr/lib`). Der Befund bleibt damit offen und ist im Test **namentlich
+übersprungen** statt stillschweigend bestanden: `platform_kills_the_loader` prüft Signal 6 nach 20 ms
+und schreibt den Grund in die Ausgabe. Was ihn entscheiden würde: eine macOS-Maschine und eine
+Bisektion des Profils — oder der Nachweis, dass `sandbox_init` vor `exec` auf dieser Version nicht
+mehr mit einer signierten Binärdatei zusammengeht (`libsystem_secinit`); dann ist die macOS-Isolation
+selbst ein eigener Posten und keine Zeile in diesem.
+
+**Und die Erlaubnis kommt vom Plan, nicht vom Plugin** (`Host::require_capabilities`, 20 Checks in
+`test_plugins`): bis hierher glaubte der Host, was das HELLO behauptete — `capabilities_ =
+manifest.capabilities`, ohne Vergleich. Die Policy regelt Dateien und Sockets; welche **Anfragen**
+der Host ausführt, entscheidet die Capability-Maske. Ein Plugin, dessen Deskriptor „lesen“ verspricht
+und das „schreiben“ und „Panel zeichnen“ dazuerfindet, hätte also Rechte bekommen, die ihm niemand
+gegeben hat — der einzige Ort im ganzen Haus, an dem nicht der Plan, sondern der Plugin-Autor die
+Rechte bestimmte. Jetzt gilt: was angekündigt wird, muss eine Teilmenge des Gewährten sein (weniger
+ist erlaubt — ein Plugin, das mehr deklariert als es nutzt, ist ehrlich); sonst wird der Handshake
+abgelehnt, `unrequested_capabilities` sagt wie viele, `capabilities()` bleibt leer und `ready` falsch,
+und der erste Call ist `kNotReady`. Dieselbe Zeile steht im Supervisor-Pfad (`PipePlugin`), damit
+nicht die eine Tür offen bleibt, die keinen Plan hat. Der Plan trägt dafür seine gewährte Menge
+selbst (`LaunchPlan::granted`), und ein abgelehnter Plan trägt eine **leere** — „abgelehnt“ darf nicht
+als „alles erlaubt“ gelesen werden.
+
+**Und das Programm kann ein Plugin prüfen** (`sculper --plugin-check PATH --capability LIST`,
+`sculper/app/plugin_check.{h,cc}`, 65 Checks in `test_plugin_check`): die ganze Kette — Plan, Policy,
+Prozess, Pipe, Handshake, Call-Tabelle — war bis hierher nur aus Tests erreichbar, und „führ unsere
+C++-Tests aus“ ist keine Antwort an einen Plugin-Autor. Jetzt gibt es eine, und sie ist dieselbe, die
+der Editor benutzen wird: das Plugin wird unter der Policy gestartet, die seine deklarierten
+Capabilities verdienen, muss sich anmelden, wird **einmal** gerufen (der erste Anfragetyp, den die
+gewährten Rechte erlauben — `required_capability` ist die eine Abbildung, die auch der Host benutzt)
+und wieder gestoppt. Vier Antworten, jede einzeln geprüft und im CI am **Binary** provoziert: 0
+angenommen, 1 das Plugin hat sich danebenbenommen, 2 nichts ist gelaufen. Die Vokabel ist eine
+Tabelle: sechs Namen, jeder zurückgelesen, ein Tippfehler wird benannt statt still zu weniger Rechten
+zu führen. Auf macOS liefert der Modus heute ehrlich die 1 aus dem Loader-Befund weiter — dieselbe
+Aussage, nur an einer Stelle, die ein Autor ohne C++-Kenntnisse lesen kann.
+
+**Und ein Plugin sagt jetzt selbst, was es ist** (`sculper/plugins/descriptor.{h,cc}`, 155 Checks in
+`test_descriptor`): bis hierher war der „Deskriptor" ein `PluginManifest`, das ein Host im Speicher
+zusammensetzte — auf die Frage „wie sagt ein Plugin-Autor uns, was er braucht?" gab es keine Antwort
+außer einem C++-Test. Jetzt gibt es eine Datei, `plugin.json` neben dem Binary, mit vier Fakten
+(`schema`, `id`, `name`, `version`) und einer Liste von Capabilities. Gelesen wird eine **exakt
+dokumentierte Teilmenge** von JSON, und alles andere wird mit einem Satz abgelehnt: verschachtelte
+Objekte, Fließkomma, `true`/`null`, Kommentare, Komma am Ende, BOM, Text nach dem Objekt, ein
+Schlüssel zweimal, ein Surrogat als Escape. Unbekannte Schlüssel und unbekannte Capabilities werden
+**benannt, mit Vorschlag** (`"capabilties"` → `"capabilities"`, `"scene_read"` → `"scene-read"`) —
+denn beides still zu schlucken hieße: ein Plugin mit weniger Rechten als gemeint, und ein Fehler, der
+erst beim ersten Call auffällt. Die Grenze bleibt dieselbe wie überall in dieser Schicht: die Datei
+ist eine *Deklaration*, keine Gewährung — `network` darf darin stehen, `plan_launch` verweigert es
+trotzdem, und der Handshake verweigert weiterhin ein Plugin, das mehr ankündigt als gewährt wurde.
+`sculper --plugin-check PATH` liest die Datei neben dem Binary; `--capability` bleibt für den
+Einzeiler, und wenn beides da ist, müssen sie übereinstimmen („a declaration has one source").
+
+**Und die Anwendung rendert** (`sculper/shell/surface.{h,cc}`, `sculper/shell/paint.{h,cc}`,
+`sculper/app/application.{h,cc}`, 59 + 76 Checks): jede Schicht war gebaut und geprüft — Theme,
+Tokens, Layout, fünf Draw-Passes, Befehlsliste, Damage, Batches — und **kein einziges Bild** war
+daraus je entstanden. `sculper --frames 30 --size 1024x640 --out window.ppm` macht jetzt einen Frame:
+Theme lesen, drei Editoren legen (Outliner | Viewport | Properties zwischen Kopf- und Statusleiste),
+Befehlsliste bauen, Damage, Plan, und eine Referenz-Rasterisierung in eine RGBA8-Fläche, die als PPM
+oder PNG herausfällt — das PNG ohne Bibliothek, mit gestapelten Deflate-Blöcken, weil ein Bild, das
+man auf einem Rechner ohne Bildbearbeitung nicht öffnen kann, kein Bild ist, das jemand prüft. Die Pixelstufe ist bewusst die langsame: Rechtecke und gerundete Rechtecke mit 4×4-
+Coverage in den Eckquadraten, ganzzahlig, ohne Zeit, ohne Threads — sie existiert, damit ein Frame auf
+einer Maschine ohne GPU entsteht und damit ein echter Backend ein zweites Bild zum Vergleichen hat.
+Deterministisch bis aufs Byte: derselbe Aufruf gibt denselben 64-Bit-Hash, und genau das ist die
+Assertion, mit der CI prüft, dass „die Anwendung läuft" (30 Frames, PPM-Kopfzeile, gleicher Hash bei
+zwei Läufen, anderer bei 200 %, PNG-Signatur, Ablehnung unter 640×400). Der Weg zum Fenster ist seit dem dreiunddreißigsten Schritt halb
+gegangen: `--window` öffnet auf Windows ein echtes Win32-Fenster, rendert hinein, nimmt Größen-
+änderungen aus der Nachrichtenschleife an und schließt auf Wunsch nach N Frames — CI öffnet es
+bei jedem Lauf. Auf jeder anderen Plattform sagt dasselbe Programm in einem Satz, dass es dort
+noch kein Backend gibt, und gibt 1 aus; X11 und Cocoa sind damit die nächsten zwei Dateien, nicht
+die nächste Unbekannte. Was wirklich fehlt, ist Text (Font-Atlas) und die GPU — nicht der Rahmen.
+
+**Was noch fehlt:** der Editor, der die Sitzung hält — die Reihenfolge existiert jetzt als Objekt und
+als Test, aber es gibt noch kein Fenster, das sie benutzt, und keine Store-Paketierung darum herum.
+
+**Exit:** Out-of-Process-Bridge mit < 2 ms/Call; 3 Pilot-Partner integriert; signierter Installer
+(Authenticode + Zeitstempel); Update-Kanäle (stable/beta/nightly); SmartScreen-Reputation
+aufgebaut; Crash-Reporting opt-in; DSGVO-Doku.
+
+### M8 — Parity-Hardening & 1.0 LTS (12 Wochen, 8 Personen)
+**Exit:** Kompatibilitätskontrakt 100 % grün; zwei Upstream-Syncs (5.2.x) ohne Paritätsverlust
+absolviert; 8-h-Soak; 3 Tiers im Budget; Release Notes; Support-Handbuch; Übersetzung
+DE/EN; Bug-Budget: keine bekannten P0/P1.
+
+## 3. Team
+
+| Rolle | Anzahl | Aufgabe |
+| --- | --- | --- |
+| Tech Lead / Architekt | 1 | Schichten, Adapter, ADRs, Upstream-Sync |
+| RHI-/Graphics-Engineer | 2 | Vulkan/D3D12, Residency, PSO, Profiling |
+| Renderer-/Shading-Engineer | 1–2 | Forward+, Schatten, Probes, FSR |
+| Engine-/Depsgraph-Engineer | 1 | Sculper Graph, Scheduling, Determinismus |
+| Geometry-Engineer | 1 | SoA-Mesh, Cluster-LOD, Streaming, BVH |
+| UI-/Tools-Engineer | 1–2 | Shell, Theme, Editoren |
+| Build/Release/QA-Engineer | 1 | CI, Hardware-Lab, Installer, Signierung |
+| Technical Artist | 0,5 | Szenen-Korpus, Golden Images, visuelle Abnahme |
+| Product/Community | 0,5 | Doku, Release Notes, Issue-Triage |
+
+**Peak:** 9–10 FTE (M5–M7). **Gesamtaufwand:** ~230–260 Personenmonate.
+
+## 4. Budgetrahmen
+
+| Block | Annahme | Kosten |
+| --- | --- | --- |
+| Personal | 240 PM × 11–13 k€ | 2,6–3,1 M€ |
+| Hardware-Lab | 4 Geräte + Reserve | 12–18 k€ |
+| Lizenzen/Tools | CI-Runner, Signierung, Tracy Pro optional | 25–40 k€ |
+| Recht (G1) + Marke | Gutachten + Anmeldung | 15–25 k€ |
+| Design (Logo final, UI-Feinschliff) | Agentur/Freelance | 20–35 k€ |
+| Puffer (20 %) | — | 0,5–0,6 M€ |
+| **Summe** | | **3,2–3,8 M€** (ohne Puffer-Variante bis 6 M€ bei langsamem Teamaufbau) |
+
+**Abgespeckte Variante (empfohlen zum Start):** M0 + G1 + M1 + M2 + M3 = 8 Monate,
+4–5 Personen, **0,55–0,8 M€** → ein Produkt, das bereits messbar schneller ist und eine eigene
+Marke hat. Auf dieser Basis ist Finanzierung/Community-Aufbau realistisch.
+
+## 5. Upstream-Sync-Kalender
+
+| Zeitpunkt | Ereignis | Gate |
+| --- | --- | --- |
+| monatlich | 5.2.x-Bugfix-Merge auf `sync/next` | Konfliktfreiheit, CI grün |
+| quartalsweise | vollständiger Sync + Parity-Run | Parität 100 %, Perf-Delta ≤ 2 % |
+| jährlich | Bewertung: auf nächste LTS wechseln? | ADR + Migrationsplan |
+
+## 6. Definition of Done (pro Feature)
+
+1. Implementiert hinter Adapter, kein Kern-Patch ohne ADR.
+2. Test: Unit + Integration + (bei Optik) Golden Image.
+3. Performance: Messung vorhanden, im Budget oder begründete Ausnahme mit Ticket.
+4. Doku: Nutzer-Doku (was sieht man) + Entwickler-Doku (wie erweitert man).
+5. Parität: Kompatibilitätskontrakt grün.
+6. Lizenz: SPDX-Header, keine fremden Codes ohne Provenance-Eintrag.

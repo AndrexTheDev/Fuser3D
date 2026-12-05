@@ -1,0 +1,471 @@
+// SPDX-FileCopyrightText: 2026 the Sculper contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "application.h"
+
+#include "sculper/theme_tokens.h"
+
+#include <algorithm>
+#include <array>
+#include <string>
+#include <vector>
+
+namespace sculper::app {
+namespace {
+
+using sculper::shell::Item;
+using sculper::shell::ItemId;
+using sculper::shell::Rgba;
+using sculper::shell::Rect;
+using sculper::shell::Scaler;
+using sculper::shell::editors::Area;
+using sculper::shell::editors::EditorKind;
+using sculper::shell::editors::Layout;
+using sculper::shell::editors::Palette;
+using sculper::shell::editors::PlacedArea;
+using sculper::shell::editors::layout_areas;
+
+/// The smallest window that can hold three editors. Below this the layout would start dropping
+/// headers and sidebars, and a "window" that is all chrome is a failure the user should read, not
+/// discover by resizing.
+constexpr std::int32_t kMinWidth = 640;
+constexpr std::int32_t kMinHeight = 400;
+
+/// The chrome: a top bar with the menu row, a status bar, and three editors between them. Logical
+/// units, so the same numbers hold at every scale.
+constexpr float kTopBar = 28.0f;
+constexpr float kStatusBar = 22.0f;
+constexpr float kOutlinerWidth = 280.0f;
+constexpr float kPropertiesWidth = 320.0f;
+
+consteval Rgba rgba(std::uint8_t r, std::uint8_t g, std::uint8_t b, std::uint8_t a = 255) {
+  return Rgba{r, g, b, a};
+}
+
+/// The scene the first window shows. Not a file format, not an editor model: eight rows that make the
+/// Outliner and the Properties editor something other than an empty ground, so that a frame shows
+/// what the passes actually draw. The moment there is a document, this array is what it replaces.
+struct SampleRow {
+  const char* name;
+  std::uint8_t depth;
+  sculper::shell::editors::ItemType type;
+  bool has_children;
+  bool expanded;
+  bool selected;
+  bool active;
+};
+
+constexpr SampleRow kSampleScene[] = {
+    {"Scene", 0, sculper::shell::editors::ItemType::kCollection, true, true, false, false},
+    {"Cube", 1, sculper::shell::editors::ItemType::kMesh, false, true, true, true},
+    {"Camera", 1, sculper::shell::editors::ItemType::kCamera, false, true, false, false},
+    {"Sun", 1, sculper::shell::editors::ItemType::kLight, false, true, false, false},
+    {"Collection", 1, sculper::shell::editors::ItemType::kCollection, true, true, false, false},
+    {"Sphere", 2, sculper::shell::editors::ItemType::kObject, false, true, false, false},
+    {"Empty", 2, sculper::shell::editors::ItemType::kEmpty, false, true, false, false},
+};
+
+constexpr sculper::shell::editors::PropertyRow kTransformRows[] = {
+    {"Location X", "0.00 m", sculper::shell::editors::PropertyKind::kFloat, 1, false, false, 0.5f, false},
+    {"Location Y", "0.00 m", sculper::shell::editors::PropertyKind::kFloat, 2, false, false, 0.5f, false},
+    {"Location Z", "1.20 m", sculper::shell::editors::PropertyKind::kFloat, 3, true, false, 0.62f, false},
+    {"Rotation Z", "45\u00b0", sculper::shell::editors::PropertyKind::kEnum, 4, false, false, 0.25f, false},
+    {"Scale", "1.00", sculper::shell::editors::PropertyKind::kFloat, 5, false, false, 0.10f, false},
+};
+
+constexpr sculper::shell::editors::PropertyRow kMaterialRows[] = {
+    {"Base Colour", "#8FE04C", sculper::shell::editors::PropertyKind::kColor, 16, false, false, -1.0f, false},
+    {"Roughness", "0.42", sculper::shell::editors::PropertyKind::kFloat, 17, false, false, 0.42f, false},
+    {"Metallic", "0.00", sculper::shell::editors::PropertyKind::kFloat, 18, false, true, 0.0f, false},
+    {"Visible", "", sculper::shell::editors::PropertyKind::kBool, 19, false, false, -1.0f, true},
+};
+
+/// A theme colour or a fallback. The fallback is not "we do not care": it is what the shell looked
+/// like before a theme existed, and a missing token is a drift finding the self-check reports
+/// separately - so the frame still renders and the picture still means something.
+Rgba theme_colour(const sculper::theme::ThemeView& view, const char* path, Rgba fallback) {
+  std::array<std::uint8_t, 4> value{};
+  if (!view.ok() || !view.colour(path, &value)) return fallback;
+  return Rgba{value[0], value[1], value[2], value[3]};
+}
+
+/// Which of the three palettes belongs to an editor kind. The three editors this window shows, and a
+/// fallback for the others.
+std::size_t palette_slot(EditorKind kind) {
+  switch (kind) {
+    case EditorKind::kOutliner:
+      return 0;
+    case EditorKind::kViewport:
+      return 1;
+    case EditorKind::kProperties:
+      return 2;
+    default:
+      return 0;
+  }
+}
+
+}  // namespace
+
+bool Application::open(const ApplicationSettings& settings, std::string* reason) {
+  close();
+  settings_ = settings;
+
+  if (settings_.scale < sculper::shell::kMinUserScale ||
+      settings_.scale > sculper::shell::kMaxUserScale) {
+    if (reason != nullptr) {
+      *reason = "scale " + std::to_string(settings_.scale) + " is outside the range the shell draws (" +
+                std::to_string(sculper::shell::kMinUserScale) + " to " +
+                std::to_string(sculper::shell::kMaxUserScale) + ")";
+    }
+    return false;
+  }
+  if (settings_.width < kMinWidth || settings_.height < kMinHeight) {
+    if (reason != nullptr) {
+      *reason = "a window of " + std::to_string(settings_.width) + "x" +
+                std::to_string(settings_.height) + " is smaller than the " + std::to_string(kMinWidth) +
+                "x" + std::to_string(kMinHeight) + " three editors need";
+    }
+    return false;
+  }
+
+  // The theme is optional in the sense that the shell has colours without one, and mandatory in the
+  // sense that a theme *that was asked for and does not read* is an error, not a fallback.
+  if (!settings_.theme_path.empty()) {
+    std::string error;
+    if (!sculper::theme::read_theme_file(settings_.theme_path, &theme_bytes_, &error)) {
+      if (reason != nullptr) *reason = "theme: " + error;
+      theme_bytes_.clear();
+      return false;
+    }
+    const sculper::theme::ThemeView view =
+        sculper::theme::ThemeView::read(theme_bytes_, sculper::theme::kThemeName);
+    if (!view.ok()) {
+      if (reason != nullptr) {
+        *reason = "theme " + settings_.theme_path + ": " +
+                  std::string(sculper::theme::verdict_name(view.verdict()));
+      }
+      theme_bytes_.clear();
+      return false;
+    }
+    theme_name_ = std::string(view.identity().name);
+    load_palette();
+  } else {
+    theme_name_.clear();
+    palette_ = Palette{};
+    for (sculper::shell::editors::Palette& palette : area_palettes_) palette = Palette{};
+    background_ = rgba(12, 13, 15);
+    chrome_ = rgba(31, 43, 39);
+    header_ = rgba(11, 15, 14);
+  }
+
+  surface_ = sculper::shell::Surface(settings_.width, settings_.height);
+  frame_index_ = 0;
+
+  // Storage sized once. A frame that allocates is a frame that can fail at 60 Hz, and the display
+  // list's `dropped()` is the number that says whether the size was enough.
+  items_.assign(4096, Item{});
+  ids_.assign(4096, sculper::shell::kNoItem);
+  list_ = sculper::shell::DisplayList(items_.data(), ids_.data(),
+                                      static_cast<std::uint32_t>(items_.size()));
+  quads_.assign(sculper::shell::Plan::kMaxQuads, sculper::shell::Quad{});
+  batch_storage_.assign(sculper::shell::Plan::kMaxBatches, sculper::shell::Batch{});
+  if (!plan_.bind(quads_.data(), static_cast<std::uint32_t>(quads_.size()),
+                  batch_storage_.data(), static_cast<std::uint32_t>(batch_storage_.size()))) {
+    if (reason != nullptr) *reason = "the frame storage could not be bound";
+    close();
+    return false;
+  }
+
+  return resize(settings_.width, settings_.height, reason);
+}
+
+void Application::close() {
+  surface_ = sculper::shell::Surface();
+  layout_.clear();
+  theme_bytes_.clear();
+  theme_name_.clear();
+  items_.clear();
+  ids_.clear();
+  quads_.clear();
+  batch_storage_.clear();
+  list_ = sculper::shell::DisplayList(nullptr, nullptr, 0);
+  frame_index_ = 0;
+  last_ = FrameReport{};
+}
+
+void Application::load_palette() {
+  const sculper::theme::ThemeView view =
+      sculper::theme::ThemeView::read(theme_bytes_, sculper::theme::kThemeName);
+  palette_.panel = theme_colour(view, "tui.panel_back", Rgba{26, 28, 31, 255});
+  palette_.header = theme_colour(view, "tui.panel_header", Rgba{33, 36, 41, 255});
+  palette_.chrome = theme_colour(view, "tui.editor_border", Rgba{44, 48, 54, 255});
+  palette_.separator = theme_colour(view, "tui.wcol_list_item.outline", Rgba{12, 13, 15, 255});
+  background_ = theme_colour(view, "space_view3d.back", Rgba{12, 13, 15, 255});
+  chrome_ = palette_.chrome;
+  header_ = theme_colour(view, "space_topbar.back", palette_.header);
+
+  // Three editors, three theme backgrounds. The theme has one per editor kind and they are not the
+  // same colour; using `tui.panel_back` for all three is what turned the first frame into a single
+  // dark rectangle.
+  struct KindColours {
+    EditorKind kind;
+    const char* back;
+    const char* header;
+  };
+  const KindColours kinds[3] = {
+      {EditorKind::kOutliner, "space_outliner.back", "space_outliner.header"},
+      {EditorKind::kViewport, "space_view3d.back", "space_view3d.header"},
+      {EditorKind::kProperties, "space_properties.back", "space_properties.header"},
+  };
+  using sculper::shell::editors::OutlinerPalette;
+  using sculper::shell::editors::PropertiesPalette;
+  outliner_palette_.panel = theme_colour(view, "space_outliner.back", outliner_palette_.panel);
+  outliner_palette_.row_selected =
+      theme_colour(view, "tui.wcol_list_item.inner_sel", outliner_palette_.row_selected);
+  outliner_palette_.row_active =
+      theme_colour(view, "space_outliner.active_object", outliner_palette_.row_active);
+  outliner_palette_.match = theme_colour(view, "space_outliner.match", outliner_palette_.match);
+  outliner_palette_.text = theme_colour(view, "space_outliner.text", outliner_palette_.text);
+  outliner_palette_.text_dim = theme_colour(view, "tui.panel_text", outliner_palette_.text_dim);
+  outliner_palette_.twistie =
+      theme_colour(view, "space_outliner.header_text", outliner_palette_.twistie);
+  outliner_palette_.icon = theme_colour(view, "tui.panel_title", outliner_palette_.icon);
+  outliner_palette_.search_background =
+      theme_colour(view, "tui.wcol_list_item.inner", outliner_palette_.search_background);
+  outliner_palette_.search_border =
+      theme_colour(view, "tui.wcol_list_item.outline", outliner_palette_.search_border);
+
+  properties_palette_.panel = theme_colour(view, "space_properties.back", properties_palette_.panel);
+  properties_palette_.header =
+      theme_colour(view, "space_properties.header", properties_palette_.header);
+  properties_palette_.header_text =
+      theme_colour(view, "space_properties.title", properties_palette_.header_text);
+  properties_palette_.text = theme_colour(view, "space_properties.text", properties_palette_.text);
+  properties_palette_.text_dim = theme_colour(view, "tui.panel_text", properties_palette_.text_dim);
+  properties_palette_.field = theme_colour(view, "tui.wcol_box.inner", properties_palette_.field);
+  properties_palette_.field_border =
+      theme_colour(view, "tui.wcol_box.outline", properties_palette_.field_border);
+  properties_palette_.bar = theme_colour(view, "tui.panel_active", properties_palette_.bar);
+  properties_palette_.checkbox = theme_colour(view, "tui.panel_active", properties_palette_.checkbox);
+  properties_palette_.hairline =
+      theme_colour(view, "tui.wcol_list_item.outline", properties_palette_.hairline);
+
+  for (std::size_t index = 0; index < 3; ++index) {
+    sculper::shell::editors::Palette& palette = area_palettes_[index];
+    palette.panel = theme_colour(view, kinds[index].back, palette_.panel);
+    palette.header = theme_colour(view, kinds[index].header, palette_.header);
+    palette.chrome = palette_.chrome;
+    palette.separator = palette_.separator;
+  }
+}
+
+bool Application::resize(std::int32_t width, std::int32_t height, std::string* reason) {
+  if (!is_open()) {
+    if (reason != nullptr) *reason = "the application is not open";
+    return false;
+  }
+  if (width < kMinWidth || height < kMinHeight) {
+    if (reason != nullptr) {
+      *reason = "a window of " + std::to_string(width) + "x" + std::to_string(height) +
+                " is smaller than the " + std::to_string(kMinWidth) + "x" + std::to_string(kMinHeight) +
+                " three editors need";
+    }
+    return false;
+  }
+
+  const Scaler scaler(settings_.scale);
+  const float content_top = kTopBar;
+  const float content_height =
+      static_cast<float>(height) / settings_.scale - kTopBar - kStatusBar;
+  const float content_width = static_cast<float>(width) / settings_.scale;
+  const float middle_width = content_width - kOutlinerWidth - kPropertiesWidth;
+
+  std::array<Area, 3> areas{};
+  areas[0].kind = EditorKind::kOutliner;
+  areas[0].logical = sculper::shell::RectF{0.0f, content_top, kOutlinerWidth, content_height};
+  areas[1].kind = EditorKind::kViewport;
+  areas[1].logical = sculper::shell::RectF{kOutlinerWidth, content_top, middle_width, content_height};
+  areas[2].kind = EditorKind::kProperties;
+  areas[2].logical = sculper::shell::RectF{kOutlinerWidth + middle_width, content_top,
+                                           kPropertiesWidth, content_height};
+
+  Layout fresh;
+  const std::uint32_t placed = layout_areas(areas.data(), static_cast<std::uint32_t>(areas.size()),
+                                            scaler, &fresh);
+  if (placed != areas.size()) {
+    if (reason != nullptr) *reason = "the layout placed " + std::to_string(placed) + " of 3 editors";
+    return false;
+  }
+  for (std::uint32_t index = 0; index < fresh.size(); ++index) {
+    if (fresh.at(index).degenerate) {
+      if (reason != nullptr) {
+        *reason = std::string("the editor ") + sculper::shell::editors::name(fresh.at(index).kind) +
+                  " has no room at this size";
+      }
+      return false;
+    }
+  }
+
+  layout_ = fresh;
+  settings_.width = width;
+  settings_.height = height;
+  surface_ = sculper::shell::Surface(width, height);
+  frame_index_ = 0;  // a new size is a new picture; the frame counter starts again with it
+  return true;
+}
+
+void Application::draw_editor_content() {
+  const Scaler scaler(settings_.scale);
+  const PlacedArea* outliner = layout_.find(EditorKind::kOutliner);
+  const PlacedArea* properties = layout_.find(EditorKind::kProperties);
+
+  if (outliner != nullptr && !outliner->main.empty_region()) {
+    std::array<sculper::shell::editors::OutlinerItem, std::size(kSampleScene)> items{};
+    for (std::size_t index = 0; index < std::size(kSampleScene); ++index) {
+      const SampleRow& row = kSampleScene[index];
+      sculper::shell::editors::OutlinerItem& item = items[index];
+      item.name = row.name;
+      item.depth = row.depth;
+      item.type = row.type;
+      item.has_children = row.has_children;
+      item.expanded = row.expanded;
+      item.selected = row.selected;
+      item.active = row.active;
+    }
+    // No font: the labels arrive with the atlas. The rows, the selection, the icons and the search
+    // field are drawn either way, which is what this frame is for.
+    sculper::shell::editors::draw_outliner(
+        outliner->main.rect, items.data(), static_cast<std::uint32_t>(items.size()), 0,
+        sculper::shell::editors::default_style(), scaler, outliner_palette_, nullptr, list_);
+  }
+
+  if (properties != nullptr && !properties->main.empty_region()) {
+    const sculper::shell::editors::PropertyPanel panels[2] = {
+        {"Transform", kTransformRows, static_cast<std::uint32_t>(std::size(kTransformRows)), true},
+        {"Material", kMaterialRows, static_cast<std::uint32_t>(std::size(kMaterialRows)), true},
+    };
+    property_items_.assign(128, sculper::shell::editors::PropertyItem{});
+    sculper::shell::editors::draw_properties(
+        properties->main.rect, panels, 2, 0, sculper::shell::editors::default_properties_style(),
+        scaler, properties_palette_, nullptr, list_, property_items_.data(),
+        static_cast<std::uint32_t>(property_items_.size()));
+  }
+}
+
+void Application::compose_display_list() {
+  // The list is rebuilt rather than retained across frames, and that is a deliberate exception to the
+  // renderer's retained-list design: the editors have no state of their own yet (no scroll, no
+  // selection), so there is nothing to keep an id for - and a retained list of items that never
+  // change would only hide that. The moment the first widget keeps state, this becomes an update pass
+  // and the ids start to matter.
+  list_.reset();
+
+  const Scaler scaler(settings_.scale);
+  const Rect window = surface_.bounds();
+
+  // The chrome: a top bar and a status bar, then the editors between them.
+  Item top_bar;
+  top_bar.rect = scaler.rect(0.0f, 0.0f, static_cast<float>(settings_.width) / settings_.scale, kTopBar);
+  top_bar.color = header_;
+  top_bar.layer = 1;
+  list_.add(top_bar);
+
+  Item status_bar;
+  status_bar.rect = scaler.rect(0.0f, static_cast<float>(settings_.height) / settings_.scale - kStatusBar,
+                                static_cast<float>(settings_.width) / settings_.scale, kStatusBar);
+  status_bar.color = header_;
+  status_bar.layer = 1;
+  list_.add(status_bar);
+
+  // The editors: the panel, its header, its hairline, and the content ground. This is the layout's
+  // own draw pass - the same one the hit test is written against - called once per area with that
+  // editor's own palette, because a theme names a different background for each of the three.
+  for (std::uint32_t index = 0; index < layout_.size(); ++index) {
+    const PlacedArea& area = layout_.at(index);
+    // By kind, not by cast: the enum's order is the protocol's business, and an index that happens to
+    // line up today is a palette that silently swaps two editors the day a kind is inserted.
+    const sculper::shell::editors::Palette& palette = area_palettes_[palette_slot(area.kind)];
+    sculper::shell::editors::draw_editor(area, palette, list_);
+  }
+
+  draw_editor_content();
+
+  // The seams, in the app's own hand: a window whose panels happen to share a colour would otherwise
+  // have no edge at all, and an edge is what makes three editors one window.
+  const float window_width = static_cast<float>(settings_.width) / settings_.scale;
+  const float window_height = static_cast<float>(settings_.height) / settings_.scale;
+  const auto add_line = [&](const sculper::shell::RectF& logical, std::uint16_t layer) {
+    Item line;
+    line.rect = scaler.rect(logical.x, logical.y, logical.w, logical.h);
+    line.color = chrome_;
+    line.layer = layer;
+    list_.add(line);
+  };
+  add_line(sculper::shell::RectF{0.0f, kTopBar - 1.0f / settings_.scale, window_width,
+                                 1.0f / settings_.scale},
+           2);
+  add_line(sculper::shell::RectF{0.0f, window_height - kStatusBar - 1.0f / settings_.scale,
+                                 window_width, 1.0f / settings_.scale},
+           2);
+  for (std::uint32_t index = 1; index < layout_.size(); ++index) {
+    const float x = static_cast<float>(layout_.at(index).outer.x) / settings_.scale;
+    add_line(sculper::shell::RectF{x, kTopBar, 1.0f / settings_.scale, window_height - kTopBar - kStatusBar},
+             2);
+  }
+
+  // The frame-time overlay, when it is on: a small block in the corner with the numbers a developer
+  // reads. It is drawn as a shape here and gets text when the atlas lands.
+  if (settings_.overlay) {
+    Item overlay;
+    overlay.rect = scaler.rect(static_cast<float>(settings_.width) / settings_.scale - 120.0f, kTopBar + 8.0f,
+                               112.0f, 40.0f);
+    overlay.color = palette_.separator;
+    overlay.radius = static_cast<std::uint16_t>(scaler.px(3.0f));
+    overlay.layer = 3;
+    list_.add(overlay);
+  }
+
+  (void)window;
+}
+
+FrameReport Application::render() {
+  FrameReport report;
+  if (!is_open()) return report;
+
+  compose_display_list();
+
+  damage_.clear();
+  damage_.add_full(surface_.bounds());
+
+  plan_.reset();
+  sculper::shell::build(list_, damage_, surface_.bounds(), plan_);
+
+  sculper::shell::PaintSink sink(surface_, background_);
+  sculper::shell::submit(plan_, surface_.bounds(), true, sink);
+  const sculper::shell::PaintStats& paint = sink.stats();
+
+  report.frame = frame_index_;
+  report.items = list_.size();
+  report.items_dropped = list_.dropped();
+  report.batches = paint.batches;
+  report.quads = paint.quads;
+  report.quads_refused = paint.refused;
+  report.pixels = paint.pixels;
+  report.damage_permille = damage_.coverage_permille(surface_.bounds());
+  report.hash = surface_.hash();
+  report.areas = layout_.size();
+
+  last_ = report;
+  ++frame_index_;
+  return report;
+}
+
+bool Application::write_ppm(const std::string& path, std::string* error) const {
+  return surface_.write_ppm(path, error);
+}
+
+bool Application::write_png(const std::string& path, std::string* error) const {
+  return surface_.write_png(path, error);
+}
+
+}  // namespace sculper::app
