@@ -23,6 +23,7 @@
 #include "../shell/surface.h"
 
 #include <cstdio>
+#include <fstream>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -170,14 +171,16 @@ void test_a_ppm_can_be_looked_at() {
   CHECK(surface.write_ppm("/tmp/sculper-surface-test.ppm", &error));
   CHECK(error.empty());
 
-  std::FILE* file = std::fopen("/tmp/sculper-surface-test.ppm", "rb");
-  CHECK(file != nullptr);
-  if (file == nullptr) return;
+  // A stream, not `fopen`: the C file API is deprecated on MSVC and this build treats warnings as
+  // errors. The test reads the file the same way the writer wrote it.
+  std::ifstream file("/tmp/sculper-surface-test.ppm", std::ios::binary);
+  CHECK(file.good());
+  if (!file) return;
   char header[32] = {};
-  const std::size_t read = std::fread(header, 1, sizeof(header) - 1, file);
-  std::fclose(file);
+  file.read(header, sizeof(header) - 1);
+  const std::streamsize read = file.gcount();
   CHECK(read > 0);
-  const std::string text(header, read);
+  const std::string text(header, static_cast<std::size_t>(read));
   CHECK(text.rfind("P6\n3 2\n255\n", 0) == 0);
   CHECK(text.size() > 11);
   // One red column, one black column, two rows: 3 * 2 * 3 bytes follow the header.
