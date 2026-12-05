@@ -140,7 +140,10 @@ bool PlatformWindow::open(std::int32_t width, std::int32_t height, const std::st
   klass.cbSize = static_cast<UINT>(sizeof(WNDCLASSEXW));
   klass.lpfnWndProc = &PlatformWindow::Impl::proc;
   klass.hInstance = instance;
-  klass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+  // MAKEINTRESOURCEW, not IDC_ARROW: the IDC_ macros expand to the *ANSI* resource pointer when
+  // the project does not define UNICODE, and MSVC then refuses the call with C2664. Found by CI,
+  // on the first run of this file, exactly where it should be found.
+  klass.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));  // IDC_ARROW
   klass.lpszClassName = kClassName;
   // Registering twice is harmless and registering once per process is enough; the return value is
   // deliberately not checked, because "already registered" is the ordinary case on the second open.
