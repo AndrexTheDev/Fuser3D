@@ -287,6 +287,49 @@ jobs:
           fi
           exit $status
 
+      # An executable a Windows user can double-click, straight from the run page. The build is
+      # reproducible and unsigned, and without this the only way to see the application on Windows is
+      # to install a compiler - which is exactly the wall the project keeps hitting when somebody
+      # other than its author wants to look at a frame. The theme travels with it, because the binary
+      # looks for `branding/theme/dist/btheme.bin` relative to the working directory, and the folder
+      # is rendered once *as packaged* so that a wrong layout fails here and not in somebody's hands.
+      - name: Package what a person can run
+        if: matrix.os == 'windows-latest'
+        shell: bash
+        run: |
+          set -e
+          stage="$RUNNER_TEMP/sculper-windows"
+          rm -rf "$stage"
+          mkdir -p "$stage/branding/theme/dist"
+          cp build/Release/sculper.exe "$stage/"
+          cp branding/theme/dist/btheme.bin "$stage/branding/theme/dist/"
+          cp README.md LICENSE "$stage/"
+          cat > "$stage/HOW-TO-RUN.txt" <<'NOTE'
+          Sculper, unsigned build from CI.
+
+          1. Unzip this folder anywhere.
+          2. Open a terminal in it (Shift + right click -> "Open PowerShell window here").
+          3. Run:  .\sculper.exe --frames 30 --out fenster.png
+          4. Open fenster.png.
+
+          What you get is the reference rasteriser: theme, layout, outliner and properties inside a
+          1600x900 frame, no GPU and no window - the platform window is not built yet. Exit code 2
+          means the argument was refused, and the sentence says why.
+          NOTE
+          # As packaged: run from inside the folder, so the theme path is the one the note promises.
+          ( cd "$stage" && ./sculper.exe --version | grep -q "Sculper" )
+          ( cd "$stage" && ./sculper.exe --frames 2 --size 800x600 --out packaged.ppm | grep -q "picture stable" )
+          ( cd "$stage" && head -c 2 packaged.ppm | grep -q "P6" )
+          ls -l "$stage"
+
+      - name: Upload the runnable folder
+        if: matrix.os == 'windows-latest'
+        uses: actions/upload-artifact@v4
+        with:
+          name: sculper-windows-unsigned
+          path: ${{ runner.temp }}/sculper-windows
+          if-no-files-found: error
+
       # The promise in document 06, checked as a gate rather than as a paragraph: the shell dumps
       # the keymaps it actually holds - its own Keymap objects, not the table they were built from -
       # and the dump is compared with the pinned reference. A binding the shell cannot represent, a
