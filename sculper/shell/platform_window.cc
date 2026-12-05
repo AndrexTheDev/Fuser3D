@@ -33,8 +33,14 @@ struct PlatformWindow::Impl {
   HDC memory = nullptr;
   HBITMAP bitmap = nullptr;
   void* bits = nullptr;
-  std::int32_t width = 0;
-  std::int32_t height = 0;
+  // Two pairs, and they are not the same number: the window's client size comes from WM_SIZE, the
+  // bitmap's size comes from the surface that was handed to `present`. Sharing one pair is how a
+  // resize makes the cache believe a stale, smaller device bitmap is still the right one - and the
+  // copy then writes past its end. CI found that as a SEGFAULT on the first run that resized.
+  std::int32_t window_width = 0;
+  std::int32_t window_height = 0;
+  std::int32_t bitmap_width = 0;
+  std::int32_t bitmap_height = 0;
   bool resized = false;
   bool closing = false;
 
@@ -45,6 +51,8 @@ struct PlatformWindow::Impl {
   static LRESULT CALLBACK proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam);
 
   void release_bitmap() {
+    bitmap_width = 0;
+    bitmap_height = 0;
     if (bitmap != nullptr) {
       DeleteObject(bitmap);
       bitmap = nullptr;
@@ -57,7 +65,9 @@ struct PlatformWindow::Impl {
   }
 
   bool ensure_bitmap(const Surface& surface) {
-    if (bitmap != nullptr && width == surface.width() && height == surface.height()) return true;
+    if (bitmap != nullptr && bitmap_width == surface.width() && bitmap_height == surface.height()) {
+      return true;
+    }
     release_bitmap();
     BITMAPINFO info{};
     info.bmiHeader.biSize = static_cast<DWORD>(sizeof(BITMAPINFOHEADER));
@@ -79,8 +89,8 @@ struct PlatformWindow::Impl {
       return false;
     }
     SelectObject(memory, bitmap);
-    width = surface.width();
-    height = surface.height();
+    bitmap_width = surface.width();
+    bitmap_height = surface.height();
     return true;
   }
 };
@@ -96,8 +106,8 @@ LRESULT CALLBACK PlatformWindow::Impl::proc(HWND hwnd, UINT message, WPARAM wpar
     }
     case WM_SIZE: {
       if (self != nullptr) {
-        self->width = static_cast<std::int32_t>(LOWORD(lparam));
-        self->height = static_cast<std::int32_t>(HIWORD(lparam));
+        self->window_width = static_cast<std::int32_t>(LOWORD(lparam));
+        self->window_height = static_cast<std::int32_t>(HIWORD(lparam));
         self->resized = true;
       }
       return 0;
@@ -178,8 +188,8 @@ bool PlatformWindow::open(std::int32_t width, std::int32_t height, const std::st
     return false;
   }
   impl_->hwnd = hwnd;
-  impl_->width = width;
-  impl_->height = height;
+  impl_->window_width = width;
+  impl_->window_height = height;
   impl_->resized = false;
   impl_->closing = false;
   ShowWindow(hwnd, SW_SHOWNORMAL);
@@ -217,9 +227,9 @@ bool PlatformWindow::pump() {
 bool PlatformWindow::take_resize(std::int32_t* width, std::int32_t* height) {
   if (impl_ == nullptr || !impl_->resized) return false;
   impl_->resized = false;
-  if (width != nullptr) *width = impl_->width;
-  if (height != nullptr) *height = impl_->height;
-  return impl_->width > 0 && impl_->height > 0;
+  if (width != nullptr) *width = impl_->window_width;
+  if (height != nullptr) *height = impl_->window_height;
+  return impl_->window_width > 0 && impl_->window_height > 0;
 }
 
 void PlatformWindow::request_client_size(std::int32_t width, std::int32_t height) {
