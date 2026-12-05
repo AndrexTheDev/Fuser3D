@@ -280,7 +280,10 @@ jobs:
           # the second one was visible on the PR and the first had to be guessed from a log nobody
           # can open.
           if [ $status -ne 0 ]; then
-            grep -E "\\*\\*\\*Failed|FAIL \\(line|checks, [0-9]+ failure|note:|dyld|Library not loaded|Symbol not found|abort|The following tests FAILED" ctest.log \
+            # The last lines carry ctest's own verdict - *which* test failed - and without them the
+            # annotations say only "tests failed", which is not a diagnosis.
+            echo "::error title=ctest tail (${{ matrix.os }})::$(tail -6 ctest.log | tr '\n' ' ' | sed -e 's/%/%25/g')"
+            grep -E "\\*\\*\\*Failed|FAIL \\(line|checks, [0-9]+ failure|note:|dyld|Library not loaded|Symbol not found|abort|The following tests FAILED|reported client size|present failed|open failed" ctest.log \
               | head -50 | sed -e 's/%/%25/g' | while IFS= read -r line; do
               echo "::error title=ctest (${{ matrix.os }})::$line"
             done
