@@ -157,7 +157,7 @@ Neun Befehle gehören dazu: `scene.reset`, `scene.camera`, `scene.light`, `scene
 `scene.*` braucht kein Fenster — ein Modell ist keine Oberfläche. `samples` ist 1, 2 oder 4:
 Supersampling mit Box-Filter, weil eine Kante in 320 Pixeln sonst eine Treppe ist.
 
-Und das Fenster zeigt dasselbe Modell. `frame.render` nach einem `scene.add` rastiert die Szene in ein
+Und das Fenster zeigt dasselbe Modell. `frame.render` nach einem `scene.add` rastert die Szene in ein
 Bild, blittet es zwischen die zwei Pässe des Fensters (über dem Panel, unter der Leiste, dem Gizmo und
 dem Cursor) und meldet, was dabei herauskam:
 
@@ -167,7 +167,7 @@ printf '%s\n' '{"op":"window","width":900,"height":600}' \
                '{"op":"frame.render"}' \
                '{"op":"frame.write","path":"/tmp/modell-im-fenster.png"}' | sculper --headless
 # … "viewport_triangles":12, "viewport_pixels":74078, "viewport_blit_pixels":138000,
-#     "viewport_rendered":true, "viewport_hash":"039bc4429e71897c" …
+#     "viewport_rendered":true, "viewport_hash":"9207601793195f45" …
 ```
 
 Neu gerastert wird nur, wenn sich das Bild ändern kann — ein Schlüssel über Rect, Kamera, Licht,
