@@ -12,7 +12,7 @@
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
 > SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files, Blenders eigene
 > Python-Testsuite und der Keymap-Abgleich — zusammen ein Performance-Vertrag mit 880
-> Python-Tests, 44.530 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
+> Python-Tests, 44.698 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
 > ASan+UBSan+LSan, ein zweiter Compiler (clang), die Pyflakes-Regeln für Python, mypy über alle
 > Werkzeuge (Produktionscode bei null Fehlern), die
 > SDNA-Parität gegen die Referenz und ein Gate, das die **hier genannten Zahlen** mit dem
@@ -64,6 +64,7 @@ geht deshalb den Weg: **Kompatibilitätskern erben, Perfomance-Substrat ersetzen
 | [10 — QA & CI](docs/10-qa-ci.md) | Gates, Hardware-Lab, Golden Files, Determinismus |
 | [11 — Rebranding](docs/11-rebranding.md) | Runbook: wie die gesamte Anwendung systematisch auf „Sculper" umgestellt wird |
 | [12 — Signierung](docs/12-signierung.md) | Runbook: Zertifikat, MSIX-Identity, Package Family Name, SmartScreen |
+| [13 — Ein Bild, das ein Agent lesen kann](docs/13-agent-bilder.md) | Wie ein Agent ohne Runner-Zugriff an das Bild kommt: Kanäle, Kosten, `frame.inspect` |
 | [Branding](branding/README.md) | Logo, Logo-Spezifikation, Theme-Tokens |
 | [Toolchain](tools/toolchain/README.md) | Gepinnte Werkzeugumgebung — was die Runner können, was nicht |
 
@@ -152,8 +153,9 @@ printf '%s\n' \
   | sculper --headless
 ```
 
-Neun Befehle gehören dazu: `scene.reset`, `scene.camera`, `scene.light`, `scene.background`,
-`scene.add` (Würfel, Kugel, Ebene), `scene.import` (OBJ), `scene.info`, `view.render`, `view.write`.
+Zehn Befehle gehören dazu: `scene.reset`, `scene.camera`, `scene.light`, `scene.background`,
+`scene.add` (Würfel, Kugel, Ebene), `scene.import` (OBJ), `scene.info`, `view.render`, `view.write`,
+`view.inspect`.
 `scene.*` braucht kein Fenster — ein Modell ist keine Oberfläche. `samples` ist 1, 2 oder 4:
 Supersampling mit Box-Filter, weil eine Kante in 320 Pixeln sonst eine Treppe ist.
 
@@ -178,6 +180,27 @@ Hintergrund und Szeneninhalt entscheidet. Ein stehendes Fenster kostet deshalb n
 Was der Rasterizer bewusst nicht tut: Schatten, Texturen, mehr als ein Licht, und schnell sein. Er ist
 die **Referenz**, an der ein GPU-Backend gemessen wird — und der Grund, warum „headless" hier nicht
 „ohne Bild" heißt.
+
+### Ein Bild, das ein Agent lesen kann
+
+Ein PNG auf einem CI-Runner ist für eine Sandbox, die dort keine Shell hat, unerreichbar: das Artefakt
+ist ein ZIP hinter einem Token mit Ablaufdatum, und ein `<img>` rendert die Job-Summary nicht. Ein Bild
+ist das eine Ergebnis, das durch jeden Kanal außer Text fällt — deshalb gibt es den Textkanal:
+`frame.inspect` liest den fertigen Frame und `view.inspect` den letzten Render.
+
+```bash
+printf '%s\n' '{"op":"window","width":900,"height":600}' \
+               '{"op":"scene.add","primitive":"cube","size":2}' \
+               '{"op":"frame.render"}' \
+               '{"op":"frame.inspect","region":"viewport","columns":40}' | sculper --headless
+```
+
+Zwei Kilobyte statt 1,6 Megabyte: ein Raster aus Blockmittelwerten in zehn Stufen, die Palette mit
+Anteilen, `dhash`/`ahash` als Fingerprints und der Hash der gelesenen Fläche — der dieselbe Zahl ist wie
+die des Renders, solange man die ganze Fläche liest. Wer rechnen kann, rendert ohnehin selbst: derselbe
+Befehl, dieselben Bytes. Wer nur Text bekommt, liest den Text. Welche Kanäle es sonst gibt, was sie
+kosten und warum der PNG-Weg auf echte Kompression wartet, steht in
+[13 — Ein Bild, das ein Agent lesen kann](docs/13-agent-bilder.md).
 
 ## Schrift auf dem Bildschirm
 

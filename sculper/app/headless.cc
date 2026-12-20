@@ -16,6 +16,7 @@
 #include <utility>
 
 #include "../shell/editors/reflow_draw.h"
+#include "../shell/inspect.h"
 #include "../shell/renderer.h"
 #include "self_check.h"
 #include "sculper/theme_tokens.h"
@@ -340,6 +341,8 @@ constexpr OpInfo kOps[] = {
     {"window.resize", "width, height (integer)", "width, height, areas"},
     {"frame.render", "count (integer, default 1)", "frames, items, batches, quads, glyphs, pixels, damage_permille, hash, viewport_triangles, viewport_pixels, viewport_blit_pixels, viewport_hash, viewport_rendered"},
     {"frame.write", "path (string)", "path, format, bytes, hash"},
+    {"frame.inspect", "region (all|outliner|viewport|properties), columns (8..160), rows (0..120), colours (0..8)",
+     "region, rect, columns, rows, pixels, mean_luma, distinct_colours, distinct_capped, colours[{rgba,permille}], ramp, hash, dhash, ahash, ascii"},
     {"layout", "", "areas[{kind,x,y,width,height,main{x,y,width,height}}], bounds"},
     {"display_list", "limit (integer, default 16)", "total, items[{x,y,width,height,rgba,layer}]"},
     {"self_check", "theme (string, optional)", "ok, passed, total, checks[{ok,text}]"},
@@ -354,6 +357,7 @@ constexpr OpInfo kOps[] = {
     {"scene.info", "", "objects[{name,triangles,vertices,vertex_normals,r,g,b}], count, triangles, vertices, bounds, camera, light, background"},
     {"view.render", "width, height (integer), samples (1|2|4)", "width, height, samples, triangles, drawn, culled, clipped, pixels, hash"},
     {"view.write", "path (string, .png or .ppm)", "path, format, width, height, samples, file_bytes, surface_bytes, hash"},
+    {"view.inspect", "columns (8..160), rows (0..120), colours (0..8)", "region, rect, columns, rows, pixels, mean_luma, distinct_colours, distinct_capped, colours[{rgba,permille}], ramp, hash, dhash, ahash, ascii"},
     {"quit", "", ""},
 };
 
@@ -476,6 +480,54 @@ bool HeadlessSession::open_window(std::int32_t width, std::int32_t height, float
   return true;
 }
 
+std::string lowered(std::string_view text) {
+  std::string out(text);
+  for (char& letter : out) {
+    if (letter >= 'A' && letter <= 'Z') letter = static_cast<char>(letter - 'A' + 'a');
+  }
+  return out;
+}
+
+/// The editor a region name means, or "" when the name means nothing. Lower-case only: a name that
+/// is spelled differently is a name the caller guessed, and guessing is what a refusal is for.
+std::string canonical_region(std::string_view name) {
+  if (name == "all" || name == "viewport" || name == "outliner" || name == "properties") {
+    return std::string(name);
+  }
+  return std::string();
+}
+
+/// One reading as JSON. The ascii is a string with real newlines in it, which `quote` escapes - the
+/// protocol stays one object per line, and a caller that wants a picture prints the field back out.
+std::string inspect_json(const sculper::shell::InspectReport& report, std::string_view region) {
+  const auto hex64 = [](std::uint64_t value) {
+    char buffer[17];
+    std::snprintf(buffer, sizeof(buffer), "%016llx", static_cast<unsigned long long>(value));
+    return std::string(buffer);
+  };
+  std::string colours;
+  for (std::size_t index = 0; index < report.colours.size(); ++index) {
+    if (index != 0) colours += ",";
+    char rgba[9];
+    std::snprintf(rgba, sizeof(rgba), "%02x%02x%02x%02x", report.colours[index].colour.r,
+                  report.colours[index].colour.g, report.colours[index].colour.b,
+                  report.colours[index].colour.a);
+    colours += "{\"rgba\":\"" + std::string(rgba) + "\",\"permille\":" +
+               std::to_string(report.colours[index].permille) + "}";
+  }
+  return "\"region\":" + quote(region) + ",\"rect\":" + rect_json(report.rect) +
+         ",\"columns\":" + std::to_string(report.columns) +
+         ",\"rows\":" + std::to_string(report.rows) +
+         ",\"pixels\":" + std::to_string(report.pixels) +
+         ",\"mean_luma\":" + std::to_string(report.mean_luma) +
+         ",\"distinct_colours\":" + std::to_string(report.distinct_colours) +
+         ",\"distinct_capped\":" + (report.distinct_capped ? "true" : "false") +
+         ",\"colours\":[" + colours + "]" + ",\"ramp\":" + quote(report.ramp) +
+         ",\"hash\":\"" + hex64(report.hash) + "\",\"dhash\":\"" + hex64(report.dhash) +
+         "\",\"ahash\":\"" + hex64(report.ahash) + "\"" +
+         ",\"ascii\":" + quote(report.ascii);
+}
+
 std::string HeadlessSession::env_json() const { return headless_environment_json(limits_); }
 
 bool HeadlessSession::execute(const HeadlessCommand& command, std::string* result,
@@ -543,6 +595,47 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
 
   if (ok && command.op == "env") {
     fields = "\"environment\":" + env_json();
+  } else if (ok && command.op == "view.inspect") {
+    // The bare render of `view.render`, read as text. No region: a picture of a model has no editors
+    // in it, and accepting the parameter would suggest otherwise.
+    std::int64_t columns = 64;
+    std::int64_t rows = 0;
+    std::int64_t colours = 4;
+    if (!view_valid_) {
+      failure = "no picture yet - run view.render first";
+      ok = false;
+    } else if (!need_integer("columns", &columns, false) || !need_integer("rows", &rows, false) ||
+               !need_integer("colours", &colours, false)) {
+      ok = false;
+    } else if (command.find("region") != nullptr) {
+      failure = "\"region\" is \"all\": a rendered view has no editors";
+      ok = false;
+    } else if (columns < sculper::shell::kInspectMinColumns ||
+               columns > sculper::shell::kInspectMaxColumns) {
+      failure = "\"columns\" is between " + std::to_string(sculper::shell::kInspectMinColumns) +
+                " and " + std::to_string(sculper::shell::kInspectMaxColumns);
+      ok = false;
+    } else if (rows < 0 || rows > sculper::shell::kInspectMaxRows) {
+      failure = "\"rows\" is 0 (from the aspect) or between 1 and " +
+                std::to_string(sculper::shell::kInspectMaxRows);
+      ok = false;
+    } else if (colours < 0 || colours > sculper::shell::kInspectMaxColours) {
+      failure = "\"colours\" is between 0 and " + std::to_string(sculper::shell::kInspectMaxColours);
+      ok = false;
+    } else {
+      sculper::shell::InspectOptions options;
+      options.columns = static_cast<std::int32_t>(columns);
+      options.rows = static_cast<std::int32_t>(rows);
+      options.colours = static_cast<std::int32_t>(colours);
+      sculper::shell::InspectReport report;
+      std::string inspect_error;
+      if (!sculper::shell::inspect_surface(view_image_, options, &report, &inspect_error)) {
+        failure = inspect_error;
+        ok = false;
+      } else {
+        fields = inspect_json(report, "all");
+      }
+    }
   } else if (ok && command.op == "quit") {
     finished_ = true;
   } else if (ok && command.op == "theme.open") {
@@ -710,6 +803,72 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
     } else {
       if (failure.empty()) failure = "\"path\" is required";
       ok = false;
+    }
+  } else if (ok && command.op == "frame.inspect") {
+    // The window, read as text. This is the command an agent with no access to the CI's PNGs calls:
+    // the frame is already in memory, and a grid of characters plus two hashes is a picture a log can
+    // carry. `region` narrows it to one editor's panel - the viewport is the one that shows a model.
+    std::int64_t columns = 64;
+    std::int64_t rows = 0;
+    std::int64_t colours = 4;
+    std::string region = "all";
+    bool region_present = false;
+    if (!require_open(&failure)) {
+      ok = false;
+    } else if (!need_integer("columns", &columns, false) || !need_integer("rows", &rows, false) ||
+               !need_integer("colours", &colours, false) ||
+               !optional_string("region", &region, &region_present)) {
+      ok = false;
+    } else if (columns < sculper::shell::kInspectMinColumns ||
+               columns > sculper::shell::kInspectMaxColumns) {
+      failure = "\"columns\" is between " + std::to_string(sculper::shell::kInspectMinColumns) +
+                " and " + std::to_string(sculper::shell::kInspectMaxColumns);
+      ok = false;
+    } else if (rows < 0 || rows > sculper::shell::kInspectMaxRows) {
+      failure = "\"rows\" is 0 (from the aspect) or between 1 and " +
+                std::to_string(sculper::shell::kInspectMaxRows);
+      ok = false;
+    } else if (colours < 0 || colours > sculper::shell::kInspectMaxColours) {
+      failure = "\"colours\" is between 0 and " + std::to_string(sculper::shell::kInspectMaxColours);
+      ok = false;
+    } else if (canonical_region(region).empty()) {
+      failure = "\"region\" is all, outliner, viewport or properties";
+      ok = false;
+    } else {
+      sculper::shell::InspectOptions options;
+      options.columns = static_cast<std::int32_t>(columns);
+      options.rows = static_cast<std::int32_t>(rows);
+      options.colours = static_cast<std::int32_t>(colours);
+      const std::string wanted = canonical_region(region);
+      if (wanted != "all") {
+        // The panel, not just its content: a reading of an editor that leaves out its header is a
+        // reading that cannot say whether the header is there.
+        const sculper::shell::editors::Layout& layout = application_->layout();
+        bool found = false;
+        for (std::uint32_t index = 0; index < layout.size(); ++index) {
+          const sculper::shell::editors::PlacedArea& area = layout.at(index);
+          if (wanted == lowered(sculper::shell::editors::name(area.kind))) {
+            options.rect = area.outer;
+            found = true;
+            break;
+          }
+        }
+        if (!found) {
+          failure = "no editor is called \"" + wanted + "\" in this layout";
+          ok = false;
+        }
+      }
+      if (ok) {
+        sculper::shell::InspectReport report;
+        std::string inspect_error;
+        if (!sculper::shell::inspect_surface(application_->surface(), options, &report,
+                                             &inspect_error)) {
+          failure = inspect_error;
+          ok = false;
+        } else {
+          fields = inspect_json(report, wanted);
+        }
+      }
     }
   } else if (ok && command.op == "layout") {
     if (!require_open(&failure)) {

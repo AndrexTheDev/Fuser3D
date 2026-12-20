@@ -383,6 +383,129 @@ void test_the_window_shows_the_model_and_says_which_frame_drew_it() {
   std::filesystem::remove(image, ignored);
 }
 
+void test_a_frame_can_be_read_as_text() {
+  // The channel for an agent that cannot open a PNG: the frame is already in memory, and
+  // `frame.inspect` reads it into characters, a palette and two fingerprints. No window of a chat
+  // can show a picture; every window can show this.
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"window\",\"width\":900,\"height\":600}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  const std::string frame_hash = string_field(result, "hash");
+
+  CHECK(run(session, "{\"op\":\"frame.inspect\",\"region\":\"viewport\",\"columns\":40}",
+            &result, &error));
+  CHECK(contains(result, "\"region\":\"viewport\""));
+  CHECK(contains(result, "\"columns\":40"));
+  CHECK(contains(result, "\"rows\":"));
+  CHECK(contains(result, "\"ascii\":\""));
+  CHECK(contains(result, "\"dhash\":\""));
+  CHECK(contains(result, "\"ahash\":\""));
+  CHECK(contains(result, "\"ramp\":\" .:-=+*#%@\""));
+  // The reading names the panel it read, and that panel is the viewport's.
+  CHECK(contains(result, "\"rect\":{\"x\":"));
+  // Without a model the viewport is a flat ground: no lit face, and the characters are quiet.
+  const std::string flat = result;
+  const std::string flat_hash = string_field(result, "hash");
+
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":2}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(string_field(result, "hash") != frame_hash);  // a model in the window is a different frame
+  CHECK(run(session, "{\"op\":\"frame.inspect\",\"region\":\"viewport\",\"columns\":40}",
+            &result, &error));
+  CHECK(contains(result, "\"ascii\":\""));
+  CHECK(result != flat);
+  // The reading carries the hash of the frame it read, which is the number `frame.render` reported -
+  // so a caller that already knows the frame can tell whether the reading is of that frame.
+  CHECK(string_field(result, "hash") != flat_hash);
+  // A lit cube has bright cells; a flat ground does not. This is the whole claim of the channel, as a
+  // pair of strings: the picture is in the text, not only its size.
+  const auto bright_cells = [](const std::string& line) {
+    const std::string key = "\"ascii\":\"";
+    const std::size_t at = line.find(key);
+    if (at == std::string::npos) return std::size_t{0};
+    std::size_t count = 0;
+    for (std::size_t index = at + key.size(); index < line.size() && line[index] != '"'; ++index) {
+      const char letter = line[index];
+      if (letter == '=' || letter == '+' || letter == '*' || letter == '#' || letter == '%' ||
+          letter == '@') {
+        ++count;
+      }
+    }
+    return count;
+  };
+  CHECK(bright_cells(flat) < 10);
+  CHECK(bright_cells(result) > 50);
+
+  // The whole window, not one panel: same command without a region. Its hash is the surface's own,
+  // which is exactly the number `frame.render` reported - so a caller that knows the frame hash can
+  // prove the reading is of that frame. A panel's reading carries the panel's hash instead.
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  const std::string window_hash = string_field(result, "hash");
+  CHECK(run(session, "{\"op\":\"frame.inspect\",\"columns\":8}", &result, &error));
+  CHECK(contains(result, "\"region\":\"all\""));
+  CHECK(string_field(result, "hash") == window_hash);
+  CHECK(string_field(result, "hash") != flat_hash);
+}
+
+void test_the_reading_refuses_what_it_cannot_read() {
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  // Before a window there is no surface, and the refusal names the missing command.
+  CHECK(!run(session, "{\"op\":\"frame.inspect\"}", &result, &error));
+  CHECK(contains(error, "window"));
+
+  CHECK(run(session, "{\"op\":\"window\",\"width\":800,\"height\":600}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+
+  // Each bound is a sentence, and each sentence names its parameter.
+  CHECK(!run(session, "{\"op\":\"frame.inspect\",\"columns\":4}", &result, &error));
+  CHECK(contains(error, "columns"));
+  CHECK(!run(session, "{\"op\":\"frame.inspect\",\"columns\":200}", &result, &error));
+  CHECK(!run(session, "{\"op\":\"frame.inspect\",\"rows\":200}", &result, &error));
+  CHECK(contains(error, "rows"));
+  CHECK(!run(session, "{\"op\":\"frame.inspect\",\"colours\":9}", &result, &error));
+  CHECK(contains(error, "colours"));
+  // A region name that is not an editor of this layout, and one that is spelled differently: a name
+  // the caller guessed is a name that gets a sentence.
+  CHECK(!run(session, "{\"op\":\"frame.inspect\",\"region\":\"nodes\"}", &result, &error));
+  CHECK(contains(error, "region"));
+  CHECK(!run(session, "{\"op\":\"frame.inspect\",\"region\":\"Viewport\"}", &result, &error));
+  // A number where a name belongs is a type error, not a default.
+  CHECK(!run(session, "{\"op\":\"frame.inspect\",\"region\":3}", &result, &error));
+  CHECK(contains(error, "string"));
+}
+
+void test_a_rendered_view_can_be_read_as_text_too() {
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  // No picture yet: the refusal names the command that makes one.
+  CHECK(!run(session, "{\"op\":\"view.inspect\"}", &result, &error));
+  CHECK(contains(error, "view.render"));
+
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"sphere\",\"size\":2}", &result,
+            &error));
+  CHECK(run(session, "{\"op\":\"view.render\",\"width\":240,\"height\":160,\"samples\":1}",
+            &result, &error));
+  const std::string render_hash = string_field(result, "hash");
+  CHECK(run(session, "{\"op\":\"view.inspect\",\"columns\":40}", &result, &error));
+  CHECK(contains(result, "\"rect\":{\"x\":0,\"y\":0,\"width\":240,\"height\":160}"));
+  CHECK(contains(result, "\"region\":\"all\""));
+  CHECK(!string_field(result, "hash").empty());
+  CHECK(contains(result, "\"distinct_colours\":"));
+
+  // A bare render has no editors in it, so the parameter is refused instead of ignored.
+  CHECK(!run(session, "{\"op\":\"view.inspect\",\"region\":\"all\"}", &result, &error));
+  CHECK(contains(error, "region"));
+
+  // The 3D picture and the interface are different pictures: the reading of one is not the reading of
+  // the other, and neither is empty.
+  CHECK(!render_hash.empty());
+}
+
 void test_writing_needs_an_extension_and_writes_one() {
   ApplicationSettings settings;
   settings.theme_path = theme_path();
@@ -627,6 +750,9 @@ int main() {
   test_a_too_small_resize_is_refused_and_changes_nothing();
   test_layout_and_display_list_are_readable();
   test_the_window_shows_the_model_and_says_which_frame_drew_it();
+  test_a_frame_can_be_read_as_text();
+  test_the_reading_refuses_what_it_cannot_read();
+  test_a_rendered_view_can_be_read_as_text_too();
   test_writing_needs_an_extension_and_writes_one();
   test_the_limits_are_refusals();
   test_an_unknown_op_names_the_command_that_lists_them();

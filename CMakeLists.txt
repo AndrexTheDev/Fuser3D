@@ -157,6 +157,8 @@ add_library(sculper_core STATIC
   sculper/plugins/descriptor.cc
   # The pixel stage and the application: a frame that exists without a GPU.
   sculper/shell/surface.cc
+  # A frame read as text: the channel an agent without a PNG has.
+  sculper/shell/inspect.cc
   sculper/shell/paint.cc
   sculper/shell/platform_window.cc
   sculper/app/application.cc
@@ -276,6 +278,7 @@ sculper_test(test_headless)
 sculper_test(test_obj)
 sculper_test(test_cpu_raster)
 sculper_test(test_scene)
+sculper_test(test_inspect)
 sculper_test(test_descriptor)
 sculper_test(test_plugin_check)
 add_dependencies(test_plugin_check plugin_echo)

@@ -1110,6 +1110,63 @@ jobs:
           echo "the headless 3D path renders a model without a GPU: obj / primitives / same bytes / png"
           echo "the window shows the model: rasterised once / reused / a different frame"
 
+          # The same window, read as text. This is the channel for an agent that has no shell on the
+          # runner, no image in its chat and no patience for artifacts: `frame.inspect` turns the
+          # frame into characters, a palette and two fingerprints, and never writes a file - so there
+          # is nothing to expire, nothing to unzip and no token to hold. The picture is a string in
+          # the log, and the log is what every harness can read.
+          printf '%s\n' \
+            '{"op":"window","width":900,"height":600}' \
+            '{"op":"frame.render"}' \
+            '{"op":"frame.inspect","region":"viewport","columns":40}' \
+            | "$app" --headless > flat_view.log
+          flat_reading=$(grep '"op":"frame.inspect"' flat_view.log)
+          echo "$flat_reading" | grep -q '"ascii":"'
+          flat_ascii=$(echo "$flat_reading" | grep -o '"ascii":"[^"]*"')
+          flat_dhash=$(echo "$flat_reading" | grep -o '"dhash":"[0-9a-f]*"')
+          # A flat viewport has no lit face in it: the reading would be a lie if it did.
+          if printf '%s' "$flat_ascii" | grep -q '+'; then
+            echo "a flat viewport drew a lit face" >&2
+            exit 1
+          fi
+          printf '%s\n' \
+            '{"op":"window","width":900,"height":600}' \
+            '{"op":"scene.add","primitive":"cube","size":2}' \
+            '{"op":"frame.render"}' \
+            '{"op":"frame.inspect","region":"viewport","columns":40}' \
+            | "$app" --headless > shown_view.log
+          shown_reading=$(grep '"op":"frame.inspect"' shown_view.log)
+          shown_ascii=$(echo "$shown_reading" | grep -o '"ascii":"[^"]*"')
+          shown_dhash=$(echo "$shown_reading" | grep -o '"dhash":"[0-9a-f]*"')
+          # The model is in the characters, and the fingerprint is a different one.
+          printf '%s' "$shown_ascii" | grep -q '+'
+          test -n "$flat_dhash" && test "$flat_dhash" != "$shown_dhash"
+          # A reading of the whole window carries the hash of the frame it read - the number the
+          # render printed - so a caller can tell that it is looking at the frame it thinks it is
+          # looking at. (A reading of one panel carries that panel's hash, which is a different
+          # number by design: two panels are two pictures.)
+          printf '%s\n' \
+            '{"op":"window","width":900,"height":600}' \
+            '{"op":"scene.add","primitive":"cube","size":2}' \
+            '{"op":"frame.render"}' \
+            '{"op":"frame.inspect","columns":8}' \
+            | "$app" --headless > whole_view.log
+          test "$(grep '"op":"frame.inspect"' whole_view.log | grep -o '"hash":"[0-9a-f]*"')" = \
+               "$(grep '"op":"frame.render"' whole_view.log | grep -o '"hash":"[0-9a-f]*"')"
+          # And for the people reading the run page: the same characters, with real line breaks.
+          if [ -n "$GITHUB_STEP_SUMMARY" ]; then
+            {
+              echo '### Das Fenster, als Text gelesen'
+              echo ''
+              echo '`frame.inspect` liest den Frame in Zeichen, Palette und zwei Fingerprints - der Kanal für ein Programm ohne Zugriff auf das PNG.'
+              echo ''
+              echo '```'
+              printf '%s\n' "${shown_ascii//\\n/$'\n'}" | sed -e 's/^"ascii":"//' -e 's/"$//'
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "a frame can be read as text: ascii / dhash / the frame's own hash"
+
       # The other thing the program can do without a window, and the only place where a plugin author,
       # a CI job and the editor get the same answer: start a plugin under its plan, negotiate, call it
       # once, stop it. The exit codes are the contract - 0 accepted, 1 the plugin misbehaved, 2

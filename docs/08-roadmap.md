@@ -531,6 +531,17 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    einzige Richtung, und das Bild ist bei 640 px Breite gedeckelt (ein 1600-px-Render pro Frame wäre
    der langsamste Teil der Anwendung). Ein Bild pro Sekunde statt sechzig ist hier Absicht: der
    Rasterizer ist die Referenz, an der ein GPU-Backend gemessen wird, nicht der Ersatz dafür.
+   *Vorhanden (neu):* ein Bild, das ein **Agent** lesen kann. Ein PNG auf einem Runner liegt für eine
+   Sandbox ohne Shell dort unerreichbar (Artefakt-ZIP hinter Token und 90-Tage-Ablauf, `<img>` rendert
+   die Job-Summary nicht), also liest der Runner das Bild selbst: `frame.inspect` und `view.inspect`
+   machen aus einer Fläche ein Zeichenraster aus Blockmittelwerten (zehn Stufen), die Palette mit
+   Anteilen und zwei Fingerprints (`dhash` über Nachbarn, `ahash` über das Mittel — eine
+   Helligkeitsverschiebung lässt beide stehen, ein Spiegelbild kippt alle 64 Bits). Zwei Kilobyte statt
+   1,6 Megabyte; eine Lektüre der ganzen Fläche trägt den Hash der Fläche, also die Zahl, die der
+   Render gemeldet hat. Die CI liest das Fenster mit und ohne Modell, prüft „kein helles Zeichen ohne
+   Szene, hunderte mit" und legt die Lektüre in die Job-Summary. Die systematische Abwägung der Kanäle
+   (mit Messungen, Lizenzen und dem, was jeder Kanal kostet) steht in
+   [13 — Ein Bild, das ein Agent lesen kann](13-agent-bilder.md).
 4. Eingabe + Keymaps, DPI-Skalierung 100–250 %.
    *Vorhanden:* `sculper/shell/input/keymap.{h,cc}` — Ereignisse, Bindings, Keymap-Tabelle und
    ein Prioritäts-Stack, in dem **die vordere Keymap gewinnt, auch wenn ihr Treffer deaktiviert
