@@ -53,9 +53,13 @@ using sculper::geometry::Vec3;
 using sculper::render::build_cube;
 using sculper::render::build_plane;
 using sculper::render::build_sphere;
+using sculper::render::camera_ray;
 using sculper::render::Camera;
 using sculper::render::Light;
+using sculper::render::PickHit;
 using sculper::render::Primitive;
+using sculper::render::project_point;
+using sculper::render::Ray;
 using sculper::render::RasterStats;
 using sculper::render::Scene;
 using sculper::shell::Rgba;
@@ -248,6 +252,173 @@ void test_reset_is_the_default_state() {
   CHECK(scene.bounds().empty);
 }
 
+/// A click is a ray, and the ray has to land on the pixel it came from. The first check is the one
+/// that keeps the two halves honest: `camera_ray` builds the direction, `project_point` builds the
+/// inverse, and the point one metre down the ray must project back onto the pixel it started from.
+void test_a_ray_through_a_pixel_is_the_pixel() {
+  const Camera camera =
+      Camera::orbit(35.0f, 25.0f, 7.0f, Vec3{0.0f, 0.0f, 0.0f});
+  const std::int32_t width = 320;
+  const std::int32_t height = 240;
+  const float pixels[3][2] = {{160.0f, 120.0f}, {20.0f, 30.0f}, {300.0f, 210.0f}};
+  for (const auto& pixel : pixels) {
+    Ray ray;
+    std::string error;
+    CHECK(camera_ray(camera, width, height, pixel[0], pixel[1], &ray, &error));
+    CHECK(error.empty());
+    CHECK(std::fabs(length(ray.direction) - 1.0f) < 1e-5f);
+    const Vec3 ahead = ray.origin + ray.direction * 5.0f;
+    float x = -1.0f;
+    float y = -1.0f;
+    CHECK(project_point(camera, width, height, ahead, &x, &y));
+    CHECK(std::fabs(x - pixel[0]) < 0.01f);
+    CHECK(std::fabs(y - pixel[1]) < 0.01f);
+  }
+
+  // Behind the camera there is no pixel, and a picture without pixels has no ray.
+  float x = 0.0f;
+  float y = 0.0f;
+  const Vec3 backwards = camera.eye - normalized(camera.target - camera.eye) * 2.0f;
+  CHECK(!project_point(camera, width, height, backwards, &x, &y));
+  Ray ray;
+  std::string error;
+  CHECK(!camera_ray(camera, 0, 240, 10.0f, 10.0f, &ray, &error));
+  CHECK(!error.empty());
+  error.clear();
+  Camera broken = camera;
+  broken.fov_y_degrees = 0.0f;
+  CHECK(!camera_ray(broken, width, height, 10.0f, 10.0f, &ray, &error));
+  CHECK(!error.empty());
+}
+
+/// Picking a cube: the centre of the picture hits the object in the middle, the corner of the picture
+/// hits nothing, and the distance is the distance to its surface - not to its centre.
+void test_a_click_finds_the_object_under_it() {
+  Scene scene;
+  std::string error;
+  CHECK(scene.add_primitive(Primitive::kCube, 2.0f, Vec3{0.0f, 0.0f, 0.0f},
+                            Rgba{200, 200, 205, 255}, &error));
+  const Camera camera =
+      Camera::orbit(0.0f, 0.0f, 6.0f, Vec3{0.0f, 0.0f, 0.0f});
+  const std::int32_t width = 200;
+  const std::int32_t height = 200;
+
+  const PickHit middle = scene.pick(camera, width, height, 100.0f, 100.0f);
+  CHECK(middle.valid());
+  CHECK(middle.object == 0);
+  CHECK(middle.distance > 4.9f);
+  CHECK(middle.distance < 5.1f);  // eye at 6, the face of a size-2 cube at 1: 5 units
+  CHECK(std::fabs(middle.point.x - 1.0f) < 1e-3f);  // the face at x = 1, not the centre
+
+  const PickHit corner = scene.pick(camera, width, height, 1.0f, 1.0f);
+  CHECK(!corner.valid());
+
+  // A ray built by hand, for the geometry without a camera: straight down the -y axis onto the cube.
+  Ray ray;
+  ray.origin = Vec3{0.0f, 10.0f, 0.0f};
+  ray.direction = Vec3{0.0f, -1.0f, 0.0f};
+  const PickHit straight = scene.pick_ray(ray);
+  CHECK(straight.valid());
+  CHECK(std::fabs(straight.distance - 9.0f) < 1e-3f);
+  CHECK(std::fabs(straight.point.y - 1.0f) < 1e-3f);
+
+  // An empty scene finds nothing - which is an answer, not a failure.
+  Scene empty;
+  CHECK(!empty.pick(camera, width, height, 100.0f, 100.0f).valid());
+}
+
+/// Nearest wins, and the answer does not depend on the order the objects were added in when the
+/// distances are equal - a tie is decided by the index, so the same scene always gives the same pick.
+void test_the_nearest_object_wins() {
+  Scene scene;
+  std::string error;
+  CHECK(scene.add_primitive(Primitive::kCube, 2.0f, Vec3{0.0f, 0.0f, 0.0f},
+                            Rgba{200, 0, 0, 255}, &error));
+  // `orbit(0, 0, 6)` looks along -x with +y to the right, so "to the right in the picture" is +y.
+  CHECK(scene.add_primitive(Primitive::kCube, 2.0f, Vec3{0.0f, 2.0f, 0.0f},
+                            Rgba{0, 200, 0, 255}, &error));
+  const Camera camera =
+      Camera::orbit(0.0f, 0.0f, 6.0f, Vec3{0.0f, 0.0f, 0.0f});
+  // Off to the right, where the second cube is: at distance 6 with a 40-degree field the visible half
+  // width is tan(20 degrees) * 6 * (400/200) = 4.36 units, so world y = 2 is pixel 292 of 400.
+  const PickHit right = scene.pick(camera, 400, 200, 292.0f, 100.0f);
+  CHECK(right.valid());
+  if (right.valid()) {
+    CHECK(right.object == 1);
+    CHECK(right.distance > 4.0f);
+  }
+  // Centred on the first, still the first.
+  const PickHit left = scene.pick(camera, 400, 200, 200.0f, 100.0f);
+  CHECK(left.valid());
+  if (left.valid()) CHECK(left.object == 0);
+
+  // Two coincident cubes: the first one added wins, every time.
+  Scene twins;
+  CHECK(twins.add_primitive(Primitive::kCube, 2.0f, Vec3{0.0f, 0.0f, 0.0f},
+                            Rgba{200, 0, 0, 255}, &error));
+  CHECK(twins.add_primitive(Primitive::kCube, 2.0f, Vec3{0.0f, 0.0f, 0.0f},
+                            Rgba{0, 200, 0, 255}, &error));
+  const PickHit first = twins.pick(camera, 200, 200, 100.0f, 100.0f);
+  const PickHit again = twins.pick(camera, 200, 200, 100.0f, 100.0f);
+  CHECK(first.valid() && first.object == 0);
+  CHECK(again.valid() && again.object == first.object);
+  CHECK(again.distance == first.distance);
+}
+
+/// A plane faces up, so it is picked from above and not from below - the same rule the rasteriser
+/// applies when it culls. A picker that ignored the winding would select an invisible surface.
+void test_a_plane_is_picked_from_the_side_it_faces() {
+  Scene scene;
+  std::string error;
+  CHECK(scene.add_primitive(Primitive::kPlane, 8.0f, Vec3{0.0f, 0.0f, 0.0f},
+                            Rgba{90, 90, 95, 255}, &error));
+  Ray down;
+  down.origin = Vec3{0.0f, 0.0f, 5.0f};
+  down.direction = Vec3{0.0f, 0.0f, -1.0f};
+  const PickHit from_above = scene.pick_ray(down);
+  CHECK(from_above.valid());
+  CHECK(std::fabs(from_above.distance - 5.0f) < 1e-3f);
+
+  Ray up;
+  up.origin = Vec3{0.0f, 0.0f, -5.0f};
+  up.direction = Vec3{0.0f, 0.0f, 1.0f};
+  CHECK(!scene.pick_ray(up).valid());
+}
+
+/// An imported mesh is pickable for the same reason a primitive is: the ray goes at triangles, and an
+/// OBJ file is triangles. The tetrahedron's front face is hit; a ray beside it is not.
+void test_an_imported_mesh_can_be_picked() {
+  const char* text =
+      "v 0 0 0\n"
+      "v 1 0 0\n"
+      "v 0 1 0\n"
+      "v 0 0 1\n"
+      "f 1 3 2\n"
+      "f 1 2 4\n"
+      "f 2 3 4\n"
+      "f 3 1 4\n";
+  Scene scene;
+  std::string error;
+  sculper::geometry::ObjReport report;
+  CHECK(scene.add_obj_text(text, std::strlen(text), "tetra", Rgba{200, 200, 205, 255}, &report,
+                           &error));
+  CHECK(scene.objects().size() == 1);
+  // Through the middle of the tetrahedron from above: the first triangle it meets.
+  Ray ray;
+  ray.origin = Vec3{0.25f, 0.25f, 4.0f};
+  ray.direction = Vec3{0.0f, 0.0f, -1.0f};
+  const PickHit hit = scene.pick_ray(ray);
+  CHECK(hit.valid());
+  CHECK(hit.object == 0);
+  CHECK(hit.triangle < 4u);
+  CHECK(hit.distance > 3.0f && hit.distance < 3.8f);
+
+  Ray beside;
+  beside.origin = Vec3{3.0f, 3.0f, 4.0f};
+  beside.direction = Vec3{0.0f, 0.0f, -1.0f};
+  CHECK(!scene.pick_ray(beside).valid());
+}
+
 void run_all() {
   test_a_cube_is_twelve_triangles_with_edges();
   test_a_sphere_is_smooth_and_closed();
@@ -257,6 +428,11 @@ void run_all() {
   test_the_picture_is_stable_and_samples_change_it();
   test_a_bad_camera_is_refused_by_the_render();
   test_reset_is_the_default_state();
+  test_a_ray_through_a_pixel_is_the_pixel();
+  test_a_click_finds_the_object_under_it();
+  test_the_nearest_object_wins();
+  test_a_plane_is_picked_from_the_side_it_faces();
+  test_an_imported_mesh_can_be_picked();
 }
 
 }  // namespace

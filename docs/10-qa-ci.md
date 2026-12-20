@@ -390,6 +390,16 @@ Zwei Dinge, die dabei aufgefallen sind und die man nicht noch einmal herausfinde
   bekommt und jeder Kandidat zu `unknown` wird. Der Fehler sah nach Flakiness aus, war aber ein
   Attrappen-Test. Ein Regressionstest stellt jetzt eine 503-Welt und verlangt Exit 1, ohne das
   Netz zu berühren.
+- **Der lokale Build ist nicht der CI.** Der vierzigste Schritt war lokal grün (gcc, `-Werror`,
+  64 Suiten, 0 Fehler) und im CI rot — in drei Jobs, aus zwei Gründen, und beide sind Lehrstücke.
+  Erstens: clang schließt `-Wsign-conversion` in `-Wconversion` ein, gcc nicht; `mz_uint`
+  (unsigned) an ein `int`-Parameter von miniz ist damit ein Fehler, den nur ein Compiler sieht.
+  Zweitens: der ASan-Job reicht eigene `CXXFLAGS` **auf der Kommandozeile** herein, und eine
+  Kommandozeilen-Variable überschreibt jedes `+=` im Makefile — `-isystem vendor/miniz` fiel weg
+  und `deflate.cc` fand `miniz.h` nicht. Die Lehre: fremde Flags gehören in ein `override`, und
+  ein zweiter Compiler ist kein Luxus, sondern die Hälfte der Warnungen. Beides ist behoben und
+  die Lektion steht hier, damit sie nicht zum dritten Mal kommt.
+
 ## 10. Werkzeuge
 
 | Zweck | Werkzeug |

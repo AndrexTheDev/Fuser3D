@@ -309,4 +309,71 @@ bool Scene::render(std::int32_t width, std::int32_t height, std::uint32_t sample
   return true;
 }
 
+namespace {
+
+/// Möller-Trumbore. Returns the distance along the ray, or a negative number when it misses.
+///
+/// **Front faces only, by the winding:** the ray has to hit the triangle from the side its index order
+/// faces (`dot(face_normal, direction) < 0`). That is the same rule the rasteriser applies through the
+/// screen winding, and it is what makes a single-sided plane unpickable from below - which is right,
+/// because from below it is also invisible.
+float ray_triangle(const Ray& ray, const Vec3& a, const Vec3& b, const Vec3& c) {
+  const Vec3 edge1 = b - a;
+  const Vec3 edge2 = c - a;
+  const Vec3 pvec = cross(ray.direction, edge2);
+  const float determinant = dot(edge1, pvec);
+  // `determinant == -dot(direction, face_normal)`, so a positive one means the ray arrives on the side
+  // the winding faces. Back faces, and triangles seen edge-on, are not what a click is asking about.
+  if (determinant <= 1e-9f) return -1.0f;
+  const float inverse = 1.0f / determinant;
+  const Vec3 tvec = ray.origin - a;
+  const float u = dot(tvec, pvec) * inverse;
+  if (u < 0.0f || u > 1.0f) return -1.0f;
+  const Vec3 qvec = cross(tvec, edge1);
+  const float v = dot(ray.direction, qvec) * inverse;
+  if (v < 0.0f || u + v > 1.0f) return -1.0f;
+  const float t = dot(edge2, qvec) * inverse;
+  if (t <= 1e-6f) return -1.0f;  // behind the eye, or exactly on it
+  return t;
+}
+
+}  // namespace
+
+PickHit Scene::pick(const Camera& camera, std::int32_t width, std::int32_t height, float x,
+                    float y) const {
+  Ray ray;
+  if (!camera_ray(camera, width, height, x, y, &ray, nullptr)) return PickHit{};
+  return pick_ray(ray);
+}
+
+PickHit Scene::pick_ray(const Ray& ray) const {
+  PickHit best;
+  float nearest = 0.0f;
+  for (std::size_t object_index = 0; object_index < objects_.size(); ++object_index) {
+    const SceneObject& object = objects_[object_index];
+    const ObjMesh& mesh = object.mesh;
+    const std::size_t vertex_count = mesh.positions.size();
+    for (std::size_t triangle = 0; triangle + 2 < mesh.indices.size(); triangle += 3) {
+      const std::uint32_t i0 = mesh.indices[triangle + 0];
+      const std::uint32_t i1 = mesh.indices[triangle + 1];
+      const std::uint32_t i2 = mesh.indices[triangle + 2];
+      if (i0 >= vertex_count || i1 >= vertex_count || i2 >= vertex_count) continue;
+      const Vec3& a = mesh.positions[i0];
+      const float distance = ray_triangle(ray, a, mesh.positions[i1], mesh.positions[i2]);
+      if (distance < 0.0f) continue;
+      // Strictly nearer wins, so two objects at the very same distance are decided by the order they
+      // were added and not by the order the triangles happened to be visited in.
+      if (!best.valid() || distance < nearest) {
+        best.object = static_cast<std::int32_t>(object_index);
+        best.triangle = static_cast<std::uint32_t>(triangle / 3);
+        best.distance = distance;
+        best.point = a;
+        nearest = distance;
+      }
+    }
+  }
+  if (best.valid()) best.point = ray.origin + ray.direction * nearest;
+  return best;
+}
+
 }  // namespace sculper::render

@@ -146,6 +146,9 @@ class HeadlessSession {
   bool open_window(std::int32_t width, std::int32_t height, float scale, bool overlay,
                    const std::string& theme, std::string* error);
   bool require_open(std::string* error) const;
+  /// The name of an object of the *scene the window shows*, for the report; empty when the index
+  /// names nothing. A selection without a name would be a number in a log and nothing else.
+  std::string selected_name(std::int32_t object) const;
 
   ApplicationSettings settings_;
   HeadlessLimits limits_;

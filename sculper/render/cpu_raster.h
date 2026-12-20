@@ -129,6 +129,23 @@ class Renderer {
   std::string last_error_;
 };
 
+/// A ray in world space. `direction` is normalized, so a hit's `t` is a distance in world units.
+struct Ray {
+  Vec3 origin{};
+  Vec3 direction{};
+};
+
+/// The ray from the camera through the centre of pixel (x, y) of a `width` x `height` picture - the
+/// same projection the fill uses, computed from the same basis, so a click lands on the pixel it
+/// points at. False with a sentence when the camera is not usable or the picture has no pixels.
+bool camera_ray(const Camera& camera, std::int32_t width, std::int32_t height, float x, float y,
+                Ray* ray, std::string* error);
+
+/// The inverse: where a world point lands in that picture, in pixels. False when the point is behind
+/// the camera, where there is no pixel to name.
+bool project_point(const Camera& camera, std::int32_t width, std::int32_t height, const Vec3& point,
+                   float* x, float* y);
+
 /// Box filter from `source` (any size) down to `width` x `height`: the cheap form of anti-aliasing
 /// that turns a 2x supersampled render into a usable edge. Integer channel arithmetic, so the same
 /// input gives the same output on every machine.

@@ -504,7 +504,7 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    Ein Würfel hat **24** Vertices, nicht 8: geteilte Ecken würden die Normalen mitteln und aus der Kiste
    ein Kissen machen; eine Kugel hat geteilte Vertices, deren Normale die Richtung ist, in die sie
    zeigt. Beides ist ohne Pixel prüfbar — der Test nimmt für **jedes** Dreieck das Kreuzprodukt und
-   verlangt, dass es mit der gespeicherten Normale und mit „nach außen" übereinstimmt. 67 Checks.
+   verlangt, dass es mit der gespeicherten Normale und mit „nach außen" übereinstimmt. 124 Checks.
    *Vorhanden (neu):* `sculper/geometry/obj.{h,cc}` — OBJ hinein, weil es das Format ist, das jedes
    Werkzeug schreibt und ein Skript in drei Zeilen drucken kann. Indizes sind 1-basiert, und beide
    Fehler werden **gezählt statt repariert**: `f 0 1 2` und ein Index hinter dem letzten Vertex lassen
@@ -553,6 +553,21 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    nach), und `tools/image/png_verify.py` dekodiert dieselbe Datei mit Pythons `zlib` — einer
    Implementierung, die miniz nie gesehen hat — und vergleicht die Pixel mit dem PPM. Erst damit sind
    Golden Frames im Baum und Base64 im Text Kanäle und keine Absichten ([13](13-agent-bilder.md)).
+   *Vorhanden (neu):* **Objekte sind anwählbar.** Ein Bild beantwortet „wie sieht es aus", nicht „was
+   ist das da" — und Farbe kann die zweite Frage nicht beantworten: zwei Objekte können dieselbe
+   tragen, und das Viewportbild ist aus einer 2×-Fläche gefiltert, also ein Gemisch. `scene.pick`
+   schickt deshalb einen Strahl durch das Pixelzentrum und rechnet gegen die Dreiecke
+   (Möller–Trumbore; `det <= 1e-9` heißt Rückseite und zählt nicht — sonst „pickt" man die
+   Bodenfläche von unten durch das Modell hindurch). Dass Bild und Klick dasselbe meinen, ist keine
+   Zusicherung, sondern **eine** Funktion: `project_point` und `camera_ray` bauen ihre Basis aus
+   demselben `make_basis()`, das `draw_mesh` benutzt, und der Test schreibt den Rundweg fest — der
+   Strahl durch das Pixel eines Objektmittelpunkts trifft genau dieses Objekt. Die nächste Fläche
+   gewinnt (strikt kleinerer Abstand; Gleichstand bleibt beim früheren Objekt, also deterministisch),
+   und `frame.pick` ist derselbe Klick im Fenster: Fensterpixel über das geblittete Rechteck zurück
+   in Bildpixel, Auswahl merken, im nächsten Frame `selection`, `selection_name` und
+   `viewport_handles_selected` melden. Ein Klick auf die Leiste wählt ab, `scene.reset` nimmt die
+   Auswahl mit — ein Index in eine Liste, die es nicht mehr gibt, ist keine Auswahl. 124 Checks in
+   `test_scene`, 390 in `test_headless`.
 
 4. Eingabe + Keymaps, DPI-Skalierung 100–250 %.
    *Vorhanden:* `sculper/shell/input/keymap.{h,cc}` — Ereignisse, Bindings, Keymap-Tabelle und

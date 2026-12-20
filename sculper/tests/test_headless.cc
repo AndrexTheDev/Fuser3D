@@ -497,6 +497,122 @@ void test_the_reading_refuses_what_it_cannot_read() {
   CHECK(contains(error, "string"));
 }
 
+void test_a_click_selects_the_object_under_it() {
+  // The viewport is a picture of the scene, so a click in it is a question about the scene: what is
+  // under this pixel? The answer has to be the object, not the colour - two objects can share one, and
+  // the picture was downsampled from a supersampled target where a pixel is a mixture.
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"window\",\"width\":900,\"height\":600}", &result, &error));
+  // Before the picture there is nothing to click into: an answer of "nothing", not a failure.
+  CHECK(run(session, "{\"op\":\"frame.pick\",\"x\":450,\"y\":300}", &result, &error));
+  CHECK(contains(result, "\"hit\":false"));
+  CHECK(contains(result, "\"selection\":-1"));
+
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":2}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(contains(result, "\"selection\":-1"));
+  CHECK(contains(result, "\"selection_name\":\"\""));
+  CHECK(contains(result, "\"viewport_handles\":1"));           // one object, one origin
+  CHECK(contains(result, "\"viewport_handles_selected\":0"));
+
+  // The middle of the viewport is the middle of the picture, and the cube is in the middle of it.
+  CHECK(run(session, "{\"op\":\"frame.pick\",\"x\":450,\"y\":300}", &result, &error));
+  CHECK(contains(result, "\"hit\":true"));
+  CHECK(contains(result, "\"object\":0"));
+  CHECK(contains(result, "\"name\":\"cube 2\""));
+  CHECK(contains(result, "\"selection\":0"));
+
+  // The frame after the click carries the selection, and the overlay marks exactly one handle.
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(contains(result, "\"selection\":0"));
+  CHECK(contains(result, "\"selection_name\":\"cube 2\""));
+  CHECK(contains(result, "\"viewport_handles_selected\":1"));
+
+  // A click on the chrome deselects, because it is not a question about the scene.
+  CHECK(run(session, "{\"op\":\"frame.pick\",\"x\":8,\"y\":8}", &result, &error));
+  CHECK(contains(result, "\"hit\":false"));
+  CHECK(contains(result, "\"selection\":-1"));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(contains(result, "\"viewport_handles_selected\":0"));
+
+  // Clicking the same pixel twice selects the same object: a pick is a function of the scene.
+  CHECK(run(session, "{\"op\":\"frame.pick\",\"x\":450,\"y\":300}", &result, &error));
+  const std::string first = result;
+  CHECK(run(session, "{\"op\":\"frame.pick\",\"x\":450,\"y\":300}", &result, &error));
+  // Everything after the sequence number: the answer, not the line.
+  CHECK(result.substr(result.find("\"ok\"")) == first.substr(first.find("\"ok\"")));
+
+  // A scene that is reset takes the selection with it: an index into a list that is gone is not a
+  // selection, and the report has to say so rather than keep pointing at nothing.
+  CHECK(run(session, "{\"op\":\"scene.reset\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(contains(result, "\"selection\":-1"));
+  CHECK(contains(result, "\"viewport_handles\":0"));
+}
+
+void test_a_pick_without_a_window_is_a_sentence() {
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(!run(session, "{\"op\":\"frame.pick\",\"x\":10,\"y\":10}", &result, &error));
+  CHECK(contains(error, "window"));
+
+  CHECK(run(session, "{\"op\":\"window\",\"width\":900,\"height\":600}", &result, &error));
+  // A missing coordinate is required, and a string where a pixel belongs is a type error.
+  CHECK(!run(session, "{\"op\":\"frame.pick\",\"y\":10}", &result, &error));
+  CHECK(contains(error, "required"));
+  CHECK(!run(session, "{\"op\":\"frame.pick\",\"x\":\"10\",\"y\":10}", &result, &error));
+  CHECK(contains(error, "integer"));
+}
+
+void test_a_scene_can_be_asked_what_is_under_a_pixel() {
+  // The windowless half of the same question: a camera, a picture size and a pixel. This is the form a
+  // script uses, and the form a test can check without a layout.
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  // An empty scene: nothing there, and that is an answer.
+  CHECK(run(session, "{\"op\":\"scene.pick\",\"x\":160,\"y\":120}", &result, &error));
+  CHECK(contains(result, "\"hit\":false"));
+  CHECK(contains(result, "\"object\":-1"));
+  CHECK(contains(result, "\"width\":320"));  // the default size, echoed so nothing is hidden
+
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":2}", &result, &error));
+  CHECK(run(session, "{\"op\":\"scene.pick\",\"x\":160,\"y\":120,\"width\":320,\"height\":240}",
+            &result, &error));
+  CHECK(contains(result, "\"hit\":true"));
+  CHECK(contains(result, "\"object\":0"));
+  CHECK(contains(result, "\"triangle\":"));
+  CHECK(contains(result, "\"distance\":"));
+  CHECK(contains(result, "\"point\":{\"x\":"));
+  // The point is on the surface: the camera's default eye is at (4, -4, 3) and a size-2 cube has its
+  // faces at +-1, so the hit has to be within the cube's box and not at its centre.
+  CHECK(contains(result, "\"x\":1.000") || contains(result, "\"x\":-1.000") ||
+        contains(result, "\"y\":1.000") || contains(result, "\"y\":-1.000"));
+
+  // The corner of the picture misses the cube, and the same pixel twice gives the same answer.
+  CHECK(run(session, "{\"op\":\"scene.pick\",\"x\":2,\"y\":2,\"width\":320,\"height\":240}",
+            &result, &error));
+  CHECK(contains(result, "\"hit\":false"));
+  CHECK(run(session, "{\"op\":\"scene.pick\",\"x\":160,\"y\":120}", &result, &error));
+  const std::string first = result;
+  CHECK(run(session, "{\"op\":\"scene.pick\",\"x\":160,\"y\":120}", &result, &error));
+  CHECK(result.substr(result.find("\"ok\"")) == first.substr(first.find("\"ok\"")));
+
+  // The refusals name their parameter: a pixel outside the picture, a picture without pixels, a
+  // coordinate that is missing.
+  CHECK(!run(session, "{\"op\":\"scene.pick\",\"x\":320,\"y\":120}", &result, &error));
+  CHECK(contains(error, "outside"));
+  CHECK(!run(session, "{\"op\":\"scene.pick\",\"x\":10,\"y\":10,\"width\":0}", &result, &error));
+  CHECK(contains(error, "width"));
+  CHECK(!run(session, "{\"op\":\"scene.pick\",\"y\":10}", &result, &error));
+  CHECK(contains(error, "required"));
+  CHECK(!run(session, "{\"op\":\"scene.pick\",\"x\":10,\"y\":10,\"width\":5000}", &result, &error));
+  CHECK(contains(error, "4096"));
+}
+
 void test_a_rendered_view_can_be_read_as_text_too() {
   HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
   std::string result;
@@ -771,6 +887,9 @@ int main() {
   test_the_window_shows_the_model_and_says_which_frame_drew_it();
   test_a_frame_can_be_read_as_text();
   test_the_reading_refuses_what_it_cannot_read();
+  test_a_click_selects_the_object_under_it();
+  test_a_pick_without_a_window_is_a_sentence();
+  test_a_scene_can_be_asked_what_is_under_a_pixel();
   test_a_rendered_view_can_be_read_as_text_too();
   test_writing_needs_an_extension_and_writes_one();
   test_the_limits_are_refusals();

@@ -12,7 +12,7 @@
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
 > SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files, Blenders eigene
 > Python-Testsuite und der Keymap-Abgleich — zusammen ein Performance-Vertrag mit 880
-> Python-Tests, 44.748 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
+> Python-Tests, 44.868 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
 > ASan+UBSan+LSan, ein zweiter Compiler (clang), die Pyflakes-Regeln für Python, mypy über alle
 > Werkzeuge (Produktionscode bei null Fehlern), die
 > SDNA-Parität gegen die Referenz und ein Gate, das die **hier genannten Zahlen** mit dem
@@ -153,9 +153,9 @@ printf '%s\n' \
   | sculper --headless
 ```
 
-Zehn Befehle gehören dazu: `scene.reset`, `scene.camera`, `scene.light`, `scene.background`,
-`scene.add` (Würfel, Kugel, Ebene), `scene.import` (OBJ), `scene.info`, `view.render`, `view.write`,
-`view.inspect`.
+Elf Befehle gehören dazu: `scene.reset`, `scene.camera`, `scene.light`, `scene.background`,
+`scene.add` (Würfel, Kugel, Ebene), `scene.import` (OBJ), `scene.info`, `scene.pick`, `view.render`,
+`view.write`, `view.inspect`.
 `scene.*` braucht kein Fenster — ein Modell ist keine Oberfläche. `samples` ist 1, 2 oder 4:
 Supersampling mit Box-Filter, weil eine Kante in 320 Pixeln sonst eine Treppe ist.
 
@@ -180,6 +180,31 @@ Hintergrund und Szeneninhalt entscheidet. Ein stehendes Fenster kostet deshalb n
 Was der Rasterizer bewusst nicht tut: Schatten, Texturen, mehr als ein Licht, und schnell sein. Er ist
 die **Referenz**, an der ein GPU-Backend gemessen wird — und der Grund, warum „headless" hier nicht
 „ohne Bild" heißt.
+
+### Ein Klick auf das Modell
+
+Ein Bild ist eine Antwort auf „wie sieht es aus". Die zweite Frage eines Editors ist „was ist *das*
+da" — und sie lässt sich nicht mit Farbe beantworten: zwei Objekte können dieselbe haben, und das
+Bild im Viewport ist aus einer 2×-Fläche heruntergerechnet, also ein Gemisch. Also fragt der Klick
+die **Geometrie**: `scene.pick` schickt einen Strahl durch das Pixelzentrum und rechnet gegen die
+Dreiecke (Möller–Trumbore, nur Vorderseiten — eine Fläche, die man von hinten sieht, ist nicht da).
+
+```bash
+printf '%s\n' '{"op":"scene.add","primitive":"cube","size":2}' \
+               '{"op":"scene.pick","x":160,"y":120,"width":320,"height":240}' | sculper --headless
+# … "hit":true, "object":0, "name":"cube 2", "triangle":5, "distance":4.814,
+#     "point":{"x":1.000,"y":-0.990,"z":0.738} …
+```
+
+Dass Bild und Klick dasselbe meinen, ist keine Zusicherung, sondern eine gemeinsame Funktion:
+`project_point` (Welt → Pixel) und `camera_ray` (Pixel → Strahl) bauen ihre Basis aus **einem**
+`make_basis()`, das auch `draw_mesh` benutzt. Ein Test schreibt das fest — für jeden sichtbaren
+Objektmittelpunkt gilt: der Strahl durch sein eigenes Pixel trifft genau dieses Objekt, sonst nichts.
+
+`frame.pick` ist derselbe Klick im Fenster: es rechnet Fensterpixel über das geblittete Rechteck in
+Bildpixel zurück, wählt das Objekt aus und meldet es beim nächsten Frame (`selection`,
+`selection_name`, `viewport_handles_selected`). Ein Klick auf die Leiste wählt ab; `scene.reset`
+nimmt die Auswahl mit, weil ein Index in eine Liste, die es nicht mehr gibt, keine Auswahl ist.
 
 ### Ein PNG, das man weitergeben kann
 

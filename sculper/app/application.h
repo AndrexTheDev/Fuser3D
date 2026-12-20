@@ -64,6 +64,9 @@ struct FrameReport {
   std::uint64_t viewport_blit_pixels = 0; ///< pixels of the image that reached the frame
   bool viewport_rendered = false;         ///< the picture was rasterised again on this frame
   std::uint64_t viewport_hash = 0;       ///< identity of the picture, 0 when there was none
+  std::uint32_t viewport_handles = 0;    ///< object origins projected into the picture
+  std::uint32_t viewport_handles_selected = 0;  ///< how many of them are the selection
+  std::int32_t selection = -1;           ///< the selected object, -1 for nothing
 };
 
 struct ApplicationSettings {
@@ -108,6 +111,12 @@ class Application {
   const shell::Surface& viewport_image() const { return viewport_image_; }
   const render::RasterStats& viewport_stats() const { return viewport_stats_; }
   const shell::Rect& viewport_rect() const { return viewport_rect_; }
+  /// The selected object, as an index into `scene()->objects()`; -1 when nothing is selected.
+  std::int32_t selection() const { return selection_; }
+  /// Selects what is under a *window* pixel. False when the pixel is not over the picture (another
+  /// editor, the header, outside the window) or when there is nothing there - either way the
+  /// selection is cleared, because a click on empty space deselects.
+  bool pick(std::int32_t x, std::int32_t y);
 
   /// Which file the font came from, empty when none was found.
   const std::string& font_path() const { return font_path_; }
@@ -180,6 +189,9 @@ class Application {
   shell::Rect viewport_rect_{};
   std::uint64_t viewport_key_ = 0;   ///< the key of the picture currently in `viewport_image_`
   bool viewport_rendered_ = false;   ///< this call rasterised, rather than reusing, the picture
+  std::int32_t selection_ = -1;      ///< the selected object; -1 for nothing
+  std::uint32_t viewport_handles_ = 0;           ///< handles the last overlay pass was given
+  std::uint32_t viewport_handles_selected_ = 0;  ///< how many of them were the selection
   /// A viewport picture is a preview, not a frame: it is rendered at most this wide and scaled into
   /// the rect. A GPU backend would render at native size; this one is the reference, and a 1600-pixel
   /// wide 3D render per frame would make the reference the slowest part of the application.

@@ -69,6 +69,68 @@ std::uint8_t to_byte(float value) {
 
 }  // namespace
 
+namespace {
+
+/// The same basis `draw_mesh` builds, in one place: a pick that computed its own would drift from the
+/// picture the moment either changed.
+bool make_basis(const Camera& camera, ViewBasis* basis, std::string* error) {
+  if (!camera.usable()) {
+    if (error != nullptr) *error = camera.problem();
+    return false;
+  }
+  basis->eye = camera.eye;
+  basis->forward = normalized(camera.target - camera.eye);
+  basis->right = normalized(cross(basis->forward, camera.up));
+  basis->up = cross(basis->right, basis->forward);
+  basis->focal = 1.0f / std::tan(radians(camera.fov_y_degrees) * 0.5f);
+  return true;
+}
+
+}  // namespace
+
+bool camera_ray(const Camera& camera, std::int32_t width, std::int32_t height, float x, float y,
+                Ray* ray, std::string* error) {
+  if (ray == nullptr) {
+    if (error != nullptr) *error = "there is nowhere to put the ray";
+    return false;
+  }
+  if (width <= 0 || height <= 0) {
+    if (error != nullptr) *error = "the picture has no pixels to aim at";
+    return false;
+  }
+  ViewBasis basis;
+  if (!make_basis(camera, &basis, error)) return false;
+  const float w = static_cast<float>(width);
+  const float h = static_cast<float>(height);
+  const float aspect = w / h;
+  // The same numbers the fill computes per vertex, inverted: ndc from the pixel, then a direction in
+  // view space with z = -1 in front, then the basis that took it there.
+  const float ndc_x = (x + 0.5f) / w * 2.0f - 1.0f;
+  const float ndc_y = 1.0f - (y + 0.5f) / h * 2.0f;
+  const Vec3 direction = basis.forward + basis.right * (ndc_x * aspect / basis.focal) +
+                         basis.up * (ndc_y / basis.focal);
+  ray->origin = basis.eye;
+  ray->direction = normalized(direction);
+  return true;
+}
+
+bool project_point(const Camera& camera, std::int32_t width, std::int32_t height, const Vec3& point,
+                   float* x, float* y) {
+  if (x == nullptr || y == nullptr || width <= 0 || height <= 0) return false;
+  ViewBasis basis;
+  if (!make_basis(camera, &basis, nullptr)) return false;
+  const Vec3 view = to_view(basis, point);
+  if (!(view.z < -camera.near_plane)) return false;  // behind the camera, or inside the near plane
+  const float depth = -view.z;
+  const float perspective = 1.0f / depth;
+  const float aspect = static_cast<float>(width) / static_cast<float>(height);
+  const float ndc_x = view.x * basis.focal * perspective / aspect;
+  const float ndc_y = view.y * basis.focal * perspective;
+  *x = (ndc_x * 0.5f + 0.5f) * static_cast<float>(width) - 0.5f;
+  *y = (0.5f - ndc_y * 0.5f) * static_cast<float>(height) - 0.5f;
+  return true;
+}
+
 void RasterStats::add(const RasterStats& other) {
   triangles += other.triangles;
   drawn += other.drawn;
@@ -174,11 +236,11 @@ bool Renderer::draw_mesh(const Camera& camera, const Light& light, const shell::
   }
 
   ViewBasis basis;
-  basis.eye = camera.eye;
-  basis.forward = normalized(camera.target - camera.eye);
-  basis.right = normalized(cross(basis.forward, camera.up));
-  basis.up = cross(basis.right, basis.forward);
-  basis.focal = 1.0f / std::tan(radians(camera.fov_y_degrees) * 0.5f);
+  if (!make_basis(camera, &basis, nullptr)) {
+    refusal_ = RasterRefusal::kBadCamera;
+    last_error_ = camera.problem();
+    return false;
+  }
 
   const float width = static_cast<float>(surface_.width());
   const float height = static_cast<float>(surface_.height());

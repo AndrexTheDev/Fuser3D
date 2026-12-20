@@ -51,6 +51,16 @@ struct SceneObject {
   shell::Rgba base{200, 200, 205, 255};
 };
 
+/// What a click found. `object` is an index into `objects()`, -1 for "nothing there".
+struct PickHit {
+  std::int32_t object = -1;
+  std::uint32_t triangle = 0;  ///< which triangle of that object was hit
+  float distance = 0.0f;       ///< along the ray, in world units
+  Vec3 point{};                ///< where on the surface
+
+  bool valid() const { return object >= 0; }
+};
+
 /// What a scene may hold. Every bound is a refusal with a sentence, not a truncation.
 struct SceneLimits {
   std::uint32_t max_objects = 64;
@@ -86,6 +96,18 @@ class Scene {
   std::uint32_t triangles() const;
   std::uint32_t vertices() const;
   geometry::Box bounds() const;
+
+  /// What is under a pixel of the picture this camera would take at `width` x `height`.
+  ///
+  /// A ray, not a colour readback: two objects can have the same colour, and the picture the viewport
+  /// shows is downsampled from a supersampled target - a pixel is a mixture there, not an identity.
+  /// The ray is cast against the triangles, so an imported OBJ is pickable for exactly the same reason
+  /// a built-in cube is.
+  PickHit pick(const Camera& camera, std::int32_t width, std::int32_t height, float x, float y) const;
+
+  /// The same test for a ray that is already built, which is what makes the geometry checkable
+  /// without a picture.
+  PickHit pick_ray(const Ray& ray) const;
 
   /// Renders every object into `out`. `samples` is 1, 2 or 4; the picture is always `width` x
   /// `height`, whatever the internal resolution was. `stats` sums over all objects.

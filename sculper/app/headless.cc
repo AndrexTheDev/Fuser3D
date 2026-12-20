@@ -357,6 +357,8 @@ constexpr OpInfo kOps[] = {
     {"scene.info", "", "objects[{name,triangles,vertices,vertex_normals,r,g,b}], count, triangles, vertices, bounds, camera, light, background"},
     {"view.render", "width, height (integer), samples (1|2|4)", "width, height, samples, triangles, drawn, culled, clipped, pixels, hash"},
     {"view.write", "path (string, .png or .ppm)", "path, format, width, height, samples, file_bytes, surface_bytes, hash"},
+    {"scene.pick", "x, y (number), width, height (integer, default 320x240)", "hit, object, name, triangle, distance, point{x,y,z}, x, y, width, height"},
+    {"frame.pick", "x, y (integer, window pixels)", "hit, object, name, distance, selection"},
     {"view.inspect", "columns (8..160), rows (0..120), colours (0..8)", "region, rect, columns, rows, pixels, mean_luma, distinct_colours, distinct_capped, colours[{rgba,permille}], ramp, hash, dhash, ahash, ascii"},
     {"quit", "", ""},
 };
@@ -529,6 +531,11 @@ std::string inspect_json(const sculper::shell::InspectReport& report, std::strin
 }
 
 std::string HeadlessSession::env_json() const { return headless_environment_json(limits_); }
+
+std::string HeadlessSession::selected_name(std::int32_t object) const {
+  if (object < 0 || static_cast<std::size_t>(object) >= scene_.objects().size()) return std::string();
+  return scene_.objects()[static_cast<std::size_t>(object)].name;
+}
 
 bool HeadlessSession::execute(const HeadlessCommand& command, std::string* result,
                               std::string* error) {
@@ -765,6 +772,11 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
                  integer_text(static_cast<std::int64_t>(first.viewport_blit_pixels)) +
                  ",\"viewport_rendered\":" + (first.viewport_rendered ? "true" : "false") +
                  ",\"viewport_hash\":" + quote(hex_hash(first.viewport_hash)) +
+                 ",\"viewport_handles\":" + integer_text(first.viewport_handles) +
+                 ",\"viewport_handles_selected\":" +
+                 integer_text(first.viewport_handles_selected) +
+                 ",\"selection\":" + integer_text(first.selection) +
+                 ",\"selection_name\":" + quote(selected_name(first.selection)) +
                  ",\"batches\":" + integer_text(first.batches) +
                  ",\"quads\":" + integer_text(first.quads) +
                  ",\"glyphs\":" + integer_text(first.glyphs) +
@@ -775,6 +787,59 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
       }
     } else {
       ok = false;
+    }
+  } else if (ok && command.op == "scene.pick") {
+    // A click, without a window: the scene as the camera at `width` x `height` would picture it, and
+    // the ray through one pixel. The answer names the object, its triangle, the distance along the ray
+    // and the point on the surface - four numbers a test can check without a picture.
+    double x = 0.0;
+    double y = 0.0;
+    std::int64_t width = 320;
+    std::int64_t height = 240;
+    if (!need_real("x", &x, true) || !need_real("y", &y, true) ||
+        !need_integer("width", &width, false) || !need_integer("height", &height, false)) {
+      ok = false;
+    } else if (width < 1 || height < 1 || width > 4096 || height > 4096) {
+      failure = "\"width\" and \"height\" are between 1 and 4096";
+      ok = false;
+    } else if (x < 0.0 || y < 0.0 || x >= static_cast<double>(width) ||
+               y >= static_cast<double>(height)) {
+      failure = "the pixel is outside the picture - \"x\" is 0..width-1 and \"y\" 0..height-1";
+      ok = false;
+    } else {
+      const render::PickHit hit = scene_.pick(
+          scene_.camera(), static_cast<std::int32_t>(width), static_cast<std::int32_t>(height),
+          static_cast<float>(x), static_cast<float>(y));
+      std::string object_name;
+      if (hit.valid()) object_name = scene_.objects()[static_cast<std::size_t>(hit.object)].name;
+      fields = "\"hit\":" + flag_text(hit.valid()) + ",\"object\":" + integer_text(hit.object) +
+               ",\"name\":" + quote(object_name) +
+               ",\"triangle\":" + integer_text(static_cast<std::int64_t>(hit.triangle)) +
+               ",\"distance\":" + real_text(static_cast<double>(hit.distance)) +
+               ",\"point\":{\"x\":" + real_text(static_cast<double>(hit.point.x)) +
+               ",\"y\":" + real_text(static_cast<double>(hit.point.y)) +
+               ",\"z\":" + real_text(static_cast<double>(hit.point.z)) + "}" +
+               ",\"x\":" + real_text(x) + ",\"y\":" + real_text(y) +
+               ",\"width\":" + integer_text(width) + ",\"height\":" + integer_text(height);
+    }
+  } else if (ok && command.op == "frame.pick") {
+    // The same click, in window pixels: the application maps it into the picture it blitted and keeps
+    // the selection, so `frame.render` can report `selection` and the overlay can mark the handle.
+    std::int64_t x = 0;
+    std::int64_t y = 0;
+    if (!require_open(&failure)) {
+      ok = false;
+    } else if (!need_integer("x", &x, true) || !need_integer("y", &y, true)) {
+      ok = false;
+    } else {
+      const std::int32_t object = application_->pick(static_cast<std::int32_t>(x),
+                                                     static_cast<std::int32_t>(y))
+                                      ? application_->selection()
+                                      : -1;
+      const bool hit = object >= 0;
+      fields = "\"hit\":" + flag_text(hit) + ",\"object\":" + integer_text(object) +
+               ",\"name\":" + quote(hit ? selected_name(object) : std::string()) +
+               ",\"selection\":" + integer_text(application_->selection());
     }
   } else if (ok && command.op == "frame.write") {
     std::string path;

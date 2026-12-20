@@ -107,6 +107,18 @@ std::size_t palette_slot(EditorKind kind) {
   }
 }
 
+/// A point of the picture's pixels as a window pixel: the blit scales the picture into the viewport's
+/// image rect, so the inverse is the same rectangle read backwards. Both directions live here so that
+/// `pick` cannot disagree with the overlay about where an object is.
+sculper::shell::Point window_point_of_image_pixel(const sculper::shell::Rect& rect,
+                                                 const shell::Surface& image, float px, float py) {
+  const float sx = static_cast<float>(rect.x) +
+                   (px + 0.5f) * static_cast<float>(rect.w) / static_cast<float>(image.width());
+  const float sy = static_cast<float>(rect.y) +
+                   (py + 0.5f) * static_cast<float>(rect.h) / static_cast<float>(image.height());
+  return sculper::shell::Point{static_cast<std::int32_t>(sx), static_cast<std::int32_t>(sy)};
+}
+
 }  // namespace
 
 bool Application::open(const ApplicationSettings& settings, std::string* reason) {
@@ -394,9 +406,40 @@ void Application::draw_editor_content() {
     sculper::shell::editors::GizmoAxis axes[3] = {};
     const sculper::shell::Point cursor{image_rect.x + image_rect.w / 2,
                                        image_rect.y + image_rect.h / 2};
+
+    // The objects as handles: their origins, projected through the same camera the picture was taken
+    // with, and mapped from the picture's pixels back into the window's. A handle that lands behind
+    // the camera or outside the image is not drawn - `draw_viewport` culls it and says how many, which
+    // is why the count is reported rather than assumed.
+    std::vector<sculper::shell::editors::ViewportHandle> handles;
+    viewport_handles_ = 0;
+    viewport_handles_selected_ = 0;
+    if (has_image && scene_ != nullptr) {
+      const auto& objects = scene_->objects();
+      handles.reserve(objects.size());
+      for (std::size_t index = 0; index < objects.size(); ++index) {
+        geometry::Box box;
+        for (const geometry::Vec3& position : objects[index].mesh.positions) box.grow(position);
+        if (box.empty) continue;
+        const geometry::Vec3 centre = (box.min + box.max) * 0.5f;
+        float px = 0.0f;
+        float py = 0.0f;
+        if (!render::project_point(scene_->camera(), viewport_image_.width(),
+                                   viewport_image_.height(), centre, &px, &py)) {
+          continue;
+        }
+        sculper::shell::editors::ViewportHandle handle;
+        handle.at = window_point_of_image_pixel(image_rect, viewport_image_, px, py);
+        handle.selected = static_cast<std::int32_t>(index) == selection_;
+        if (handle.selected) ++viewport_handles_selected_;
+        handles.push_back(handle);
+      }
+      viewport_handles_ = static_cast<std::uint32_t>(handles.size());
+    }
     sculper::shell::editors::draw_viewport(
-        viewport->main.rect, labels, axes, nullptr, 0, cursor, style, scaler, viewport_palette_,
-        font(), overlay_, !has_image);
+        viewport->main.rect, labels, axes, handles.empty() ? nullptr : handles.data(),
+        static_cast<std::uint32_t>(handles.size()), cursor, style, scaler, viewport_palette_, font(),
+        overlay_, !has_image);
   }
 }
 
@@ -657,6 +700,29 @@ void Application::compose_display_list() {
   (void)window;
 }
 
+bool Application::pick(std::int32_t x, std::int32_t y) {
+  if (scene_ == nullptr || !viewport_image_.valid() || viewport_rect_.empty()) {
+    selection_ = -1;
+    return false;
+  }
+  if (x < viewport_rect_.x || y < viewport_rect_.y || x >= viewport_rect_.right() ||
+      y >= viewport_rect_.bottom()) {
+    selection_ = -1;
+    return false;
+  }
+  // The click in the window, as a pixel of the picture the rasteriser made.
+  const float px = (static_cast<float>(x - viewport_rect_.x) + 0.5f) *
+                       static_cast<float>(viewport_image_.width()) /
+                       static_cast<float>(viewport_rect_.w) - 0.5f;
+  const float py = (static_cast<float>(y - viewport_rect_.y) + 0.5f) *
+                       static_cast<float>(viewport_image_.height()) /
+                       static_cast<float>(viewport_rect_.h) - 0.5f;
+  const render::PickHit hit = scene_->pick(
+      scene_->camera(), viewport_image_.width(), viewport_image_.height(), px, py);
+  selection_ = hit.valid() ? hit.object : -1;
+  return hit.valid();
+}
+
 FrameReport Application::render() {
   FrameReport report;
   if (!is_open()) return report;
@@ -711,6 +777,14 @@ FrameReport Application::render() {
   report.viewport_blit_pixels = image_pixels;
   report.viewport_rendered = has_picture && viewport_rendered_;
   report.viewport_hash = has_picture ? viewport_image_.hash() : 0;
+  report.viewport_handles = has_picture ? viewport_handles_ : 0;
+  report.viewport_handles_selected = has_picture ? viewport_handles_selected_ : 0;
+  // A selection that no longer exists is not a selection: a scene that was reset while an object was
+  // selected must not leave an index pointing past the end of the list.
+  if (scene_ == nullptr || selection_ >= static_cast<std::int32_t>(scene_->objects().size())) {
+    selection_ = -1;
+  }
+  report.selection = selection_;
 
   last_ = report;
   ++frame_index_;
