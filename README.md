@@ -195,7 +195,7 @@ printf '%s\n' '{"op":"window","width":900,"height":600}' \
                '{"op":"frame.inspect","region":"viewport","columns":40}' | sculper --headless
 ```
 
-Zwei Kilobyte statt 1,6 Megabyte: ein Raster aus Blockmittelwerten in zehn Stufen, die Palette mit
+Unter zwei Kilobyte statt 1,6 Megabyte: ein Raster aus Blockmittelwerten in zehn Stufen, die Palette mit
 Anteilen, `dhash`/`ahash` als Fingerprints und der Hash der gelesenen Fläche — der dieselbe Zahl ist wie
 die des Renders, solange man die ganze Fläche liest. Wer rechnen kann, rendert ohnehin selbst: derselbe
 Befehl, dieselben Bytes. Wer nur Text bekommt, liest den Text. Welche Kanäle es sonst gibt, was sie
