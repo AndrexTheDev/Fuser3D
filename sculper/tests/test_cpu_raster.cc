@@ -410,12 +410,14 @@ void test_the_outline_is_a_ring_on_the_outside() {
 void test_the_outline_works_on_any_surface() {
   // `outline_ids` takes the buffer and the picture separately, which is what lets a scene mark its
   // final picture after downsampling. A ring around a hand-written block, no rasteriser involved:
-  // ids 0 in the middle 3x3 of a 7x7, and the ring is the 16 surrounding pixels.
+  // ids 0 in the middle 3x3 of a 7x7, and the ring is the 12 pixels beside it.
   Surface surface(7, 7);
   surface.clear(Rgba{0, 0, 0, 255});
   std::vector<std::int32_t> ids(49, -1);
   for (std::int32_t y = 2; y <= 4; ++y) {
-    for (std::int32_t x = 2; x <= 4; ++x) ids[static_cast<std::size_t>(y) * 7 + x] = 0;
+    for (std::int32_t x = 2; x <= 4; ++x) {
+      ids[static_cast<std::size_t>(y) * 7 + static_cast<std::size_t>(x)] = 0;
+    }
   }
   const std::int32_t selected[1] = {0};
   const Rgba ring{255, 170, 40, 255};

@@ -504,7 +504,8 @@ void test_the_silhouette_survives_downsampling() {
     CHECK(count_colour(marked, highlight.colour) == stats.outline);
     // The ring is a contour, not a wash: it covers a small part of the picture (a perimeter, not an
     // area), which is the number that distinguishes an outline from a tint.
-    const std::uint64_t area = static_cast<std::uint64_t>(marked.width()) * marked.height();
+    const std::uint64_t area = static_cast<std::uint64_t>(marked.width()) *
+                              static_cast<std::uint64_t>(marked.height());
     CHECK(static_cast<std::uint64_t>(stats.outline) * 8u < area);
   }
 }
