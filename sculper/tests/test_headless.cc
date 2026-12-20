@@ -71,6 +71,19 @@ bool contains(const std::string& text, const std::string& needle) {
   return text.find(needle) != std::string::npos;
 }
 
+/// A path in a JSON string: a Windows path is full of backslashes, and a single one starts an escape.
+/// This is the caller's job, not the parser's - but the test has to do it, or the test is wrong about
+/// what it is measuring (found exactly that way, on the Windows runner).
+std::string escape_json(const std::string& text) {
+  std::string out;
+  out.reserve(text.size() + 8);
+  for (const char c : text) {
+    if (c == '\\' || c == '"') out.push_back('\\');
+    out.push_back(c);
+  }
+  return out;
+}
+
 /// One session command, for tests that only care about the answer.
 bool run(HeadlessSession& session, const std::string& line, std::string* result, std::string* error) {
   HeadlessCommand command;
@@ -177,6 +190,18 @@ void test_escapes_become_utf8() {
     CHECK(static_cast<unsigned char>(value->text[6]) == 0xC3);
     CHECK(static_cast<unsigned char>(value->text[7]) == 0xA9);
   }
+}
+
+void test_a_windows_path_needs_doubled_backslashes() {
+  HeadlessCommand command;
+  std::string error;
+  CHECK(parse("{\"op\":\"frame.write\",\"path\":\"C:\\\\temp\\\\a.png\"}", &command, &error));
+  const HeadlessValue* path = command.find("path");
+  CHECK(path != nullptr);
+  CHECK(path != nullptr && path->text == "C:\\temp\\a.png");
+  // A single one is an escape, and an unknown escape is refused by name.
+  CHECK(!parse("{\"op\":\"frame.write\",\"path\":\"C:\\temp\\a.png\"}", &command, &error));
+  CHECK(contains(error, "escape"));
 }
 
 void test_the_environment_is_the_first_call() {
@@ -304,8 +329,8 @@ void test_writing_needs_an_extension_and_writes_one() {
   std::error_code ignored;
   const std::filesystem::path image =
       std::filesystem::temp_directory_path(ignored) / "sculper-headless.png";
-  CHECK(run(session, "{\"op\":\"frame.write\",\"path\":\"" + image.string() + "\"}", &result,
-            &error));
+  CHECK(run(session, "{\"op\":\"frame.write\",\"path\":\"" + escape_json(image.string()) + "\"}",
+            &result, &error));
   CHECK(contains(result, "\"format\":\"png\""));
   std::ifstream file(image.string(), std::ios::binary);
   CHECK(file.good());
@@ -371,6 +396,7 @@ int main() {
   test_the_parser_refuses_by_column();
   test_escapes_become_utf8();
   test_the_environment_is_the_first_call();
+  test_a_windows_path_needs_doubled_backslashes();
   test_a_command_before_its_prerequisite_says_so();
   test_window_render_and_the_same_bytes_twice();
   test_a_too_small_resize_is_refused_and_changes_nothing();
