@@ -103,8 +103,8 @@ LABELS: tuple[tuple[str, str], ...] = (
     ("test_obj", "OBJ-Leser"),
     ("test_cpu_raster", "Software-Rasterizer"),
     ("test_scene", "Szene"),
-    ("test_app", "Selbstprüfung"),
     ("test_inspect", "Bild als Text"),
+    ("test_app", "Selbstprüfung"),
 )
 
 # Suites that prove something with static asserts instead of a counter. They are built and run
