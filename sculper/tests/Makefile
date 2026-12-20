@@ -7,7 +7,10 @@
 
 CXX      ?= g++
 CXXFLAGS ?= -std=c++20 -O2 -Wall -Wextra -Wpedantic -Werror -Wshadow -Wconversion
-CXXFLAGS += -isystem $(MINIZ)
+# `override`: die CI reicht eigene `CXXFLAGS` auf der Kommandozeile herein (ASan/UBSan-Build), und
+# eine Kommandozeilen-Variable überschreibt jedes `+=` im Makefile. Ohne `override` fände
+# `deflate.cc` dort `miniz.h` nicht - genau das ist im ersten CI-Lauf passiert.
+override CXXFLAGS += -isystem $(MINIZ)
 THREADS  ?= -pthread
 # The window backend is Win32; only a Windows build has to link the platform libraries.
 WINLIBS  ?=

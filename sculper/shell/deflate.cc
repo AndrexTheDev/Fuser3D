@@ -29,8 +29,11 @@ bool zlib_compress(std::string_view bytes, std::string* out, std::string* error)
     return false;
   }
   // Level, a 32 KiB window and default strategy: the same three numbers zlib's `deflateInit` takes,
-  // and the reason two runs produce the same bytes.
-  const mz_uint flags = tdefl_create_comp_flags_from_zip_params(kDeflateLevel, 15, 0);
+  // and the reason two runs produce the same bytes. The helper answers with an `mz_uint` and the
+  // compressor wants an `int`; the three numbers above are small, so the cast cannot lose a bit -
+  // clang's `-Wsign-conversion` is right to ask, and this is the answer.
+  const int flags =
+      static_cast<int>(tdefl_create_comp_flags_from_zip_params(kDeflateLevel, 15, 0));
   std::size_t compressed_size = 0;
   void* heap = tdefl_compress_mem_to_heap(bytes.data(), bytes.size(), &compressed_size, flags);
   if (heap == nullptr) {
