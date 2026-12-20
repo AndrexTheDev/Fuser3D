@@ -144,6 +144,45 @@ std::size_t Surface::blend_coverage(const Rect& destination, const std::uint8_t*
   return touched;
 }
 
+std::size_t Surface::blit(const Surface& source, const Rect& destination, const Rect& clip) {
+  if (!valid() || !source.valid() || destination.empty()) return 0;
+  const Rect area = intersect(intersect(destination, clip), bounds());
+  if (area.empty()) return 0;
+  // Nearest-neighbour, in 16.16 fixed point: the source pixel of a destination pixel is a step, not a
+  // division. A picture that is rendered small and shown large looks blocky on purpose - it is a
+  // reference renderer's preview, and a smooth one would hide which resolution produced it. The
+  // division happens twice per blit instead of twice per pixel, which is the difference between a
+  // blit that costs a millisecond and one that costs a frame at 900x600.
+  const std::int32_t step_x = static_cast<std::int32_t>(
+      (static_cast<std::int64_t>(source.width()) << 16) / destination.w);
+  const std::int32_t step_y = static_cast<std::int32_t>(
+      (static_cast<std::int64_t>(source.height()) << 16) / destination.h);
+  const std::uint8_t* source_pixels = source.data();
+  const std::size_t source_width = static_cast<std::size_t>(source.width());
+  std::size_t written = 0;
+  std::int32_t source_y_fixed = (area.y - destination.y) * step_y;
+  for (std::int32_t y = area.y; y < area.bottom(); ++y, source_y_fixed += step_y) {
+    std::int32_t source_y = source_y_fixed >> 16;
+    if (source_y >= source.height()) source_y = source.height() - 1;
+    if (source_y < 0) source_y = 0;
+    const std::uint8_t* row = source_pixels + static_cast<std::size_t>(source_y) * source_width * 4;
+    std::int32_t source_x_fixed = (area.x - destination.x) * step_x;
+    std::size_t to = offset(area.x, y);
+    for (std::int32_t x = area.x; x < area.right(); ++x, source_x_fixed += step_x, to += 4) {
+      std::int32_t source_x = source_x_fixed >> 16;
+      if (source_x >= source.width()) source_x = source.width() - 1;
+      if (source_x < 0) source_x = 0;
+      const std::size_t from = static_cast<std::size_t>(source_x) * 4;
+      pixels_[to + 0] = row[from + 0];
+      pixels_[to + 1] = row[from + 1];
+      pixels_[to + 2] = row[from + 2];
+      pixels_[to + 3] = 255;  // the picture is opaque: it is what the camera saw
+      ++written;
+    }
+  }
+  return written;
+}
+
 std::size_t Surface::fill(const Rect& rect, const Rgba& color, const Rect& clip) {
   const Rect area = intersect(intersect(rect, clip), bounds());
   if (area.empty()) return 0;

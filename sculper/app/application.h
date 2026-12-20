@@ -35,6 +35,8 @@
 
 #include "../shell/editors/outliner_draw.h"
 #include "../shell/editors/properties_draw.h"
+#include "../render/scene.h"
+#include "../shell/editors/viewport_draw.h"
 #include "../shell/text/ttf_font.h"
 #include "../shell/editors/reflow_draw.h"
 #include "../shell/paint.h"
@@ -57,6 +59,11 @@ struct FrameReport {
   std::uint64_t hash = 0;          ///< FNV-1a over the finished surface
   std::uint32_t areas = 0;         ///< editors laid out
   std::uint32_t glyphs = 0;        ///< textured quads painted: the letters that made it to the surface
+  std::uint32_t viewport_triangles = 0;  ///< 3D triangles submitted for the viewport image
+  std::uint64_t viewport_pixels = 0;     ///< pixels the 3D rasteriser wrote into that image
+  std::uint64_t viewport_blit_pixels = 0; ///< pixels of the image that reached the frame
+  bool viewport_rendered = false;         ///< the picture was rasterised again on this frame
+  std::uint64_t viewport_hash = 0;       ///< identity of the picture, 0 when there was none
 };
 
 struct ApplicationSettings {
@@ -92,6 +99,16 @@ class Application {
   /// Glyph coverage page the font rasterises into. One byte per pixel; the sink samples it.
   const std::uint8_t* glyph_page() const { return glyph_page_.data(); }
   std::int32_t glyph_page_stride() const { return kGlyphPageSize; }
+  /// The model the viewport shows. Borrowed, not owned: the headless session keeps the scene (it works
+  /// without a window) and hands it over for the frames it asks for. A null scene is a viewport with
+  /// no picture - which is what the application had until now.
+  void set_scene(const render::Scene* scene) { scene_ = scene; }
+  const render::Scene* scene() const { return scene_; }
+  /// The last picture the viewport rendered, and what it cost. Empty until a frame with a scene ran.
+  const shell::Surface& viewport_image() const { return viewport_image_; }
+  const render::RasterStats& viewport_stats() const { return viewport_stats_; }
+  const shell::Rect& viewport_rect() const { return viewport_rect_; }
+
   /// Which file the font came from, empty when none was found.
   const std::string& font_path() const { return font_path_; }
   /// The pixel size the font was opened at, 0 when there is none. The concrete font is kept out of
@@ -119,6 +136,15 @@ class Application {
   void compose_display_list();
   void load_palette();
   void draw_editor_content();
+  /// Renders the borrowed scene into `viewport_image_` for the viewport's image rect, if there is one.
+  /// Returns false when there is nothing to draw - no scene, no objects, no viewport, or a camera the
+  /// rasteriser refuses; the caller then draws the flat region instead of failing the frame.
+  bool render_viewport_image();
+  /// A number that changes exactly when the picture would: the viewport's rect and everything in the
+  /// scene the rasteriser reads. Two frames with the same key are the same picture, and the second one
+  /// reuses it instead of spending the frame on 3D nothing changed.
+  std::uint64_t picture_key(const shell::Rect& rect) const;
+
   /// Reads the vendored font at the size this scale needs. Not a failure when it is missing: the
   /// labels disappear, the frame does not.
   bool load_font(std::uint32_t pixel_size);
@@ -131,6 +157,10 @@ class Application {
   ApplicationSettings settings_{};
   sculper::shell::Surface surface_{};
   sculper::shell::DisplayList list_{nullptr, nullptr, 0};
+  /// The viewport's own list, submitted as a second pass and only for the viewport area: its header,
+  /// labels, gizmo and cursor. It exists because the picture is composited *between* the two passes -
+  /// a display list paints solid rectangles, so the one thing it cannot paint is a render target.
+  sculper::shell::DisplayList overlay_{nullptr, nullptr, 0};
   sculper::shell::Damage damage_{};
   sculper::shell::Rgba background_{};
   sculper::shell::Plan plan_{};
@@ -143,6 +173,17 @@ class Application {
   /// The two content passes' palettes, mapped from the theme the same way as the chrome.
   sculper::shell::editors::OutlinerPalette outliner_palette_{};
   sculper::shell::editors::PropertiesPalette properties_palette_{};
+  sculper::shell::editors::ViewportPalette viewport_palette_{};
+  const render::Scene* scene_ = nullptr;
+  shell::Surface viewport_image_;
+  render::RasterStats viewport_stats_{};
+  shell::Rect viewport_rect_{};
+  std::uint64_t viewport_key_ = 0;   ///< the key of the picture currently in `viewport_image_`
+  bool viewport_rendered_ = false;   ///< this call rasterised, rather than reusing, the picture
+  /// A viewport picture is a preview, not a frame: it is rendered at most this wide and scaled into
+  /// the rect. A GPU backend would render at native size; this one is the reference, and a 1600-pixel
+  /// wide 3D render per frame would make the reference the slowest part of the application.
+  static constexpr std::int32_t kViewportImageMaxWidth = 640;
   /// The font, its file, and everything it writes into. Owned here because the paint path must not
   /// allocate: the page, the glyph table and the cache are sized once, when the window opens.
   std::unique_ptr<sculper::shell::text::TrueTypeFont> font_{};
@@ -159,6 +200,8 @@ class Application {
   std::vector<std::uint8_t> theme_bytes_{};
   std::vector<sculper::shell::Item> items_{};      ///< display-list storage, sized once
   std::vector<sculper::shell::ItemId> ids_{};
+  std::vector<sculper::shell::Item> overlay_items_{};  ///< the second pass' storage, sized once
+  std::vector<sculper::shell::ItemId> overlay_ids_{};
   std::vector<sculper::shell::Quad> quads_{};      ///< plan storage, sized once
   std::vector<sculper::shell::Batch> batch_storage_{};
   std::string theme_name_{};

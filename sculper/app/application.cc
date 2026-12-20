@@ -170,6 +170,12 @@ bool Application::open(const ApplicationSettings& settings, std::string* reason)
   ids_.assign(4096, sculper::shell::kNoItem);
   list_ = sculper::shell::DisplayList(items_.data(), ids_.data(),
                                       static_cast<std::uint32_t>(items_.size()));
+  // The second pass is a header, four labels, a gizmo and a cursor: 256 items is a wide margin, and a
+  // separate array keeps the two lists from fighting over one capacity.
+  overlay_items_.assign(256, Item{});
+  overlay_ids_.assign(256, sculper::shell::kNoItem);
+  overlay_ = sculper::shell::DisplayList(overlay_items_.data(), overlay_ids_.data(),
+                                         static_cast<std::uint32_t>(overlay_items_.size()));
   // The font, at the size this scale needs: a 13 px UI font at 100 %, a 26 px one at 200 %. Read
   // before the plan is bound so that a frame always has its page; a missing font is not an error -
   // the labels are absent and everything else draws, which is what this build did until now.
@@ -193,6 +199,9 @@ void Application::close() {
   layout_.clear();
   theme_bytes_.clear();
   theme_name_.clear();
+  viewport_image_ = shell::Surface();
+  viewport_stats_ = render::RasterStats{};
+  viewport_rect_ = shell::Rect{};
   font_.reset();
   font_bytes_.clear();
   glyph_page_.clear();
@@ -205,6 +214,9 @@ void Application::close() {
   quads_.clear();
   batch_storage_.clear();
   list_ = sculper::shell::DisplayList(nullptr, nullptr, 0);
+  overlay_items_.clear();
+  overlay_ids_.clear();
+  overlay_ = sculper::shell::DisplayList(nullptr, nullptr, 0);
   frame_index_ = 0;
   last_ = FrameReport{};
 }
@@ -364,6 +376,132 @@ void Application::draw_editor_content() {
         scaler, properties_palette_, font(), list_, property_items_.data(),
         static_cast<std::uint32_t>(property_items_.size()));
   }
+
+  // The viewport goes into its own list, not this one: the picture is composited between the two
+  // passes, so the panel is below it and this overlay above it. When there is no picture the overlay
+  // paints the flat ground itself, and the frame is the one every earlier step produced.
+  const PlacedArea* viewport = layout_.find(EditorKind::kViewport);
+  if (viewport != nullptr && !viewport->main.empty_region()) {
+    sculper::shell::editors::ViewportLabels labels;
+    labels.mode = "Object Mode";
+    labels.engine = "Solid";
+    labels.view = "User Perspective";
+    const sculper::shell::editors::ViewportStyle& style =
+        sculper::shell::editors::default_viewport_style();
+    const sculper::shell::Rect image_rect = sculper::shell::editors::viewport_image_rect(
+        viewport->main.rect, style, scaler);
+    const bool has_image = viewport_image_.valid() && image_rect == viewport_rect_;
+    sculper::shell::editors::GizmoAxis axes[3] = {};
+    const sculper::shell::Point cursor{image_rect.x + image_rect.w / 2,
+                                       image_rect.y + image_rect.h / 2};
+    sculper::shell::editors::draw_viewport(
+        viewport->main.rect, labels, axes, nullptr, 0, cursor, style, scaler, viewport_palette_,
+        font(), overlay_, !has_image);
+  }
+}
+
+std::uint64_t Application::picture_key(const shell::Rect& rect) const {
+  std::uint64_t key = 1469598103934665603ull;  // FNV-1a, the same one the surface hash uses
+  const auto feed = [&key](std::uint64_t value) {
+    for (int shift = 0; shift < 64; shift += 8) {
+      key ^= (value >> shift) & 0xFFull;
+      key *= 1099511628211ull;
+    }
+  };
+  // Floats by their bits, not by their value: two cameras that differ in the last mantissa bit are two
+  // cameras, and a key that rounded them together would keep a stale picture.
+  const auto feed_real = [&feed](float value) {
+    feed(static_cast<std::uint64_t>(std::bit_cast<std::uint32_t>(value)));
+  };
+  const auto feed_colour = [&feed](const shell::Rgba& colour) {
+    feed((static_cast<std::uint64_t>(colour.r) << 24) | (static_cast<std::uint64_t>(colour.g) << 16) |
+         (static_cast<std::uint64_t>(colour.b) << 8) | static_cast<std::uint64_t>(colour.a));
+  };
+  feed(static_cast<std::uint64_t>(rect.x) & 0xFFFFFFFFull);
+  feed(static_cast<std::uint64_t>(rect.y) & 0xFFFFFFFFull);
+  feed(static_cast<std::uint64_t>(rect.w) & 0xFFFFFFFFull);
+  feed(static_cast<std::uint64_t>(rect.h) & 0xFFFFFFFFull);
+  if (scene_ == nullptr) return key + 1;  // a key no scene can produce: "there is nothing to draw"
+
+  const render::Camera& camera = scene_->camera();
+  for (const render::Vec3 v : {camera.eye, camera.target, camera.up}) {
+    feed_real(v.x);
+    feed_real(v.y);
+    feed_real(v.z);
+  }
+  feed_real(camera.fov_y_degrees);
+  feed_real(camera.near_plane);
+  const render::Light& light = scene_->light();
+  feed_real(light.direction.x);
+  feed_real(light.direction.y);
+  feed_real(light.direction.z);
+  feed_real(light.ambient);
+  feed_colour(scene_->background());
+  feed(static_cast<std::uint64_t>(scene_->objects().size()));
+  feed(static_cast<std::uint64_t>(scene_->triangles()));
+  feed(static_cast<std::uint64_t>(scene_->vertices()));
+  // The objects' own colours and their geometry sizes: a scene can only gain and lose objects through
+  // `add_*`, which changes these numbers, so a picture is never kept for geometry that went away.
+  for (const render::SceneObject& object : scene_->objects()) {
+    feed_colour(object.base);
+    feed(static_cast<std::uint64_t>(object.mesh.positions.size()));
+    feed(static_cast<std::uint64_t>(object.mesh.indices.size()));
+  }
+  return key;
+}
+
+bool Application::render_viewport_image() {
+  const auto drop = [this]() {
+    viewport_image_ = shell::Surface();
+    viewport_stats_ = render::RasterStats{};
+    viewport_rect_ = shell::Rect{};
+    viewport_key_ = 0;
+    viewport_rendered_ = false;
+  };
+  viewport_rendered_ = false;
+  if (scene_ == nullptr || scene_->objects().empty()) {
+    drop();
+    return false;
+  }
+  const PlacedArea* viewport = layout_.find(EditorKind::kViewport);
+  if (viewport == nullptr || viewport->main.empty_region()) {
+    drop();
+    return false;
+  }
+
+  const Scaler scaler(settings_.scale);
+  const shell::Rect image = sculper::shell::editors::viewport_image_rect(
+      viewport->main.rect, sculper::shell::editors::default_viewport_style(), scaler);
+  if (image.empty()) {
+    drop();
+    return false;
+  }
+
+  // At most `kViewportImageMaxWidth` wide, and never taller than the rect: the aspect of the *rect* is
+  // what the camera sees, so the height follows from the width and the rect's shape, not the reverse.
+  const std::int32_t width = std::min(image.w, kViewportImageMaxWidth);
+  const std::int32_t height = std::max<std::int32_t>(
+      1, static_cast<std::int32_t>(static_cast<std::int64_t>(width) * image.h / image.w));
+
+  // The picture from the last frame is kept while the key says it is still the right one. A static
+  // scene therefore costs a hash of a few dozen numbers per frame instead of a raster pass - and the
+  // moment the camera moves or an object is added, the key changes and the picture is drawn again.
+  const std::uint64_t key = picture_key(image);
+  if (viewport_image_.valid() && key == viewport_key_ && width == viewport_image_.width() &&
+      height == viewport_image_.height()) {
+    viewport_rect_ = image;
+    return true;
+  }
+
+  std::string reason;
+  if (!scene_->render(width, height, 1, &viewport_image_, &viewport_stats_, &reason)) {
+    drop();
+    return false;
+  }
+  viewport_rect_ = image;
+  viewport_key_ = key;
+  viewport_rendered_ = true;
+  return true;
 }
 
 namespace {
@@ -449,6 +587,7 @@ void Application::compose_display_list() {
   // change would only hide that. The moment the first widget keeps state, this becomes an update pass
   // and the ids start to matter.
   list_.reset();
+  overlay_.reset();
 
   const Scaler scaler(settings_.scale);
   const Rect window = surface_.bounds();
@@ -522,6 +661,11 @@ FrameReport Application::render() {
   FrameReport report;
   if (!is_open()) return report;
 
+  // The picture first, and before the list: the viewport pass decides from it whether to paint the
+  // region's ground. It is then blitted between the frame's two passes - over the viewport's panel,
+  // under its overlay - so the header, the gizmo and the cursor end up on top of the model.
+  const bool has_picture = render_viewport_image();
+
   compose_display_list();
 
   damage_.clear();
@@ -530,21 +674,43 @@ FrameReport Application::render() {
   plan_.reset();
   sculper::shell::build(list_, damage_, surface_.bounds(), plan_);
 
+  // Pass one: the window. Panel, chrome, the other two editors - everything that is not the model.
   sculper::shell::PaintSink sink(surface_, background_, glyph_page(), glyph_page_stride());
   sculper::shell::submit(plan_, surface_.bounds(), true, sink);
-  const sculper::shell::PaintStats& paint = sink.stats();
+  const sculper::shell::PaintStats paint = sink.stats();
+
+  // Between the passes: the picture. A blit and not a quad, because the one thing the display list
+  // cannot carry is a texture that was rendered this frame. It lands over the viewport's panel and
+  // under its overlay, which is the whole reason the frame is submitted twice.
+  const std::size_t image_pixels =
+      has_picture ? surface_.blit(viewport_image_, viewport_rect_, surface_.bounds()) : 0;
+
+  // Pass two: the viewport's overlay. No clear - it would wipe pass one - so the sink only paints.
+  sculper::shell::PaintStats over{};
+  if (overlay_.size() > 0) {
+    plan_.reset();
+    sculper::shell::build(overlay_, damage_, surface_.bounds(), plan_);
+    sculper::shell::PaintSink overlay_sink(surface_, background_, glyph_page(), glyph_page_stride());
+    sculper::shell::submit(plan_, surface_.bounds(), false, overlay_sink);
+    over = overlay_sink.stats();
+  }
 
   report.frame = frame_index_;
-  report.items = list_.size();
-  report.items_dropped = list_.dropped();
-  report.batches = paint.batches;
-  report.quads = paint.quads;
-  report.quads_refused = paint.refused;
-  report.pixels = paint.pixels;
+  report.items = list_.size() + overlay_.size();
+  report.items_dropped = list_.dropped() + overlay_.dropped();
+  report.batches = paint.batches + over.batches;
+  report.quads = paint.quads + over.quads;
+  report.quads_refused = paint.refused + over.refused;
+  report.pixels = paint.pixels + over.pixels;
   report.damage_permille = damage_.coverage_permille(surface_.bounds());
   report.hash = surface_.hash();
   report.areas = layout_.size();
-  report.glyphs = paint.atlas_quads;
+  report.glyphs = paint.atlas_quads + over.atlas_quads;
+  report.viewport_triangles = has_picture ? viewport_stats_.triangles : 0;
+  report.viewport_pixels = has_picture ? viewport_stats_.pixels : 0;
+  report.viewport_blit_pixels = image_pixels;
+  report.viewport_rendered = has_picture && viewport_rendered_;
+  report.viewport_hash = has_picture ? viewport_image_.hash() : 0;
 
   last_ = report;
   ++frame_index_;

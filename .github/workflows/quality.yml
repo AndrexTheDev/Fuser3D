@@ -1074,7 +1074,41 @@ jobs:
             '{"op":"view.write","path":"scene.png"}' \
             | "$app" --headless | tail -2 | head -1 | grep -q '"format":"png"'
           head -c 8 scene.png | od -An -tx1 | tr -d ' \n' | grep -q "^89504e470d0a1a0a$"
+
+          # And the same model *in the window*: after `scene.add`, `frame.render` paints the picture
+          # into the viewport, and the frame says so. Three claims are checked here - the picture was
+          # rasterised on the frame that needed it, the next frame reuses it instead of rasterising it
+          # again, and a window with a model is not the window without one. The last one is the one
+          # that matters: a counter can be right while the pixels are flat.
+          printf '%s\n' \
+            '{"op":"window","width":800,"height":600}' \
+            '{"op":"frame.render"}' \
+            | "$app" --headless > flat.log
+          grep -q '"viewport_triangles":0' flat.log
+          flat_frame=$(grep -o '"hash":"[0-9a-f]*"' flat.log | tail -1)
+          printf '%s\n' \
+            '{"op":"window","width":800,"height":600}' \
+            '{"op":"scene.add","primitive":"cube","size":2}' \
+            '{"op":"frame.render"}' \
+            | "$app" --headless > shown.log
+          grep -q '"viewport_triangles":12' shown.log
+          grep -q '"viewport_rendered":true' shown.log
+          grep -qE '"viewport_blit_pixels":[1-9][0-9]*' shown.log
+          shown_frame=$(grep -o '"hash":"[0-9a-f]*"' shown.log | tail -1)
+          picture=$(grep -o '"viewport_hash":"[0-9a-f]*"' shown.log | head -1)
+          test -n "$flat_frame" && test "$flat_frame" != "$shown_frame"
+          printf '%s\n' \
+            '{"op":"window","width":800,"height":600}' \
+            '{"op":"scene.add","primitive":"cube","size":2}' \
+            '{"op":"frame.render"}' \
+            '{"op":"frame.render"}' \
+            | "$app" --headless > again.log
+          # The report of the second render: the picture is reused, and it is the same picture.
+          second=$(grep '"op":"frame.render"' again.log | tail -1)
+          echo "$second" | grep -q '"viewport_rendered":false'
+          echo "$second" | grep -q "$picture"
           echo "the headless 3D path renders a model without a GPU: obj / primitives / same bytes / png"
+          echo "the window shows the model: rasterised once / reused / a different frame"
 
       # The other thing the program can do without a window, and the only place where a plugin author,
       # a CI job and the editor get the same answer: start a plugin under its plan, negotiate, call it

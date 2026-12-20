@@ -168,14 +168,25 @@ struct ViewportDraw {
   std::uint32_t glyphs = 0;
   std::uint32_t dropped = 0;   ///< items the display list refused
   bool gizmo = false;          ///< whether the region was large enough for one
+  bool image_painted = false;  ///< whether this pass filled the image ground itself
 };
 
 /// Draws the overlay into `region` (the editor's content region from `reflow_draw.h`). `font` may be
 /// null: the chrome is drawn either way, the text is not.
+///
+/// `paint_image` is the difference between the two kinds of layer this pass can be: with a picture
+/// under it (a render target somebody has already blitted into the frame) the region ground is *not*
+/// filled, because an opaque rectangle would cover the model. Everything else - header, hairline, view
+/// name, handles, cursor, gizmo - is drawn either way, and on top.
 ViewportDraw draw_viewport(const Rect& region, const ViewportLabels& labels, const GizmoAxis* axes,
                            const ViewportHandle* handles, std::uint32_t handle_count,
                            const Point& cursor, const ViewportStyle& style, const Scaler& scaler,
-                           const ViewportPalette& palette, const text::Font* font,
-                           DisplayList& list);
+                           const ViewportPalette& palette, const text::Font* font, DisplayList& list,
+                           bool paint_image = true);
+
+/// The area the picture goes into: the region below the header. Exported because whoever renders the
+/// image (the application, and the tests) has to know it before the pass runs - the picture is laid
+/// down first, the overlay is listed afterwards.
+Rect viewport_image_rect(const Rect& region, const ViewportStyle& style, const Scaler& scaler);
 
 }  // namespace sculper::shell::editors

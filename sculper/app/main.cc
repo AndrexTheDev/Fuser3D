@@ -20,6 +20,8 @@
 #include "plugin_check.h"
 #include "self_check.h"
 
+#include "../render/scene.h"
+
 #include "../shell/platform_window.h"
 
 #include <chrono>
@@ -384,12 +386,27 @@ int main(int argc, char** argv) {
                    "using the built-in colours\n");
     }
 
+    // The window's document. There is no scene editor yet - the outliner's rows are a picture of a
+    // file, not a file - so the application is handed the one object every 3D program starts with: a
+    // cube at the origin, which the viewport then draws through the software rasteriser. It is the
+    // same scene type the headless session builds, so the window and a script show the same model.
+    sculper::render::Scene default_scene;
+    {
+      std::string scene_reason;
+      if (!default_scene.add_primitive(sculper::render::Primitive::kCube, 2.0f,
+                                       sculper::render::Vec3{0.0f, 0.0f, 0.0f},
+                                       sculper::shell::Rgba{200, 200, 205, 255}, &scene_reason)) {
+        std::fprintf(stderr, "sculper: the default scene was refused: %s\n", scene_reason.c_str());
+      }
+    }
+
     sculper::app::Application application;
     std::string reason;
     if (!application.open(settings, &reason)) {
       std::printf("sculper: %s\n", reason.c_str());
       return 2;
     }
+    application.set_scene(&default_scene);
 
     sculper::app::FrameReport first;
     sculper::app::FrameReport last;

@@ -14,6 +14,9 @@
 //    and each batch carries its own `first`; a sink that ignored that offset paints the first batch
 //    over and over and still produces a plausible picture. The test uses two batches whose colours and
 //    rectangles differ, so the offset cannot be ignored.
+//  * **A picture is a blit, not a fill.** The viewport's model is copied in from a render target, so
+//    the copy has to land exactly where the rect says, scale by nearest neighbour, and clip against
+//    both the surface and the caller's region.
 //  * **The hash is the identity of the picture.** Same pixels, same number; one changed pixel, a
 //    different one; a different size, a different one. That is what makes a golden frame possible.
 //
@@ -114,6 +117,99 @@ void test_clear_paints_everything_and_a_fill_respects_its_clip() {
   CHECK(surface.fill(Rect{-10, -10, 5, 5}, kBlue, surface.bounds()) == 0);
   CHECK(surface.fill(Rect{100, 100, 5, 5}, kBlue, surface.bounds()) == 0);
   CHECK(same(surface.pixel(0, 0), kBlack));
+}
+
+void test_a_picture_is_blitted_one_to_one() {
+  // A 4x2 source of four distinct columns, blitted at (2,1) into an 8x6 surface. What matters: the
+  // writes land where the rect says, the pixels are the source's, the alpha is opaque, and nothing
+  // outside the rect was touched.
+  Surface source(4, 2);
+  const Rgba columns[4] = {Rgba{10, 0, 0, 255}, Rgba{0, 20, 0, 255}, Rgba{0, 0, 30, 255},
+                           Rgba{40, 40, 40, 255}};
+  for (std::int32_t column = 0; column < 4; ++column) {
+    source.fill(Rect{column, 0, 1, 2}, columns[column], source.bounds());
+  }
+  Surface target(8, 6);
+  target.clear(kBlack);
+
+  const std::size_t written = target.blit(source, Rect{2, 1, 4, 2}, target.bounds());
+  CHECK(written == 8);
+  for (std::int32_t column = 0; column < 4; ++column) {
+    CHECK(same(target.pixel(2 + column, 1), columns[column]));
+    CHECK(same(target.pixel(2 + column, 2), columns[column]));  // both rows copy
+  }
+  // The border of the rect is untouched: a blit that bled one pixel would fail here.
+  CHECK(same(target.pixel(1, 1), kBlack));
+  CHECK(same(target.pixel(6, 1), kBlack));
+  CHECK(same(target.pixel(2, 0), kBlack));
+  CHECK(same(target.pixel(2, 3), kBlack));
+
+  // A transparent source is still an opaque picture: it is what the camera saw, not a sprite.
+  Surface clear_source(1, 1);
+  clear_source.clear(Rgba{0, 0, 0, 0});
+  CHECK(target.blit(clear_source, Rect{7, 5, 1, 1}, target.bounds()) == 1);
+  CHECK(same(target.pixel(7, 5), Rgba{0, 0, 0, 255}));
+}
+
+void test_a_blit_scales_by_nearest_neighbour() {
+  // 2x2 into 8x8: every source pixel becomes a 4x4 block, with hard edges. A filtered scale would
+  // produce in-between colours, and the point of the picture is that a resolution is visible.
+  Surface source(2, 2);
+  source.fill(Rect{0, 0, 1, 1}, kRed, source.bounds());
+  source.fill(Rect{1, 0, 1, 1}, kGreen, source.bounds());
+  source.fill(Rect{0, 1, 1, 1}, kBlue, source.bounds());
+  source.fill(Rect{1, 1, 1, 1}, Rgba{255, 255, 0, 255}, source.bounds());
+  Surface target(8, 8);
+  target.clear(kBlack);
+
+  CHECK(target.blit(source, Rect{0, 0, 8, 8}, target.bounds()) == 64);
+  CHECK(same(target.pixel(0, 0), kRed));
+  CHECK(same(target.pixel(3, 3), kRed));      // the whole first block
+  CHECK(same(target.pixel(4, 0), kGreen));    // the second block starts here
+  CHECK(same(target.pixel(0, 4), kBlue));
+  CHECK(same(target.pixel(7, 7), Rgba{255, 255, 0, 255}));
+  CHECK(target.distinct_colours(16) == 4);    // blocks, not gradients
+
+  // Down the other way: 8x8 into 2x2 keeps the corners, so a small rect shows a whole picture rather
+  // than its top-left corner.
+  Surface small(2, 2);
+  small.clear(kBlack);
+  CHECK(small.blit(target, Rect{0, 0, 2, 2}, small.bounds()) == 4);
+  CHECK(same(small.pixel(0, 0), kRed));
+  CHECK(same(small.pixel(1, 0), kGreen));
+  CHECK(same(small.pixel(0, 1), kBlue));
+  CHECK(same(small.pixel(1, 1), Rgba{255, 255, 0, 255}));
+}
+
+void test_a_blit_is_clipped_twice_and_refuses_nothing_silently() {
+  Surface source(4, 4);
+  source.clear(kGreen);
+  Surface target(4, 4);
+  target.clear(kBlack);
+
+  // Clipped by the surface: half the destination hangs off the top-left corner.
+  const std::size_t half = target.blit(source, Rect{-2, -2, 4, 4}, target.bounds());
+  CHECK(half == 4);  // the 2x2 that is on the surface
+  CHECK(same(target.pixel(0, 0), kGreen));
+  CHECK(same(target.pixel(1, 1), kGreen));
+  CHECK(same(target.pixel(2, 2), kBlack));
+
+  // Clipped by the caller: the same rect, a smaller clip.
+  target.clear(kBlack);
+  CHECK(target.blit(source, Rect{0, 0, 4, 4}, Rect{1, 1, 2, 2}) == 4);
+  CHECK(same(target.pixel(0, 0), kBlack));
+  CHECK(same(target.pixel(1, 1), kGreen));
+  CHECK(same(target.pixel(2, 2), kGreen));
+  CHECK(same(target.pixel(3, 3), kBlack));
+
+  // Refusals, each a zero and not a crash: an empty source, an empty destination, and a rect that
+  // lies wholly outside.
+  Surface empty;
+  CHECK(target.blit(empty, Rect{0, 0, 4, 4}, target.bounds()) == 0);
+  CHECK(target.blit(source, Rect{}, target.bounds()) == 0);
+  CHECK(target.blit(source, Rect{9, 9, 4, 4}, target.bounds()) == 0);
+  Surface nowhere;
+  CHECK(nowhere.blit(source, Rect{0, 0, 4, 4}, Rect{0, 0, 4, 4}) == 0);
 }
 
 void test_a_rounded_corner_is_a_corner() {
@@ -611,6 +707,9 @@ void run_all() {
   test_a_surface_is_its_size_and_nothing_else();
   test_clear_paints_everything_and_a_fill_respects_its_clip();
   test_a_rounded_corner_is_a_corner();
+  test_a_picture_is_blitted_one_to_one();
+  test_a_blit_scales_by_nearest_neighbour();
+  test_a_blit_is_clipped_twice_and_refuses_nothing_silently();
   test_the_hash_is_the_picture();
   test_a_ppm_can_be_looked_at();
   test_a_png_can_be_opened_by_a_human();

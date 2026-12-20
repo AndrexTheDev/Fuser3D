@@ -118,6 +118,13 @@ Rect header_rect(const Rect& region, const ViewportStyle& style, const Scaler& s
   return Rect{region.x, region.y, region.w, height};
 }
 
+Rect viewport_image_rect(const Rect& region, const ViewportStyle& style, const Scaler& scaler) {
+  const Rect header = header_rect(region, style, scaler);
+  if (region.empty()) return Rect{};
+  const std::int32_t top = header.empty() ? region.y : header.bottom();
+  return Rect{region.x, top, region.w, region.bottom() - top};
+}
+
 Rect image_rect(const Rect& region, const ViewportStyle& style, const Scaler& scaler) {
   const Rect header = header_rect(region, style, scaler);
   if (region.empty()) return Rect{};
@@ -232,7 +239,8 @@ ViewportHit hit_test(const Rect& region, const Point& point, const GizmoAxis* ax
 ViewportDraw draw_viewport(const Rect& region, const ViewportLabels& labels, const GizmoAxis* axes,
                            const ViewportHandle* handles, std::uint32_t handle_count,
                            const Point& cursor, const ViewportStyle& style, const Scaler& scaler,
-                           const ViewportPalette& palette, const Font* font, DisplayList& list) {
+                           const ViewportPalette& palette, const Font* font, DisplayList& list,
+                           bool paint_image) {
   ViewportDraw drawn;
   if (region.empty()) return drawn;
 
@@ -246,7 +254,13 @@ ViewportDraw draw_viewport(const Rect& region, const ViewportLabels& labels, con
     if (list.add(item) == kNoItem) ++drawn.dropped;
   };
 
-  push(region, palette.frame, 0);
+  // The ground of the region holds the picture when there is one; filling it anyway would cover the
+  // model with an opaque rectangle. The header below still paints its own band, so the layout keeps
+  // its seam either way.
+  if (paint_image) {
+    push(region, palette.frame, 0);
+    drawn.image_painted = true;
+  }
 
   const Rect header = header_rect(region, style, scaler);
   const std::int32_t padding = std::max(scaler.px(style.padding), 0);

@@ -22,6 +22,8 @@
 
 #include "../app/application.h"
 
+#include "../render/scene.h"
+
 #include <cstdio>
 #include <cstdint>
 #include <filesystem>
@@ -296,6 +298,132 @@ void test_a_broken_theme_is_a_sentence_not_a_grey_window() {
   CHECK(reason.find("smaller") != std::string::npos);
 }
 
+/// A cube at the origin: the object every 3D program starts with.
+bool add_cube(sculper::render::Scene& scene, std::string* reason) {
+  return scene.add_primitive(sculper::render::Primitive::kCube, 2.0f,
+                             sculper::render::Vec3{0.0f, 0.0f, 0.0f},
+                             Rgba{200, 200, 205, 255}, reason);
+}
+
+void test_the_viewport_draws_the_scene_it_was_given() {
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1200, 700), &reason));
+
+  // Without a scene the viewport is the flat ground every earlier step produced, and the frame says
+  // so instead of staying silent about it.
+  const sculper::app::FrameReport flat = app.render();
+  CHECK(flat.viewport_triangles == 0);
+  CHECK(flat.viewport_pixels == 0);
+  CHECK(flat.viewport_hash == 0);
+  CHECK(flat.viewport_blit_pixels == 0);
+  CHECK(!flat.viewport_rendered);
+  const sculper::shell::Rect rect = app.layout().at(1).main.rect;
+  CHECK(!rect.empty());
+  const Rgba ground = app.surface().pixel(rect.x + 3, rect.y + 3);
+
+  sculper::render::Scene scene;
+  CHECK(add_cube(scene, &reason));
+  app.set_scene(&scene);
+  const sculper::app::FrameReport frame = app.render();
+  CHECK(frame.viewport_triangles == 12);          // a cube is twelve triangles
+  CHECK(frame.viewport_pixels > 10000);           // and it covered pixels in the picture
+  CHECK(frame.viewport_rendered);                 // this frame rasterised it
+  CHECK(frame.viewport_hash != 0);
+  CHECK(app.viewport_image().valid());
+
+  // The picture is inside the region under the header, one surface pixel per image pixel at 100 %,
+  // and it reached the frame: the blit count is the rect's area, and the ground that was there is not.
+  const sculper::shell::Rect image_rect = app.viewport_rect();
+  CHECK(!image_rect.empty());
+  CHECK(image_rect == app.layout().at(1).main.rect ||
+        image_rect.y > app.layout().at(1).main.rect.y);  // under the header, never over it
+  CHECK(frame.viewport_blit_pixels ==
+        static_cast<std::uint64_t>(image_rect.w) * static_cast<std::uint64_t>(image_rect.h));
+  CHECK(app.surface().pixel(image_rect.x + 3, image_rect.y + 3) != ground);
+  CHECK(frame.hash != flat.hash);  // a window with a model is not a window without one
+
+  // Something in the frame is a lit face of the cube: a bright, near-neutral grey the flat interface
+  // does not use. Counting them is what turns "the model is drawn" into a number.
+  std::size_t lit = 0;
+  for (std::int32_t y = image_rect.y; y < image_rect.bottom(); ++y) {
+    for (std::int32_t x = image_rect.x; x < image_rect.right(); ++x) {
+      const Rgba pixel = app.surface().pixel(x, y);
+      if (pixel.r > 120 && pixel.g > 120 && pixel.b > 120) ++lit;
+    }
+  }
+  CHECK(lit > 1000);
+
+  // The overlay is painted *over* the picture: at the cursor's square the surface is the bright
+  // cursor, while the picture underneath is the model's own colour there.
+  const sculper::shell::Point centre{image_rect.x + image_rect.w / 2, image_rect.y + image_rect.h / 2};
+  const Rgba over = app.surface().pixel(centre.x, centre.y);
+  const Rgba under = app.viewport_image().pixel(app.viewport_image().width() / 2,
+                                                app.viewport_image().height() / 2);
+  CHECK(over.r > 200 && over.g > 200 && over.b > 200);  // the cursor, drawn by the overlay pass
+  CHECK(under.r < 200);                                 // the model, drawn by the rasteriser
+}
+
+void test_the_picture_is_reused_until_the_scene_changes() {
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1024, 640), &reason));
+  sculper::render::Scene scene;
+  CHECK(add_cube(scene, &reason));
+  app.set_scene(&scene);
+
+  const sculper::app::FrameReport first = app.render();
+  CHECK(first.viewport_rendered);
+  const std::uint64_t picture = first.viewport_hash;
+
+  // The same scene on the next frame: the picture is kept, the frame is the same, and nothing was
+  // rasterised - a static window does not spend the frame on 3D that did not move.
+  const sculper::app::FrameReport second = app.render();
+  CHECK(!second.viewport_rendered);
+  CHECK(second.viewport_hash == picture);
+  CHECK(second.hash == first.hash);
+
+  // The camera moves: a different picture, and the frame says it was drawn again.
+  scene.camera().eye = sculper::render::Vec3{7.0f, 7.0f, 5.0f};
+  const sculper::app::FrameReport third = app.render();
+  CHECK(third.viewport_rendered);
+  CHECK(third.viewport_hash != picture);
+  CHECK(third.hash != first.hash);
+
+  // So does an object: the key covers the scene's contents, not just its camera.
+  const std::uint64_t moved = third.viewport_hash;
+  CHECK(scene.add_primitive(sculper::render::Primitive::kSphere, 1.0f,
+                            sculper::render::Vec3{2.5f, 0.0f, 0.0f}, Rgba{190, 120, 90, 255}, &reason));
+  const sculper::app::FrameReport fourth = app.render();
+  CHECK(fourth.viewport_rendered);
+  CHECK(fourth.viewport_hash != moved);
+  CHECK(fourth.viewport_triangles > 12);
+
+  // A closed application forgets the picture: reopening must not show the old model.
+  app.close();
+  CHECK(!app.viewport_image().valid());
+  CHECK(app.viewport_rect().empty());
+}
+
+void test_a_scene_too_expensive_for_the_viewport_is_not_a_frame_failure() {
+  // The viewport renders a preview. A scene the rasteriser refuses must leave the flat ground, not a
+  // frame that fails: the interface is still the interface.
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(800, 600), &reason));
+  sculper::render::Scene tiny(sculper::render::SceneLimits{});
+  sculper::render::Camera& camera = tiny.camera();
+  camera.eye = camera.target;  // an eye on its own target: nothing to look at
+  CHECK(tiny.add_primitive(sculper::render::Primitive::kCube, 2.0f,
+                           sculper::render::Vec3{0.0f, 0.0f, 0.0f}, Rgba{200, 200, 205, 255},
+                           &reason));
+  app.set_scene(&tiny);
+  const sculper::app::FrameReport frame = app.render();
+  CHECK(frame.hash != 0);           // the window is drawn
+  CHECK(frame.items > 0);
+  CHECK(frame.viewport_triangles == 0 || !frame.viewport_rendered);
+}
+
 void test_a_frame_can_be_written_for_a_human() {
   Application app;
   std::string reason;
@@ -343,6 +471,9 @@ void run_all() {
   test_a_resize_relays_out_and_repaints();
   test_a_scale_changes_the_layout_and_the_picture();
   test_a_broken_theme_is_a_sentence_not_a_grey_window();
+  test_the_viewport_draws_the_scene_it_was_given();
+  test_the_picture_is_reused_until_the_scene_changes();
+  test_a_scene_too_expensive_for_the_viewport_is_not_a_frame_failure();
   test_a_frame_can_be_written_for_a_human();
   test_closed_is_closed();
 }

@@ -518,10 +518,19 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    Würfel, Kugel und Boden kostet 974 Dreiecke, 446 gezeichnete, 592.761 Pixel und liefert dasselbe PNG
    bei jedem Lauf. `view.write` meldet `file_bytes` **und** `surface_bytes` — das sind zwei verschiedene
    Zahlen, und die erste ist die, die jemand weiterreicht.
-   **Was fehlt, und das ist benannt:** der Viewport der Oberfläche zeichnet noch nicht dieselbe Szene
-   (dieselbe Naht, andere Seite), Schatten und Texturen gibt es nicht, und die Beleuchtung ist eine
-   einzige Richtung. Ein Bild pro Sekunde statt sechzig ist hier Absicht: der Rasterizer ist die
-   Referenz, an der ein GPU-Backend gemessen wird, nicht der Ersatz dafür.
+   *Vorhanden (neu):* der **Viewport zeigt die Szene**, die das Skript gebaut hat. Das Fenster wird in
+   zwei Pässen gezeichnet — Panel, Leisten und die anderen Editoren, dann das Bild des Rasterizers
+   (ein Blitt, kein Rechteck: das eine, was eine Display-List nicht tragen kann), dann das Overlay des
+   Viewports, sodass Gizmo, Cursor und Beschriftung **über** dem Modell liegen. Ein Fenster von 900×600
+   zeigt den Würfel mit 12 Dreiecken, 74.078 Bildpixeln und 138.000 geblitteten Pixeln; dasselbe
+   Fenster ohne Szene hat einen anderen Frame-Hash. Neu gerastert wird nur, wenn sich das Bild ändern
+   kann: ein Schlüssel über Rect, Kamera, Licht, Hintergrund und Szeneninhalt entscheidet, und ein
+   stehendes Fenster kostet deshalb nichts mehr für 3D (1600×900: 20,9 ms im ersten Frame, 18,4 ms in
+   jedem folgenden — das Modell ist billiger als der Hash des Fensters).
+   *Was fehlt, und das ist benannt:* Schatten und Texturen gibt es nicht, die Beleuchtung ist eine
+   einzige Richtung, und das Bild ist bei 640 px Breite gedeckelt (ein 1600-px-Render pro Frame wäre
+   der langsamste Teil der Anwendung). Ein Bild pro Sekunde statt sechzig ist hier Absicht: der
+   Rasterizer ist die Referenz, an der ein GPU-Backend gemessen wird, nicht der Ersatz dafür.
 4. Eingabe + Keymaps, DPI-Skalierung 100–250 %.
    *Vorhanden:* `sculper/shell/input/keymap.{h,cc}` — Ereignisse, Bindings, Keymap-Tabelle und
    ein Prioritäts-Stack, in dem **die vordere Keymap gewinnt, auch wenn ihr Treffer deaktiviert

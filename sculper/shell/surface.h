@@ -56,6 +56,11 @@ class Surface {
   /// a test can compare, and a number that says "this quad was outside the damage region".
   std::size_t fill(const Rect& rect, const Rgba& color, const Rect& clip);
 
+  /// Copies `source` into `destination`, nearest-neighbour, clipped to `clip` and to this surface.
+  /// This is how a rendered picture gets under the interface: the viewport draws its image this way
+  /// and the overlay pass paints on top of it. Returns the pixels written.
+  std::size_t blit(const Surface& source, const Rect& destination, const Rect& clip);
+
   /// The same with `radius` rounded corners. Coverage is computed on a 4x4 grid inside the corner
   /// squares, so a 1-pixel radius still looks like a corner instead of a missing pixel.
   std::size_t fill_rounded(const Rect& rect, std::uint16_t radius, const Rgba& color,

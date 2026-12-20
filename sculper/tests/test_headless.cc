@@ -319,6 +319,70 @@ void test_layout_and_display_list_are_readable() {
   CHECK(contains(error, "at least 1"));
 }
 
+/// The string value of a field, for the two cases where a hash has to be compared with another.
+std::string string_field(const std::string& line, const std::string& name) {
+  const std::string key = "\"" + name + "\":\"";
+  const std::size_t at = line.find(key);
+  if (at == std::string::npos) return std::string();
+  const std::size_t from = at + key.size();
+  const std::size_t to = line.find('"', from);
+  if (to == std::string::npos) return std::string();
+  return line.substr(from, to - from);
+}
+
+void test_the_window_shows_the_model_and_says_which_frame_drew_it() {
+  // A script's two paths to a picture of the same model: `view.render` gives the bare target,
+  // `frame.render` gives the window with the model in its viewport. This is the whole point of the
+  // step - an agent that only ever got a flat interface could not look at what it built.
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"window\",\"width\":900,\"height\":600}", &result, &error));
+
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(contains(result, "\"viewport_triangles\":0"));
+  CHECK(contains(result, "\"viewport_blit_pixels\":0"));
+  CHECK(contains(result, "\"viewport_rendered\":false"));
+  CHECK(string_field(result, "viewport_hash") == "0000000000000000");
+  const std::string flat_hash = string_field(result, "hash");
+
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":2}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(contains(result, "\"viewport_triangles\":12"));
+  CHECK(contains(result, "\"viewport_pixels\":"));      // the rasteriser wrote pixels
+  CHECK(contains(result, "\"viewport_rendered\":true"));
+  CHECK(string_field(result, "viewport_hash") != "0000000000000000");
+  CHECK(string_field(result, "hash") != flat_hash);      // the frame contains the model now
+  CHECK(contains(result, "\"viewport_blit_pixels\":"));
+  const std::string picture = string_field(result, "viewport_hash");
+  const std::string frame = string_field(result, "hash");
+
+  // The next frame reuses the picture instead of rasterising it again, and is the same frame: a
+  // static window costs a blit, not a render.
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(contains(result, "\"viewport_rendered\":false"));
+  CHECK(string_field(result, "viewport_hash") == picture);
+  CHECK(string_field(result, "hash") == frame);
+
+  // Move the camera and the picture - and the frame - change, because the key covers the camera.
+  CHECK(run(session, "{\"op\":\"scene.camera\",\"yaw\":60,\"pitch\":20,\"distance\":9}", &result,
+            &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(contains(result, "\"viewport_rendered\":true"));
+  CHECK(string_field(result, "viewport_hash") != picture);
+  CHECK(string_field(result, "hash") != frame);
+
+  // A window written to disk while a model is in it is bigger than the flat one: the picture is
+  // thousands of distinct colours, not four bands of chrome.
+  std::error_code ignored;
+  const std::filesystem::path image("sculper-test-model.png");
+  CHECK(run(session, "{\"op\":\"frame.write\",\"path\":\"sculper-test-model.png\"}", &result,
+            &error));
+  CHECK(contains(result, "\"format\":\"png\""));
+  CHECK(std::filesystem::file_size(image, ignored) > 100000);
+  std::filesystem::remove(image, ignored);
+}
+
 void test_writing_needs_an_extension_and_writes_one() {
   ApplicationSettings settings;
   settings.theme_path = theme_path();
@@ -562,6 +626,7 @@ int main() {
   test_window_render_and_the_same_bytes_twice();
   test_a_too_small_resize_is_refused_and_changes_nothing();
   test_layout_and_display_list_are_readable();
+  test_the_window_shows_the_model_and_says_which_frame_drew_it();
   test_writing_needs_an_extension_and_writes_one();
   test_the_limits_are_refusals();
   test_an_unknown_op_names_the_command_that_lists_them();

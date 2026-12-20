@@ -179,6 +179,38 @@ void test_the_header_and_the_image_share_the_region() {
   CHECK(image_rect(Rect{}, style, scaler).empty());
 }
 
+void test_the_image_rect_is_the_region_under_the_header() {
+  // The picture occupies the region minus the header, at every scale: the header is chrome and the
+  // model must not be drawn behind it.
+  const ViewportStyle& style = default_viewport_style();
+  for (float scale : {1.0f, 1.25f, 1.5f, 2.0f, 2.5f}) {
+    const Scaler scaler(scale);
+    const Rect image = viewport_image_rect(kRegion, style, scaler);
+    CHECK(image == image_rect(kRegion, style, scaler));
+    CHECK(inside(image, kRegion));
+    CHECK(image.y == header_rect(kRegion, style, scaler).bottom());
+  }
+  CHECK(viewport_image_rect(Rect{}, style, Scaler(1.0f)).empty());
+
+  // The overlay can be told to leave the ground empty, which is how the model shows through: exactly
+  // one item fewer, and the flag says which kind of pass it was.
+  Recorder filled;
+  const ViewportDraw painted =
+      draw_viewport(kRegion, labels(), g_axes, nullptr, 0, Point{200, 150}, style, Scaler(1.0f),
+                    ViewportPalette{}, nullptr, filled.list, true);
+  CHECK(painted.image_painted);
+  Recorder empty;
+  const ViewportDraw bare =
+      draw_viewport(kRegion, labels(), g_axes, nullptr, 0, Point{200, 150}, style, Scaler(1.0f),
+                    ViewportPalette{}, nullptr, empty.list, false);
+  CHECK(!bare.image_painted);
+  CHECK(empty.count() + 1 == filled.count());
+  // The header is still there in both: leaving the ground out is not leaving the chrome out.
+  CHECK(filled.count_with(ViewportPalette{}.header) == 1);
+  CHECK(empty.count_with(ViewportPalette{}.header) == 1);
+  CHECK(bare.dropped == 0);
+}
+
 void test_the_metrics_scale() {
   const ViewportStyle& style = default_viewport_style();
   CHECK(header_rect(kRegion, style, Scaler(2.0f)).h == 48);
@@ -579,6 +611,7 @@ void test_every_scale_keeps_the_overlay_inside_the_region() {
 
 void run_all() {
   test_the_header_and_the_image_share_the_region();
+  test_the_image_rect_is_the_region_under_the_header();
   test_the_metrics_scale();
   test_the_balls_sit_on_their_orbit_and_do_not_touch();
   test_the_gizmo_stays_inside_the_image_and_out_of_the_header();

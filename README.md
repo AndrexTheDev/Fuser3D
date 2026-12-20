@@ -12,7 +12,7 @@
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
 > SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files, Blenders eigene
 > Python-Testsuite und der Keymap-Abgleich — zusammen ein Performance-Vertrag mit 880
-> Python-Tests, 44.401 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
+> Python-Tests, 44.530 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
 > ASan+UBSan+LSan, ein zweiter Compiler (clang), die Pyflakes-Regeln für Python, mypy über alle
 > Werkzeuge (Produktionscode bei null Fehlern), die
 > SDNA-Parität gegen die Referenz und ein Gate, das die **hier genannten Zahlen** mit dem
@@ -156,6 +156,24 @@ Neun Befehle gehören dazu: `scene.reset`, `scene.camera`, `scene.light`, `scene
 `scene.add` (Würfel, Kugel, Ebene), `scene.import` (OBJ), `scene.info`, `view.render`, `view.write`.
 `scene.*` braucht kein Fenster — ein Modell ist keine Oberfläche. `samples` ist 1, 2 oder 4:
 Supersampling mit Box-Filter, weil eine Kante in 320 Pixeln sonst eine Treppe ist.
+
+Und das Fenster zeigt dasselbe Modell. `frame.render` nach einem `scene.add` rastiert die Szene in ein
+Bild, blittet es zwischen die zwei Pässe des Fensters (über dem Panel, unter der Leiste, dem Gizmo und
+dem Cursor) und meldet, was dabei herauskam:
+
+```bash
+printf '%s\n' '{"op":"window","width":900,"height":600}' \
+               '{"op":"scene.add","primitive":"cube","size":2}' \
+               '{"op":"frame.render"}' \
+               '{"op":"frame.write","path":"/tmp/modell-im-fenster.png"}' | sculper --headless
+# … "viewport_triangles":12, "viewport_pixels":74078, "viewport_blit_pixels":138000,
+#     "viewport_rendered":true, "viewport_hash":"039bc4429e71897c" …
+```
+
+Neu gerastert wird nur, wenn sich das Bild ändern kann — ein Schlüssel über Rect, Kamera, Licht,
+Hintergrund und Szeneninhalt entscheidet. Ein stehendes Fenster kostet deshalb nichts für 3D: bei
+1600×900 20,9 ms im ersten Frame (davon 3,2 ms Rasterizer) und 18,4 ms in jedem folgenden, gegenüber
+18,1 ms ohne Szene — das Modell ist billiger als der Hash des Fensters.
 
 Was der Rasterizer bewusst nicht tut: Schatten, Texturen, mehr als ein Licht, und schnell sein. Er ist
 die **Referenz**, an der ein GPU-Backend gemessen wird — und der Grund, warum „headless" hier nicht
