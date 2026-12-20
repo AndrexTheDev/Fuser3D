@@ -54,6 +54,7 @@ using sculper::render::build_cube;
 using sculper::render::build_plane;
 using sculper::render::build_sphere;
 using sculper::render::camera_ray;
+using sculper::render::Highlight;
 using sculper::render::Camera;
 using sculper::render::Light;
 using sculper::render::PickHit;
@@ -419,6 +420,107 @@ void test_an_imported_mesh_can_be_picked() {
   CHECK(!scene.pick_ray(beside).valid());
 }
 
+std::uint32_t count_colour(const Surface& surface, const Rgba& colour) {
+  std::uint32_t count = 0;
+  for (std::int32_t y = 0; y < surface.height(); ++y) {
+    for (std::int32_t x = 0; x < surface.width(); ++x) {
+      if (surface.pixel(x, y) == colour) ++count;
+    }
+  }
+  return count;
+}
+
+bool same_picture(const Surface& left, const Surface& right) {
+  if (left.width() != right.width() || left.height() != right.height()) return false;
+  if (left.bytes() != right.bytes()) return false;
+  for (std::size_t at = 0; at < left.bytes(); ++at) {
+    if (left.data()[at] != right.data()[at]) return false;
+  }
+  return true;
+}
+
+void test_a_selection_becomes_a_silhouette() {
+  // The mark is drawn on the *picture*, not on the geometry: the same scene renders with and without
+  // it, and the difference is exactly the ring.
+  Scene scene;
+  std::string error;
+  CHECK(scene.add_primitive(Primitive::kCube, 2.0f, Vec3{}, Rgba{200, 200, 205, 255}, &error));
+  Surface plain(160, 120);
+  RasterStats plain_stats;
+  CHECK(scene.render(160, 120, 1, &plain, &plain_stats, &error));
+
+  Highlight highlight;
+  highlight.objects = {0};
+  Surface marked(160, 120);
+  RasterStats marked_stats;
+  CHECK(scene.render(160, 120, 1, &marked, &marked_stats, &error, highlight));
+
+  // The objects cost the same either way: a mark is not a second render.
+  CHECK(marked_stats.pixels == plain_stats.pixels);
+  CHECK(plain_stats.outline == 0u);
+  CHECK(marked_stats.outline > 0u);
+  // `outline` is what was painted, and the ring colour is in the picture exactly that often - and
+  // nowhere else, because the cube's own base colour is a different one.
+  CHECK(count_colour(marked, highlight.colour) == marked_stats.outline);
+  CHECK(count_colour(plain, highlight.colour) == 0u);
+  CHECK(!same_picture(plain, marked));
+
+  // An empty highlight is not a mark: byte for byte the same picture, no cost, no drift.
+  Surface unmarked(160, 120);
+  RasterStats unmarked_stats;
+  CHECK(scene.render(160, 120, 1, &unmarked, &unmarked_stats, &error, Highlight{}));
+  CHECK(same_picture(unmarked, plain));
+  CHECK(unmarked_stats.outline == 0u);
+
+  // A mark names an object; an index that is not in the scene is a sentence, not a picture that
+  // silently marks nothing.
+  Highlight stranger;
+  stranger.objects = {7};
+  Surface refused(160, 120);
+  RasterStats refused_stats;
+  std::string refused_error;
+  CHECK(!scene.render(160, 120, 1, &refused, &refused_stats, &refused_error, stranger));
+  CHECK(refused_error.find("7") != std::string::npos);
+  CHECK(refused_error.find("1") != std::string::npos);  // how many the scene has
+  Highlight negative;
+  negative.objects = {-1};
+  CHECK(!scene.render(160, 120, 1, &refused, &refused_stats, &refused_error, negative));
+}
+
+void test_the_silhouette_survives_downsampling() {
+  // At 2x the ring would be half a pixel wide and the filter would turn it into a haze. So the ids
+  // are brought down by majority and the ring is drawn on the final picture - the claim is that every
+  // ring pixel is exactly the ring colour, at every sample count.
+  for (std::uint32_t samples : {1u, 2u}) {
+    Scene scene;
+    std::string error;
+    CHECK(scene.add_primitive(Primitive::kCube, 2.0f, Vec3{}, Rgba{200, 200, 205, 255}, &error));
+    Highlight highlight;
+    highlight.objects = {0};
+    Surface marked(120, 90);
+    RasterStats stats;
+    CHECK(scene.render(120, 90, samples, &marked, &stats, &error, highlight));
+    CHECK(stats.outline > 0u);
+    CHECK(count_colour(marked, highlight.colour) == stats.outline);
+    // The ring is a contour, not a wash: it covers a small part of the picture (a perimeter, not an
+    // area), which is the number that distinguishes an outline from a tint.
+    const std::uint64_t area = static_cast<std::uint64_t>(marked.width()) * marked.height();
+    CHECK(static_cast<std::uint64_t>(stats.outline) * 8u < area);
+  }
+}
+
+void test_a_highlight_knows_what_it_contains() {
+  Highlight highlight;
+  CHECK(highlight.empty());
+  CHECK(!highlight.contains(0));
+  highlight.objects = {2, 5};
+  CHECK(!highlight.empty());
+  CHECK(highlight.contains(2));
+  CHECK(highlight.contains(5));
+  CHECK(!highlight.contains(0));
+  CHECK(!highlight.contains(-1));
+}
+
 void run_all() {
   test_a_cube_is_twelve_triangles_with_edges();
   test_a_sphere_is_smooth_and_closed();
@@ -433,6 +535,9 @@ void run_all() {
   test_the_nearest_object_wins();
   test_a_plane_is_picked_from_the_side_it_faces();
   test_an_imported_mesh_can_be_picked();
+  test_a_selection_becomes_a_silhouette();
+  test_the_silhouette_survives_downsampling();
+  test_a_highlight_knows_what_it_contains();
 }
 
 }  // namespace

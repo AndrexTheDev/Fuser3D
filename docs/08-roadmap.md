@@ -498,13 +498,16 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    jede Kante doppelt gehören darf: `>=` auf allen Kantenfunktionen heißt keine Risse, und die strikte
    Tiefenprüfung schreibt den zweiten Anspruch nicht. Beleuchtung ist eine Richtung plus Ambient, die
    Zahlen sind prüfbar: eine Fläche, die genau zur Lichtquelle zeigt, ist **exakt** die Basisfarbe,
-   eine abgewandte **exakt** der Ambient-Anteil. 65 Checks.
+   eine abgewandte **exakt** der Ambient-Anteil. 122 Checks - seit dem zweiundvierzigsten Schritt
+   mit einem **Id-Puffer**: der Tiefentest entscheidet ohnehin, wer einen Pixel besitzt, also kostet
+   der Besitzer einen Store mehr (und `clear` setzt ihn zurück, sonst markiert ein alter Id ein Bild,
+   das es nicht mehr gibt).
    *Vorhanden (neu):* `sculper/render/scene.{h,cc}` — die Szene über dem Rasterizer: Würfel, Kugel,
    Ebene, Kamera (Orbit oder Auge+Ziel), Licht, Hintergrund, 1×/2×/4×-Supersampling mit Box-Filter.
    Ein Würfel hat **24** Vertices, nicht 8: geteilte Ecken würden die Normalen mitteln und aus der Kiste
    ein Kissen machen; eine Kugel hat geteilte Vertices, deren Normale die Richtung ist, in die sie
    zeigt. Beides ist ohne Pixel prüfbar — der Test nimmt für **jedes** Dreieck das Kreuzprodukt und
-   verlangt, dass es mit der gespeicherten Normale und mit „nach außen" übereinstimmt. 124 Checks.
+   verlangt, dass es mit der gespeicherten Normale und mit „nach außen" übereinstimmt. 157 Checks.
    *Vorhanden (neu):* `sculper/geometry/obj.{h,cc}` — OBJ hinein, weil es das Format ist, das jedes
    Werkzeug schreibt und ein Skript in drei Zeilen drucken kann. Indizes sind 1-basiert, und beide
    Fehler werden **gezählt statt repariert**: `f 0 1 2` und ein Index hinter dem letzten Vertex lassen
@@ -566,8 +569,24 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    und `frame.pick` ist derselbe Klick im Fenster: Fensterpixel über das geblittete Rechteck zurück
    in Bildpixel, Auswahl merken, im nächsten Frame `selection`, `selection_name` und
    `viewport_handles_selected` melden. Ein Klick auf die Leiste wählt ab, `scene.reset` nimmt die
-   Auswahl mit — ein Index in eine Liste, die es nicht mehr gibt, ist keine Auswahl. 124 Checks in
-   `test_scene`, 390 in `test_headless`.
+   Auswahl mit — ein Index in eine Liste, die es nicht mehr gibt, ist keine Auswahl. 157 Checks in
+   `test_scene`, 448 in `test_headless`.
+   *Vorhanden (neu):* **die Auswahl ist sichtbar.** Eine Auswahl, die niemand sieht, ist ein Zustand
+   ohne Anzeige; also malt der Rasterizer die **Silhouette** des gewählten Objekts ins Bild — und zwar
+   außen, einen Pixel breit, 4-fach zusammenhängend (ein Diagonalnachbar ist kein Nachbar, deshalb hat
+   der Ring keine Ecken). Innen wäre falsch: eine Innenlinie frisst genau den Rand, an dem man das
+   Objekt erkennt. Gezeichnet wird sie auf dem **fertigen** Bild und nicht auf dem 2×-Ziel: ein Ring,
+   der bei 2× einen halben Pixel breit ist, wird vom Box-Filter zu einem Dunst, und aus einer Kontur
+   wird ein Nebel; deshalb wird der Id-Puffer vorher per **Mehrheit** heruntergerechnet (Gleichstand
+   ⇒ kleinerer Id, also gewinnt die Hintergrundfarbe nur eine echte Mehrheit). Die Marke ist
+   nachweisbar billig und folgenlos: `RasterStats::outline` zählt die Ringpixel (552 für einen Würfel
+   im 276×500-Viewport, 858 für zwei), die Objektpixel sind dieselben wie ohne Auswahl, und dieselbe
+   Szene ohne Auswahl ist **byte-gleich** — der Frame-Hash geht beim Wählen weg und beim Abwählen
+   exakt wieder auf den alten Wert zurück, was beweist, dass die Marke der einzige Unterschied war.
+   Die Auswahl selbst ist jetzt eine **Liste**: Klick ersetzt, Shift-Klick toggelt (ein Klick auf
+   nichts ist mit Shift ein Fehlschlag, kein Abwählen), `frame.select` wählt per Index ohne Pixel,
+   und der Report nennt `selection_count` und `selection_names` — die Zahl für Maschinen, die Namen
+   für Menschen. 167 Checks in `test_application`, 448 in `test_headless`.
 
 4. Eingabe + Keymaps, DPI-Skalierung 100–250 %.
    *Vorhanden:* `sculper/shell/input/keymap.{h,cc}` — Ereignisse, Bindings, Keymap-Tabelle und

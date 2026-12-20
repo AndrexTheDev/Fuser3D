@@ -4,7 +4,10 @@
 #include "scene.h"
 
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
+#include <string>
+#include <vector>
 
 namespace sculper::render {
 namespace {
@@ -157,6 +160,14 @@ ObjMesh build_plane(float size, const Vec3& at) {
   return mesh;
 }
 
+bool Highlight::contains(std::int32_t object) const {
+  if (object < 0) return false;
+  for (std::int32_t selected : objects) {
+    if (selected == object) return true;
+  }
+  return false;
+}
+
 Scene::Scene(SceneLimits limits) : limits_(limits) { reset(); }
 
 void Scene::reset() {
@@ -269,6 +280,12 @@ bool Scene::add_obj_text(const char* text, std::size_t size, std::string name,
 
 bool Scene::render(std::int32_t width, std::int32_t height, std::uint32_t samples,
                    shell::Surface* out, RasterStats* stats, std::string* error) const {
+  return render(width, height, samples, out, stats, error, Highlight{});
+}
+
+bool Scene::render(std::int32_t width, std::int32_t height, std::uint32_t samples,
+                   shell::Surface* out, RasterStats* stats, std::string* error,
+                   const Highlight& highlight) const {
   if (out == nullptr) {
     if (error != nullptr) *error = "no output surface";
     return false;
@@ -289,15 +306,17 @@ bool Scene::render(std::int32_t width, std::int32_t height, std::uint32_t sample
   renderer.clear(background_);
 
   RasterStats total;
+  std::int32_t index = 0;
   for (const SceneObject& object : objects_) {
     RasterStats one;
-    if (!renderer.draw_mesh(camera_, light_, object.base, object.mesh, &one)) {
+    if (!renderer.draw_mesh(camera_, light_, object.base, object.mesh, index, &one)) {
       if (error != nullptr) {
         *error = "object \"" + object.name + "\": " + renderer.last_error();
       }
       return false;
     }
     total.add(one);
+    ++index;
   }
 
   if (samples == 1) {
@@ -305,6 +324,38 @@ bool Scene::render(std::int32_t width, std::int32_t height, std::uint32_t sample
   } else {
     *out = downsample(renderer.target(), width, height);
   }
+
+  if (!highlight.empty()) {
+    // The names are checked before anything is drawn: a mark for an object that is not in the scene
+    // is a bug in the caller, and a picture that silently marks nothing would hide it.
+    for (std::int32_t object : highlight.objects) {
+      if (object < 0 || static_cast<std::size_t>(object) >= objects_.size()) {
+        if (error != nullptr) {
+          *error = "the highlight names object " + std::to_string(object) + ", and the scene has " +
+                   std::to_string(objects_.size());
+        }
+        return false;
+      }
+    }
+    if (samples == 1) {
+      total.outline = outline_ids(renderer.object_ids().data(), render_width, render_height,
+                                  highlight.objects.data(), highlight.objects.size(), out,
+                                  highlight.colour);
+    } else {
+      // The id buffer is at the render resolution; the mark goes on the final picture, so the buffer
+      // comes down the same way the colour did - by majority per block, not by point sample.
+      std::vector<std::int32_t> ids;
+      std::string reason_ids;
+      if (!downsample_ids(renderer.object_ids().data(), render_width, render_height, width, height,
+                          &ids, &reason_ids)) {
+        if (error != nullptr) *error = reason_ids;
+        return false;
+      }
+      total.outline = outline_ids(ids.data(), width, height, highlight.objects.data(),
+                                  highlight.objects.size(), out, highlight.colour);
+    }
+  }
+
   if (stats != nullptr) *stats = total;
   return true;
 }

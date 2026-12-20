@@ -34,6 +34,10 @@ using sculper::shell::editors::layout_areas;
 constexpr std::int32_t kMinWidth = 640;
 constexpr std::int32_t kMinHeight = 400;
 
+/// The colour a selected object's silhouette is drawn in - the same amber the overlay uses for a
+/// selected handle, so the mark inside the picture and the mark on the frame say the same thing.
+constexpr shell::Rgba kSelectionColour{255, 170, 40, 255};
+
 /// The chrome: a top bar with the menu row, a status bar, and three editors between them. Logical
 /// units, so the same numbers hold at every scale.
 constexpr float kTopBar = 28.0f;
@@ -430,7 +434,7 @@ void Application::draw_editor_content() {
         }
         sculper::shell::editors::ViewportHandle handle;
         handle.at = window_point_of_image_pixel(image_rect, viewport_image_, px, py);
-        handle.selected = static_cast<std::int32_t>(index) == selection_;
+        handle.selected = is_selected(static_cast<std::int32_t>(index));
         if (handle.selected) ++viewport_handles_selected_;
         handles.push_back(handle);
       }
@@ -490,6 +494,12 @@ std::uint64_t Application::picture_key(const shell::Rect& rect) const {
     feed(static_cast<std::uint64_t>(object.mesh.positions.size()));
     feed(static_cast<std::uint64_t>(object.mesh.indices.size()));
   }
+  // The selection is part of the picture - a silhouette is pixels - so a click that changes it has to
+  // change the key, or the mark would only appear once the camera moved.
+  feed(static_cast<std::uint64_t>(selection_.size()));
+  for (std::int32_t object : selection_) feed(static_cast<std::uint64_t>(object) & 0xFFFFFFFFull);
+  const shell::Rgba& mark = kSelectionColour;
+  feed_colour(mark);
   return key;
 }
 
@@ -536,10 +546,26 @@ bool Application::render_viewport_image() {
     return true;
   }
 
+  // The selection is drawn into the picture, not over it: an outline that the blit carries with it, so
+  // the mark is on the model and not on the frame's glass.
+  render::Highlight highlight;
+  highlight.colour = kSelectionColour;
+  for (std::int32_t object : selection_) {
+    if (object >= 0 && static_cast<std::size_t>(object) < scene_->objects().size()) {
+      highlight.objects.push_back(object);
+    }
+  }
+
   std::string reason;
-  if (!scene_->render(width, height, 1, &viewport_image_, &viewport_stats_, &reason)) {
-    drop();
-    return false;
+  if (!scene_->render(width, height, 1, &viewport_image_, &viewport_stats_, &reason, highlight)) {
+    // A highlight that names an object the scene does not have is a stale selection, not a broken
+    // picture: drop the mark, keep the picture.
+    highlight.objects.clear();
+    if (!scene_->render(width, height, 1, &viewport_image_, &viewport_stats_, &reason,
+                        highlight)) {
+      drop();
+      return false;
+    }
   }
   viewport_rect_ = image;
   viewport_key_ = key;
@@ -702,12 +728,12 @@ void Application::compose_display_list() {
 
 bool Application::pick(std::int32_t x, std::int32_t y) {
   if (scene_ == nullptr || !viewport_image_.valid() || viewport_rect_.empty()) {
-    selection_ = -1;
+    clear_selection();
     return false;
   }
   if (x < viewport_rect_.x || y < viewport_rect_.y || x >= viewport_rect_.right() ||
       y >= viewport_rect_.bottom()) {
-    selection_ = -1;
+    clear_selection();
     return false;
   }
   // The click in the window, as a pixel of the picture the rasteriser made.
@@ -719,8 +745,64 @@ bool Application::pick(std::int32_t x, std::int32_t y) {
                        static_cast<float>(viewport_rect_.h) - 0.5f;
   const render::PickHit hit = scene_->pick(
       scene_->camera(), viewport_image_.width(), viewport_image_.height(), px, py);
-  selection_ = hit.valid() ? hit.object : -1;
+  clear_selection();
+  if (hit.valid()) selection_.push_back(hit.object);
   return hit.valid();
+}
+
+bool Application::toggle_pick(std::int32_t x, std::int32_t y) {
+  // Shift-click: the same ray, but the answer is combined with what is already selected. A click on
+  // nothing leaves the selection alone - with Shift held, empty space is not a deselect, it is a miss.
+  if (scene_ == nullptr || !viewport_image_.valid() || viewport_rect_.empty()) return false;
+  if (x < viewport_rect_.x || y < viewport_rect_.y || x >= viewport_rect_.right() ||
+      y >= viewport_rect_.bottom()) {
+    return false;
+  }
+  const float px = (static_cast<float>(x - viewport_rect_.x) + 0.5f) *
+                       static_cast<float>(viewport_image_.width()) /
+                       static_cast<float>(viewport_rect_.w) - 0.5f;
+  const float py = (static_cast<float>(y - viewport_rect_.y) + 0.5f) *
+                       static_cast<float>(viewport_image_.height()) /
+                       static_cast<float>(viewport_rect_.h) - 0.5f;
+  const render::PickHit hit = scene_->pick(
+      scene_->camera(), viewport_image_.width(), viewport_image_.height(), px, py);
+  if (!hit.valid()) return false;
+  for (std::size_t index = 0; index < selection_.size(); ++index) {
+    if (selection_[index] != hit.object) continue;
+    selection_.erase(selection_.begin() + static_cast<std::ptrdiff_t>(index));
+    // The removed object was the active one: the active object is now the previous click, not -1,
+    // because the selection still holds objects a panel should show.
+    return true;
+  }
+  selection_.push_back(hit.object);
+  return true;
+}
+
+bool Application::select(std::int32_t object, bool add, std::string* error) {
+  if (scene_ == nullptr) {
+    if (error != nullptr) *error = "there is no scene to select from";
+    return false;
+  }
+  if (object < 0 || static_cast<std::size_t>(object) >= scene_->objects().size()) {
+    if (error != nullptr) {
+      *error = "object " + std::to_string(object) + " is not in the scene, which has " +
+               std::to_string(scene_->objects().size());
+    }
+    return false;
+  }
+  if (!add) clear_selection();
+  if (!is_selected(object)) selection_.push_back(object);
+  return true;
+}
+
+void Application::clear_selection() { selection_.clear(); }
+
+bool Application::is_selected(std::int32_t object) const {
+  if (object < 0) return false;
+  for (std::int32_t selected : selection_) {
+    if (selected == object) return true;
+  }
+  return false;
 }
 
 FrameReport Application::render() {
@@ -779,12 +861,19 @@ FrameReport Application::render() {
   report.viewport_hash = has_picture ? viewport_image_.hash() : 0;
   report.viewport_handles = has_picture ? viewport_handles_ : 0;
   report.viewport_handles_selected = has_picture ? viewport_handles_selected_ : 0;
-  // A selection that no longer exists is not a selection: a scene that was reset while an object was
-  // selected must not leave an index pointing past the end of the list.
-  if (scene_ == nullptr || selection_ >= static_cast<std::int32_t>(scene_->objects().size())) {
-    selection_ = -1;
+  report.viewport_outline =
+      has_picture ? static_cast<std::uint32_t>(viewport_stats_.outline) : 0u;
+  // A selection that no longer exists is not a selection: a scene that was reset while objects were
+  // selected must not leave indices pointing past the end of the list.
+  const std::size_t objects = scene_ == nullptr ? 0u : scene_->objects().size();
+  std::vector<std::int32_t> alive;
+  alive.reserve(selection_.size());
+  for (std::int32_t selected : selection_) {
+    if (selected >= 0 && static_cast<std::size_t>(selected) < objects) alive.push_back(selected);
   }
-  report.selection = selection_;
+  selection_.swap(alive);
+  report.selection = selection();
+  report.selection_count = selection_count();
 
   last_ = report;
   ++frame_index_;

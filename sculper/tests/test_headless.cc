@@ -552,6 +552,107 @@ void test_a_click_selects_the_object_under_it() {
   CHECK(contains(result, "\"viewport_handles\":0"));
 }
 
+void test_a_selection_can_hold_more_than_one_object() {
+  // Two objects that are both visible: the cube in the middle, a smaller one above it. A selection is
+  // a list, and a list of one is the special case - not the other way round.
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"window\",\"width\":900,\"height\":600}", &result, &error));
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":2}", &result,
+            &error));
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":1,\"at_z\":2.2}",
+            &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(contains(result, "\"selection_count\":0"));
+  const std::string unselected = result;
+
+  // A click selects one. The same click with `add` toggles: a selected object leaves the selection.
+  CHECK(run(session, "{\"op\":\"frame.pick\",\"x\":440,\"y\":300}", &result, &error));
+  CHECK(contains(result, "\"object\":0"));
+  CHECK(contains(result, "\"selection_count\":1"));
+  CHECK(contains(result, "\"selection_names\":[\"cube 2\"]"));
+
+  CHECK(run(session, "{\"op\":\"frame.pick\",\"x\":380,\"y\":100,\"add\":true}", &result, &error));
+  CHECK(contains(result, "\"object\":1"));
+  CHECK(contains(result, "\"selection_count\":2"));
+  CHECK(contains(result, "\"selection_names\":[\"cube 2\",\"cube 1\"]"));
+
+  // The frame keeps both, and the overlay marks two handles - the picture and the frame read the
+  // same list.
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(contains(result, "\"selection_count\":2"));
+  CHECK(contains(result, "\"viewport_handles_selected\":2"));
+  CHECK(contains(result, "\"selection_names\":[\"cube 2\",\"cube 1\"]"));
+
+  // Shift-click on a selected object removes it, and the other one stays selected.
+  CHECK(run(session, "{\"op\":\"frame.pick\",\"x\":440,\"y\":300,\"add\":true}", &result, &error));
+  CHECK(contains(result, "\"selection_count\":1"));
+  CHECK(contains(result, "\"selection_names\":[\"cube 1\"]"));
+  // Shift-click on nothing is a miss, not a deselect: the selection is what the hand built.
+  CHECK(run(session, "{\"op\":\"frame.pick\",\"x\":8,\"y\":8,\"add\":true}", &result, &error));
+  CHECK(contains(result, "\"hit\":false"));
+  CHECK(contains(result, "\"selection_count\":1"));
+
+  // The mark is pixels: the picture is drawn again after a selection and the hash changes - and it
+  // comes back to the unselected hash when the selection is cleared, byte for byte.
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(string_field(result, "viewport_hash") != string_field(unselected, "viewport_hash"));
+  CHECK(run(session, "{\"op\":\"frame.select\",\"clear\":true}", &result, &error));
+  CHECK(contains(result, "\"selection_count\":0"));
+  CHECK(contains(result, "\"selection_names\":[]"));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(string_field(result, "viewport_hash") == string_field(unselected, "viewport_hash"));
+}
+
+void test_a_selection_can_be_made_without_a_click() {
+  // A script that knows which object it means should not have to compute where that object is on
+  // screen. `index` selects, `add` keeps the others, `clear` empties - and a wrong index is a
+  // sentence, because a selection is an index into a list.
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(!run(session, "{\"op\":\"frame.select\",\"index\":0}", &result, &error));
+  CHECK(contains(error, "window"));
+
+  CHECK(run(session, "{\"op\":\"window\",\"width\":900,\"height\":600}", &result, &error));
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":2}", &result,
+            &error));
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"sphere\",\"size\":1.5,\"at_z\":2}",
+            &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+
+  CHECK(run(session, "{\"op\":\"frame.select\",\"index\":1}", &result, &error));
+  CHECK(contains(result, "\"selection\":1"));
+  CHECK(contains(result, "\"selection_count\":1"));
+  CHECK(contains(result, "\"selection_names\":[\"sphere 1.5\"]"));
+
+  CHECK(run(session, "{\"op\":\"frame.select\",\"index\":0,\"add\":true}", &result, &error));
+  CHECK(contains(result, "\"selection_count\":2"));
+  CHECK(contains(result, "\"selection_names\":[\"sphere 1.5\",\"cube 2\"]"));
+
+  // Without `add` the list is replaced, not extended - the plain click of a script.
+  CHECK(run(session, "{\"op\":\"frame.select\",\"index\":0}", &result, &error));
+  CHECK(contains(result, "\"selection_count\":1"));
+  CHECK(contains(result, "\"selection_names\":[\"cube 2\"]"));
+
+  CHECK(run(session, "{\"op\":\"frame.select\",\"clear\":true}", &result, &error));
+  CHECK(contains(result, "\"selection\":-1"));
+  CHECK(contains(result, "\"selection_count\":0"));
+
+  // The refusals name their parameter.
+  CHECK(!run(session, "{\"op\":\"frame.select\",\"index\":5}", &result, &error));
+  CHECK(contains(error, "5"));
+  CHECK(contains(error, "2"));  // how many the scene has
+  CHECK(!run(session, "{\"op\":\"frame.select\"}", &result, &error));
+  CHECK(contains(error, "required"));
+  CHECK(!run(session, "{\"op\":\"frame.select\",\"index\":0,\"add\":1}", &result, &error));
+  CHECK(contains(error, "true or false"));
+  CHECK(!run(session, "{\"op\":\"frame.pick\",\"x\":440,\"y\":300,\"add\":\"yes\"}", &result,
+             &error));
+  CHECK(contains(error, "true or false"));
+}
+
 void test_a_pick_without_a_window_is_a_sentence() {
   HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
   std::string result;
@@ -888,6 +989,8 @@ int main() {
   test_a_frame_can_be_read_as_text();
   test_the_reading_refuses_what_it_cannot_read();
   test_a_click_selects_the_object_under_it();
+  test_a_selection_can_hold_more_than_one_object();
+  test_a_selection_can_be_made_without_a_click();
   test_a_pick_without_a_window_is_a_sentence();
   test_a_scene_can_be_asked_what_is_under_a_pixel();
   test_a_rendered_view_can_be_read_as_text_too();

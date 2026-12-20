@@ -12,7 +12,7 @@
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
 > SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files, Blenders eigene
 > Python-Testsuite und der Keymap-Abgleich — zusammen ein Performance-Vertrag mit 880
-> Python-Tests, 44.868 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
+> Python-Tests, 45.053 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
 > ASan+UBSan+LSan, ein zweiter Compiler (clang), die Pyflakes-Regeln für Python, mypy über alle
 > Werkzeuge (Produktionscode bei null Fehlern), die
 > SDNA-Parität gegen die Referenz und ein Gate, das die **hier genannten Zahlen** mit dem
@@ -205,6 +205,33 @@ Objektmittelpunkt gilt: der Strahl durch sein eigenes Pixel trifft genau dieses 
 Bildpixel zurück, wählt das Objekt aus und meldet es beim nächsten Frame (`selection`,
 `selection_name`, `viewport_handles_selected`). Ein Klick auf die Leiste wählt ab; `scene.reset`
 nimmt die Auswahl mit, weil ein Index in eine Liste, die es nicht mehr gibt, keine Auswahl ist.
+
+### Eine Auswahl, die man sieht
+
+Eine Auswahl, die niemand sieht, ist ein Zustand ohne Anzeige. Also malt der Rasterizer die
+**Silhouette** des gewählten Objekts ins Bild — außen, einen Pixel breit, 4-fach zusammenhängend. Der
+Id-Puffer, den der Tiefentest ohnehin schon kennt (er entscheidet, wem ein Pixel gehört), wird dafür
+nicht zweimal gefüllt, sondern einmal mehr beschrieben; das Bild wird nach dem Herunterrechnen
+markiert, nicht davor, weil ein Ring bei 2× ein halber Pixel und nach dem Filter ein Dunst wäre.
+
+```bash
+printf '%s\n' '{"op":"window","width":900,"height":600}' \
+               '{"op":"scene.add","primitive":"cube","size":2}' \
+               '{"op":"scene.add","primitive":"cube","size":1,"at_z":2.2}' \
+               '{"op":"frame.render"}' \
+               '{"op":"frame.pick","x":440,"y":300}' \
+               '{"op":"frame.pick","x":380,"y":100,"add":true}' \
+               '{"op":"frame.render","count":2}' | sculper --headless
+# … "viewport_outline":552 … "selection_count":1,"selection_names":["cube 2"] …
+# … "viewport_outline":858 … "selection_count":2,"selection_names":["cube 2","cube 1"] …
+```
+
+Die Auswahl ist eine **Liste**: Klick ersetzt sie, `add` (die Shift-Taste) toggelt — ein Klick auf
+nichts ist mit Shift ein Fehlschlag und kein Abwählen —, und `frame.select` wählt per Index, ohne dass
+ein Skript rechnen muss, wo das Objekt auf dem Schirm liegt. Dass die Marke billig und folgenlos ist,
+sind Zahlen, keine Absichten: `RasterStats::outline` zählt die Ringpixel, die Objektpixel bleiben
+dieselben, und dieselbe Szene **ohne** Auswahl ist byte-gleich — der Frame-Hash geht beim Wählen weg
+und beim Abwählen exakt auf den alten Wert zurück.
 
 ### Ein PNG, das man weitergeben kann
 

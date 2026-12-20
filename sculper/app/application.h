@@ -66,7 +66,9 @@ struct FrameReport {
   std::uint64_t viewport_hash = 0;       ///< identity of the picture, 0 when there was none
   std::uint32_t viewport_handles = 0;    ///< object origins projected into the picture
   std::uint32_t viewport_handles_selected = 0;  ///< how many of them are the selection
-  std::int32_t selection = -1;           ///< the selected object, -1 for nothing
+  std::uint32_t viewport_outline = 0;  ///< pixels the selection's silhouette cost in the picture
+  std::int32_t selection = -1;           ///< the active object (the last one clicked), -1 for nothing
+  std::uint32_t selection_count = 0;     ///< how many objects are selected
 };
 
 struct ApplicationSettings {
@@ -111,12 +113,32 @@ class Application {
   const shell::Surface& viewport_image() const { return viewport_image_; }
   const render::RasterStats& viewport_stats() const { return viewport_stats_; }
   const shell::Rect& viewport_rect() const { return viewport_rect_; }
-  /// The selected object, as an index into `scene()->objects()`; -1 when nothing is selected.
-  std::int32_t selection() const { return selection_; }
+  /// The **active** object: the last one clicked, as an index into `scene()->objects()`; -1 when
+  /// nothing is selected. The active one is what a panel would show; the others are still marked.
+  std::int32_t selection() const { return selection_.empty() ? -1 : selection_.back(); }
+  /// How many objects are selected. One click selects one; Shift-click adds and removes.
+  std::uint32_t selection_count() const { return static_cast<std::uint32_t>(selection_.size()); }
+  /// The selection in click order, the active object last. Read by the report, which names objects
+  /// instead of only counting them.
+  const std::vector<std::int32_t>& selection_objects() const { return selection_; }
+  /// True when `object` is part of the selection - what the overlay's handles and the picture's
+  /// silhouette both read, so the two cannot disagree.
+  bool is_selected(std::int32_t object) const;
+
   /// Selects what is under a *window* pixel. False when the pixel is not over the picture (another
   /// editor, the header, outside the window) or when there is nothing there - either way the
-  /// selection is cleared, because a click on empty space deselects.
+  /// selection is replaced, because a click on empty space deselects.
   bool pick(std::int32_t x, std::int32_t y);
+  /// The same click with Shift held: an object that was not selected joins the selection, one that
+  /// was leaves it. The active object follows the click either way, so a Shift-click on nothing
+  /// keeps the selection and only moves the focus to nothing.
+  bool toggle_pick(std::int32_t x, std::int32_t y);
+  /// Selection by index, for a script that does not want to compute a pixel: `add` keeps the others.
+  /// An index that is not in the scene is refused with a sentence - a selection is an index into a
+  /// list, and an index past the end of the list is a bug, not an empty selection.
+  bool select(std::int32_t object, bool add, std::string* error);
+  /// Nothing selected. The picture loses its silhouette with the next frame, because the key changes.
+  void clear_selection();
 
   /// Which file the font came from, empty when none was found.
   const std::string& font_path() const { return font_path_; }
@@ -189,7 +211,8 @@ class Application {
   shell::Rect viewport_rect_{};
   std::uint64_t viewport_key_ = 0;   ///< the key of the picture currently in `viewport_image_`
   bool viewport_rendered_ = false;   ///< this call rasterised, rather than reusing, the picture
-  std::int32_t selection_ = -1;      ///< the selected object; -1 for nothing
+  /// The selection, in click order, no duplicates: the last entry is the active object.
+  std::vector<std::int32_t> selection_;
   std::uint32_t viewport_handles_ = 0;           ///< handles the last overlay pass was given
   std::uint32_t viewport_handles_selected_ = 0;  ///< how many of them were the selection
   /// A viewport picture is a preview, not a frame: it is rendered at most this wide and scaled into

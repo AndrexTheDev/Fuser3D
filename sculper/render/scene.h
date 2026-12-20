@@ -61,6 +61,17 @@ struct PickHit {
   bool valid() const { return object >= 0; }
 };
 
+/// What a picture should mark as selected: the objects (indices into `objects()`) and the colour of
+/// the mark. Kept out of `Scene` on purpose - a scene is what a script built, a selection is what a
+/// person clicked, and the same scene has to render with and without a mark.
+struct Highlight {
+  std::vector<std::int32_t> objects;
+  shell::Rgba colour{255, 170, 40, 255};
+
+  bool empty() const { return objects.empty(); }
+  bool contains(std::int32_t object) const;
+};
+
 /// What a scene may hold. Every bound is a refusal with a sentence, not a truncation.
 struct SceneLimits {
   std::uint32_t max_objects = 64;
@@ -113,6 +124,13 @@ class Scene {
   /// `height`, whatever the internal resolution was. `stats` sums over all objects.
   bool render(std::int32_t width, std::int32_t height, std::uint32_t samples, shell::Surface* out,
               RasterStats* stats, std::string* error) const;
+
+  /// The same picture, with a silhouette drawn around the objects in `highlight` - on the *final*
+  /// picture, after any downsampling, because a 1-pixel ring drawn at 2x and filtered down is a haze
+  /// and not a contour. The mark costs `RasterStats::outline` pixels and changes nothing else: the
+  /// same scene without a highlight is byte for byte the same picture.
+  bool render(std::int32_t width, std::int32_t height, std::uint32_t samples, shell::Surface* out,
+              RasterStats* stats, std::string* error, const Highlight& highlight) const;
 
  private:
   std::vector<SceneObject> objects_;

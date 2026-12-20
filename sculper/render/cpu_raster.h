@@ -92,6 +92,7 @@ struct RasterStats {
   std::uint32_t offscreen = 0;   ///< entirely outside the surface
   std::uint64_t fragments = 0;   ///< pixel centres inside a triangle (depth test was asked)
   std::uint64_t pixels = 0;      ///< fragments that passed the depth test and were painted
+  std::uint32_t outline = 0;     ///< pixels the selection's silhouette cost (not part of `pixels`)
 
   void add(const RasterStats& other);
 };
@@ -115,8 +116,20 @@ class Renderer {
 
   /// Draws a mesh. Untextured, one light, one base colour: enough to read a model's shape.
   /// `stats` is reset by this call and then fills in what happened.
+  ///
+  /// Every pixel this draw paints is also marked with `object_id` in the id buffer: the depth test
+  /// already decides which draw owns a pixel, so the owner is free (one store more). `-1` means "no
+  /// object" and is what `clear()` leaves behind.
   bool draw_mesh(const Camera& camera, const Light& light, const shell::Rgba& base,
-                 const ObjMesh& mesh, RasterStats* stats);
+                 const ObjMesh& mesh, std::int32_t object_id, RasterStats* stats);
+
+  /// Which object owns each pixel, `-1` for the background. Only as good as the last `clear()` and
+  /// the draws since - a buffer, not a query.
+  const std::vector<std::int32_t>& object_ids() const { return object_ids_; }
+
+  /// Paints the silhouette of `selected` onto this renderer's own target, from its own id buffer.
+  /// See `outline_ids` for what the mark is.
+  std::uint32_t outline(const std::int32_t* selected, std::size_t count, const shell::Rgba& colour);
 
   RasterRefusal refusal() const { return refusal_; }
   /// One sentence for `refusal()`, empty when the last draw was fine.
@@ -124,7 +137,8 @@ class Renderer {
 
  private:
   shell::Surface surface_;
-  std::vector<float> depth_;  ///< `1/z` per pixel: larger is nearer, zero is nothing drawn
+  std::vector<float> depth_;          ///< `1/z` per pixel: larger is nearer, zero is nothing drawn
+  std::vector<std::int32_t> object_ids_;  ///< which object owns each pixel, -1 for the background
   RasterRefusal refusal_ = RasterRefusal::kNone;
   std::string last_error_;
 };
@@ -150,5 +164,25 @@ bool project_point(const Camera& camera, std::int32_t width, std::int32_t height
 /// that turns a 2x supersampled render into a usable edge. Integer channel arithmetic, so the same
 /// input gives the same output on every machine.
 shell::Surface downsample(const shell::Surface& source, std::int32_t width, std::int32_t height);
+
+/// The id buffer at a lower resolution: each output pixel takes the id that most of its source pixels
+/// agree on, background (`-1`) included, and on a tie the **smaller** index - so the answer does not
+/// depend on the order the block was scanned in. Majority, not point sample: a single stray subpixel
+/// at an edge must not move the silhouette by half a pixel.
+bool downsample_ids(const std::int32_t* source, std::int32_t source_width,
+                    std::int32_t source_height, std::int32_t width, std::int32_t height,
+                    std::vector<std::int32_t>* out, std::string* error);
+
+/// Paints the **silhouette** of the objects in `selected` onto `surface`, from the id buffer that goes
+/// with it: one pixel wide, on the outside, so an object keeps every pixel it owns. A pixel is painted
+/// when it does not belong to a selected object and one of its four neighbours does. Returns the
+/// number of pixels painted.
+///
+/// Outside, not inside, for a reason: an inside outline eats the object's own edge, and on a thin
+/// model that is half the model. One pass and no scratch buffer, because a painted pixel can never
+/// turn its neighbour into a silhouette pixel - it is not selected either before or after.
+std::uint32_t outline_ids(const std::int32_t* ids, std::int32_t width, std::int32_t height,
+                          const std::int32_t* selected, std::size_t count, shell::Surface* surface,
+                          const shell::Rgba& colour);
 
 }  // namespace sculper::render

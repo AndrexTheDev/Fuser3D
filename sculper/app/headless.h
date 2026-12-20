@@ -149,6 +149,9 @@ class HeadlessSession {
   /// The name of an object of the *scene the window shows*, for the report; empty when the index
   /// names nothing. A selection without a name would be a number in a log and nothing else.
   std::string selected_name(std::int32_t object) const;
+  /// The selection as a JSON array of names, in click order: `["cube 2","sphere 2"]`, `[]` for none.
+  /// A count says how many, this says which - the difference between "two things" and "these two".
+  std::string selection_names_json() const;
 
   ApplicationSettings settings_;
   HeadlessLimits limits_;

@@ -54,6 +54,8 @@ using sculper::geometry::ObjMesh;
 using sculper::geometry::Vec3;
 using sculper::render::Camera;
 using sculper::render::downsample;
+using sculper::render::downsample_ids;
+using sculper::render::outline_ids;
 using sculper::render::Light;
 using sculper::render::RasterRefusal;
 using sculper::render::RasterStats;
@@ -111,7 +113,7 @@ Renderer make_renderer(std::int32_t size) {
 void test_a_quad_covers_exactly_its_pixels() {
   Renderer renderer = make_renderer(100);
   RasterStats stats;
-  CHECK(renderer.draw_mesh(front_camera(), front_light(), kWhite, quad(0.0f, 1.0f), &stats));
+  CHECK(renderer.draw_mesh(front_camera(), front_light(), kWhite, quad(0.0f, 1.0f), -1, &stats));
   // 2 units wide at distance 5 through a 90-degree field of view: 2/5 of the half-height, so 20 of
   // 100 pixels. Two triangles, so 400 pixels - not 399, not 441.
   CHECK(stats.triangles == 2);
@@ -128,14 +130,14 @@ void test_a_quad_covers_exactly_its_pixels() {
 void test_nearer_wins_in_either_order() {
   Renderer first = make_renderer(64);
   RasterStats stats;
-  CHECK(first.draw_mesh(front_camera(), front_light(), Rgba{255, 0, 0, 255}, quad(0.0f, 1.0f), &stats));
-  CHECK(first.draw_mesh(front_camera(), front_light(), Rgba{0, 255, 0, 255}, quad(1.0f, 1.0f), &stats));
+  CHECK(first.draw_mesh(front_camera(), front_light(), Rgba{255, 0, 0, 255}, quad(0.0f, 1.0f), -1, &stats));
+  CHECK(first.draw_mesh(front_camera(), front_light(), Rgba{0, 255, 0, 255}, quad(1.0f, 1.0f), -1, &stats));
   const Rgba after_far_then_near = first.target().pixel(32, 32);
   CHECK(after_far_then_near.g == 255 && after_far_then_near.r == 0);
 
   Renderer second = make_renderer(64);
-  CHECK(second.draw_mesh(front_camera(), front_light(), Rgba{0, 255, 0, 255}, quad(1.0f, 1.0f), &stats));
-  CHECK(second.draw_mesh(front_camera(), front_light(), Rgba{255, 0, 0, 255}, quad(0.0f, 1.0f), &stats));
+  CHECK(second.draw_mesh(front_camera(), front_light(), Rgba{0, 255, 0, 255}, quad(1.0f, 1.0f), -1, &stats));
+  CHECK(second.draw_mesh(front_camera(), front_light(), Rgba{255, 0, 0, 255}, quad(0.0f, 1.0f), -1, &stats));
   const Rgba after_near_then_far = second.target().pixel(32, 32);
   CHECK(after_near_then_far.g == 255 && after_near_then_far.r == 0);
   // Same picture, same hash: the draw order of opaque geometry is not allowed to matter.
@@ -145,7 +147,7 @@ void test_nearer_wins_in_either_order() {
 void test_a_reversed_triangle_is_culled() {
   Renderer renderer = make_renderer(64);
   RasterStats stats;
-  CHECK(renderer.draw_mesh(front_camera(), front_light(), kWhite, quad(0.0f, 1.0f, true), &stats));
+  CHECK(renderer.draw_mesh(front_camera(), front_light(), kWhite, quad(0.0f, 1.0f, true), -1, &stats));
   CHECK(stats.drawn == 0);
   CHECK(stats.culled == 2);
   CHECK(stats.pixels == 0);
@@ -160,7 +162,7 @@ void test_a_triangle_crossing_the_near_plane_is_clipped() {
   mesh.indices = {0, 1, 2};
   Renderer renderer = make_renderer(64);
   RasterStats stats;
-  CHECK(renderer.draw_mesh(front_camera(), front_light(), kWhite, mesh, &stats));
+  CHECK(renderer.draw_mesh(front_camera(), front_light(), kWhite, mesh, -1, &stats));
   CHECK(stats.clipped == 1);
   CHECK(stats.drawn == 2);  // the clipped triangle becomes a four-gon: two triangles
   CHECK(stats.pixels > 0);
@@ -171,14 +173,14 @@ void test_the_light_is_the_numbers_it_says() {
   // different by construction, and both are checkable to the byte.
   Renderer lit = make_renderer(32);
   RasterStats stats;
-  CHECK(lit.draw_mesh(front_camera(), front_light(), Rgba{200, 100, 50, 255}, quad(0.0f, 1.0f), &stats));
+  CHECK(lit.draw_mesh(front_camera(), front_light(), Rgba{200, 100, 50, 255}, quad(0.0f, 1.0f), -1, &stats));
   const Rgba lit_pixel = lit.target().pixel(16, 16);
   CHECK(lit_pixel.r == 200 && lit_pixel.g == 100 && lit_pixel.b == 50);
 
   // A culled mesh is not a failure: the draw reports it and the surface stays as it was.
   ObjMesh away = quad(0.0f, 1.0f, true);  // wound the other way: its faces point away
   Renderer unlit = make_renderer(32);
-  CHECK(unlit.draw_mesh(front_camera(), front_light(), Rgba{200, 100, 50, 255}, away, &stats));
+  CHECK(unlit.draw_mesh(front_camera(), front_light(), Rgba{200, 100, 50, 255}, away, -1, &stats));
   CHECK(stats.drawn == 0 && stats.culled == 2);
 
   // The ambient claim needs a face that is visible: a quad whose normal points away from the light
@@ -186,7 +188,7 @@ void test_the_light_is_the_numbers_it_says() {
   ObjMesh backwards = quad(0.0f, 1.0f);
   for (Vec3& normal : backwards.normals) normal = Vec3{0, 0, -1};
   Renderer ambient_only = make_renderer(32);
-  CHECK(ambient_only.draw_mesh(front_camera(), front_light(), Rgba{200, 100, 50, 255}, backwards, &stats));
+  CHECK(ambient_only.draw_mesh(front_camera(), front_light(), Rgba{200, 100, 50, 255}, backwards, -1, &stats));
   const Rgba shaded = ambient_only.target().pixel(16, 16);
   CHECK(shaded.r == 40);  // 200 * 0.2
   CHECK(shaded.g == 20);
@@ -207,7 +209,7 @@ void test_smooth_normals_make_a_gradient() {
   mesh.indices = {0, 1, 2, 0, 2, 3};
   Renderer renderer = make_renderer(64);
   RasterStats stats;
-  CHECK(renderer.draw_mesh(front_camera(), front_light(), kWhite, mesh, &stats));
+  CHECK(renderer.draw_mesh(front_camera(), front_light(), kWhite, mesh, -1, &stats));
   // The quad spans x = 19..45 on this surface, so the three samples are inside it and away from the
   // edges: a sample outside the triangle would read the background and compare two zeros.
   const Rgba middle_left = renderer.target().pixel(24, 32);
@@ -229,52 +231,52 @@ void test_the_projection_matches_the_pinhole_model() {
   Camera camera = front_camera();
   camera.eye = Vec3{0.0f, 0.0f, 10.0f};
   RasterStats stats;
-  CHECK(renderer.draw_mesh(camera, front_light(), kWhite, quad(0.0f, 0.5f), &stats));
+  CHECK(renderer.draw_mesh(camera, front_light(), kWhite, quad(0.0f, 0.5f), -1, &stats));
   CHECK(stats.pixels == 100);  // 10 x 10
 }
 
 void test_two_runs_are_the_same_picture() {
   Renderer first = make_renderer(48);
   RasterStats stats;
-  CHECK(first.draw_mesh(front_camera(), front_light(), kWhite, quad(0.0f, 1.0f), &stats));
+  CHECK(first.draw_mesh(front_camera(), front_light(), kWhite, quad(0.0f, 1.0f), -1, &stats));
   Renderer second = make_renderer(48);
-  CHECK(second.draw_mesh(front_camera(), front_light(), kWhite, quad(0.0f, 1.0f), &stats));
+  CHECK(second.draw_mesh(front_camera(), front_light(), kWhite, quad(0.0f, 1.0f), -1, &stats));
   CHECK(first.target().hash() == second.target().hash());
   // And a different camera is a different picture - the hash is sensitive, not a constant.
   Camera other = front_camera();
   other.eye = Vec3{1.0f, 1.0f, 5.0f};
   Renderer third = make_renderer(48);
-  CHECK(third.draw_mesh(other, front_light(), kWhite, quad(0.0f, 1.0f), &stats));
+  CHECK(third.draw_mesh(other, front_light(), kWhite, quad(0.0f, 1.0f), -1, &stats));
   CHECK(third.target().hash() != first.target().hash());
 }
 
 void test_every_refusal_has_a_sentence() {
   Renderer empty;
   RasterStats stats;
-  CHECK(!empty.draw_mesh(front_camera(), front_light(), kWhite, quad(0.0f, 1.0f), &stats));
+  CHECK(!empty.draw_mesh(front_camera(), front_light(), kWhite, quad(0.0f, 1.0f), -1, &stats));
   CHECK(empty.refusal() == RasterRefusal::kNoTarget);
   CHECK(!empty.last_error().empty());
 
   Renderer renderer = make_renderer(16);
   Camera blind = front_camera();
   blind.eye = blind.target;
-  CHECK(!renderer.draw_mesh(blind, front_light(), kWhite, quad(0.0f, 1.0f), &stats));
+  CHECK(!renderer.draw_mesh(blind, front_light(), kWhite, quad(0.0f, 1.0f), -1, &stats));
   CHECK(renderer.refusal() == RasterRefusal::kBadCamera);
   CHECK(renderer.last_error().find("own position") != std::string::npos);
 
   ObjMesh nothing;
-  CHECK(!renderer.draw_mesh(front_camera(), front_light(), kWhite, nothing, &stats));
+  CHECK(!renderer.draw_mesh(front_camera(), front_light(), kWhite, nothing, -1, &stats));
   CHECK(renderer.refusal() == RasterRefusal::kEmptyMesh);
 
   ObjMesh broken = quad(0.0f, 1.0f);
   broken.indices[0] = 99;
-  CHECK(!renderer.draw_mesh(front_camera(), front_light(), kWhite, broken, &stats));
+  CHECK(!renderer.draw_mesh(front_camera(), front_light(), kWhite, broken, -1, &stats));
   CHECK(renderer.refusal() == RasterRefusal::kBadIndex);
   CHECK(renderer.last_error().find("99") != std::string::npos);
 
   // A refused draw leaves the surface alone.
   renderer.clear(kBackground);
-  CHECK(!renderer.draw_mesh(blind, front_light(), kWhite, quad(0.0f, 1.0f), &stats));
+  CHECK(!renderer.draw_mesh(blind, front_light(), kWhite, quad(0.0f, 1.0f), -1, &stats));
   CHECK(renderer.target().pixel(8, 8) == kBackground);
 }
 
@@ -307,6 +309,159 @@ void test_downsampling_averages_the_block() {
   CHECK(!downsample(Surface(), 1, 1).valid());
 }
 
+void test_the_id_buffer_names_an_owner_for_every_pixel() {
+  // The id buffer is not a second render: it is the answer the depth test already gave, stored one
+  // pixel later. So it has to agree with the colour picture pixel for pixel - and agree with itself
+  // when two draws claim the same pixel.
+  Renderer renderer;
+  std::string reason;
+  CHECK(renderer.resize(100, 100, &reason));
+  renderer.clear(Rgba{0, 0, 0, 255});
+  RasterStats stats;
+  CHECK(renderer.draw_mesh(front_camera(), front_light(), kWhite, quad(0.0f, 1.0f), 0, &stats));
+  // Owner where the quad is, background everywhere else.
+  CHECK(renderer.object_ids()[50 * 100 + 50] == 0);
+  CHECK(renderer.object_ids()[0] == -1);
+  CHECK(renderer.object_ids()[99 * 100 + 99] == -1);
+
+  // Nearer wins in the id buffer too: draw the far quad with id 1 *after* the near one and the near
+  // one keeps its pixels, because the depth test refused the second draw.
+  CHECK(renderer.draw_mesh(front_camera(), front_light(), kWhite, quad(0.0f, 0.5f), 1, &stats));
+  CHECK(renderer.object_ids()[50 * 100 + 50] == 0);
+
+  // A cleared buffer forgets who owned what: a stale id would mark a picture that is no longer there.
+  renderer.clear(Rgba{0, 0, 0, 255});
+  CHECK(renderer.object_ids()[50 * 100 + 50] == -1);
+}
+
+void test_the_outline_is_a_ring_on_the_outside() {
+  Renderer renderer;
+  std::string reason;
+  CHECK(renderer.resize(100, 100, &reason));
+  renderer.clear(Rgba{0, 0, 0, 255});
+  RasterStats stats;
+  CHECK(renderer.draw_mesh(front_camera(), front_light(), kWhite, quad(0.0f, 1.0f), 0, &stats));
+  const std::uint64_t owned = stats.pixels;
+
+  const std::int32_t selected[1] = {0};
+  const Rgba ring{255, 170, 40, 255};
+  // Nothing selected: no ring, and the picture is untouched.
+  CHECK(renderer.outline(nullptr, 0, ring) == 0);
+  CHECK(renderer.outline(selected, 0, ring) == 0);
+  // An id the buffer does not contain: no ring either.
+  const std::int32_t stranger[1] = {7};
+  CHECK(renderer.outline(stranger, 1, ring) == 0);
+
+  // The box the fill actually claimed, measured from the id buffer - not assumed.
+  std::int32_t min_x = 100;
+  std::int32_t max_x = -1;
+  std::int32_t min_y = 100;
+  std::int32_t max_y = -1;
+  for (std::int32_t y = 0; y < 100; ++y) {
+    for (std::int32_t x = 0; x < 100; ++x) {
+      if (renderer.object_ids()[static_cast<std::size_t>(y) * 100 +
+                               static_cast<std::size_t>(x)] != 0) {
+        continue;
+      }
+      if (x < min_x) min_x = x;
+      if (x > max_x) max_x = x;
+      if (y < min_y) min_y = y;
+      if (y > max_y) max_y = y;
+    }
+  }
+  CHECK(min_x > 0 && min_y > 0 && max_x < 99 && max_y < 99);  // it does not touch the border
+  const std::uint32_t painted = renderer.outline(selected, 1, ring);
+  // The ring is the two sides plus the two rows of the box, and no corners: 4-connected, so a
+  // diagonal neighbour does not belong to a silhouette. The object keeps every pixel it owns.
+  const std::uint32_t sides = static_cast<std::uint32_t>(2 * (max_x - min_x + 1)) +
+                              static_cast<std::uint32_t>(2 * (max_y - min_y + 1));
+  CHECK(painted > 0);
+  CHECK(painted == sides);
+
+  // Every ring pixel is the ring colour, and no ring pixel belongs to the object.
+  std::uint32_t ring_pixels = 0;
+  std::uint32_t inside_ring = 0;
+  for (std::int32_t y = 0; y < 100; ++y) {
+    for (std::int32_t x = 0; x < 100; ++x) {
+      const Rgba pixel = renderer.target().pixel(x, y);
+      const bool is_ring = pixel == ring;
+      if (!is_ring) continue;
+      ++ring_pixels;
+      const std::size_t at = static_cast<std::size_t>(y) * 100 + static_cast<std::size_t>(x);
+      if (renderer.object_ids()[at] == 0) ++inside_ring;
+    }
+  }
+  CHECK(ring_pixels == painted);
+  CHECK(inside_ring == 0);  // the object never wears the outline: it stays fully visible
+  // The object area is unchanged: the fill painted it, the ring went around it.
+  std::uint32_t object_pixels = 0;
+  for (std::int32_t y = 0; y < 100; ++y) {
+    for (std::int32_t x = 0; x < 100; ++x) {
+      const std::size_t at = static_cast<std::size_t>(y) * 100 + static_cast<std::size_t>(x);
+      if (renderer.object_ids()[at] == 0) ++object_pixels;
+    }
+  }
+  CHECK(object_pixels == owned);
+
+  // Idempotent: a second pass paints the same ring again, because the ring is not an object.
+  CHECK(renderer.outline(selected, 1, ring) == painted);
+}
+
+void test_the_outline_works_on_any_surface() {
+  // `outline_ids` takes the buffer and the picture separately, which is what lets a scene mark its
+  // final picture after downsampling. A ring around a hand-written block, no rasteriser involved:
+  // ids 0 in the middle 3x3 of a 7x7, and the ring is the 16 surrounding pixels.
+  Surface surface(7, 7);
+  surface.clear(Rgba{0, 0, 0, 255});
+  std::vector<std::int32_t> ids(49, -1);
+  for (std::int32_t y = 2; y <= 4; ++y) {
+    for (std::int32_t x = 2; x <= 4; ++x) ids[static_cast<std::size_t>(y) * 7 + x] = 0;
+  }
+  const std::int32_t selected[1] = {0};
+  const Rgba ring{255, 170, 40, 255};
+  // Four sides of three: 12, not 16. The four corner pixels are only diagonal neighbours, and a
+  // 4-connected ring has no corners - which is the difference between a contour and a blob.
+  CHECK(outline_ids(ids.data(), 7, 7, selected, 1, &surface, ring) == 12u);
+  CHECK(surface.pixel(1, 1) != ring);   // diagonal neighbours are not on the ring
+  CHECK(surface.pixel(1, 3) == ring);   // a side neighbour is
+  CHECK(surface.pixel(3, 3) != ring);   // the object itself is never painted
+  CHECK(surface.pixel(0, 0) != ring);   // two pixels away is background
+  // Wrong sizes and missing buffers are refused with 0, not with a guess.
+  CHECK(outline_ids(nullptr, 7, 7, selected, 1, &surface, ring) == 0);
+  CHECK(outline_ids(ids.data(), 6, 7, selected, 1, &surface, ring) == 0);
+  CHECK(outline_ids(ids.data(), 7, 7, selected, 1, nullptr, ring) == 0);
+  CHECK(outline_ids(ids.data(), 7, 7, nullptr, 1, &surface, ring) == 0);
+}
+
+void test_downsampling_ids_takes_the_majority() {
+  // 4x4 of ids, down to 2x2: each block is 2x2. Majority per block, and on a tie the smaller id -
+  // which for the background (-1) means a tie never invents an object.
+  const std::int32_t source[16] = {0, 0, 1, 1,  //
+                                   0, 0, -1, -1,  //
+                                   2, -1, 3, 3,   //
+                                   2, -1, 3, -1};
+  std::vector<std::int32_t> out;
+  std::string error;
+  CHECK(downsample_ids(source, 4, 4, 2, 2, &out, &error));
+  CHECK(out.size() == 4u);
+  CHECK(out[0] == 0);   // three of four
+  CHECK(out[1] == -1);  // 1,1,-1,-1 -> a tie between "1" and "background" ... background wins
+  CHECK(out[2] == -1);  // 2,-1,2,-1 -> a tie, and the smaller id is the background (-1)
+  CHECK(out[3] == 3);   // 3,3,3,-1 -> three of four, a genuine majority
+
+  // 1:1 is the identity: a picture that is not downsampled must not lose its ids.
+  std::vector<std::int32_t> same;
+  CHECK(downsample_ids(source, 4, 4, 4, 4, &same, &error));
+  for (std::size_t at = 0; at < 16; ++at) CHECK(same[at] == source[at]);
+
+  // Refusals name the reason instead of returning an empty buffer that looks like "no objects".
+  CHECK(!downsample_ids(nullptr, 4, 4, 2, 2, &out, &error));
+  CHECK(error.find("id buffer") != std::string::npos);
+  CHECK(!downsample_ids(source, 0, 4, 2, 2, &out, &error));
+  CHECK(!downsample_ids(source, 4, 4, 0, 2, &out, &error));
+  CHECK(!downsample_ids(source, 4, 4, 2, 2, nullptr, &error));
+}
+
 void run_all() {
   test_a_quad_covers_exactly_its_pixels();
   test_nearer_wins_in_either_order();
@@ -319,6 +474,10 @@ void run_all() {
   test_every_refusal_has_a_sentence();
   test_the_camera_orbit_is_a_sphere();
   test_downsampling_averages_the_block();
+  test_the_id_buffer_names_an_owner_for_every_pixel();
+  test_the_outline_is_a_ring_on_the_outside();
+  test_the_outline_works_on_any_surface();
+  test_downsampling_ids_takes_the_majority();
 }
 
 }  // namespace

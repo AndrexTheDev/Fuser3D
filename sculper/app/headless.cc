@@ -339,7 +339,7 @@ constexpr OpInfo kOps[] = {
     {"window", "width, height (integer), scale (number), overlay (flag), theme (string)",
      "width, height, scale, areas, theme"},
     {"window.resize", "width, height (integer)", "width, height, areas"},
-    {"frame.render", "count (integer, default 1)", "frames, items, batches, quads, glyphs, pixels, damage_permille, hash, viewport_triangles, viewport_pixels, viewport_blit_pixels, viewport_hash, viewport_rendered"},
+    {"frame.render", "count (integer, default 1)", "frames, items, batches, quads, glyphs, pixels, damage_permille, hash, viewport_triangles, viewport_pixels, viewport_blit_pixels, viewport_hash, viewport_rendered, viewport_handles, viewport_handles_selected, viewport_outline, selection, selection_name, selection_count, selection_names"},
     {"frame.write", "path (string)", "path, format, bytes, hash"},
     {"frame.inspect", "region (all|outliner|viewport|properties), columns (8..160), rows (0..120), colours (0..8)",
      "region, rect, columns, rows, pixels, mean_luma, distinct_colours, distinct_capped, colours[{rgba,permille}], ramp, hash, dhash, ahash, ascii"},
@@ -358,7 +358,8 @@ constexpr OpInfo kOps[] = {
     {"view.render", "width, height (integer), samples (1|2|4)", "width, height, samples, triangles, drawn, culled, clipped, pixels, hash"},
     {"view.write", "path (string, .png or .ppm)", "path, format, width, height, samples, file_bytes, surface_bytes, hash"},
     {"scene.pick", "x, y (number), width, height (integer, default 320x240)", "hit, object, name, triangle, distance, point{x,y,z}, x, y, width, height"},
-    {"frame.pick", "x, y (integer, window pixels)", "hit, object, name, distance, selection"},
+    {"frame.pick", "x, y (integer, window pixels), add (flag)", "hit, object, name, add, selection, selection_count, selection_names"},
+    {"frame.select", "index (integer), add (flag), clear (flag)", "selection, selection_count, selection_names"},
     {"view.inspect", "columns (8..160), rows (0..120), colours (0..8)", "region, rect, columns, rows, pixels, mean_luma, distinct_colours, distinct_capped, colours[{rgba,permille}], ramp, hash, dhash, ahash, ascii"},
     {"quit", "", ""},
 };
@@ -532,6 +533,18 @@ std::string inspect_json(const sculper::shell::InspectReport& report, std::strin
 
 std::string HeadlessSession::env_json() const { return headless_environment_json(limits_); }
 
+std::string HeadlessSession::selection_names_json() const {
+  if (application_ == nullptr) return "[]";
+  std::string json = "[";
+  bool first = true;
+  for (std::int32_t object : application_->selection_objects()) {
+    if (!first) json += ",";
+    json += quote(selected_name(object));
+    first = false;
+  }
+  return json + "]";
+}
+
 std::string HeadlessSession::selected_name(std::int32_t object) const {
   if (object < 0 || static_cast<std::size_t>(object) >= scene_.objects().size()) return std::string();
   return scene_.objects()[static_cast<std::size_t>(object)].name;
@@ -578,6 +591,22 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
       return false;
     }
     *out = value->real;
+    return true;
+  };
+  auto need_flag = [&](const char* name, bool* out, bool required) {
+    const HeadlessValue* value = command.find(name);
+    if (value == nullptr) {
+      if (required) {
+        failure = std::string("the parameter \"") + name + "\" is required";
+        return false;
+      }
+      return true;
+    }
+    if (value->kind != HeadlessValue::Kind::kFlag) {
+      failure = std::string("\"") + name + "\" is true or false";
+      return false;
+    }
+    *out = value->flag;
     return true;
   };
   auto optional_string = [&](const char* name, std::string* out, bool* present) {
@@ -775,8 +804,11 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
                  ",\"viewport_handles\":" + integer_text(first.viewport_handles) +
                  ",\"viewport_handles_selected\":" +
                  integer_text(first.viewport_handles_selected) +
+                 ",\"viewport_outline\":" + integer_text(first.viewport_outline) +
                  ",\"selection\":" + integer_text(first.selection) +
                  ",\"selection_name\":" + quote(selected_name(first.selection)) +
+                 ",\"selection_count\":" + integer_text(first.selection_count) +
+                 ",\"selection_names\":" + selection_names_json() +
                  ",\"batches\":" + integer_text(first.batches) +
                  ",\"quads\":" + integer_text(first.quads) +
                  ",\"glyphs\":" + integer_text(first.glyphs) +
@@ -825,21 +857,49 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
   } else if (ok && command.op == "frame.pick") {
     // The same click, in window pixels: the application maps it into the picture it blitted and keeps
     // the selection, so `frame.render` can report `selection` and the overlay can mark the handle.
+    // `add` is the Shift key: the object joins the selection or leaves it.
     std::int64_t x = 0;
     std::int64_t y = 0;
+    bool add = false;
     if (!require_open(&failure)) {
       ok = false;
-    } else if (!need_integer("x", &x, true) || !need_integer("y", &y, true)) {
+    } else if (!need_integer("x", &x, true) || !need_integer("y", &y, true) ||
+               !need_flag("add", &add, false)) {
       ok = false;
     } else {
-      const std::int32_t object = application_->pick(static_cast<std::int32_t>(x),
-                                                     static_cast<std::int32_t>(y))
-                                      ? application_->selection()
-                                      : -1;
-      const bool hit = object >= 0;
+      const bool hit = add ? application_->toggle_pick(static_cast<std::int32_t>(x),
+                                                      static_cast<std::int32_t>(y))
+                           : application_->pick(static_cast<std::int32_t>(x),
+                                                static_cast<std::int32_t>(y));
+      const std::int32_t object = hit ? application_->selection() : -1;
       fields = "\"hit\":" + flag_text(hit) + ",\"object\":" + integer_text(object) +
                ",\"name\":" + quote(hit ? selected_name(object) : std::string()) +
-               ",\"selection\":" + integer_text(application_->selection());
+               ",\"add\":" + flag_text(add) +
+               ",\"selection\":" + integer_text(application_->selection()) +
+               ",\"selection_count\":" + integer_text(application_->selection_count()) +
+               ",\"selection_names\":" + selection_names_json();
+    }
+  } else if (ok && command.op == "frame.select") {
+    // Selecting without a pixel: a script that knows which object it means should not have to compute
+    // where it is on screen. `clear` empties the selection, `add` keeps the others.
+    std::int64_t index = 0;
+    bool add = false;
+    bool clear = false;
+    if (!require_open(&failure)) {
+      ok = false;
+    } else if (!need_flag("add", &add, false) || !need_flag("clear", &clear, false)) {
+      ok = false;
+    } else if (clear) {
+      application_->clear_selection();
+    } else if (!need_integer("index", &index, true)) {
+      ok = false;
+    } else if (!application_->select(static_cast<std::int32_t>(index), add, &failure)) {
+      ok = false;
+    }
+    if (ok) {
+      fields = "\"selection\":" + integer_text(application_->selection()) +
+               ",\"selection_count\":" + integer_text(application_->selection_count()) +
+               ",\"selection_names\":" + selection_names_json();
     }
   } else if (ok && command.op == "frame.write") {
     std::string path;

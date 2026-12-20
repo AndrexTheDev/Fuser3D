@@ -5,6 +5,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace sculper::render {
 namespace {
@@ -139,6 +144,7 @@ void RasterStats::add(const RasterStats& other) {
   offscreen += other.offscreen;
   fragments += other.fragments;
   pixels += other.pixels;
+  outline += other.outline;
 }
 
 Camera Camera::orbit(float yaw_degrees, float pitch_degrees, float distance, const Vec3& target) {
@@ -191,6 +197,7 @@ bool Renderer::resize(std::int32_t width, std::int32_t height, std::string* reas
   }
   surface_ = shell::Surface(width, height);
   depth_.assign(static_cast<std::size_t>(width) * static_cast<std::size_t>(height), 0.0f);
+  object_ids_.assign(static_cast<std::size_t>(width) * static_cast<std::size_t>(height), -1);
   refusal_ = RasterRefusal::kNone;
   last_error_.clear();
   return surface_.valid();
@@ -199,12 +206,13 @@ bool Renderer::resize(std::int32_t width, std::int32_t height, std::string* reas
 void Renderer::clear(const shell::Rgba& background) {
   surface_.clear(background);
   std::fill(depth_.begin(), depth_.end(), 0.0f);
+  std::fill(object_ids_.begin(), object_ids_.end(), -1);
   refusal_ = RasterRefusal::kNone;
   last_error_.clear();
 }
 
 bool Renderer::draw_mesh(const Camera& camera, const Light& light, const shell::Rgba& base,
-                         const ObjMesh& mesh, RasterStats* stats) {
+                         const ObjMesh& mesh, std::int32_t object_id, RasterStats* stats) {
   RasterStats local;
   if (stats != nullptr) *stats = local;
   refusal_ = RasterRefusal::kNone;
@@ -384,6 +392,7 @@ bool Renderer::draw_mesh(const Camera& camera, const Light& light, const shell::
                                  static_cast<std::size_t>(x);
           if (!(inv_z > depth_[at])) continue;  // behind what is already there
           depth_[at] = inv_z;
+          object_ids_[at] = object_id;  // the depth test already decided who owns this pixel
           ++local.pixels;
 
           float intensity = ambient;
@@ -449,6 +458,110 @@ shell::Surface downsample(const shell::Surface& source, std::int32_t width, std:
     }
   }
   return out;
+}
+
+std::uint32_t outline_ids(const std::int32_t* ids, std::int32_t width, std::int32_t height,
+                          const std::int32_t* selected, std::size_t count, shell::Surface* surface,
+                          const shell::Rgba& colour) {
+  if (ids == nullptr || surface == nullptr || selected == nullptr || count == 0) return 0;
+  if (!surface->valid() || surface->width() != width || surface->height() != height) return 0;
+  const auto is_selected = [selected, count](std::int32_t id) {
+    if (id < 0) return false;
+    for (std::size_t index = 0; index < count; ++index) {
+      if (selected[index] == id) return true;
+    }
+    return false;
+  };
+  std::uint8_t* pixels = surface->data();
+  std::uint32_t painted = 0;
+  for (std::int32_t y = 0; y < height; ++y) {
+    for (std::int32_t x = 0; x < width; ++x) {
+      const std::size_t at = static_cast<std::size_t>(y) * static_cast<std::size_t>(width) +
+                             static_cast<std::size_t>(x);
+      if (is_selected(ids[at])) continue;
+      const bool left = x > 0 && is_selected(ids[at - 1]);
+      const bool right = x + 1 < width && is_selected(ids[at + 1]);
+      const bool up = y > 0 && is_selected(ids[at - static_cast<std::size_t>(width)]);
+      const bool down =
+          y + 1 < height && is_selected(ids[at + static_cast<std::size_t>(width)]);
+      if (!left && !right && !up && !down) continue;
+      // Straight store, like the fill: the outline is opaque and premultiplied by construction.
+      pixels[at * 4 + 0] = colour.r;
+      pixels[at * 4 + 1] = colour.g;
+      pixels[at * 4 + 2] = colour.b;
+      pixels[at * 4 + 3] = colour.a;
+      ++painted;
+    }
+  }
+  return painted;
+}
+
+std::uint32_t Renderer::outline(const std::int32_t* selected, std::size_t count,
+                                const shell::Rgba& colour) {
+  return outline_ids(object_ids_.data(), surface_.width(), surface_.height(), selected, count,
+                     &surface_, colour);
+}
+
+bool downsample_ids(const std::int32_t* source, std::int32_t source_width,
+                    std::int32_t source_height, std::int32_t width, std::int32_t height,
+                    std::vector<std::int32_t>* out, std::string* error) {
+  if (out == nullptr) {
+    if (error != nullptr) *error = "there is nowhere to put the id buffer";
+    return false;
+  }
+  if (source == nullptr) {
+    if (error != nullptr) *error = "there is no id buffer to downsample";
+    return false;
+  }
+  if (source_width <= 0 || source_height <= 0 || width <= 0 || height <= 0) {
+    if (error != nullptr) *error = "an id buffer needs positive sizes";
+    return false;
+  }
+  out->assign(static_cast<std::size_t>(width) * static_cast<std::size_t>(height), -1);
+  std::vector<std::pair<std::int32_t, std::int32_t>> counts;  // (id, how many source pixels)
+  for (std::int32_t y = 0; y < height; ++y) {
+    const std::int32_t y0 = static_cast<std::int32_t>(
+        static_cast<std::int64_t>(y) * source_height / height);
+    const std::int32_t y1 = std::max<std::int32_t>(
+        y0 + 1, static_cast<std::int32_t>(static_cast<std::int64_t>(y + 1) * source_height / height));
+    for (std::int32_t x = 0; x < width; ++x) {
+      const std::int32_t x0 = static_cast<std::int32_t>(
+          static_cast<std::int64_t>(x) * source_width / width);
+      const std::int32_t x1 = std::max<std::int32_t>(
+          x0 + 1,
+          static_cast<std::int32_t>(static_cast<std::int64_t>(x + 1) * source_width / width));
+      counts.clear();
+      for (std::int32_t sy = y0; sy < y1 && sy < source_height; ++sy) {
+        for (std::int32_t sx = x0; sx < x1 && sx < source_width; ++sx) {
+          const std::int32_t id =
+              source[static_cast<std::size_t>(sy) * static_cast<std::size_t>(source_width) +
+                     static_cast<std::size_t>(sx)];
+          bool seen = false;
+          for (auto& entry : counts) {
+            if (entry.first == id) {
+              ++entry.second;
+              seen = true;
+              break;
+            }
+          }
+          if (!seen) counts.emplace_back(id, 1);
+        }
+      }
+      // Majority, and on a tie the smaller id - the background is -1 and therefore loses only a
+      // genuine majority. A silhouette that follows a coin flip would move between two runs.
+      std::int32_t best_id = -1;
+      std::int32_t best_count = 0;
+      for (const auto& entry : counts) {
+        if (entry.second > best_count || (entry.second == best_count && entry.first < best_id)) {
+          best_id = entry.first;
+          best_count = entry.second;
+        }
+      }
+      (*out)[static_cast<std::size_t>(y) * static_cast<std::size_t>(width) +
+             static_cast<std::size_t>(x)] = best_id;
+    }
+  }
+  return true;
 }
 
 }  // namespace sculper::render

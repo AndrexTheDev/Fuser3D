@@ -405,6 +405,85 @@ void test_the_picture_is_reused_until_the_scene_changes() {
   CHECK(app.viewport_rect().empty());
 }
 
+void test_a_selection_is_multi_and_visible() {
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1200, 700), &reason));
+  sculper::render::Scene scene;
+  CHECK(add_cube(scene, &reason));
+  CHECK(scene.add_primitive(sculper::render::Primitive::kSphere, 1.0f,
+                            sculper::render::Vec3{2.5f, 0.0f, 0.0f}, Rgba{190, 120, 90, 255}, &reason));
+  app.set_scene(&scene);
+
+  const sculper::app::FrameReport unselected = app.render();
+  CHECK(unselected.selection == -1);
+  CHECK(unselected.selection_count == 0);
+  CHECK(unselected.viewport_handles == 2);
+  CHECK(unselected.viewport_handles_selected == 0);
+
+  // Selecting by index needs no pixel at all, which is what a script wants; the picture is drawn
+  // again, because a silhouette is pixels and the key knows it.
+  std::string error;
+  CHECK(app.select(0, false, &error));
+  CHECK(app.selection() == 0);
+  CHECK(app.selection_count() == 1);
+  CHECK(app.is_selected(0));
+  const sculper::app::FrameReport one = app.render();
+  CHECK(one.selection == 0);
+  CHECK(one.selection_count == 1);
+  CHECK(one.viewport_handles_selected == 1);
+  CHECK(one.viewport_rendered);                    // the mark changed the picture
+  CHECK(one.viewport_hash != unselected.viewport_hash);
+
+  // The mark is *in* the picture: the ring colour is there and nowhere else, and the frame before
+  // the selection did not have it.
+  std::uint32_t ring = 0;
+  for (std::int32_t y = 0; y < app.viewport_image().height(); ++y) {
+    for (std::int32_t x = 0; x < app.viewport_image().width(); ++x) {
+      const Rgba pixel = app.viewport_image().pixel(x, y);
+      if (pixel.r == 255 && pixel.g == 170 && pixel.b == 40) ++ring;
+    }
+  }
+  CHECK(ring > 0);
+  CHECK(ring == app.viewport_stats().outline);
+
+  // A second object joins the selection, and the active object is the last one.
+  CHECK(app.select(1, true, &error));
+  CHECK(app.selection() == 1);
+  CHECK(app.selection_count() == 2);
+  const sculper::app::FrameReport two = app.render();
+  CHECK(two.selection == 1);
+  CHECK(two.selection_count == 2);
+  CHECK(two.viewport_handles_selected == 2);
+
+  // Clearing gives back exactly the picture from before the selection - byte for byte, because the
+  // mark was the only difference.
+  app.clear_selection();
+  const sculper::app::FrameReport cleared = app.render();
+  CHECK(cleared.selection == -1);
+  CHECK(cleared.selection_count == 0);
+  CHECK(cleared.viewport_hash == unselected.viewport_hash);
+  // The picture had to be drawn again to lose the mark - and the frame after that is cached again,
+  // which is the proof that the key went back to what it was.
+  CHECK(cleared.viewport_rendered);
+  const sculper::app::FrameReport cached = app.render();
+  CHECK(!cached.viewport_rendered);
+  CHECK(cached.viewport_hash == unselected.viewport_hash);
+
+  // An index that is not in the scene is a sentence, and it leaves the selection alone.
+  CHECK(!app.select(9, false, &error));
+  CHECK(error.find("9") != std::string::npos);
+  CHECK(app.selection_count() == 0);
+
+  // A reset scene takes the selection with it: the report cannot name an object that is gone.
+  CHECK(app.select(0, false, &error));
+  scene.reset();
+  const sculper::app::FrameReport after_reset = app.render();
+  CHECK(after_reset.selection == -1);
+  CHECK(after_reset.selection_count == 0);
+  CHECK(after_reset.viewport_handles == 0);
+}
+
 void test_a_scene_too_expensive_for_the_viewport_is_not_a_frame_failure() {
   // The viewport renders a preview. A scene the rasteriser refuses must leave the flat ground, not a
   // frame that fails: the interface is still the interface.
@@ -473,6 +552,7 @@ void run_all() {
   test_a_broken_theme_is_a_sentence_not_a_grey_window();
   test_the_viewport_draws_the_scene_it_was_given();
   test_the_picture_is_reused_until_the_scene_changes();
+  test_a_selection_is_multi_and_visible();
   test_a_scene_too_expensive_for_the_viewport_is_not_a_frame_failure();
   test_a_frame_can_be_written_for_a_human();
   test_closed_is_closed();
