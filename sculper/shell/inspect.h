@@ -23,10 +23,13 @@
 //    the aspect with that ratio, because a square grid of 64x36 characters looks squashed and a
 //    reader judges the picture by its shape.
 //
-//  * **Two hashes, because they fail differently.** `dhash` compares neighbouring cells and survives
-//    brightness and contrast changes; `ahash` compares against the mean and survives gradients. Equal
-//    frames have both equal, and a Hamming distance above 10 means "a different picture" - that is
-//    the number a CI check compares, without a PNG and without an image library.
+//  * **Two hashes, because they fail differently.** `dhash` compares neighbouring cells, so a gradient
+//    that fills the frame is a strong signal and a flat picture is none; `ahash` compares each cell
+//    with the mean, so it keeps a coarse pattern where `dhash` sees nothing. Both are
+//    brightness-invariant by construction - a uniform lift moves every cell, and every comparison is
+//    between two of them - while a mirror flips all 64 bits of `dhash`. Equal frames have both equal,
+//    and a Hamming distance above 10 means "a different picture" - that is the number a CI check
+//    compares, without a PNG and without an image library.
 
 #pragma once
 
