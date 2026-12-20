@@ -863,6 +863,21 @@ bei jedem Lauf. Auf jeder anderen Plattform sagt dasselbe Programm in einem Satz
 noch kein Backend gibt, und gibt 1 aus; X11 und Cocoa sind damit die nächsten zwei Dateien, nicht
 die nächste Unbekannte. Was wirklich fehlt, ist Text (Font-Atlas) und die GPU — nicht der Rahmen.
 
+**Und die Schnittstelle für Programme.** Ein Editor ist für Menschen; ein Agent braucht Zeilen. Seit
+dem vierunddreißigsten Schritt gibt es `sculper --headless`: ein Befehl pro Zeile als flaches
+JSON-Objekt, eine JSON-Antwort pro Befehl, Grenzen als Absagen, kein Wanduhr-Wert in keiner Zeile. Das
+Vorbild ist `blender -b --python`, und die vier Dinge, die dort funktionieren, sind übernommen: ein
+Modus ohne Oberfläche, ein Skript, ein Schalter für den Exit-Code eines gescheiterten Skripts, und ein
+erster Aufruf (`env`), der die Maschine beschreibt, statt sie zu erraten. Drei Dinge sind bewusst
+anders, weil das Vorbild an genau diesen Stellen weh tut: ein gescheiterter Befehl setzt den Exit-Code
+**von sich aus** (Blenders `--python-exit-code` steht standardmäßig auf 0, und die Reihenfolge der
+Argumente entscheidet, ob er wirkt), der Strom **stoppt** beim ersten Fehler statt drei Befehle später
+auf einem halben Zustand weiterzulaufen, und es gibt **keine Python-Abhängigkeit** — die Befehlssprache
+ist JSON, weil dieses Programm keine Bibliothek hat und keine will. Was das für den Betrieb heißt:
+derselbe Frame, derselbe Hash, auf einem Laptop, in einem Container und auf einer Maschine ohne
+Grafikkarte; die GPU ist für diese Schnittstelle keine Voraussetzung, sondern eine spätere Beschleunigung
+desselben Bildes.
+
 **Was noch fehlt:** der Editor, der die Sitzung hält — die Reihenfolge existiert jetzt als Objekt und
 als Test, aber es gibt noch kein Fenster, das sie benutzt, und keine Store-Paketierung darum herum.
 

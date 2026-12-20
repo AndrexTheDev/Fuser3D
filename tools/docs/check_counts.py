@@ -98,6 +98,7 @@ LABELS: tuple[tuple[str, str], ...] = (
     ("test_surface", "Fläche und Farbe"),
     ("test_application", "Anwendung"),
     ("test_platform_window", "Fenster"),
+    ("test_headless", "Headless"),
     ("test_app", "Selbstprüfung"),
 )
 

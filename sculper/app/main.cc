@@ -16,6 +16,7 @@
 //      build
 
 #include "application.h"
+#include "headless.h"
 #include "plugin_check.h"
 #include "self_check.h"
 
@@ -26,6 +27,8 @@
 #include <cstdlib>
 #include <filesystem>
 #include <cstring>
+#include <fstream>
+#include <iostream>
 #include <string>
 #include <thread>
 #include <vector>
@@ -33,7 +36,7 @@
 namespace {
 
 constexpr const char* kName = "Sculper";
-constexpr const char* kVersion = "0.1.0";
+constexpr const char* kVersion = sculper::app::kProgramVersion;
 
 void print_usage() {
   std::printf("%s %s (headless build)\n\n", kName, kVersion);
@@ -46,7 +49,14 @@ void print_usage() {
   std::printf("  --size WxH          the window size in pixels (default: 1600x900)\n");
   std::printf("  --scale FACTOR      the user scale, 1.0 to 2.5 (default: 1.0)\n");
   std::printf("  --out PATH          write the last frame as a PNG or a binary PPM (by extension)\n");
-  std::printf("  --window            show the frames in a real window (Win32; elsewhere a sentence)\n");
+  std::printf("  --window            show the frames in a real window (Win32; elsewhere a sentence)\n\n");
+  std::printf("  headless, for programs rather than people - JSON on stdout, one object per command:\n");
+  std::printf("  --headless          run the command stream on stdin (start with {\"op\":\"env\"})\n");
+  std::printf("  --script PATH       run the commands in PATH (repeatable, in order)\n");
+  std::printf("  --expr LINE         run one command line (repeatable, in order)\n");
+  std::printf("  --script-exit-code N  exit with N when a command fails (default 1)\n");
+  std::printf("  --max-commands N    bound on commands in one stream (default 10000)\n");
+  std::printf("  --max-frames N      bound on frames one command may render (default 10000)\n");
   std::printf("  --descriptor PATH   the plugin's descriptor (default: plugin.json next to it)\n");
   std::printf("  --capability LIST   declare the capabilities on the command line instead\n");
   std::printf("  --version           print the version and exit\n\n");
@@ -77,6 +87,118 @@ bool ends_with_ignore_case(const std::string& text, const std::string& suffix) {
 
 }  // namespace
 
+namespace {
+
+/// The end of every stream: one line that says what happened without parsing any of the others.
+std::string headless_end_line(const sculper::app::HeadlessSession& session, bool ok) {
+  char hash[32];
+  std::snprintf(hash, sizeof(hash), "%016llx",
+                static_cast<unsigned long long>(session.last_hash()));
+  return std::string("{\"op\":\"end\",\"ok\":") + (ok ? "true" : "false") +
+         ",\"commands\":" + std::to_string(session.commands()) +
+         ",\"frames\":" + std::to_string(session.frames()) + ",\"hash\":\"" + hash + "\"}";
+}
+
+/// Feeds one line. Returns 0 to continue, 1 when the stream ended cleanly (`quit`), -1 when it
+/// failed. The distinction matters: a caller that treated `quit` as a failure would report every
+/// well-behaved stream as broken.
+int headless_line(sculper::app::HeadlessSession& session, const std::string& line,
+                  std::size_t position) {
+  sculper::app::HeadlessCommand command;
+  std::string parse_error;
+  if (!sculper::app::parse_headless_command(line, &command, &parse_error)) {
+    // A line that does not parse is a failure with a position, on the same channel as everything
+    // else: the caller sees where in its own script it went wrong.
+    std::printf("{\"seq\":%zu,\"op\":\"\",\"ok\":false,\"error\":\"line %zu: %s\"}\n", position,
+                position, parse_error.c_str());
+    std::fprintf(stderr, "sculper: line %zu: %s\n", position, parse_error.c_str());
+    return -1;
+  }
+  std::string result;
+  std::string error;
+  const bool ok = session.execute(command, &result, &error);
+  std::printf("%s\n", result.c_str());
+  if (!ok) {
+    std::fprintf(stderr, "sculper: %s\n", error.c_str());
+    return -1;
+  }
+  return session.finished() ? 1 : 0;
+}
+
+int run_headless(const sculper::app::ApplicationSettings& seed,
+                 const std::vector<std::string>& scripts, const std::vector<std::string>& expressions,
+                 int script_exit_code, const sculper::app::HeadlessLimits& limits) {
+  sculper::app::HeadlessSession session(seed, limits);
+  std::size_t position = 0;
+
+  for (const std::string& path : scripts) {
+    std::ifstream file(path);
+    if (!file) {
+      std::printf("sculper: the script %s could not be opened for reading\n", path.c_str());
+      return 2;
+    }
+    std::string line;
+    while (std::getline(file, line)) {
+      ++position;
+      if (line.empty() || line == "\r") continue;
+      if (line.size() > limits.max_line_bytes) {
+        std::printf("sculper: line %zu is longer than %zu bytes - one command per line\n", position,
+                    limits.max_line_bytes);
+        return 2;
+      }
+      const int verdict = headless_line(session, line, position);
+      if (verdict < 0) {
+        std::printf("%s\n", headless_end_line(session, false).c_str());
+        return script_exit_code;
+      }
+      if (verdict > 0) {
+        std::printf("%s\n", headless_end_line(session, true).c_str());
+        return 0;
+      }
+    }
+  }
+
+  for (const std::string& line : expressions) {
+    ++position;
+    const int verdict = headless_line(session, line, position);
+    if (verdict < 0) {
+      std::printf("%s\n", headless_end_line(session, false).c_str());
+      return script_exit_code;
+    }
+    if (verdict > 0) {
+      std::printf("%s\n", headless_end_line(session, true).c_str());
+      return 0;
+    }
+  }
+
+  if (scripts.empty() && expressions.empty()) {
+    std::string line;
+    while (std::getline(std::cin, line)) {
+      ++position;
+      if (line.empty() || line == "\r") continue;
+      if (line.size() > limits.max_line_bytes) {
+        std::printf("sculper: line %zu is longer than %zu bytes - one command per line\n", position,
+                    limits.max_line_bytes);
+        return 2;
+      }
+      const int verdict = headless_line(session, line, position);
+      if (verdict < 0) {
+        std::printf("%s\n", headless_end_line(session, false).c_str());
+        return script_exit_code;
+      }
+      if (verdict > 0) {
+        std::printf("%s\n", headless_end_line(session, true).c_str());
+        return 0;
+      }
+    }
+  }
+
+  std::printf("%s\n", headless_end_line(session, true).c_str());
+  return 0;
+}
+
+}  // namespace
+
 int main(int argc, char** argv) {
   bool self_check = false;
   bool version = false;
@@ -91,6 +213,11 @@ int main(int argc, char** argv) {
   float scale = 1.0f;
   bool overlay = false;
   bool window_mode = false;
+  bool headless = false;
+  std::vector<std::string> scripts;
+  std::vector<std::string> expressions;
+  int script_exit_code = 1;
+  sculper::app::HeadlessLimits limits;
 
   for (int index = 1; index < argc; ++index) {
     const std::string argument = argv[index];
@@ -141,6 +268,42 @@ int main(int argc, char** argv) {
       out_path = argv[++index];
     } else if (argument == "--window") {
       window_mode = true;
+    } else if (argument == "--headless") {
+      headless = true;
+    } else if (argument == "--script") {
+      if (index + 1 >= argc) {
+        std::printf("sculper: --script needs a path\n");
+        return 2;
+      }
+      scripts.emplace_back(argv[++index]);
+    } else if (argument == "--expr") {
+      if (index + 1 >= argc) {
+        std::printf("sculper: --expr needs a command line\n");
+        return 2;
+      }
+      expressions.emplace_back(argv[++index]);
+    } else if (argument == "--script-exit-code") {
+      if (index + 1 >= argc) {
+        std::printf("sculper: --script-exit-code needs a number\n");
+        return 2;
+      }
+      script_exit_code = std::atoi(argv[++index]);
+      if (script_exit_code < 1 || script_exit_code > 255) {
+        std::printf("sculper: --script-exit-code takes 1..255 - a failed command has to be visible\n");
+        return 2;
+      }
+    } else if (argument == "--max-commands") {
+      if (index + 1 >= argc) {
+        std::printf("sculper: --max-commands needs a number\n");
+        return 2;
+      }
+      limits.max_commands = static_cast<std::uint32_t>(std::atoi(argv[++index]));
+    } else if (argument == "--max-frames") {
+      if (index + 1 >= argc) {
+        std::printf("sculper: --max-frames needs a number\n");
+        return 2;
+      }
+      limits.max_frames_per_command = static_cast<std::uint32_t>(std::atoi(argv[++index]));
     } else if (argument == "--overlay") {
       overlay = true;
     } else if (argument == "--descriptor") {
@@ -168,6 +331,34 @@ int main(int argc, char** argv) {
   if (version) {
     std::printf("%s %s\n", kName, kVersion);
     return 0;
+  }
+
+  if (headless || !scripts.empty() || !expressions.empty()) {
+    if (window_mode || frames > 0) {
+      std::printf("sculper: --headless and --window/--frames are different modes - the stream says\n"
+                  "         what to render with {\"op\":\"frame.render\"}, and --window is Win32 only\n");
+      return 2;
+    }
+    sculper::app::ApplicationSettings seed;
+    seed.scale = scale;
+    seed.overlay = overlay;
+    if (!size_argument.empty()) {
+      const std::size_t x = size_argument.find('x');
+      if (x == std::string::npos) {
+        std::printf("sculper: --size takes WxH, like 1600x900\n");
+        return 2;
+      }
+      seed.width = std::atoi(size_argument.substr(0, x).c_str());
+      seed.height = std::atoi(size_argument.substr(x + 1).c_str());
+    }
+    seed.theme_path = theme_path.empty() ? sculper::app::default_theme_path() : theme_path;
+    if (seed.theme_path.empty()) {
+      std::fprintf(stderr,
+                   "sculper: no theme found (looked for branding/theme/dist/btheme.bin); "
+                   "the stream reports the built-in colours. `env` says which ops exist, "
+                   "{\"op\":\"theme.open\",\"path\":\"...\"} sets one\n");
+    }
+    return run_headless(seed, scripts, expressions, script_exit_code, limits);
   }
 
   if (frames > 0 || window_mode) {

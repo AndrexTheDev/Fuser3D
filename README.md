@@ -12,7 +12,7 @@
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
 > SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files, Blenders eigene
 > Python-Testsuite und der Keymap-Abgleich — zusammen ein Performance-Vertrag mit 880
-> Python-Tests, 43.886 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
+> Python-Tests, 44.018 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
 > ASan+UBSan+LSan, ein zweiter Compiler (clang), die Pyflakes-Regeln für Python, mypy über alle
 > Werkzeuge (Produktionscode bei null Fehlern), die
 > SDNA-Parität gegen die Referenz und ein Gate, das die **hier genannten Zahlen** mit dem
@@ -122,6 +122,16 @@ cmake -S . -B build -G Ninja && cmake --build build && ctest --test-dir build --
 
 # Windows-Binaries von Linux aus bauen und prüfen (PE32+, x64 und ARM64)
 python3 tools/build/cross_compile.py --check
+```
+
+Headless betreiben — für Agenten, CI und Server ohne Bildschirm und ohne GPU (Vorbild:
+`blender -b --python`). Ein Befehl pro Zeile, eine JSON-Antwort pro Befehl, kein Wanduhr-Wert:
+
+```bash
+sculper --headless --expr '{"op":"env"}'                 # was dieses Programm kann, maschinenlesbar
+printf '%s\n' '{"op":"window","width":1280,"height":720}' \
+               '{"op":"frame.render","count":2}' \
+               '{"op":"frame.write","path":"/tmp/shot.png"}' | sculper --headless
 ```
 
 Die Umgebung selbst ist flüchtig, das Rezept ist es nicht: `tools/toolchain/requirements.txt`

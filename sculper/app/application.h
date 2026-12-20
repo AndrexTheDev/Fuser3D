@@ -81,6 +81,9 @@ class Application {
   const sculper::shell::Surface& surface() const { return surface_; }
   const sculper::shell::editors::Layout& layout() const { return layout_; }
   const std::string& theme_name() const { return theme_name_; }
+  /// What the last frame put on the surface, in paint order. The headless stream reads it to answer
+  /// "what is drawn where", which is otherwise only observable by looking at pixels.
+  const sculper::shell::DisplayList& display_list() const { return list_; }
 
   /// Lays the editors out again for a new size. Returns false (and keeps the old layout) when the
   /// size cannot hold them; `reason` says why.

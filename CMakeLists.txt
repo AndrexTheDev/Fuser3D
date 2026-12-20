@@ -150,6 +150,7 @@ add_library(sculper_core STATIC
   sculper/shell/paint.cc
   sculper/shell/platform_window.cc
   sculper/app/application.cc
+  sculper/app/headless.cc
   # `sculper --plugin-check`: the same session the editor will hold, reachable from the binary.
   sculper/app/plugin_check.cc
   sculper/core/btheme_reader.cc
@@ -261,6 +262,7 @@ add_dependencies(test_session plugin_echo)
 sculper_test(test_surface)
 sculper_test(test_application)
 sculper_test(test_platform_window)
+sculper_test(test_headless)
 sculper_test(test_descriptor)
 sculper_test(test_plugin_check)
 add_dependencies(test_plugin_check plugin_echo)

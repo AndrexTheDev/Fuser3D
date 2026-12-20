@@ -990,6 +990,38 @@ jobs:
           test "$status" -eq 1
           echo "the application renders and refuses as documented: 0 / 0 / 2 / 2 / 1"
 
+          # The headless stream - the interface for programs rather than people, modelled on
+          # `blender -b --python`: JSON on stdout, one object per command, no wall clock, no GPU.
+          # First call is `env`, which is how an agent learns the ops without reading the source.
+          "$app" --headless --expr '{"op":"env"}' | head -1 | grep -q '"format":"sculper-headless/1"'
+          "$app" --headless --expr '{"op":"env"}' | head -1 | grep -q '"device":"software"'
+          # A whole session through stdin: window, render, write, and it ends with one line that says
+          # what happened.
+          printf '%s\n' '{"op":"window","width":800,"height":600}' '{"op":"frame.render","count":2}' \
+            | "$app" --headless > session.log
+          tail -1 session.log | grep -q '"commands":2'
+          tail -1 session.log | grep -q '"frames":2'
+          # Two runs, the same bytes: the render line is compared exactly, not by field.
+          one=$("$app" --headless --expr '{"op":"window"}' --expr '{"op":"frame.render"}' | sed -n 2p)
+          two=$("$app" --headless --expr '{"op":"window"}' --expr '{"op":"frame.render"}' | sed -n 2p)
+          test -n "$one" && test "$one" = "$two"
+          # 1: a command that cannot run - the exit code says so, and the JSON says which command.
+          status=0; "$app" --headless --expr '{"op":"frame.render"}' > failed.log 2>/dev/null || status=$?
+          test "$status" -eq 1
+          grep -q '"ok":false' failed.log
+          grep -q 'no window' failed.log
+          # 1: a line that does not parse is reported with a column, not as "parse error".
+          status=0; "$app" --headless --expr '{"op":' > broken.log 2>/dev/null || status=$?
+          test "$status" -eq 1
+          grep -q 'column' broken.log
+          # 7: --script-exit-code is honoured - a caller decides what a failure costs.
+          status=0; "$app" --headless --script-exit-code 7 --expr '{"op":"nope"}' > /dev/null 2>&1 || status=$?
+          test "$status" -eq 7
+          # 2: an unreadable script is not a failed command, it is a program that cannot start.
+          status=0; "$app" --headless --script /nonexistent.jsonl > /dev/null 2>&1 || status=$?
+          test "$status" -eq 2
+          echo "the headless stream runs: env / session / deterministic / 1 / 1 / 7 / 2"
+
       # The other thing the program can do without a window, and the only place where a plugin author,
       # a CI job and the editor get the same answer: start a plugin under its plan, negotiate, call it
       # once, stop it. The exit codes are the contract - 0 accepted, 1 the plugin misbehaved, 2
