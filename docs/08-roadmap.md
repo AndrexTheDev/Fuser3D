@@ -483,6 +483,45 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    `derived`-Einträge, weil ein Pin, den der Gate nicht liest, kein Pin ist. 137 + 89 + 139 + 269
    Checks in vier Suiten — und der Rauchtest gegen die echte Datei (518 Glyphen, UPM 2048, „A" hat
    Vorschub und Box, zweimal fragen rasterisiert nicht zweimal).
+5. **Sculper-Zusatz, nicht im Blender-Plan: ein Bild von einem Modell ohne GPU.** Der Draw-Layer
+   sagt, *was* gezeichnet wird; bis hierher gab es niemanden, der daraus ein Modell macht. Ein Agent
+   mit einem Skript und ohne Grafikkarte konnte eine Szene bauen, batchen, zählen — und sie nie
+   ansehen. Genau das ist der Punkt, an dem „headless für KI-Agenten" aufhört, eine Schnittstelle zu
+   sein, und ein Werkzeug wird.
+   *Vorhanden (neu):* `sculper/render/cpu_raster.{h,cc}` — der Referenz-Rasterizer. Perspektivisch
+   korrekt (Tiefe als `1/z`, Normale mit denselben perspektivischen Gewichten), Tiefenpuffer,
+   Rückseiten-Culling aus der **Bildschirmwindung** statt aus Normale-mal-Blickrichtung (ein Modell mit
+   falschen Normalen muss trotzdem seine Vorderseiten zeigen — die Schattierung ist dann falsch, und das
+   ist ein Modellierfehler, der als solcher sichtbar wird), Near-Plane **geclippt statt geklemmt** (ein
+   Vertex hinter der Kamera hat ein negatives `1/z`; projiziert man ihn trotzdem, springt das Dreieck
+   durchs Bild — der klassische Wand-Sprung beim Hineinlaufen), und **kein Top-Left-Fill-Rule**, weil
+   jede Kante doppelt gehören darf: `>=` auf allen Kantenfunktionen heißt keine Risse, und die strikte
+   Tiefenprüfung schreibt den zweiten Anspruch nicht. Beleuchtung ist eine Richtung plus Ambient, die
+   Zahlen sind prüfbar: eine Fläche, die genau zur Lichtquelle zeigt, ist **exakt** die Basisfarbe,
+   eine abgewandte **exakt** der Ambient-Anteil. 65 Checks.
+   *Vorhanden (neu):* `sculper/render/scene.{h,cc}` — die Szene über dem Rasterizer: Würfel, Kugel,
+   Ebene, Kamera (Orbit oder Auge+Ziel), Licht, Hintergrund, 1×/2×/4×-Supersampling mit Box-Filter.
+   Ein Würfel hat **24** Vertices, nicht 8: geteilte Ecken würden die Normalen mitteln und aus der Kiste
+   ein Kissen machen; eine Kugel hat geteilte Vertices, deren Normale die Richtung ist, in die sie
+   zeigt. Beides ist ohne Pixel prüfbar — der Test nimmt für **jedes** Dreieck das Kreuzprodukt und
+   verlangt, dass es mit der gespeicherten Normale und mit „nach außen" übereinstimmt. 67 Checks.
+   *Vorhanden (neu):* `sculper/geometry/obj.{h,cc}` — OBJ hinein, weil es das Format ist, das jedes
+   Werkzeug schreibt und ein Skript in drei Zeilen drucken kann. Indizes sind 1-basiert, und beide
+   Fehler werden **gezählt statt repariert**: `f 0 1 2` und ein Index hinter dem letzten Vertex lassen
+   das Dreieck verschwinden und `bad_faces` steigen (still in den gültigen Bereich zu wickeln würde ein
+   Dreieck zwischen zwei nie benachbarten Vertices zeichnen); ein negativer Index wird **an der Zeile**
+   aufgelöst, an der er steht (gegen die Endzahl aufgelöst verschwindet die halbe Datei); ein
+   NaN-Vertex behält seinen Platz, sonst verschiebt er jeden folgenden Index um eins. 76 Checks.
+   *Vorhanden (neu):* die Befehlssprache: `scene.reset`, `scene.camera`, `scene.light`,
+   `scene.background`, `scene.add`, `scene.import`, `scene.info`, `view.render`, `view.write` — neun
+   Befehle, die ohne Fenster funktionieren (ein Modell ist keine Oberfläche). Ein Bild von 480×320 mit
+   Würfel, Kugel und Boden kostet 974 Dreiecke, 446 gezeichnete, 592.761 Pixel und liefert dasselbe PNG
+   bei jedem Lauf. `view.write` meldet `file_bytes` **und** `surface_bytes` — das sind zwei verschiedene
+   Zahlen, und die erste ist die, die jemand weiterreicht.
+   **Was fehlt, und das ist benannt:** der Viewport der Oberfläche zeichnet noch nicht dieselbe Szene
+   (dieselbe Naht, andere Seite), Schatten und Texturen gibt es nicht, und die Beleuchtung ist eine
+   einzige Richtung. Ein Bild pro Sekunde statt sechzig ist hier Absicht: der Rasterizer ist die
+   Referenz, an der ein GPU-Backend gemessen wird, nicht der Ersatz dafür.
 4. Eingabe + Keymaps, DPI-Skalierung 100–250 %.
    *Vorhanden:* `sculper/shell/input/keymap.{h,cc}` — Ereignisse, Bindings, Keymap-Tabelle und
    ein Prioritäts-Stack, in dem **die vordere Keymap gewinnt, auch wenn ihr Treffer deaktiviert

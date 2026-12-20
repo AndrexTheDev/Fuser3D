@@ -9,6 +9,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <memory>
 #include <utility>
 
@@ -340,6 +343,17 @@ constexpr OpInfo kOps[] = {
     {"layout", "", "areas[{kind,x,y,width,height,main{x,y,width,height}}], bounds"},
     {"display_list", "limit (integer, default 16)", "total, items[{x,y,width,height,rgba,layer}]"},
     {"self_check", "theme (string, optional)", "ok, passed, total, checks[{ok,text}]"},
+    {"scene.reset", "", "objects, triangles, vertices, camera{eye,target,fov}"},
+    {"scene.camera", "yaw, pitch, distance (number) or eye_x, eye_y, eye_z (number); target_x, target_y, target_z, fov (number)",
+     "eye{x,y,z}, target{x,y,z}, fov, distance"},
+    {"scene.light", "dx, dy, dz (number), ambient (number)", "direction{x,y,z}, ambient"},
+    {"scene.background", "r, g, b (integer 0..255)", "r, g, b"},
+    {"scene.add", "primitive (cube|sphere|plane), size (number), at_x, at_y, at_z (number), r, g, b (integer)",
+     "object, object_triangles, objects, scene_triangles, scene_vertices"},
+    {"scene.import", "path (string), r, g, b (integer)", "object, vertices, triangles, quads, ngons, bad_faces, skipped, bytes"},
+    {"scene.info", "", "objects[{name,triangles,vertices,vertex_normals,r,g,b}], count, triangles, vertices, bounds, camera, light, background"},
+    {"view.render", "width, height (integer), samples (1|2|4)", "width, height, samples, triangles, drawn, culled, clipped, pixels, hash"},
+    {"view.write", "path (string, .png or .ppm)", "path, format, width, height, samples, file_bytes, surface_bytes, hash"},
     {"quit", "", ""},
 };
 
@@ -348,8 +362,48 @@ const char* const kDeterminism =
     "compiler; two runs of the same stream produce the same bytes";
 
 const char* const kRasteriser =
-    "reference: rectangles and rounded rectangles with 4x4 corner coverage, integer blending, into "
-    "an RGBA8 surface; no curves, no text, no images";
+    "reference: rectangles, rounded rectangles and coverage glyphs with integer blending into an "
+    "RGBA8 surface for the interface, and a perspective-correct triangle rasteriser with a 1/z depth "
+    "buffer and one directional light for 3D (view.*); no curves, no textures, no shadows";
+
+const char* const kScene =
+    "triangles, a depth buffer, one directional light, optional 2x/4x supersampling; primitives "
+    "(cube, sphere, plane) and OBJ files; deterministic, so the same scene and camera give the same "
+    "PNG on every machine";
+
+/// The bytes on disk, which is not the same number as the pixels in memory - and the one a script
+/// that hands the file to somebody else wants to know.
+std::int64_t file_bytes_of(const std::string& path) {
+  std::error_code error;
+  const std::uintmax_t size = std::filesystem::file_size(path, error);
+  if (error) return -1;
+  return static_cast<std::int64_t>(size);
+}
+
+std::string vec_json(const sculper::geometry::Vec3& value) {
+  return "{\"x\":" + real_text(static_cast<double>(value.x)) +
+         ",\"y\":" + real_text(static_cast<double>(value.y)) +
+         ",\"z\":" + real_text(static_cast<double>(value.z)) + "}";
+}
+
+std::string camera_json(const sculper::render::Camera& camera) {
+  const sculper::geometry::Vec3 offset = camera.eye - camera.target;
+  return "{\"eye\":" + vec_json(camera.eye) + ",\"target\":" + vec_json(camera.target) +
+         ",\"up\":" + vec_json(camera.up) +
+         ",\"fov\":" + real_text(static_cast<double>(camera.fov_y_degrees)) +
+         ",\"near\":" + real_text(static_cast<double>(camera.near_plane)) +
+         ",\"distance\":" + real_text(static_cast<double>(sculper::geometry::length(offset))) + "}";
+}
+
+std::string light_json(const sculper::render::Light& light) {
+  return "{\"direction\":" + vec_json(light.direction) +
+         ",\"ambient\":" + real_text(static_cast<double>(light.ambient)) + "}";
+}
+
+std::string colour_json(const sculper::shell::Rgba& colour) {
+  return "{\"r\":" + integer_text(colour.r) + ",\"g\":" + integer_text(colour.g) +
+         ",\"b\":" + integer_text(colour.b) + "}";
+}
 
 std::string rect_json(const sculper::shell::Rect& rect) {
   return "{\"x\":" + integer_text(rect.x) + ",\"y\":" + integer_text(rect.y) +
@@ -365,9 +419,12 @@ std::string headless_environment_json(const HeadlessLimits& limits) {
   out += ",\"gpu\":false";
   out += ",\"rasteriser\":" + quote(kRasteriser);
   out += ",\"determinism\":" + quote(kDeterminism);
+  out += ",\"scene\":" + quote(kScene);
   out += ",\"limits\":{\"max_commands\":" + integer_text(limits.max_commands) +
          ",\"max_frames_per_command\":" + integer_text(limits.max_frames_per_command) +
          ",\"max_display_list_items\":" + integer_text(limits.max_display_list_items) +
+         ",\"max_scene_triangles\":" + integer_text(limits.max_scene_triangles) +
+         ",\"max_obj_bytes\":" + integer_text(static_cast<std::int64_t>(limits.max_obj_bytes)) +
          ",\"max_line_bytes\":" + integer_text(static_cast<std::int64_t>(limits.max_line_bytes)) + "}";
   out += ",\"ops\":[";
   bool first = true;
@@ -382,7 +439,9 @@ std::string headless_environment_json(const HeadlessLimits& limits) {
 }
 
 HeadlessSession::HeadlessSession(ApplicationSettings settings, HeadlessLimits limits)
-    : settings_(std::move(settings)), limits_(limits) {}
+    : settings_(std::move(settings)),
+      limits_(limits),
+      scene_(render::SceneLimits{64, limits.max_scene_triangles, limits.max_scene_triangles}) {}
 
 bool HeadlessSession::require_open(std::string* error) const {
   if (application_ != nullptr && application_->is_open()) return true;
@@ -634,7 +693,8 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
         ok = false;
       } else {
         fields = "\"path\":" + quote(path) + ",\"format\":" + quote(as_png ? "png" : "ppm") +
-                 ",\"bytes\":" + integer_text(static_cast<std::int64_t>(
+                 ",\"file_bytes\":" + integer_text(file_bytes_of(path)) +
+                 ",\"surface_bytes\":" + integer_text(static_cast<std::int64_t>(
                                      application_->surface().bytes())) +
                  ",\"hash\":" + quote(hex_hash(application_->surface().hash()));
       }
@@ -722,6 +782,317 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
       // theme is wrong" and "the program could not run".
     } else {
       ok = false;
+    }
+  } else if (ok && command.op == "scene.reset") {
+    scene_.reset();
+    view_valid_ = false;
+    view_width_ = 0;
+    view_height_ = 0;
+    fields = "\"objects\":0,\"triangles\":0,\"vertices\":0,\"camera\":" + camera_json(scene_.camera());
+  } else if (ok && command.op == "scene.camera") {
+    double yaw = 35.0;
+    double pitch = 25.0;
+    double distance = 6.0;
+    double target_x = 0.0;
+    double target_y = 0.0;
+    double target_z = 0.0;
+    double eye_x = 0.0;
+    double eye_y = 0.0;
+    double eye_z = 0.0;
+    double fov = static_cast<double>(scene_.camera().fov_y_degrees);
+    // The camera is set by one of two mental models, and mixing them is refused rather than
+    // silently preferring one: an orbit (angles and a distance) or a position (eye + target).
+    const bool has_orbit = command.find("yaw") != nullptr || command.find("pitch") != nullptr ||
+                           command.find("distance") != nullptr;
+    const bool has_eye = command.find("eye_x") != nullptr || command.find("eye_y") != nullptr ||
+                         command.find("eye_z") != nullptr;
+    if (has_orbit && has_eye) {
+      failure = "give either yaw/pitch/distance or eye_x/eye_y/eye_z, not both";
+      ok = false;
+    } else if (!need_real("yaw", &yaw, false) || !need_real("pitch", &pitch, false) ||
+               !need_real("distance", &distance, false) || !need_real("target_x", &target_x, false) ||
+               !need_real("target_y", &target_y, false) || !need_real("target_z", &target_z, false) ||
+               !need_real("eye_x", &eye_x, false) || !need_real("eye_y", &eye_y, false) ||
+               !need_real("eye_z", &eye_z, false) || !need_real("fov", &fov, false)) {
+      ok = false;
+    } else if (distance <= 0.0) {
+      failure = "\"distance\" must be greater than zero";
+      ok = false;
+    } else {
+      render::Camera next = scene_.camera();
+      next.fov_y_degrees = static_cast<float>(fov);
+      // An explicit target wins over the orbit's own: `scene.camera` with only target_* moves the
+      // look-at point and keeps the angle, which is what "look at this object" means.
+      next.target = has_orbit ? geometry::Vec3{static_cast<float>(target_x), static_cast<float>(target_y),
+                                               static_cast<float>(target_z)}
+                              : next.target;
+      if (command.find("target_x") != nullptr || command.find("target_y") != nullptr ||
+          command.find("target_z") != nullptr) {
+        next.target = geometry::Vec3{static_cast<float>(target_x), static_cast<float>(target_y),
+                                     static_cast<float>(target_z)};
+      }
+      if (has_eye) {
+        next.eye = geometry::Vec3{static_cast<float>(eye_x), static_cast<float>(eye_y),
+                                  static_cast<float>(eye_z)};
+      } else {
+        next = render::Camera::orbit(static_cast<float>(yaw), static_cast<float>(pitch),
+                                     static_cast<float>(distance), next.target);
+        next.fov_y_degrees = static_cast<float>(fov);
+      }
+      if (!next.usable()) {
+        failure = next.problem();
+        ok = false;
+      } else {
+        scene_.camera() = next;
+        fields = "\"camera\":" + camera_json(scene_.camera());
+      }
+    }
+  } else if (ok && command.op == "scene.light") {
+    double dx = 0.0;
+    double dy = 0.0;
+    double dz = 0.0;
+    double ambient = static_cast<double>(scene_.light().ambient);
+    if (!need_real("dx", &dx, false) || !need_real("dy", &dy, false) ||
+        !need_real("dz", &dz, false) || !need_real("ambient", &ambient, false)) {
+      ok = false;
+    } else {
+      render::Light next = scene_.light();
+      if (command.find("dx") != nullptr || command.find("dy") != nullptr ||
+          command.find("dz") != nullptr) {
+        const geometry::Vec3 direction{static_cast<float>(dx), static_cast<float>(dy),
+                                      static_cast<float>(dz)};
+        if (!(geometry::length(direction) > 0.0f)) {
+          failure = "the light direction cannot be zero - it says where the light comes from";
+          ok = false;
+        } else {
+          next.direction = direction;
+        }
+      }
+      if (ambient < 0.0 || ambient > 1.0) {
+        failure = "\"ambient\" is a fraction between 0 and 1";
+        ok = false;
+      } else {
+        next.ambient = static_cast<float>(ambient);
+      }
+      if (ok) {
+        scene_.light() = next;
+        fields = "\"light\":" + light_json(scene_.light());
+      }
+    }
+  } else if (ok && command.op == "scene.background") {
+    std::int64_t r = scene_.background().r;
+    std::int64_t g = scene_.background().g;
+    std::int64_t b = scene_.background().b;
+    if (!need_integer("r", &r, false) || !need_integer("g", &g, false) ||
+        !need_integer("b", &b, false)) {
+      ok = false;
+    } else if (r < 0 || r > 255 || g < 0 || g > 255 || b < 0 || b > 255) {
+      failure = "colours are integers from 0 to 255";
+      ok = false;
+    } else {
+      scene_.background() = shell::Rgba{static_cast<std::uint8_t>(r), static_cast<std::uint8_t>(g),
+                                        static_cast<std::uint8_t>(b), 255};
+      fields = "\"background\":" + colour_json(scene_.background());
+    }
+  } else if (ok && command.op == "scene.add") {
+    std::string primitive_name;
+    bool present = false;
+    double size = 1.0;
+    double at_x = 0.0;
+    double at_y = 0.0;
+    double at_z = 0.0;
+    std::int64_t r = 200;
+    std::int64_t g = 200;
+    std::int64_t b = 205;
+    if (!optional_string("primitive", &primitive_name, &present)) {
+      ok = false;
+    } else if (!present || primitive_name.empty()) {
+      failure = "\"primitive\" is required: cube, sphere or plane";
+      ok = false;
+    } else if (!need_real("size", &size, false) || !need_real("at_x", &at_x, false) ||
+               !need_real("at_y", &at_y, false) || !need_real("at_z", &at_z, false) ||
+               !need_integer("r", &r, false) || !need_integer("g", &g, false) ||
+               !need_integer("b", &b, false)) {
+      ok = false;
+    } else if (r < 0 || r > 255 || g < 0 || g > 255 || b < 0 || b > 255) {
+      failure = "colours are integers from 0 to 255";
+      ok = false;
+    } else {
+      render::Primitive primitive = render::Primitive::kCube;
+      if (!render::parse_primitive(primitive_name, &primitive)) {
+        failure = "unknown primitive \"" + primitive_name + "\" - cube, sphere or plane";
+        ok = false;
+      } else {
+        std::string reason;
+        const shell::Rgba base{static_cast<std::uint8_t>(r), static_cast<std::uint8_t>(g),
+                               static_cast<std::uint8_t>(b), 255};
+        const geometry::Vec3 at{static_cast<float>(at_x), static_cast<float>(at_y),
+                                static_cast<float>(at_z)};
+        if (!scene_.add_primitive(primitive, static_cast<float>(size), at, base, &reason)) {
+          failure = reason;
+          ok = false;
+        } else {
+          view_valid_ = false;
+          const render::SceneObject& added = scene_.objects().back();
+          fields = "\"object\":" + quote(added.name) +
+                   ",\"object_triangles\":" + integer_text(added.mesh.triangles()) +
+                   ",\"objects\":" + integer_text(static_cast<std::int64_t>(scene_.objects().size())) +
+                   ",\"scene_triangles\":" + integer_text(scene_.triangles()) +
+                   ",\"scene_vertices\":" + integer_text(scene_.vertices());
+        }
+      }
+    }
+  } else if (ok && command.op == "scene.import") {
+    std::string path;
+    bool present = false;
+    std::int64_t r = 200;
+    std::int64_t g = 200;
+    std::int64_t b = 205;
+    if (!optional_string("path", &path, &present)) {
+      ok = false;
+    } else if (!present || path.empty()) {
+      failure = "\"path\" is required: the OBJ file to read";
+      ok = false;
+    } else if (!need_integer("r", &r, false) || !need_integer("g", &g, false) ||
+               !need_integer("b", &b, false)) {
+      ok = false;
+    } else if (r < 0 || r > 255 || g < 0 || g > 255 || b < 0 || b > 255) {
+      failure = "colours are integers from 0 to 255";
+      ok = false;
+    } else {
+      std::ifstream file(path, std::ios::binary);
+      if (!file) {
+        failure = "cannot open " + path;
+        ok = false;
+      } else {
+        std::vector<char> bytes{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+        if (bytes.size() > limits_.max_obj_bytes) {
+          failure = "the file is " + std::to_string(bytes.size()) + " bytes, more than the " +
+                    std::to_string(limits_.max_obj_bytes) + " this session reads - import a coarser mesh";
+          ok = false;
+        } else {
+          const shell::Rgba base{static_cast<std::uint8_t>(r), static_cast<std::uint8_t>(g),
+                                 static_cast<std::uint8_t>(b), 255};
+          std::string reason;
+          geometry::ObjReport report;
+          const std::string name = path;
+          if (!scene_.add_obj_text(bytes.data(), bytes.size(), name, base, &report, &reason)) {
+            failure = reason;
+            ok = false;
+          } else {
+            view_valid_ = false;
+            fields = "\"object\":" + quote(name) +
+                     ",\"vertices\":" + integer_text(report.vertices) +
+                     ",\"triangles\":" + integer_text(report.triangles) +
+                     ",\"quads\":" + integer_text(report.quads) +
+                     ",\"ngons\":" + integer_text(report.ngons) +
+                     ",\"bad_faces\":" + integer_text(report.bad_faces) +
+                     ",\"bad_vertices\":" + integer_text(report.bad_vertices) +
+                     ",\"skipped\":" + integer_text(report.skipped_lines) +
+                     ",\"bytes\":" + integer_text(static_cast<std::int64_t>(bytes.size())) +
+                     ",\"objects\":" + integer_text(static_cast<std::int64_t>(scene_.objects().size())) +
+                     ",\"scene_triangles\":" + integer_text(scene_.triangles());
+          }
+        }
+      }
+    }
+  } else if (ok && command.op == "scene.info") {
+    std::string objects;
+    for (std::size_t index = 0; index < scene_.objects().size(); ++index) {
+      const render::SceneObject& object = scene_.objects()[index];
+      if (index != 0) objects += ",";
+      objects += "{\"name\":" + quote(object.name) +
+                 ",\"triangles\":" + integer_text(object.mesh.triangles()) +
+                 ",\"vertices\":" +
+                 integer_text(static_cast<std::int64_t>(object.mesh.positions.size())) +
+                 ",\"vertex_normals\":" +
+                 flag_text(object.mesh.normals.size() == object.mesh.positions.size()) +
+                 ",\"r\":" + integer_text(object.base.r) + ",\"g\":" + integer_text(object.base.g) +
+                 ",\"b\":" + integer_text(object.base.b) + "}";
+    }
+    const geometry::Box box = scene_.bounds();
+    const std::string bounds =
+        box.empty ? "null"
+                  : "{\"min\":" + vec_json(box.min) + ",\"max\":" + vec_json(box.max) + "}";
+    fields = "\"objects\":[" + objects + "],\"count\":" +
+             integer_text(static_cast<std::int64_t>(scene_.objects().size())) +
+             ",\"triangles\":" + integer_text(scene_.triangles()) +
+             ",\"vertices\":" + integer_text(scene_.vertices()) + ",\"bounds\":" + bounds +
+             ",\"camera\":" + camera_json(scene_.camera()) + ",\"light\":" + light_json(scene_.light()) +
+             ",\"background\":" + colour_json(scene_.background());
+  } else if (ok && command.op == "view.render") {
+    std::int64_t width = 640;
+    std::int64_t height = 480;
+    std::int64_t samples = 2;
+    if (!need_integer("width", &width, false) || !need_integer("height", &height, false) ||
+        !need_integer("samples", &samples, false)) {
+      ok = false;
+    } else if (width < 16 || height < 16 || width > 4096 || height > 4096) {
+      failure = "width and height are between 16 and 4096 pixels";
+      ok = false;
+    } else if (samples != 1 && samples != 2 && samples != 4) {
+      failure = "\"samples\" is 1, 2 or 4 - the cost is quadratic in it";
+      ok = false;
+    } else {
+      shell::Surface image;
+      render::RasterStats stats;
+      std::string reason;
+      // Rendered into a new surface and swapped in only on success: a refused render leaves the last
+      // picture and the scene exactly as they were.
+      if (!scene_.render(static_cast<std::int32_t>(width), static_cast<std::int32_t>(height),
+                         static_cast<std::uint32_t>(samples), &image, &stats, &reason)) {
+        failure = reason;
+        ok = false;
+      } else {
+        view_image_ = std::move(image);
+        view_stats_ = stats;
+        view_width_ = static_cast<std::int32_t>(width);
+        view_height_ = static_cast<std::int32_t>(height);
+        view_samples_ = static_cast<std::uint32_t>(samples);
+        view_valid_ = true;
+        fields = "\"width\":" + integer_text(width) + ",\"height\":" + integer_text(height) +
+                 ",\"samples\":" + integer_text(samples) +
+                 ",\"triangles\":" + integer_text(stats.triangles) +
+                 ",\"drawn\":" + integer_text(stats.drawn) +
+                 ",\"culled\":" + integer_text(stats.culled) +
+                 ",\"clipped\":" + integer_text(stats.clipped) +
+                 ",\"offscreen\":" + integer_text(stats.offscreen) +
+                 ",\"pixels\":" + integer_text(static_cast<std::int64_t>(stats.pixels)) +
+                 ",\"hash\":" + quote(hex_hash(view_image_.hash()));
+      }
+    }
+  } else if (ok && command.op == "view.write") {
+    std::string path;
+    bool present = false;
+    if (!optional_string("path", &path, &present) || !present || path.empty()) {
+      if (failure.empty()) failure = "\"path\" is required";
+      ok = false;
+    } else if (!view_valid_) {
+      failure = "no picture yet - run {\"op\":\"view.render\"} first";
+      ok = false;
+    } else {
+      const bool as_png = ends_with_ignore_case(path, ".png");
+      const bool as_ppm = ends_with_ignore_case(path, ".ppm");
+      if (!as_png && !as_ppm) {
+        failure = "the format comes from the extension: use .png or .ppm";
+        ok = false;
+      } else {
+        std::string write_error;
+        const bool wrote = as_png ? view_image_.write_png(path, &write_error)
+                                  : view_image_.write_ppm(path, &write_error);
+        if (!wrote) {
+          failure = write_error;
+          ok = false;
+        } else {
+          fields = "\"path\":" + quote(path) + ",\"format\":" + quote(as_png ? "png" : "ppm") +
+                   ",\"width\":" + integer_text(view_width_) +
+                   ",\"height\":" + integer_text(view_height_) +
+                   ",\"samples\":" + integer_text(static_cast<std::int64_t>(view_samples_)) +
+                   ",\"file_bytes\":" + integer_text(file_bytes_of(path)) +
+                 ",\"surface_bytes\":" + integer_text(static_cast<std::int64_t>(view_image_.bytes())) +
+                   ",\"hash\":" + quote(hex_hash(view_image_.hash()));
+        }
+      }
     }
   } else if (ok) {
     failure = "unknown op \"" + command.op + "\" - {\"op\":\"env\"} lists every op";

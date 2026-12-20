@@ -63,6 +63,7 @@
 #include <vector>
 
 #include "application.h"
+#include "../render/scene.h"
 
 namespace sculper::app {
 
@@ -80,6 +81,11 @@ struct HeadlessLimits {
   std::uint32_t max_frames_per_command = 10000;
   std::uint32_t max_display_list_items = 4096;
   std::size_t max_line_bytes = 64 * 1024;
+  /// The 3D side: how much geometry one scene may hold, and how large an OBJ file may be before it is
+  /// refused. A 40 MB file is a model nobody meant to render in a loop, and reading it costs more than
+  /// the picture.
+  std::uint32_t max_scene_triangles = 200000;
+  std::size_t max_obj_bytes = 32 * 1024 * 1024;
 };
 
 /// One parameter value. The stream has no nesting: a command is a flat object, so a value is a
@@ -148,6 +154,17 @@ class HeadlessSession {
   std::uint32_t frames_ = 0;
   std::uint64_t last_hash_ = 0;
   bool finished_ = false;
+
+  /// The 3D scene and the last picture of it. Separate from `application_` on purpose: `frame.*`
+  /// renders the interface, `view.*` renders a model, and neither needs the other to exist. The day
+  /// the viewport editor draws the same scene is the day this moves behind `Application`.
+  render::Scene scene_;
+  shell::Surface view_image_;
+  render::RasterStats view_stats_{};
+  std::int32_t view_width_ = 0;
+  std::int32_t view_height_ = 0;
+  std::uint32_t view_samples_ = 1;
+  bool view_valid_ = false;
 };
 
 }  // namespace sculper::app

@@ -205,8 +205,22 @@ PLAN: tuple[Milestone, ...] = (
         # Split in two, because the roadmap's "Draw-Layer (60)" is a foundation plus every
         # editor's draw code, and only the first part can be finished without the editors -
         # crediting all 60 with one header would be the kind of number this file exists to avoid.
-        Deliverable("Draw-Layer: Befehlsliste, Batching, Damage", 20.0,
+        # The 20 weeks of "Draw-Layer" are split in two, because a command list that nobody turns into
+        # pixels is half a promise: 14 weeks for the list itself (ids, damage, batching), and 6 for the
+        # consumer that makes the output visible on a machine with no GPU at all. The sum stays 20 and
+        # the other 100 weeks of M6 do not move.
+        Deliverable("Draw-Layer: Befehlsliste, Batching, Damage", 14.0,
                     ("sculper/shell/renderer.h", "sculper/shell/renderer.cc")),
+        # The reference renderer for agents without a GPU, and the only place in this tree where a
+        # triangle becomes a pixel: perspective-correct, depth-buffered, one light, OBJ in. It is what
+        # makes `view.render` in the headless stream a picture instead of a claim.
+        Deliverable("Headless-3D: Software-Rasterizer (Dreiecke, Tiefe, Licht, OBJ)", 6.0, (
+            "sculper/render/cpu_raster.h", "sculper/render/cpu_raster.cc",
+            "sculper/render/scene.h", "sculper/render/scene.cc",
+            "sculper/geometry/obj.h", "sculper/geometry/obj.cc",
+            "sculper/tests/test_cpu_raster.cc", "sculper/tests/test_scene.cc",
+            "sculper/tests/test_obj.cc",
+        )),
         # Split again, and for the same reason: the Outliner is one editor out of five, so it is
         # credited on its own and the other four stay open. The 40 weeks do not move; a single
         # header would have credited all five editors the moment the first one existed.

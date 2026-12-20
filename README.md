@@ -12,7 +12,7 @@
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
 > SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files, Blenders eigene
 > Python-Testsuite und der Keymap-Abgleich — zusammen ein Performance-Vertrag mit 880
-> Python-Tests, 44.092 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
+> Python-Tests, 44.401 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
 > ASan+UBSan+LSan, ein zweiter Compiler (clang), die Pyflakes-Regeln für Python, mypy über alle
 > Werkzeuge (Produktionscode bei null Fehlern), die
 > SDNA-Parität gegen die Referenz und ein Gate, das die **hier genannten Zahlen** mit dem
@@ -134,6 +134,32 @@ printf '%s\n' '{"op":"window","width":1280,"height":720}' \
                '{"op":"frame.render","count":2}' \
                '{"op":"frame.write","path":"/tmp/shot.png"}' | sculper --headless
 ```
+
+## 3D ohne Grafikkarte
+
+Ein Agent mit einem Skript und ohne GPU konnte bisher eine Szene bauen, batchen, zählen — und sie nie
+ansehen. `view.render` schließt diese Lücke: ein Software-Rasterizer rechnet das Modell in Pixel, mit
+Tiefenpuffer, perspektivisch korrekten Normalen und einer Lichtrichtung. Kein Vulkan, kein D3D12, kein
+Treiber; dasselbe PNG auf einem Laptop, in einem CI-Container und auf einem Server ohne Bildschirm.
+
+```bash
+printf '%s\n' \
+  '{"op":"scene.camera","yaw":35,"pitch":25,"distance":7}' \
+  '{"op":"scene.add","primitive":"cube","size":2,"r":205,"g":150,"b":92}' \
+  '{"op":"scene.import","path":"modell.obj","at_x":-2}' \
+  '{"op":"view.render","width":960,"height":720,"samples":2}' \
+  '{"op":"view.write","path":"modell.png"}' \
+  | sculper --headless
+```
+
+Neun Befehle gehören dazu: `scene.reset`, `scene.camera`, `scene.light`, `scene.background`,
+`scene.add` (Würfel, Kugel, Ebene), `scene.import` (OBJ), `scene.info`, `view.render`, `view.write`.
+`scene.*` braucht kein Fenster — ein Modell ist keine Oberfläche. `samples` ist 1, 2 oder 4:
+Supersampling mit Box-Filter, weil eine Kante in 320 Pixeln sonst eine Treppe ist.
+
+Was der Rasterizer bewusst nicht tut: Schatten, Texturen, mehr als ein Licht, und schnell sein. Er ist
+die **Referenz**, an der ein GPU-Backend gemessen wird — und der Grund, warum „headless" hier nicht
+„ohne Bild" heißt.
 
 ## Schrift auf dem Bildschirm
 

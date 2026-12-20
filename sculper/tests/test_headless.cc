@@ -394,6 +394,159 @@ void test_self_check_reports_findings_without_breaking_the_stream() {
   CHECK(!session.finished());
 }
 
+// ---------------------------------------------------------------------------------------------
+// The 3D side: a script that wants a picture of a model
+// ---------------------------------------------------------------------------------------------
+
+void test_the_scene_commands_build_a_model() {
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"scene.reset\"}", &result, &error));
+  CHECK(contains(result, "\"triangles\":0"));
+
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":2}", &result, &error));
+  CHECK(contains(result, "\"object_triangles\":12"));
+  CHECK(contains(result, "\"scene_triangles\":12"));
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"plane\",\"size\":10,\"at_z\":-1}",
+            &result, &error));
+  CHECK(contains(result, "\"scene_triangles\":14"));
+  CHECK(contains(result, "\"objects\":2"));
+
+  CHECK(run(session, "{\"op\":\"scene.info\"}", &result, &error));
+  CHECK(contains(result, "\"count\":2"));
+  CHECK(contains(result, "cube 2"));
+  CHECK(contains(result, "\"vertex_normals\":true"));
+  CHECK(contains(result, "\"bounds\":{"));
+  // The scene commands work without a window: a model is not an interface.
+  CHECK(!session.is_open());
+
+  CHECK(run(session, "{\"op\":\"scene.reset\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"scene.info\"}", &result, &error));
+  CHECK(contains(result, "\"count\":0"));
+}
+
+void test_a_render_before_geometry_is_an_empty_picture_not_an_error() {
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"view.render\",\"width\":64,\"height\":48}", &result, &error));
+  CHECK(contains(result, "\"triangles\":0"));
+  CHECK(contains(result, "\"pixels\":0"));
+  CHECK(contains(result, "\"hash\":\""));
+  // And the picture exists, so it can be written: a background is a picture.
+  CHECK(run(session, "{\"op\":\"view.write\",\"path\":\"scene-empty.ppm\"}", &result, &error));
+  CHECK(contains(result, "\"format\":\"ppm\""));
+  std::error_code ignored;
+  std::filesystem::remove("scene-empty.ppm", ignored);
+}
+
+void test_the_same_scene_twice_is_the_same_picture() {
+  const char* stream[] = {
+      "{\"op\":\"scene.reset\"}",
+      "{\"op\":\"scene.camera\",\"yaw\":35,\"pitch\":25,\"distance\":6}",
+      "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":2}",
+      "{\"op\":\"scene.add\",\"primitive\":\"sphere\",\"size\":1.5,\"at_x\":2.2}",
+      "{\"op\":\"view.render\",\"width\":96,\"height\":64,\"samples\":1}",
+  };
+  std::string hashes[2];
+  for (int run_index = 0; run_index < 2; ++run_index) {
+    HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+    std::string result;
+    std::string error;
+    for (const char* line : stream) {
+      CHECK(run(session, line, &result, &error));
+    }
+    CHECK(contains(result, "\"drawn\":"));
+    hashes[run_index] = result;
+  }
+  // Byte for byte, because the picture is compared through its hash and nothing else in the line
+  // moves: that is what makes a golden image possible for an agent.
+  CHECK(hashes[0] == hashes[1]);
+
+  // A different camera is a different picture - the hash is sensitive, not constant.
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  for (const char* line : stream) CHECK(run(session, line, &result, &error));
+  const std::string before = result;
+  CHECK(run(session, "{\"op\":\"scene.camera\",\"yaw\":-40,\"pitch\":10,\"distance\":5}",
+            &result, &error));
+  CHECK(run(session, "{\"op\":\"view.render\",\"width\":96,\"height\":64,\"samples\":1}", &result,
+            &error));
+  CHECK(result != before);
+}
+
+void test_an_obj_file_from_disk_reaches_the_picture() {
+  // A tetrahedron written the way a script would write it, into a temporary file.
+  const std::filesystem::path path = std::filesystem::temp_directory_path() / "sculper-test-tetra.obj";
+  {
+    std::ofstream file(path, std::ios::binary);
+    file << "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\n"
+            "f 1 3 2\nf 1 2 4\nf 2 3 4\nf 3 1 4\n";
+  }
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  const std::string line = "{\"op\":\"scene.import\",\"path\":\"" + path.string() + "\"}";
+  CHECK(run(session, line, &result, &error));
+  CHECK(contains(result, "\"triangles\":4"));
+  CHECK(contains(result, "\"bad_faces\":0"));
+  CHECK(contains(result, "\"scene_triangles\":4"));
+  CHECK(run(session, "{\"op\":\"view.render\",\"width\":64,\"height\":64}", &result, &error));
+  CHECK(contains(result, "\"drawn\":"));
+  std::error_code ignored;
+  std::filesystem::remove(path, ignored);
+}
+
+void test_a_bad_3d_command_is_a_sentence_and_changes_nothing() {
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":1}", &result, &error));
+
+  // Unknown primitive: named, with the three that exist.
+  CHECK(!run(session, "{\"op\":\"scene.add\",\"primitive\":\"teapot\"}", &result, &error));
+  CHECK(contains(error, "teapot"));
+  CHECK(contains(error, "cube"));
+
+  // Each failure ends the stream, so the next checks use fresh sessions - that is the contract, and
+  // it is better to show it than to fight it.
+  const char* refusals[] = {
+      "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":0}",
+      "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"r\":300}",
+      "{\"op\":\"scene.camera\",\"distance\":0}",
+      "{\"op\":\"scene.light\",\"dx\":0,\"dy\":0,\"dz\":0}",
+      "{\"op\":\"scene.background\",\"r\":-1}",
+      "{\"op\":\"view.render\",\"width\":2}",
+      "{\"op\":\"view.render\",\"samples\":3}",
+      "{\"op\":\"view.write\",\"path\":\"nothing-yet.png\"}",
+      "{\"op\":\"scene.import\",\"path\":\"does-not-exist.obj\"}",
+      "{\"op\":\"scene.import\"}",
+  };
+  for (const char* line : refusals) {
+    HeadlessSession fresh(ApplicationSettings{}, HeadlessLimits{});
+    std::string why;
+    CHECK(!run(fresh, line, &result, &why));
+    CHECK(!why.empty());
+    CHECK(contains(result, "\"ok\":false"));
+    CHECK(fresh.finished());
+  }
+}
+
+void test_the_environment_lists_the_scene() {
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"env\"}", &result, &error));
+  CHECK(contains(result, "\"op\":\"scene.add\""));
+  CHECK(contains(result, "\"op\":\"scene.import\""));
+  CHECK(contains(result, "\"op\":\"view.render\""));
+  CHECK(contains(result, "\"op\":\"view.write\""));
+  CHECK(contains(result, "\"max_scene_triangles\":"));
+  CHECK(contains(result, "\"scene\":"));
+}
+
 }  // namespace
 
 int main() {
@@ -411,6 +564,13 @@ int main() {
   test_an_unknown_op_names_the_command_that_lists_them();
   test_quit_ends_the_stream_without_failing_it();
   test_self_check_reports_findings_without_breaking_the_stream();
+
+  test_the_scene_commands_build_a_model();
+  test_a_render_before_geometry_is_an_empty_picture_not_an_error();
+  test_the_same_scene_twice_is_the_same_picture();
+  test_an_obj_file_from_disk_reaches_the_picture();
+  test_a_bad_3d_command_is_a_sentence_and_changes_nothing();
+  test_the_environment_lists_the_scene();
 
   std::printf("headless\n  %d checks, %d failure(s)\n", g_checks, g_failures);
   return g_failures == 0 ? 0 : 1;

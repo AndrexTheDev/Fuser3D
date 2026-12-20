@@ -99,6 +99,10 @@ LABELS: tuple[tuple[str, str], ...] = (
     ("test_application", "Anwendung"),
     ("test_platform_window", "Fenster"),
     ("test_headless", "Headless"),
+    # The 3D side an agent reaches without a GPU: the OBJ reader, the rasteriser and the scene.
+    ("test_obj", "OBJ-Leser"),
+    ("test_cpu_raster", "Software-Rasterizer"),
+    ("test_scene", "Szene"),
     ("test_app", "Selbstprüfung"),
 )
 

@@ -65,6 +65,16 @@ add_library(sculper_core STATIC
   # path is measured against.
   sculper/render/image.cc
   sculper/render/fsr.cc
+  # The CPU rasteriser: triangles, a 1/z depth buffer, one directional light. It is what makes a
+  # headless run produce a *model* instead of a list of draw commands, on a machine with no GPU at all
+  # - the reason `view.render` can promise the same PNG everywhere.
+  sculper/render/cpu_raster.cc
+  # A scene on top of it: primitives with the normals their shape has, a camera, a light, and the
+  # supersampling that turns a 320-pixel preview into something a human recognises.
+  sculper/render/scene.cc
+  # OBJ in: the format every tool writes and a script can print. The reader refuses by name - a bad
+  # index drops a face and counts it, a NaN vertex keeps its slot.
+  sculper/geometry/obj.cc
   sculper/geometry/tri_index.cc
   sculper/rhi/gpu_timing.cc
   sculper/rhi/device.cc
@@ -263,6 +273,9 @@ sculper_test(test_surface)
 sculper_test(test_application)
 sculper_test(test_platform_window)
 sculper_test(test_headless)
+sculper_test(test_obj)
+sculper_test(test_cpu_raster)
+sculper_test(test_scene)
 sculper_test(test_descriptor)
 sculper_test(test_plugin_check)
 add_dependencies(test_plugin_check plugin_echo)
