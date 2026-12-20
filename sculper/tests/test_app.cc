@@ -190,8 +190,8 @@ void test_a_theme_this_build_wrote_passes() {
     if (!line.ok) std::printf("  note: failing check: %s\n", line.text.c_str());
   }
   CHECK(report.ok);
-  CHECK(report.checks.size() == 6);
-  CHECK(report.summary().find("6 of 6") != std::string::npos);
+  CHECK(report.checks.size() == 7);  // six for the theme, one for the font
+  CHECK(report.summary().find("7 of 7") != std::string::npos);
 }
 
 void test_a_truncated_theme_fails_with_a_sentence() {
@@ -266,6 +266,40 @@ void test_a_file_that_is_not_a_theme_fails_at_the_size_check() {
   CHECK(report.summary().find("size") != std::string::npos);
 }
 
+void test_the_font_is_checked_and_a_missing_one_is_named() {
+  // The font is the second file a frame cannot work without, and its absence used to be silent: the
+  // window drew, and nobody could tell a build without an atlas from a design that had no text.
+  Scratch scratch;
+  const std::string theme = scratch.write("btheme.bin", theme_bytes());
+
+  const SelfCheckReport missing =
+      run_self_check(theme, (scratch.directory / "nowhere.ttf").string());
+  CHECK(!missing.ok);
+  CHECK(missing.summary().find("cannot open") != std::string::npos);
+
+  const std::string junk = scratch.write("junk.ttf", {1, 2, 3, 4});
+  const SelfCheckReport broken = run_self_check(theme, junk);
+  CHECK(!broken.ok);
+  CHECK(broken.summary().find("not a usable TrueType") != std::string::npos);
+  // The theme checks still ran: one bad file does not hide the verdict on the others.
+  CHECK(broken.checks.size() == 7);
+
+  // And the file this build ships, when it is next to the suite. A checkout without the asset is a
+  // green suite with one line saying so, not a red one about a file that was never there.
+  const std::string shipped = sculper::app::default_font_path();
+  if (!shipped.empty()) {
+    const SelfCheckReport report = run_self_check(theme, shipped);
+    CHECK(report.ok);
+    CHECK(report.summary().find("7 of 7") != std::string::npos);
+    bool font_line = false;
+    for (const auto& line : report.checks) {
+      if (line.text.find("glyph(s)") != std::string::npos) font_line = true;
+    }
+    CHECK(font_line);
+    std::printf("  note: %s\n", report.summary().c_str());
+  }
+}
+
 void run_all() {
   test_the_reader_returns_what_the_writer_put_in();
   test_a_short_image_is_refused();
@@ -280,6 +314,7 @@ void run_all() {
   test_a_missing_theme_fails_without_a_stack_trace();
   test_a_directory_is_an_error_and_not_an_exception();
   test_a_file_that_is_not_a_theme_fails_at_the_size_check();
+  test_the_font_is_checked_and_a_missing_one_is_named();
 }
 
 }  // namespace

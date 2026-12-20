@@ -134,6 +134,46 @@ void test_the_application_opens_and_draws_a_window() {
   CHECK(app.surface().pixel(800, 890) == top);
 }
 
+void test_the_labels_reach_the_surface_when_a_font_is_there() {
+  // The font is optional by design (a build without the asset draws a frame without labels), so the
+  // checks are written for both cases: what must hold is that a font without text is not counted as
+  // text, and a font with text is not counted as zero.
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1600, 900), &reason));
+  const sculper::app::FrameReport frame = app.render();
+  if (app.font() == nullptr) {
+    CHECK(frame.glyphs == 0);
+    std::printf("  (no font next to the suite - the labels were not checked)\n");
+    return;
+  }
+  CHECK(!app.font_path().empty());
+  CHECK(app.font_pixel_size() == 13);
+  CHECK(app.glyph_page() != nullptr);
+  CHECK(app.glyph_page_stride() == 512);
+
+  // A label per row of the outliner and per property: 227 quads against the 59 of a frame without
+  // text. The threshold is deliberately below the exact number - a change of layout must not fail
+  // this, a frame that stopped drawing letters must.
+  CHECK(frame.items > 59);
+  CHECK(frame.glyphs > 100);
+  CHECK(frame.glyphs <= frame.quads);
+  // Twice rendered, the picture is the same and no glyph is rasterised again: the cache holds and the
+  // atlas is not rewritten per frame.
+  const sculper::app::FrameReport again = app.render();
+  CHECK(again.hash == frame.hash);
+  CHECK(again.glyphs == frame.glyphs);
+
+  // The page is a coverage atlas: mostly empty, some ink. A page of zeros would be a font that
+  // never rasterised; a page of 255s would be a filled rectangle painted as text.
+  std::uint32_t ink = 0;
+  for (std::int32_t index = 0; index < 512 * 512; ++index) {
+    if (app.glyph_page()[index] != 0) ++ink;
+  }
+  CHECK(ink > 500);
+  CHECK(ink < 512u * 512u / 4u);
+}
+
 void test_two_runs_produce_the_same_frame() {
   Application first;
   Application second;
@@ -297,6 +337,7 @@ void test_closed_is_closed() {
 
 void run_all() {
   test_the_application_opens_and_draws_a_window();
+  test_the_labels_reach_the_surface_when_a_font_is_there();
   test_two_runs_produce_the_same_frame();
   test_the_overlay_is_a_frame_argument_not_a_global();
   test_a_resize_relays_out_and_repaints();

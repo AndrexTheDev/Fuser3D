@@ -7,6 +7,9 @@
 
 #include <algorithm>
 #include <array>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -167,6 +170,12 @@ bool Application::open(const ApplicationSettings& settings, std::string* reason)
   ids_.assign(4096, sculper::shell::kNoItem);
   list_ = sculper::shell::DisplayList(items_.data(), ids_.data(),
                                       static_cast<std::uint32_t>(items_.size()));
+  // The font, at the size this scale needs: a 13 px UI font at 100 %, a 26 px one at 200 %. Read
+  // before the plan is bound so that a frame always has its page; a missing font is not an error -
+  // the labels are absent and everything else draws, which is what this build did until now.
+  const auto pixel_size = static_cast<std::uint32_t>(13.0f * settings_.scale + 0.5f);
+  load_font(pixel_size);
+
   quads_.assign(sculper::shell::Plan::kMaxQuads, sculper::shell::Quad{});
   batch_storage_.assign(sculper::shell::Plan::kMaxBatches, sculper::shell::Batch{});
   if (!plan_.bind(quads_.data(), static_cast<std::uint32_t>(quads_.size()),
@@ -184,6 +193,13 @@ void Application::close() {
   layout_.clear();
   theme_bytes_.clear();
   theme_name_.clear();
+  font_.reset();
+  font_bytes_.clear();
+  glyph_page_.clear();
+  glyph_slots_.clear();
+  glyph_cache_.clear();
+  glyph_row_scratch_.clear();
+  font_path_.clear();
   items_.clear();
   ids_.clear();
   quads_.clear();
@@ -332,11 +348,9 @@ void Application::draw_editor_content() {
       item.selected = row.selected;
       item.active = row.active;
     }
-    // No font: the labels arrive with the atlas. The rows, the selection, the icons and the search
-    // field are drawn either way, which is what this frame is for.
     sculper::shell::editors::draw_outliner(
         outliner->main.rect, items.data(), static_cast<std::uint32_t>(items.size()), 0,
-        sculper::shell::editors::default_style(), scaler, outliner_palette_, nullptr, list_);
+        sculper::shell::editors::default_style(), scaler, outliner_palette_, font(), list_);
   }
 
   if (properties != nullptr && !properties->main.empty_region()) {
@@ -347,9 +361,85 @@ void Application::draw_editor_content() {
     property_items_.assign(128, sculper::shell::editors::PropertyItem{});
     sculper::shell::editors::draw_properties(
         properties->main.rect, panels, 2, 0, sculper::shell::editors::default_properties_style(),
-        scaler, properties_palette_, nullptr, list_, property_items_.data(),
+        scaler, properties_palette_, font(), list_, property_items_.data(),
         static_cast<std::uint32_t>(property_items_.size()));
   }
+}
+
+namespace {
+
+/// Where the font lives, relative to the working directory first and then upwards - the same three
+/// guesses the theme path makes, because a binary in a build tree and a binary in a ZIP folder have
+/// different ideas about where the repository root is.
+std::string find_font_file() {
+  namespace fs = std::filesystem;
+  const std::vector<std::string> candidates = {
+      "branding/wordmark/fonts/inter-latin-600-normal.ttf",
+      "../branding/wordmark/fonts/inter-latin-600-normal.ttf",
+      "../../branding/wordmark/fonts/inter-latin-600-normal.ttf",
+  };
+  std::error_code ignored;
+  for (const std::string& candidate : candidates) {
+    if (fs::exists(candidate, ignored)) return candidate;
+  }
+  return std::string();
+}
+
+}  // namespace
+
+bool Application::load_font(std::uint32_t pixel_size) {
+  font_.reset();
+  font_bytes_.clear();
+  font_path_ = find_font_file();
+  if (font_path_.empty()) return false;
+
+  std::ifstream file(font_path_, std::ios::binary);
+  if (!file) {
+    font_path_.clear();
+    return false;
+  }
+  font_bytes_.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+
+  // The glyph count comes out of the font's own `maxp` table, and `open` refuses a storage that
+  // cannot hold every glyph - so the header is read once here, before anything is sized. Two passes
+  // over `open` would not work: the first one is the pass that needs the numbers.
+  const sculper::shell::text::SfntTables header =
+      sculper::shell::text::parse_sfnt(font_bytes_.data(), font_bytes_.size());
+  if (!header.ok) {
+    font_bytes_.clear();
+    font_path_.clear();
+    return false;
+  }
+
+  glyph_page_.assign(static_cast<std::size_t>(kGlyphPageSize) * kGlyphPageSize, 0);
+  glyph_row_scratch_.assign(static_cast<std::size_t>(kGlyphPageSize), 0);
+  glyph_slots_.assign(header.glyphs, sculper::shell::text::TrueTypeFont::kNoSlot);
+  glyph_cache_.assign(header.glyphs, sculper::shell::text::TrueTypeFont::Cached{});
+
+  auto storage = sculper::shell::text::TrueTypeFont::Storage{};
+  storage.atlas = glyph_page_.data();
+  storage.atlas_bytes = glyph_page_.size();
+  storage.glyph_to_slot = glyph_slots_.data();
+  storage.glyph_slots = glyph_slots_.size();
+  storage.cache = glyph_cache_.data();
+  storage.cache_entries = glyph_cache_.size();
+  storage.row_scratch = glyph_row_scratch_.data();
+  storage.row_scratch_entries = glyph_row_scratch_.size();
+
+  sculper::shell::text::TrueTypeFont::Limits limits;
+  limits.page_size = static_cast<std::uint16_t>(kGlyphPageSize);
+  font_ = std::make_unique<sculper::shell::text::TrueTypeFont>();
+  if (!font_->open(font_bytes_.data(), font_bytes_.size(), pixel_size, storage, limits)) {
+    font_.reset();
+    font_bytes_.clear();
+    glyph_page_.clear();
+    glyph_slots_.clear();
+    glyph_cache_.clear();
+    glyph_row_scratch_.clear();
+    font_path_.clear();
+    return false;
+  }
+  return true;
 }
 
 void Application::compose_display_list() {
@@ -440,7 +530,7 @@ FrameReport Application::render() {
   plan_.reset();
   sculper::shell::build(list_, damage_, surface_.bounds(), plan_);
 
-  sculper::shell::PaintSink sink(surface_, background_);
+  sculper::shell::PaintSink sink(surface_, background_, glyph_page(), glyph_page_stride());
   sculper::shell::submit(plan_, surface_.bounds(), true, sink);
   const sculper::shell::PaintStats& paint = sink.stats();
 
@@ -454,6 +544,7 @@ FrameReport Application::render() {
   report.damage_permille = damage_.coverage_permille(surface_.bounds());
   report.hash = surface_.hash();
   report.areas = layout_.size();
+  report.glyphs = paint.atlas_quads;
 
   last_ = report;
   ++frame_index_;

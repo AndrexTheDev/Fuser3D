@@ -72,6 +72,13 @@ class Surface {
   /// a screenshot of a window can both be "the right size"; this number tells them apart.
   std::size_t distinct_colours(std::size_t limit) const;
 
+  /// Draws text: `destination` is where the glyph goes, `page` a one-byte-per-pixel coverage atlas
+  /// (255 = fully covered, 0 = untouched), `source` the glyph's region in it. The colour is applied
+  /// at that coverage, and the arithmetic is the same integer blend as everywhere else - a glyph edge
+  /// must not be a different kind of pixel than a rounded corner.
+  std::size_t blend_coverage(const Rect& destination, const std::uint8_t* page, std::int32_t stride,
+                             const Rect& source, const Rgba& color, const Rect& clip);
+
   /// Writes a binary PPM (P6). The format is the one every image tool reads without a library, and a
   /// golden frame that cannot be looked at is a golden frame nobody will update correctly.
   bool write_ppm(const std::string& path, std::string* error) const;

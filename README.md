@@ -12,7 +12,7 @@
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
 > SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files, Blenders eigene
 > Python-Testsuite und der Keymap-Abgleich — zusammen ein Performance-Vertrag mit 880
-> Python-Tests, 44.023 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
+> Python-Tests, 44.092 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
 > ASan+UBSan+LSan, ein zweiter Compiler (clang), die Pyflakes-Regeln für Python, mypy über alle
 > Werkzeuge (Produktionscode bei null Fehlern), die
 > SDNA-Parität gegen die Referenz und ein Gate, das die **hier genannten Zahlen** mit dem
@@ -107,6 +107,7 @@ Maschinenlesbare Artefakte:
 - [`sdna/bpy-api-5.2.json`](sdna/bpy-api-5.2.json) — die `bpy`-Oberfläche, die ein Add-on vorfindet (46 Module, 4.171 Klassen, 18.601 Properties)
 - [`bench/golden.yaml`](bench/golden.yaml) — die zehn Bilder des Render-/Layout-Gates, mit Toleranzen und Status "pending"
 - [`branding/wordmark/fonts/FONT.json`](branding/wordmark/fonts/FONT.json) — die vendorte Inter-Datei, aus der die Wortmarke stammt
+- [`branding/wordmark/fonts/inter-latin-600-normal.ttf`](branding/wordmark/fonts/inter-latin-600-normal.ttf) — dieselbe Datei als TrueType, das Derivat, das die Shell zeichnet (OFL 1.1)
 
 ## Werkzeuge benutzen
 
@@ -133,6 +134,27 @@ printf '%s\n' '{"op":"window","width":1280,"height":720}' \
                '{"op":"frame.render","count":2}' \
                '{"op":"frame.write","path":"/tmp/shot.png"}' | sculper --headless
 ```
+
+## Schrift auf dem Bildschirm
+
+Ein Label ist keine Grafik, sondern eine Liste von Glyphen: jede ein Rechteck auf einer Atlas-Seite,
+und die Seite ist **ein Byte pro Pixel** — Deckung, nicht Farbe. Die Farbe kommt aus dem Label, die
+Form aus dem Byte. Das ist der Grund, warum Text und Flächen denselben Pfad nehmen und trotzdem
+verschieden aussehen.
+
+Die Schrift ist die vendorte Inter, und sie wird nicht zur Laufzeit entpackt: `woff2` ist Brotli plus
+umgestellte Tabellen, das parst kein TrueType-Parser. `tools/branding/woff2_to_ttf.py` macht daraus
+**einmal** ein `.ttf` (66.800 Bytes), das im Repository liegt, mit seinem SHA-256 in
+[`FONT.json`](branding/wordmark/fonts/FONT.json) gepinnt; `--check` schlägt fehl, wenn die Bytes nicht
+mehr zu Pin und Quelle passen. Geliefert wird damit eine Datei, die jeder Parser liest, ohne dass ein
+Brotli-Decoder mitgeliefert werden muss. Lizenz: SIL Open Font License 1.1 — die Datei bleibt, was sie
+ist; die Wortmarke ist ein Derivat, keine Umbenennung.
+
+`TrueTypeFont` öffnet sie beim Start mit 13 px (26 px bei 200 % Skalierung), rasterisiert jeden Glyph
+beim ersten Zugriff und nie wieder und schreibt in **eine** Deckungsseite von 512 × 512 (256 KiB).
+`Surface::blend_coverage` sampelt sie in 255 Stufen, `PaintSink` entscheidet an der Quellregion, ob ein
+Quad ein Glyph ist. Fehlt die Datei, zeichnet die Shell weiter — ohne Labels; `FrameReport::glyphs` und
+`paint.atlas_quads` sagen dann, dass null Text im Bild war, statt es zu verschweigen.
 
 Die Umgebung selbst ist flüchtig, das Rezept ist es nicht: `tools/toolchain/requirements.txt`
 ist exakt gepinnt, `bootstrap.sh` baut daraus in Sekunden eine lauffähige Umgebung — auch

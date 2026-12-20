@@ -38,6 +38,12 @@ verschoben werden, der Blob nicht.
 | Datei | Quelle | Lizenz | Bytes | SHA-256 (Anfang) | Wofür |
 | --- | --- | --- | --- | --- | --- |
 | `branding/wordmark/fonts/inter-latin-600-normal.woff2` | `@fontsource/inter@5.3.0`, Subset „latin", Gewicht 600 | OFL-1.1 | 24 452 | `f9a06e79cd3a2a20` | die Konturen der Wortmarke, extrahiert von `tools/branding/extract_wordmark_glyphs.py` |
+| `branding/wordmark/fonts/inter-latin-600-normal.ttf` | abgeleitet aus der Zeile darüber von `tools/branding/woff2_to_ttf.py` | OFL-1.1 | 66 800 | `de8a61379f046648` | die Schrift, die der Renderer liest: `sfnt` statt `woff2`, weil `ttf_font.cc` kein Brotli hat |
+
+Die `.ttf` ist kein zweiter Font, sondern dieselbe Datei nach dem Auspacken: WOFF2 ist ein
+Brotli-Container über denselben Tabellen. Sie ist abgeleitet, nicht geändert — `woff2_to_ttf.py
+`setzt `recalcTimestamp=False`, damit die Bytes eine Funktion der Eingabe sind; `--check`
+erzeugt sie im Speicher neu und vergleicht. Dieselbe Lizenz, derselbe Rechteinhaber.
 
 Die Schrift liegt hier, damit die Extraktion offline wiederholbar ist und der Pin in
 `branding/wordmark/glyphs.json` auf eine Datei zeigt, die es gibt — nicht auf eine Registry, die

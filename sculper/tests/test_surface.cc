@@ -60,6 +60,16 @@ constexpr Rgba kBlue{0, 0, 255, 255};
 
 bool same(const Rgba& a, const Rgba& b) { return a == b; }
 
+/// A plan over caller-owned storage, which is what `Plan` is for: it never allocates.
+void make_plan(Plan& plan, Quad* quads, std::uint32_t quad_count, Batch* batches,
+               std::uint32_t batch_count) {
+  plan.bind(quads, quad_count, batches, batch_count);
+  plan.quads = quads;
+  plan.batches = batches;
+  plan.quad_count = quad_count;
+  plan.batch_count = batch_count;
+}
+
 void test_a_surface_is_its_size_and_nothing_else() {
   const Surface empty;
   CHECK(!empty.valid());
@@ -473,6 +483,130 @@ void test_the_sink_paints_each_batch_where_the_plan_says() {
   CHECK(same(narrow.pixel(0, 0), background));
 }
 
+void test_coverage_is_sampled_from_the_glyph_and_not_the_pixel() {
+  // A 4x4 page where exactly one byte is lit, and the destination is offset from it. The value at
+  // (1,1) has to land at destination (2,2): if the sampler mixed up page coordinates with surface
+  // coordinates it would read (2,2), find a zero and paint nothing - a picture that looks like a
+  // font bug rather than a coordinate bug.
+  std::vector<std::uint8_t> page(16, 0);
+  page[1 * 4 + 1] = 255;
+
+  Surface surface(5, 5);
+  surface.clear(kBlack);
+  const Rgba white{255, 255, 255, 255};
+  const std::size_t painted =
+      surface.blend_coverage(Rect{2, 2, 2, 2}, page.data(), 4, Rect{1, 1, 2, 2}, white, surface.bounds());
+  CHECK(painted == 1);  // ink, not box: the three empty bytes are not pixels
+  CHECK(same(surface.pixel(2, 2), white));
+  CHECK(same(surface.pixel(3, 3), kBlack));  // page (2,2) is zero
+  CHECK(same(surface.pixel(3, 2), kBlack));  // page (2,1) is zero
+
+  // Half coverage is half the colour, in the same integer arithmetic the rest of the surface uses.
+  std::vector<std::uint8_t> half(16, 0);
+  half[0] = 128;
+  Surface blend(1, 1);
+  blend.clear(kBlack);
+  CHECK(blend.blend_coverage(Rect{0, 0, 1, 1}, half.data(), 4, Rect{0, 0, 1, 1}, white,
+                             blend.bounds()) == 1);
+  const Rgba mixed = blend.pixel(0, 0);
+  CHECK(mixed.r >= 127 && mixed.r <= 129);
+  CHECK(mixed.a == 255);  // a glyph does not punch a hole in the surface
+
+  // Full coverage replaces rather than blends towards: the destination must not tint a solid glyph.
+  Surface solid(2, 2);
+  solid.clear(kRed);
+  std::vector<std::uint8_t> lit(4, 255);
+  CHECK(solid.blend_coverage(Rect{0, 0, 2, 2}, lit.data(), 2, Rect{0, 0, 2, 2}, kBlue,
+                             solid.bounds()) == 4);
+  CHECK(same(solid.pixel(0, 0), kBlue));
+  CHECK(same(solid.pixel(1, 1), kBlue));
+
+  // The clip is the surface's, not the destination's: a partly clipped glyph paints the part inside.
+  Surface clipped(4, 4);
+  clipped.clear(kBlack);
+  CHECK(clipped.blend_coverage(Rect{0, 0, 4, 4}, lit.data(), 2, Rect{0, 0, 2, 2}, kGreen,
+                               Rect{0, 0, 1, 2}) == 2);
+  CHECK(same(clipped.pixel(0, 0), kGreen));
+  CHECK(same(clipped.pixel(1, 1), kBlack));
+
+  // And the refusals: no page, a page with no stride, an empty source region.
+  Surface idle(2, 2);
+  idle.clear(kBlack);
+  CHECK(idle.blend_coverage(Rect{0, 0, 2, 2}, nullptr, 2, Rect{0, 0, 2, 2}, kBlue, idle.bounds()) == 0);
+  CHECK(idle.blend_coverage(Rect{0, 0, 2, 2}, lit.data(), 0, Rect{0, 0, 2, 2}, kBlue, idle.bounds()) ==
+        0);
+  CHECK(idle.blend_coverage(Rect{0, 0, 2, 2}, lit.data(), 2, Rect{}, kBlue, idle.bounds()) == 0);
+  CHECK(same(idle.pixel(0, 0), kBlack));
+}
+
+void test_a_glyph_quad_is_sampled_not_filled() {
+  // A sixteen-byte page whose first pixel is fully covered. The sink is told where the page is; a
+  // textured quad must come out of it, not out of the quad's own colour.
+  std::vector<std::uint8_t> page(16, 0);
+  page[0] = 255;
+  const Rgba background{1, 2, 3, 255};
+
+  Surface surface(4, 4);
+  PaintSink sink(surface, background, page.data(), 4);
+  Quad quads[3]{};
+  quads[0].rect = Rect{0, 0, 1, 1};
+  quads[0].source = Rect{0, 0, 1, 1};
+  quads[0].color = kRed;
+  quads[1].rect = Rect{1, 1, 1, 1};
+  quads[1].source = Rect{0, 0, 1, 1};  // the same fully covered byte, one pixel over
+  quads[1].color = kRed;
+  quads[2].rect = Rect{2, 2, 1, 1};  // no source region: a solid fill, not a glyph
+  quads[2].color = kGreen;
+
+  Batch batch{};
+  batch.scissor = surface.bounds();
+  batch.first = 0;
+  batch.count = 3;
+  Plan plan;
+  make_plan(plan, quads, 3, &batch, 1);
+  sculper::shell::submit(plan, surface.bounds(), true, sink);
+
+  CHECK(sink.stats().atlas_quads == 2);
+  CHECK(same(surface.pixel(0, 0), kRed));
+  CHECK(same(surface.pixel(1, 1), kRed));
+  CHECK(same(surface.pixel(2, 2), kGreen));
+  CHECK(same(surface.pixel(3, 3), background));
+
+  // A page that says zero draws nothing: proof that the byte was read rather than the colour used.
+  std::vector<std::uint8_t> blank(16, 0);
+  Surface empty(2, 2);
+  PaintSink blank_sink(empty, background, blank.data(), 4);
+  Quad glyph{};
+  glyph.rect = Rect{0, 0, 2, 2};
+  glyph.source = Rect{0, 0, 2, 2};
+  glyph.color = kRed;
+  Batch one{};
+  one.scissor = empty.bounds();
+  one.count = 1;
+  Plan glyph_plan;
+  make_plan(glyph_plan, &glyph, 1, &one, 1);
+  sculper::shell::submit(glyph_plan, empty.bounds(), true, blank_sink);
+  CHECK(blank_sink.stats().atlas_quads == 1);
+  CHECK(same(empty.pixel(0, 0), background));
+
+  // Without a page the sink is a sink without a font: the glyph is counted and painted solid, which
+  // is what the tests in this file did before there was an atlas.
+  Surface fallback(2, 2);
+  PaintSink no_page(fallback, background);
+  Quad solid_glyph{};
+  solid_glyph.rect = Rect{0, 0, 2, 2};
+  solid_glyph.source = Rect{0, 0, 2, 2};
+  solid_glyph.color = kBlue;
+  Batch again{};
+  again.scissor = fallback.bounds();
+  again.count = 1;
+  Plan fallback_plan;
+  make_plan(fallback_plan, &solid_glyph, 1, &again, 1);
+  sculper::shell::submit(fallback_plan, fallback.bounds(), true, no_page);
+  CHECK(no_page.stats().atlas_quads == 1);
+  CHECK(same(fallback.pixel(0, 0), kBlue));
+}
+
 void run_all() {
   test_a_surface_is_its_size_and_nothing_else();
   test_clear_paints_everything_and_a_fill_respects_its_clip();
@@ -482,6 +616,8 @@ void run_all() {
   test_a_png_can_be_opened_by_a_human();
   test_a_png_larger_than_one_stored_block();
   test_the_sink_paints_each_batch_where_the_plan_says();
+  test_coverage_is_sampled_from_the_glyph_and_not_the_pixel();
+  test_a_glyph_quad_is_sampled_not_filled();
 }
 
 }  // namespace

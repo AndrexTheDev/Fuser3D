@@ -92,6 +92,58 @@ void Surface::blend_pixel(std::int32_t x, std::int32_t y, const Rgba& color,
   }
 }
 
+std::size_t Surface::blend_coverage(const Rect& destination, const std::uint8_t* page,
+                                    std::int32_t stride, const Rect& source, const Rgba& color,
+                                    const Rect& clip) {
+  if (page == nullptr || stride <= 0 || source.empty()) return 0;
+  Rect area = intersect(intersect(destination, clip), bounds());
+  // The source region is a slot in an atlas: the pixel to its right is the next glyph. A destination
+  // clipped on the left must not read the slot before this one, and one clipped on the right must
+  // not read the next - so the area is narrowed to where `source` still covers it, rather than the
+  // sample being clamped (a clamped sample would smear the edge column across a clipped glyph).
+  area.x = std::max(area.x, destination.x);
+  area.y = std::max(area.y, destination.y);
+  area.w = std::min(area.right(), destination.x + source.w) - area.x;
+  area.h = std::min(area.bottom(), destination.y + source.h) - area.y;
+  if (area.empty()) return 0;
+  // 255 steps, not the 16 of the corner squares: a corner is a shape, a glyph edge is a shape *and*
+  // its antialiasing, and quantising it to sixteen levels is what makes small text look chiselled.
+  // The return value is ink: pixels whose coverage was not zero. A glyph's box is mostly empty and
+  // counting the box would make `paint.pixels` say something about the layout instead of the picture.
+  std::size_t touched = 0;
+  for (std::int32_t y = area.y; y < area.bottom(); ++y) {
+    const std::int32_t source_y = source.y + (y - destination.y);
+    for (std::int32_t x = area.x; x < area.right(); ++x) {
+      const std::int32_t source_x = source.x + (x - destination.x);
+      if (source_y < 0 || source_x < 0) continue;
+      const auto coverage = static_cast<std::uint32_t>(page[static_cast<std::size_t>(source_y) *
+                                                          static_cast<std::size_t>(stride) +
+                                                          static_cast<std::size_t>(source_x)]);
+      if (coverage == 0) continue;
+      const std::size_t at = offset(x, y);
+      if (coverage >= 255u) {
+        pixels_[at + 0] = color.r;
+        pixels_[at + 1] = color.g;
+        pixels_[at + 2] = color.b;
+        pixels_[at + 3] = color.a;
+        ++touched;
+        continue;
+      }
+      const std::uint32_t alpha = (static_cast<std::uint32_t>(color.a) * coverage) / 255u;
+      const std::uint32_t keep = 255u - alpha;
+      const std::uint8_t channels[4] = {color.r, color.g, color.b, color.a};
+      for (std::size_t channel = 0; channel < 4; ++channel) {
+        const std::uint32_t value =
+            (static_cast<std::uint32_t>(channels[channel]) * coverage) / 255u +
+            (static_cast<std::uint32_t>(pixels_[at + channel]) * keep) / 255u;
+        pixels_[at + channel] = static_cast<std::uint8_t>(value > 255u ? 255u : value);
+      }
+      ++touched;
+    }
+  }
+  return touched;
+}
+
 std::size_t Surface::fill(const Rect& rect, const Rgba& color, const Rect& clip) {
   const Rect area = intersect(intersect(rect, clip), bounds());
   if (area.empty()) return 0;

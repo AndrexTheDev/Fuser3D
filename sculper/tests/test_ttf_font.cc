@@ -14,6 +14,9 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -448,6 +451,100 @@ void test_every_refusal_has_a_distinct_name() {
   }
 }
 
+// ---------------------------------------------------------------------------------------------
+// The font that actually ships
+// ---------------------------------------------------------------------------------------------
+
+void test_the_vendored_font_opens_and_lays_out() {
+  // Everything above runs against `ttf_builder.h`, which is a font written by the test. This one is
+  // the file the application reads - Inter, decompressed from the repository's woff2 by
+  // `tools/branding/woff2_to_ttf.py` and committed as a derived artefact. If it grows a table the
+  // parser refuses, or loses a glyph, this is the test that says so before a frame is drawn.
+  namespace fs = std::filesystem;
+  const char* candidates[] = {
+      "../../branding/wordmark/fonts/inter-latin-600-normal.ttf",
+      "branding/wordmark/fonts/inter-latin-600-normal.ttf",
+      "../branding/wordmark/fonts/inter-latin-600-normal.ttf",
+  };
+  std::string path;
+  for (const char* candidate : candidates) {
+    std::error_code ignored;
+    if (fs::exists(candidate, ignored)) {
+      path = candidate;
+      break;
+    }
+  }
+  if (path.empty()) {
+    // Not a failure: a build tree without the asset (a subset checkout) still gets a green suite, and
+    // the line says why nothing was checked.
+    std::printf("  (the vendored font was not found - skipping the shipped-font test)\n");
+    return;
+  }
+
+  std::ifstream file(path, std::ios::binary);
+  CHECK(file.good());
+  std::vector<std::uint8_t> bytes{std::istreambuf_iterator<char>(file),
+                                  std::istreambuf_iterator<char>()};
+  CHECK(bytes.size() > 1000);
+
+  const sculper::shell::text::SfntTables header =
+      sculper::shell::text::parse_sfnt(bytes.data(), bytes.size());
+  CHECK(header.ok);
+  CHECK(header.glyphs == 518);         // what the woff2 says: a Latin subset, not a full family
+  CHECK(header.units_per_em == 2048);  // the pin in FONT.json, and the reason 13 px is 13.0/2048 em
+
+  std::vector<std::uint8_t> page(512 * 512, 0);
+  std::vector<std::uint16_t> slots(header.glyphs, TrueTypeFont::kNoSlot);
+  std::vector<TrueTypeFont::Cached> cache(header.glyphs, TrueTypeFont::Cached{});
+  std::vector<std::uint32_t> scratch(512, 0);
+  TrueTypeFont::Storage storage;
+  storage.atlas = page.data();
+  storage.atlas_bytes = page.size();
+  storage.glyph_to_slot = slots.data();
+  storage.glyph_slots = slots.size();
+  storage.cache = cache.data();
+  storage.cache_entries = cache.size();
+  storage.row_scratch = scratch.data();
+  storage.row_scratch_entries = scratch.size();
+
+  TrueTypeFont::Limits limits;
+  limits.page_size = 512;
+  TrueTypeFont font;
+  CHECK(font.open(bytes.data(), bytes.size(), 13, storage, limits));
+  CHECK(font.is_open());
+  CHECK(font.pixel_size() == 13);
+  CHECK(font.metrics().ascent > 0);
+  CHECK(font.metrics().line_height() > 10);  // one pixel per line would be visible and wrong
+
+  // A capital A: present in the subset, with an advance and a box inside the page.
+  const std::uint16_t a = font.glyph(static_cast<std::uint32_t>('A'));
+  CHECK(a != 0);
+  const Rect region = font.region(a);
+  CHECK(!region.empty());
+  CHECK(region.right() <= 512 && region.bottom() <= 512);
+  CHECK(font.glyph_metrics(a).advance > 0);
+
+  // The cache is what makes 227 quads affordable: asking again must not rasterise again.
+  const std::uint32_t first = font.rasterised();
+  CHECK(!font.region(a).empty());
+  CHECK(font.rasterised() == first);
+
+  // A word lays out with glyphs, in one line, inside a box a row of the outliner would give it.
+  const char* text = "Sculper";
+  PlacedGlyph placed[16]{};
+  const LayoutResult result =
+      layout(font, text, 7, Rect{0, 0, 200, 18}, TextStyle{}, placed, 16);
+  CHECK(result.glyphs == 7);
+  CHECK(result.lines == 1);
+  CHECK(!result.overflow);
+  CHECK(result.width > 30);  // seven letters at 13 px are not two pixels wide
+  bool every_glyph_has_a_source = true;
+  for (std::uint32_t index = 0; index < result.glyphs; ++index) {
+    if (placed[index].source.empty()) every_glyph_has_a_source = false;
+  }
+  CHECK(every_glyph_has_a_source);
+}
+
 void run_all() {
   test_open_refuses_what_it_cannot_use();
   test_metrics_scale_with_the_pixel_size();
@@ -467,6 +564,8 @@ void run_all() {
   test_there_is_no_kerning_because_no_kern_table_is_read();
   test_two_fonts_from_the_same_file_agree();
   test_every_refusal_has_a_distinct_name();
+
+  test_the_vendored_font_opens_and_lays_out();
 }
 
 }  // namespace

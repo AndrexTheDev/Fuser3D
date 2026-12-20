@@ -37,8 +37,13 @@ struct SelfCheckReport {
   std::string summary() const;
 };
 
-/// Runs the checks against `theme_path`. `expected_name` empty means "whatever the file says".
-SelfCheckReport run_self_check(const std::string& theme_path);
+/// Runs the checks against `theme_path`. `font_path` empty means "find the one this build ships".
+SelfCheckReport run_self_check(const std::string& theme_path,
+                               const std::string& font_path = std::string());
+
+/// The font this build would use when none is given: the first of the repository-relative locations
+/// that exists, or empty when the build was made without it.
+std::string default_font_path();
 
 /// The theme path this build would use when none is given: the first of the repository-relative
 /// locations that exists, or empty when the build was made without the theme.

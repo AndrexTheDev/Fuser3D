@@ -29,11 +29,13 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
 #include "../shell/editors/outliner_draw.h"
 #include "../shell/editors/properties_draw.h"
+#include "../shell/text/ttf_font.h"
 #include "../shell/editors/reflow_draw.h"
 #include "../shell/paint.h"
 #include "../shell/renderer.h"
@@ -54,6 +56,7 @@ struct FrameReport {
   std::uint32_t damage_permille = 0;
   std::uint64_t hash = 0;          ///< FNV-1a over the finished surface
   std::uint32_t areas = 0;         ///< editors laid out
+  std::uint32_t glyphs = 0;        ///< textured quads painted: the letters that made it to the surface
 };
 
 struct ApplicationSettings {
@@ -81,6 +84,19 @@ class Application {
   const sculper::shell::Surface& surface() const { return surface_; }
   const sculper::shell::editors::Layout& layout() const { return layout_; }
   const std::string& theme_name() const { return theme_name_; }
+  /// The font the frame is drawn with, or nullptr when this build has none (the labels are then
+  /// missing and everything else still draws - a frame without text is a state, not a failure).
+  const sculper::shell::text::Font* font() const {
+    return font_ != nullptr && font_->is_open() ? font_.get() : nullptr;
+  }
+  /// Glyph coverage page the font rasterises into. One byte per pixel; the sink samples it.
+  const std::uint8_t* glyph_page() const { return glyph_page_.data(); }
+  std::int32_t glyph_page_stride() const { return kGlyphPageSize; }
+  /// Which file the font came from, empty when none was found.
+  const std::string& font_path() const { return font_path_; }
+  /// The pixel size the font was opened at, 0 when there is none. The concrete font is kept out of
+  /// the accessors on purpose: the draw passes take a `Font`, and only the app needs the size.
+  std::uint32_t font_pixel_size() const { return font_ != nullptr ? font_->pixel_size() : 0u; }
   /// What the last frame put on the surface, in paint order. The headless stream reads it to answer
   /// "what is drawn where", which is otherwise only observable by looking at pixels.
   const sculper::shell::DisplayList& display_list() const { return list_; }
@@ -103,6 +119,14 @@ class Application {
   void compose_display_list();
   void load_palette();
   void draw_editor_content();
+  /// Reads the vendored font at the size this scale needs. Not a failure when it is missing: the
+  /// labels disappear, the frame does not.
+  bool load_font(std::uint32_t pixel_size);
+
+  /// One atlas page, in pixels: 512 by 512 is 40 lines of a 13 px UI font with room to spare, and a
+  /// quarter of a megabyte - the size at which a second page would be a draw-call problem, not a
+  /// memory one.
+  static constexpr std::int32_t kGlyphPageSize = 512;
 
   ApplicationSettings settings_{};
   sculper::shell::Surface surface_{};
@@ -119,6 +143,15 @@ class Application {
   /// The two content passes' palettes, mapped from the theme the same way as the chrome.
   sculper::shell::editors::OutlinerPalette outliner_palette_{};
   sculper::shell::editors::PropertiesPalette properties_palette_{};
+  /// The font, its file, and everything it writes into. Owned here because the paint path must not
+  /// allocate: the page, the glyph table and the cache are sized once, when the window opens.
+  std::unique_ptr<sculper::shell::text::TrueTypeFont> font_{};
+  std::vector<std::uint8_t> font_bytes_{};
+  std::vector<std::uint8_t> glyph_page_{};
+  std::vector<std::uint16_t> glyph_slots_{};
+  std::vector<sculper::shell::text::TrueTypeFont::Cached> glyph_cache_{};
+  std::vector<std::uint32_t> glyph_row_scratch_{};
+  std::string font_path_{};
   /// Scratch for the properties layout: the pass hands back one item per row drawn, into caller
   /// storage, because nothing on the frame path allocates.
   std::vector<sculper::shell::editors::PropertyItem> property_items_{};

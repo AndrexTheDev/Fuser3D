@@ -335,7 +335,7 @@ constexpr OpInfo kOps[] = {
     {"window", "width, height (integer), scale (number), overlay (flag), theme (string)",
      "width, height, scale, areas, theme"},
     {"window.resize", "width, height (integer)", "width, height, areas"},
-    {"frame.render", "count (integer, default 1)", "frames, items, batches, quads, pixels, damage_permille, hash"},
+    {"frame.render", "count (integer, default 1)", "frames, items, batches, quads, glyphs, pixels, damage_permille, hash"},
     {"frame.write", "path (string)", "path, format, bytes, hash"},
     {"layout", "", "areas[{kind,x,y,width,height,main{x,y,width,height}}], bounds"},
     {"display_list", "limit (integer, default 16)", "total, items[{x,y,width,height,rgba,layer}]"},
@@ -606,6 +606,7 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
         fields = "\"frames\":" + integer_text(count) + ",\"items\":" + integer_text(first.items) +
                  ",\"batches\":" + integer_text(first.batches) +
                  ",\"quads\":" + integer_text(first.quads) +
+                 ",\"glyphs\":" + integer_text(first.glyphs) +
                  ",\"pixels\":" + integer_text(static_cast<std::int64_t>(first.pixels)) +
                  ",\"damage_permille\":" + integer_text(first.damage_permille) +
                  ",\"hash\":" + quote(hex_hash(last.hash)) +

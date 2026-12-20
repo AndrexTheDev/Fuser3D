@@ -12,9 +12,12 @@
 // pixels a scissor refused. Those four numbers are the honest measure of "the frame was drawn", and
 // they are cheap enough to assert on in a test.
 //
-// Text is not here. A batch whose quads carry an atlas page is counted as `atlas_quads` and painted
-// as its solid colour, because a wrong picture that says so is better than a missing one that does
-// not - and when the atlas lands, this is the one function that grows a sampler.
+// Text is here now. A quad with a source region is a textured quad - a glyph - and is drawn by
+// sampling a coverage page; everything else is a solid or rounded fill. The atlas is optional at
+// construction: a sink without one paints glyphs as their solid colour and counts them in
+// `atlas_quads`, which is the honest answer for a caller that has no font (and what the tests did
+// before there was one). The page is one byte per pixel, which is all a glyph needs: the colour comes
+// from the item, the shape from the byte.
 
 #pragma once
 
@@ -31,7 +34,7 @@ struct PaintStats {
   std::uint32_t batches = 0;        ///< batches the sink was given
   std::uint32_t quads = 0;          ///< quads painted (inside the scissor and the surface)
   std::uint32_t refused = 0;        ///< quads that lay entirely outside the scissor or the surface
-  std::uint32_t atlas_quads = 0;    ///< quads that wanted a texture; painted solid, and counted
+  std::uint32_t atlas_quads = 0;    ///< quads that carried a source region: glyphs, drawn or counted
   std::uint64_t pixels = 0;         ///< pixel writes, summed over quads
   bool cleared = false;             ///< the surface was cleared at the start of the frame
 
@@ -52,6 +55,10 @@ class PaintSink final : public CommandSink {
  public:
   PaintSink(Surface& surface, Rgba background);
 
+  /// The same sink, able to draw glyphs: `page` is a coverage atlas of `stride` bytes per row.
+  /// Passing no page is not an error - it is a caller without a font.
+  PaintSink(Surface& surface, Rgba background, const std::uint8_t* page, std::int32_t stride);
+
   void begin(const Rect& surface, bool clear) override;
   void batch(const Batch& batch, const Quad* quads) override;
   void end() override;
@@ -61,6 +68,8 @@ class PaintSink final : public CommandSink {
  private:
   Surface& surface_;
   Rgba background_;
+  const std::uint8_t* page_ = nullptr;
+  std::int32_t stride_ = 0;
   PaintStats stats_{};
   Rect surface_rect_{};
   bool clear_ = false;

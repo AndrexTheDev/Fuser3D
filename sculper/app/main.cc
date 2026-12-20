@@ -446,8 +446,9 @@ int main(int argc, char** argv) {
     std::printf("window: %dx%d at %.2f, %u editor(s), theme %s\n", settings.width,
                 settings.height, static_cast<double>(settings.scale), first.areas,
                 application.theme_name().empty() ? "(none)" : application.theme_name().c_str());
-    std::printf("frame 0: %u items, %u batches, %u quads, %llu pixels, damage %u\u2030\n", first.items,
-                first.batches, first.quads, static_cast<unsigned long long>(first.pixels),
+    std::printf("frame 0: %u items, %u batches, %u quads, %u glyphs, %llu pixels, damage %u\u2030\n",
+                first.items, first.batches, first.quads, first.glyphs,
+                static_cast<unsigned long long>(first.pixels),
                 first.damage_permille);
     std::printf("%d frame(s), picture %s (hash %016llx)\n", rendered,
                 first.hash == last.hash ? "stable" : "changed between frames",

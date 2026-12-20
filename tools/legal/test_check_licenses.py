@@ -226,6 +226,30 @@ class ProvenanceTest(unittest.TestCase):
             problems = fixture.problems()
             self.assertTrue(any("inter.woff2" in p for p in problems), problems)
 
+    def test_a_derived_font_must_be_registered_too(self) -> None:
+        # A decompressed font is still a foreign byte under a licence. Pinning only the input would
+        # let a second copy of somebody else's font into the tree without a provenance row.
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = RepoFixture(Path(tmp))
+            fonts = Path(tmp) / "branding" / "wordmark" / "fonts"
+            fonts.mkdir(parents=True, exist_ok=True)
+            (fonts / "inter.woff2").write_bytes(b"woff2")
+            (fonts / "inter.ttf").write_bytes(b"ttf")
+            write(fonts / "FONT.json",
+                  json.dumps({"file": "inter.woff2",
+                              "derived": [{"file": "inter.ttf", "from": "inter.woff2"}]}))
+            register = Path(tmp) / "provenance" / "third-party.md"
+            register.write_text(register.read_text(encoding="utf-8")
+                                + "| `branding/wordmark/fonts/inter.woff2` | OFL-1.1 |\n",
+                                encoding="utf-8")
+            problems = fixture.problems()
+            self.assertTrue(any("inter.ttf" in p for p in problems), problems)
+            # And once both are named, the gate is quiet about them.
+            register.write_text(register.read_text(encoding="utf-8")
+                                + "| `branding/wordmark/fonts/inter.ttf` | OFL-1.1 |\n",
+                                encoding="utf-8")
+            self.assertEqual(fixture.problems(), [])
+
     def test_the_real_repository_names_every_pinned_file(self) -> None:
         # The gate against the checkout itself: if a new vendored file is pinned and not
         # registered, this is the test that says so on the next CI run.

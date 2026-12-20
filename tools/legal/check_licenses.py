@@ -204,6 +204,11 @@ def pinned_paths(root: Path) -> list[str]:
                          if isinstance(entry, dict) and "path" in entry)
         if isinstance(document.get("file"), str):
             found.append(f"branding/wordmark/fonts/{document['file']}")
+        # Derived files are pinned too: a font decompressed from the vendored one is still a foreign
+        # byte under a licence, and a register that only names the input is a register with a hole.
+        for entry in document.get("derived") or []:
+            if isinstance(entry, dict) and isinstance(entry.get("file"), str):
+                found.append(f"branding/wordmark/fonts/{entry['file']}")
     return found
 
 

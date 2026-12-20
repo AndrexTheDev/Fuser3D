@@ -465,6 +465,24 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    der Test als Zahl, nicht als Bild. Der Rand des Feldes wird *mitgeschrieben*, sonst läse ein
    bilinearer Sampler neben dem Glyph eine Null aus der nicht beschriebenen Seite. 1.365 Checks;
    12 der 12 Wochen.
+   *Vorhanden (neu):* **Text auf dem Bildschirm** — die Naht zwischen Glyph und Pixel, die bisher
+   fehlte. `Surface::blend_coverage` malt eine 1-Byte-Deckungsseite mit derselben Ganzzahl-Arithmetik
+   wie der Rest der Fläche, aber in **255** Stufen statt 16: eine Ecke ist eine Form, eine
+   Glyphenkante ist eine Form *und* ihr Antialiasing, und 16 Stufen sind das, was kleine Schrift
+   „gemeißelt" aussehen lässt. Der Sampler liest nur innerhalb der Quellregion — ein an der Kante
+   beschnittenes Label liest nicht den Nachbarglyphen im Atlas — und zählt Tinte statt Kasten, sonst
+   sagt `paint.pixels` etwas über das Layout statt über das Bild. `PaintSink` unterscheidet Text an
+   der **Quellregion**, nicht an der Atlas-Id: die Ein-Seiten-Schrift meldet Seite 0, und 0 ist auch
+   das, was ein Vollflächen-Quad trägt — über die Id wäre jedes Label als Kasten gemalt und keines als
+   Text gezählt worden. `Application` öffnet die committete `.ttf` bei 13 px (26 px bei 200 %) mit
+   vorab dimensionierten Puffern (Seite, Glyphtabelle, Cache, Zeilen-Scratch), reicht den `Font` an
+   die Editor-Pässe und meldet `FrameReport::glyphs`; ein Bild hat damit 227 statt 59 Quads, und
+   `frame.render` in der Headless-Antwort trägt das Feld. Die woff2→ttf-Dekompression ist ein
+   committetes Derivat (`tools/branding/woff2_to_ttf.py`, 66.800 Bytes, SHA-256 in `FONT.json`
+   gepinnt), damit zur Laufzeit kein Brotli nötig ist; `check_licenses.py` prüft jetzt auch
+   `derived`-Einträge, weil ein Pin, den der Gate nicht liest, kein Pin ist. 137 + 89 + 139 + 269
+   Checks in vier Suiten — und der Rauchtest gegen die echte Datei (518 Glyphen, UPM 2048, „A" hat
+   Vorschub und Box, zweimal fragen rasterisiert nicht zweimal).
 4. Eingabe + Keymaps, DPI-Skalierung 100–250 %.
    *Vorhanden:* `sculper/shell/input/keymap.{h,cc}` — Ereignisse, Bindings, Keymap-Tabelle und
    ein Prioritäts-Stack, in dem **die vordere Keymap gewinnt, auch wenn ihr Treffer deaktiviert
