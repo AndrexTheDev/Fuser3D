@@ -1,0 +1,430 @@
+// SPDX-FileCopyrightText: 2026 the Sculper contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "scene.h"
+
+#include <cmath>
+#include <cstddef>
+#include <cstdio>
+#include <string>
+#include <vector>
+
+namespace sculper::render {
+namespace {
+
+using geometry::Box;
+using geometry::cross;
+using geometry::dot;
+using geometry::normalized;
+using geometry::Vec3;
+
+/// One face of a box: four corners and the normal that points out of it. The corners are given in
+/// the order that makes the triangle pair wind counter-clockwise when seen from outside, which is
+/// what the rasteriser's back-face test expects - and what `test_scene` checks for every face by
+/// taking the cross product and comparing it with the normal.
+struct Face {
+  Vec3 normal;
+  Vec3 corner[4];
+};
+
+void push_quad(ObjMesh* mesh, const Vec3& a, const Vec3& b, const Vec3& c, const Vec3& d,
+               const Vec3& normal) {
+  const std::uint32_t base = static_cast<std::uint32_t>(mesh->positions.size());
+  mesh->positions.push_back(a);
+  mesh->positions.push_back(b);
+  mesh->positions.push_back(c);
+  mesh->positions.push_back(d);
+  for (int index = 0; index < 4; ++index) mesh->normals.push_back(normal);
+  // Two triangles, split along a-c. The diagonal is a choice; it is the same one every time.
+  mesh->indices.push_back(base + 0);
+  mesh->indices.push_back(base + 1);
+  mesh->indices.push_back(base + 2);
+  mesh->indices.push_back(base + 0);
+  mesh->indices.push_back(base + 2);
+  mesh->indices.push_back(base + 3);
+}
+
+std::string format_size(float value) {
+  // A name that says which shape and how big, so a `scene.info` listing is readable in a log.
+  char buffer[32];
+  std::snprintf(buffer, sizeof(buffer), "%.3g", static_cast<double>(value));
+  return std::string(buffer);
+}
+
+}  // namespace
+
+const char* primitive_name(Primitive primitive) {
+  switch (primitive) {
+    case Primitive::kCube: return "cube";
+    case Primitive::kSphere: return "sphere";
+    case Primitive::kPlane: return "plane";
+  }
+  return "cube";
+}
+
+bool parse_primitive(std::string_view name, Primitive* primitive) {
+  if (primitive == nullptr) return false;
+  if (name == "cube") {
+    *primitive = Primitive::kCube;
+    return true;
+  }
+  if (name == "sphere") {
+    *primitive = Primitive::kSphere;
+    return true;
+  }
+  if (name == "plane") {
+    *primitive = Primitive::kPlane;
+    return true;
+  }
+  return false;
+}
+
+ObjMesh build_cube(float size, const Vec3& at) {
+  ObjMesh mesh;
+  const float h = size * 0.5f;
+  const float x = h;
+  const float y = h;
+  const float z = h;
+  // Each face gets its own four corners: a shared corner would carry one averaged normal and the
+  // edges would be smooth, which is the difference between a box and a pillow.
+  const Face faces[6] = {
+      {Vec3{0, 0, 1}, {Vec3{-x, -y, z}, Vec3{x, -y, z}, Vec3{x, y, z}, Vec3{-x, y, z}}},      // +Z
+      {Vec3{0, 0, -1}, {Vec3{-x, y, -z}, Vec3{x, y, -z}, Vec3{x, -y, -z}, Vec3{-x, -y, -z}}},  // -Z
+      {Vec3{1, 0, 0}, {Vec3{x, -y, -z}, Vec3{x, y, -z}, Vec3{x, y, z}, Vec3{x, -y, z}}},       // +X
+      {Vec3{-1, 0, 0}, {Vec3{-x, -y, z}, Vec3{-x, y, z}, Vec3{-x, y, -z}, Vec3{-x, -y, -z}}},  // -X
+      {Vec3{0, 1, 0}, {Vec3{-x, y, -z}, Vec3{-x, y, z}, Vec3{x, y, z}, Vec3{x, y, -z}}},       // +Y
+      {Vec3{0, -1, 0}, {Vec3{-x, -y, -z}, Vec3{x, -y, -z}, Vec3{x, -y, z}, Vec3{-x, -y, z}}},  // -Y
+  };
+  for (const Face& face : faces) {
+    push_quad(&mesh, face.corner[0] + at, face.corner[1] + at, face.corner[2] + at,
+              face.corner[3] + at, face.normal);
+  }
+  return mesh;
+}
+
+ObjMesh build_sphere(float radius, const Vec3& at, std::uint32_t segments, std::uint32_t rings) {
+  ObjMesh mesh;
+  if (segments < 3) segments = 3;
+  if (rings < 2) rings = 2;
+  // A UV sphere with smooth normals: every vertex stores the direction it sits in, so the shading
+  // has no facets at all. The poles are single vertices, not a ring of duplicates, which is why the
+  // first and last ring emit triangles instead of quads.
+  const float pi = 3.14159265358979323846f;
+  const auto position_at = [&](std::uint32_t ring, std::uint32_t segment) {
+    const float v = static_cast<float>(ring) / static_cast<float>(rings);  // 0 at the north pole
+    const float u = static_cast<float>(segment) / static_cast<float>(segments);
+    const float latitude = pi * 0.5f - v * pi;
+    const float longitude = u * 2.0f * pi;
+    const Vec3 direction{std::cos(latitude) * std::cos(longitude),
+                         std::cos(latitude) * std::sin(longitude), std::sin(latitude)};
+    return std::pair<Vec3, Vec3>{at + direction * radius, direction};
+  };
+
+  // The rings between the poles.
+  for (std::uint32_t ring = 0; ring <= rings; ++ring) {
+    for (std::uint32_t segment = 0; segment <= segments; ++segment) {
+      const auto [position, normal] = position_at(ring, segment);
+      mesh.positions.push_back(position);
+      mesh.normals.push_back(normal);
+    }
+  }
+  const std::uint32_t stride = segments + 1;
+  for (std::uint32_t ring = 0; ring < rings; ++ring) {
+    for (std::uint32_t segment = 0; segment < segments; ++segment) {
+      const std::uint32_t a = ring * stride + segment;
+      const std::uint32_t b = a + stride;
+      // Skip the degenerate half-quads at the poles: a triangle with zero area is a triangle the
+      // rasteriser would count as culled, and a scene that reports 32 culled triangles per pole
+      // looks like a bug in the rasteriser.
+      if (ring != 0) {
+        mesh.indices.push_back(a);
+        mesh.indices.push_back(b);
+        mesh.indices.push_back(a + 1);
+      }
+      if (ring + 1 != rings) {
+        mesh.indices.push_back(a + 1);
+        mesh.indices.push_back(b);
+        mesh.indices.push_back(b + 1);
+      }
+    }
+  }
+  return mesh;
+}
+
+ObjMesh build_plane(float size, const Vec3& at) {
+  ObjMesh mesh;
+  const float h = size * 0.5f;
+  const Vec3 normal{0.0f, 0.0f, 1.0f};
+  push_quad(&mesh, Vec3{-h, -h, 0.0f} + at, Vec3{h, -h, 0.0f} + at, Vec3{h, h, 0.0f} + at,
+            Vec3{-h, h, 0.0f} + at, normal);
+  return mesh;
+}
+
+bool Highlight::contains(std::int32_t object) const {
+  if (object < 0) return false;
+  for (std::int32_t selected : objects) {
+    if (selected == object) return true;
+  }
+  return false;
+}
+
+Scene::Scene(SceneLimits limits) : limits_(limits) { reset(); }
+
+void Scene::reset() {
+  objects_.clear();
+  camera_ = Camera{};
+  light_ = Light{};
+  background_ = shell::Rgba{24, 25, 29, 255};
+}
+
+std::uint32_t Scene::triangles() const {
+  std::uint32_t total = 0;
+  for (const SceneObject& object : objects_) total += object.mesh.triangles();
+  return total;
+}
+
+std::uint32_t Scene::vertices() const {
+  std::uint32_t total = 0;
+  for (const SceneObject& object : objects_) {
+    total += static_cast<std::uint32_t>(object.mesh.positions.size());
+  }
+  return total;
+}
+
+Box Scene::bounds() const {
+  Box box;
+  for (const SceneObject& object : objects_) {
+    for (const Vec3& position : object.mesh.positions) box.grow(position);
+  }
+  return box;
+}
+
+bool Scene::add_mesh(ObjMesh mesh, std::string name, const shell::Rgba& base, std::string* error) {
+  if (mesh.indices.empty()) {
+    if (error != nullptr) *error = "the mesh has no triangles - a face needs three corners";
+    return false;
+  }
+  if (objects_.size() >= limits_.max_objects) {
+    if (error != nullptr) {
+      *error = "the scene holds at most " + std::to_string(limits_.max_objects) +
+               " objects - remove one or start a new scene";
+    }
+    return false;
+  }
+  const std::uint64_t triangle_after =
+      static_cast<std::uint64_t>(triangles()) + mesh.triangles();
+  if (triangle_after > limits_.max_triangles) {
+    if (error != nullptr) {
+      *error = "the scene would hold " + std::to_string(triangle_after) + " triangles, more than " +
+               std::to_string(limits_.max_triangles) + " - import a coarser mesh";
+    }
+    return false;
+  }
+  const std::uint64_t vertex_after = static_cast<std::uint64_t>(vertices()) + mesh.positions.size();
+  if (vertex_after > limits_.max_vertices) {
+    if (error != nullptr) {
+      *error = "the scene would hold " + std::to_string(vertex_after) + " vertices, more than " +
+               std::to_string(limits_.max_vertices);
+    }
+    return false;
+  }
+  SceneObject object;
+  object.name = std::move(name);
+  object.mesh = std::move(mesh);
+  object.base = base;
+  objects_.push_back(std::move(object));
+  return true;
+}
+
+bool Scene::add_primitive(Primitive primitive, float size, const Vec3& at, const shell::Rgba& base,
+                          std::string* error) {
+  if (!(size > 0.0f) || !geometry::is_finite(at)) {
+    if (error != nullptr) *error = "a primitive needs a size greater than zero and a finite position";
+    return false;
+  }
+  ObjMesh mesh;
+  switch (primitive) {
+    case Primitive::kCube:
+      mesh = build_cube(size, at);
+      break;
+    case Primitive::kSphere:
+      mesh = build_sphere(size * 0.5f, at);
+      break;
+    case Primitive::kPlane:
+      mesh = build_plane(size, at);
+      break;
+  }
+  const std::string name = std::string(primitive_name(primitive)) + " " + format_size(size);
+  return add_mesh(std::move(mesh), name, base, error);
+}
+
+bool Scene::add_obj_text(const char* text, std::size_t size, std::string name,
+                         const shell::Rgba& base, geometry::ObjReport* report,
+                         std::string* error) {
+  ObjMesh mesh;
+  geometry::ObjReport parsed = geometry::read_obj(text, size, &mesh);
+  if (report != nullptr) *report = parsed;
+  if (!parsed.ok) {
+    if (error != nullptr) *error = "the OBJ file could not be read: " + parsed.error;
+    return false;
+  }
+  if (mesh.indices.empty()) {
+    if (error != nullptr) {
+      *error = "the OBJ file holds no faces (" + std::to_string(parsed.vertices) +
+               " vertices, 0 triangles) - a point cloud is not drawable here";
+    }
+    return false;
+  }
+  return add_mesh(std::move(mesh), std::move(name), base, error);
+}
+
+bool Scene::render(std::int32_t width, std::int32_t height, std::uint32_t samples,
+                   shell::Surface* out, RasterStats* stats, std::string* error) const {
+  return render(width, height, samples, out, stats, error, Highlight{});
+}
+
+bool Scene::render(std::int32_t width, std::int32_t height, std::uint32_t samples,
+                   shell::Surface* out, RasterStats* stats, std::string* error,
+                   const Highlight& highlight) const {
+  if (out == nullptr) {
+    if (error != nullptr) *error = "no output surface";
+    return false;
+  }
+  if (samples != 1 && samples != 2 && samples != 4) {
+    if (error != nullptr) *error = "samples is 1, 2 or 4";
+    return false;
+  }
+  const std::int32_t render_width = width * static_cast<std::int32_t>(samples);
+  const std::int32_t render_height = height * static_cast<std::int32_t>(samples);
+
+  Renderer renderer;
+  std::string reason;
+  if (!renderer.resize(render_width, render_height, &reason)) {
+    if (error != nullptr) *error = reason;
+    return false;
+  }
+  renderer.clear(background_);
+
+  RasterStats total;
+  std::int32_t index = 0;
+  for (const SceneObject& object : objects_) {
+    RasterStats one;
+    if (!renderer.draw_mesh(camera_, light_, object.base, object.mesh, index, &one)) {
+      if (error != nullptr) {
+        *error = "object \"" + object.name + "\": " + renderer.last_error();
+      }
+      return false;
+    }
+    total.add(one);
+    ++index;
+  }
+
+  if (samples == 1) {
+    *out = shell::Surface(renderer.target());
+  } else {
+    *out = downsample(renderer.target(), width, height);
+  }
+
+  if (!highlight.empty()) {
+    // The names are checked before anything is drawn: a mark for an object that is not in the scene
+    // is a bug in the caller, and a picture that silently marks nothing would hide it.
+    for (std::int32_t object : highlight.objects) {
+      if (object < 0 || static_cast<std::size_t>(object) >= objects_.size()) {
+        if (error != nullptr) {
+          *error = "the highlight names object " + std::to_string(object) + ", and the scene has " +
+                   std::to_string(objects_.size());
+        }
+        return false;
+      }
+    }
+    if (samples == 1) {
+      total.outline = outline_ids(renderer.object_ids().data(), render_width, render_height,
+                                  highlight.objects.data(), highlight.objects.size(), out,
+                                  highlight.colour);
+    } else {
+      // The id buffer is at the render resolution; the mark goes on the final picture, so the buffer
+      // comes down the same way the colour did - by majority per block, not by point sample.
+      std::vector<std::int32_t> ids;
+      std::string reason_ids;
+      if (!downsample_ids(renderer.object_ids().data(), render_width, render_height, width, height,
+                          &ids, &reason_ids)) {
+        if (error != nullptr) *error = reason_ids;
+        return false;
+      }
+      total.outline = outline_ids(ids.data(), width, height, highlight.objects.data(),
+                                  highlight.objects.size(), out, highlight.colour);
+    }
+  }
+
+  if (stats != nullptr) *stats = total;
+  return true;
+}
+
+namespace {
+
+/// Möller-Trumbore. Returns the distance along the ray, or a negative number when it misses.
+///
+/// **Front faces only, by the winding:** the ray has to hit the triangle from the side its index order
+/// faces (`dot(face_normal, direction) < 0`). That is the same rule the rasteriser applies through the
+/// screen winding, and it is what makes a single-sided plane unpickable from below - which is right,
+/// because from below it is also invisible.
+float ray_triangle(const Ray& ray, const Vec3& a, const Vec3& b, const Vec3& c) {
+  const Vec3 edge1 = b - a;
+  const Vec3 edge2 = c - a;
+  const Vec3 pvec = cross(ray.direction, edge2);
+  const float determinant = dot(edge1, pvec);
+  // `determinant == -dot(direction, face_normal)`, so a positive one means the ray arrives on the side
+  // the winding faces. Back faces, and triangles seen edge-on, are not what a click is asking about.
+  if (determinant <= 1e-9f) return -1.0f;
+  const float inverse = 1.0f / determinant;
+  const Vec3 tvec = ray.origin - a;
+  const float u = dot(tvec, pvec) * inverse;
+  if (u < 0.0f || u > 1.0f) return -1.0f;
+  const Vec3 qvec = cross(tvec, edge1);
+  const float v = dot(ray.direction, qvec) * inverse;
+  if (v < 0.0f || u + v > 1.0f) return -1.0f;
+  const float t = dot(edge2, qvec) * inverse;
+  if (t <= 1e-6f) return -1.0f;  // behind the eye, or exactly on it
+  return t;
+}
+
+}  // namespace
+
+PickHit Scene::pick(const Camera& camera, std::int32_t width, std::int32_t height, float x,
+                    float y) const {
+  Ray ray;
+  if (!camera_ray(camera, width, height, x, y, &ray, nullptr)) return PickHit{};
+  return pick_ray(ray);
+}
+
+PickHit Scene::pick_ray(const Ray& ray) const {
+  PickHit best;
+  float nearest = 0.0f;
+  for (std::size_t object_index = 0; object_index < objects_.size(); ++object_index) {
+    const SceneObject& object = objects_[object_index];
+    const ObjMesh& mesh = object.mesh;
+    const std::size_t vertex_count = mesh.positions.size();
+    for (std::size_t triangle = 0; triangle + 2 < mesh.indices.size(); triangle += 3) {
+      const std::uint32_t i0 = mesh.indices[triangle + 0];
+      const std::uint32_t i1 = mesh.indices[triangle + 1];
+      const std::uint32_t i2 = mesh.indices[triangle + 2];
+      if (i0 >= vertex_count || i1 >= vertex_count || i2 >= vertex_count) continue;
+      const Vec3& a = mesh.positions[i0];
+      const float distance = ray_triangle(ray, a, mesh.positions[i1], mesh.positions[i2]);
+      if (distance < 0.0f) continue;
+      // Strictly nearer wins, so two objects at the very same distance are decided by the order they
+      // were added and not by the order the triangles happened to be visited in.
+      if (!best.valid() || distance < nearest) {
+        best.object = static_cast<std::int32_t>(object_index);
+        best.triangle = static_cast<std::uint32_t>(triangle / 3);
+        best.distance = distance;
+        best.point = a;
+        nearest = distance;
+      }
+    }
+  }
+  if (best.valid()) best.point = ray.origin + ray.direction * nearest;
+  return best;
+}
+
+}  // namespace sculper::render

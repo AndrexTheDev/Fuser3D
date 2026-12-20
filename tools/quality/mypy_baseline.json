@@ -1,0 +1,5 @@
+{
+"comment": "Frozen mypy error counts for test modules only. Production modules must be clean and are not listed. Rewrite with `python3 tools/quality/mypy_gate.py --write`.",
+"total": 0,
+"files": {}
+}

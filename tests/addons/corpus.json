@@ -1,0 +1,738 @@
+{
+ "schema": 1,
+ "blender": "5.2.5",
+ "note": "Forty add-ons that must keep working, pinned. Bundled entries ship with the bpy wheel; third-party entries are pinned to one commit and one tarball sha256, because a branch name is not a pin. `expect` is a claim that run.py is allowed to contradict.",
+ "addons": [
+  {
+   "slug": "bl_pkg",
+   "name": "Blender's package manager",
+   "kind": "bundled",
+   "package": "bl_pkg",
+   "license": "GPL-3.0-or-later",
+   "exercises": [
+    "operators",
+    "ui-panels",
+    "preferences",
+    "file-io"
+   ],
+   "expect": "registers",
+   "path": "addons_core/bl_pkg"
+  },
+  {
+   "slug": "cycles",
+   "name": "Cycles integration",
+   "kind": "bundled",
+   "package": "cycles",
+   "license": "GPL-3.0-or-later",
+   "exercises": [
+    "render-engine",
+    "nodes",
+    "operators",
+    "properties"
+   ],
+   "expect": "registers",
+   "path": "addons_core/cycles"
+  },
+  {
+   "slug": "hydra_storm",
+   "name": "Hydra Storm delegate",
+   "kind": "bundled",
+   "package": "hydra_storm",
+   "license": "GPL-3.0-or-later",
+   "exercises": [
+    "render-engine",
+    "scene-graph",
+    "file-io"
+   ],
+   "expect": "registers",
+   "path": "addons_core/hydra_storm"
+  },
+  {
+   "slug": "io_anim_bvh",
+   "name": "BVH motion capture importer",
+   "kind": "bundled",
+   "package": "io_anim_bvh",
+   "license": "GPL-3.0-or-later",
+   "exercises": [
+    "import",
+    "animation",
+    "file-io"
+   ],
+   "expect": "registers",
+   "path": "addons_core/io_anim_bvh"
+  },
+  {
+   "slug": "io_curve_svg",
+   "name": "SVG importer/exporter",
+   "kind": "bundled",
+   "package": "io_curve_svg",
+   "license": "GPL-3.0-or-later",
+   "exercises": [
+    "import",
+    "export",
+    "curves"
+   ],
+   "expect": "registers",
+   "path": "addons_core/io_curve_svg"
+  },
+  {
+   "slug": "io_mesh_uv_layout",
+   "name": "UV layout exporter",
+   "kind": "bundled",
+   "package": "io_mesh_uv_layout",
+   "license": "GPL-3.0-or-later",
+   "exercises": [
+    "export",
+    "uv",
+    "file-io"
+   ],
+   "expect": "registers",
+   "path": "addons_core/io_mesh_uv_layout"
+  },
+  {
+   "slug": "io_scene_fbx",
+   "name": "FBX importer/exporter",
+   "kind": "bundled",
+   "package": "io_scene_fbx",
+   "license": "GPL-3.0-or-later",
+   "exercises": [
+    "import",
+    "export",
+    "armatures",
+    "animation"
+   ],
+   "expect": "registers",
+   "path": "addons_core/io_scene_fbx"
+  },
+  {
+   "slug": "io_scene_gltf2",
+   "name": "glTF 2.0 importer/exporter",
+   "kind": "bundled",
+   "package": "io_scene_gltf2",
+   "license": "GPL-3.0-or-later",
+   "exercises": [
+    "import",
+    "export",
+    "materials",
+    "animation"
+   ],
+   "expect": "registers",
+   "path": "addons_core/io_scene_gltf2"
+  },
+  {
+   "slug": "node_wrangler",
+   "name": "Node Wrangler",
+   "kind": "bundled",
+   "package": "node_wrangler",
+   "license": "GPL-3.0-or-later",
+   "exercises": [
+    "node-editor",
+    "keymaps",
+    "operators"
+   ],
+   "expect": "registers",
+   "path": "addons_core/node_wrangler"
+  },
+  {
+   "slug": "pose_library",
+   "name": "Pose Library",
+   "kind": "bundled",
+   "package": "pose_library",
+   "license": "GPL-3.0-or-later",
+   "exercises": [
+    "asset-library",
+    "ui-panels",
+    "operators"
+   ],
+   "expect": "registers",
+   "path": "addons_core/pose_library"
+  },
+  {
+   "slug": "rigify",
+   "name": "Rigify",
+   "kind": "bundled",
+   "package": "rigify",
+   "license": "GPL-3.0-or-later",
+   "exercises": [
+    "armatures",
+    "ui-panels",
+    "operators",
+    "extensions"
+   ],
+   "expect": "registers",
+   "path": "addons_core/rigify"
+  },
+  {
+   "slug": "ui_translate",
+   "name": "UI translation tooling",
+   "kind": "bundled",
+   "package": "ui_translate",
+   "license": "GPL-3.0-or-later",
+   "exercises": [
+    "i18n",
+    "operators",
+    "background-jobs"
+   ],
+   "expect": "registers",
+   "path": "addons_core/ui_translate"
+  },
+  {
+   "slug": "viewport_vr_preview",
+   "name": "VR viewport preview",
+   "kind": "bundled",
+   "package": "viewport_vr_preview",
+   "license": "GPL-3.0-or-later",
+   "exercises": [
+    "xr",
+    "operators",
+    "properties"
+   ],
+   "expect": "registers",
+   "path": "addons_core/viewport_vr_preview"
+  },
+  {
+   "slug": "uv-squares",
+   "name": "UvSquares",
+   "kind": "third-party",
+   "package": "UvSquares",
+   "license": "GPL-2.0",
+   "exercises": [
+    "operators",
+    "uv"
+   ],
+   "expect": "registers",
+   "repo": "Radivarig/UvSquares",
+   "commit": "6421ce108bcfcf6f591f29665c75e703793ef978",
+   "sha256": "8f78fce3c76ea058ea76aecf0b68528ec6e692aec0de3f571d8271b55ef8d829",
+   "package_path": "",
+   "root_layout": true,
+   "note": "2138 stars, last push 2025-11-21, 15 KB tarball"
+  },
+  {
+   "slug": "building-tools",
+   "name": "Building Tools",
+   "kind": "third-party",
+   "package": "building_tools",
+   "license": "MIT",
+   "exercises": [
+    "operators",
+    "mesh-generation",
+    "ui-panels",
+    "submodules"
+   ],
+   "expect": "registers",
+   "repo": "ranjian0/building_tools",
+   "commit": "0216534645b15b3f8aac0bd1d7e6674e2972b9b3",
+   "sha256": "632b6f2875f0f5dbc0f5105d99ef95748dcea65f7b9e14c5951a20daadd5b322",
+   "package_path": "",
+   "root_layout": true,
+   "note": "1545 stars, last push 2026-09-24, 952 KB tarball"
+  },
+  {
+   "slug": "material-combiner",
+   "name": "Material Combiner",
+   "kind": "third-party",
+   "package": "material_combiner",
+   "license": "GPL-3.0",
+   "exercises": [
+    "operators",
+    "properties",
+    "image-packing"
+   ],
+   "expect": "partial",
+   "repo": "Grim-es/material-combiner-addon",
+   "commit": "eed9ca25baffe5463bdd6104360fcd9f6e32ba15",
+   "sha256": "d89b4b5877598da28b41be293c4569a869b2684d034c59d0f59df0719a0b030f",
+   "package_path": "",
+   "root_layout": true,
+   "reason": "enable() succeeds, disable() raises 'missing bl_rna attribute' - the add-on unregisters classes it does not own",
+   "note": "749 stars, last push 2025-11-17, 1594 KB tarball"
+  },
+  {
+   "slug": "ucupaint",
+   "name": "Ucupaint",
+   "kind": "third-party",
+   "package": "ucupaint",
+   "license": "GPL-3.0",
+   "exercises": [
+    "node-editor",
+    "properties",
+    "ui-panels",
+    "image-io"
+   ],
+   "expect": "partial",
+   "repo": "ucupumar/ucupaint",
+   "commit": "64f829b1eef4b1ef640f6d5eff42646ba37e81a8",
+   "sha256": "7de91c49b7c4a9a2e13051a9620cc9f1ea306a729cf5c925372f02505a6e89f1",
+   "package_path": "",
+   "root_layout": true,
+   "reason": "enable() succeeds, disable() raises the same unregister_class error as Material Combiner: a leak of the gate, not a load failure",
+   "note": "2355 stars, last push 2026-11-27, 2001 KB tarball"
+  },
+  {
+   "slug": "commotion",
+   "name": "Commotion",
+   "kind": "third-party",
+   "package": "commotion",
+   "license": "GPL-3.0",
+   "exercises": [
+    "gpu-draw",
+    "handlers",
+    "operators",
+    "keymaps"
+   ],
+   "expect": "registers",
+   "repo": "mrachinskiy/commotion",
+   "commit": "bf5b11c6e6e677d7d5fb705550faf56093d28f9b",
+   "sha256": "9f842ff8b620448fe36710548b62e98f61dc5fc72c0410c5fe9fdd1df94caab8",
+   "package_path": "",
+   "root_layout": true,
+   "note": "548 stars, last push 2026-01-04, 24 KB tarball"
+  },
+  {
+   "slug": "mio3-uv",
+   "name": "Mio3 UV",
+   "kind": "third-party",
+   "package": "mio3_uv",
+   "license": "GPL-3.0",
+   "exercises": [
+    "operators",
+    "uv",
+    "keymaps",
+    "addon-preferences"
+   ],
+   "expect": "registers",
+   "repo": "mio3io/mio3_uv",
+   "commit": "5a1a21260259f38866370f401afbdcb768e9ca04",
+   "sha256": "57b89b56382460f76bc70cf0af55c6c46d77896897b85506306d39f106de41c4",
+   "package_path": "",
+   "root_layout": true,
+   "note": "567 stars, last push 2026-08-03, 5048 KB tarball"
+  },
+  {
+   "slug": "the-lightmapper",
+   "name": "The Lightmapper",
+   "kind": "third-party",
+   "package": "The_Lightmapper",
+   "license": "GPL-3.0",
+   "exercises": [
+    "operators",
+    "baking",
+    "materials",
+    "ui-panels",
+    "preferences"
+   ],
+   "expect": "registers",
+   "repo": "Naxela/The_Lightmapper",
+   "commit": "5688b490952cd4880794ccc3294ec829b2cd4ad8",
+   "sha256": "79d92ae3a8f185ebd644563304edba8dbf0c55f67540a931ec7d60049d59df19",
+   "package_path": "",
+   "root_layout": true,
+   "note": "826 stars, last push 2026-09-24, 13233 KB tarball"
+  },
+  {
+   "slug": "stop-motion-obj",
+   "name": "Stop-motion-OBJ",
+   "kind": "third-party",
+   "package": "Stop_motion_OBJ",
+   "license": "GPL-3.0",
+   "exercises": [
+    "mesh-sequences",
+    "operators",
+    "ui-panels",
+    "depsgraph"
+   ],
+   "expect": "registers",
+   "repo": "neverhood311/Stop-motion-OBJ",
+   "commit": "1a313fa9ffedec91be6cfed0a27ed6954b574785",
+   "sha256": "d7c4722121806c8a401269a78da240bd31c0262722286c70c0956b8d3dbac979",
+   "package_path": "src",
+   "root_layout": false,
+   "note": "751 stars, last push 2025-09-02, 36466 KB tarball"
+  },
+  {
+   "slug": "sollumz",
+   "name": "Sollumz",
+   "kind": "third-party",
+   "package": "Sollumz",
+   "license": "GPL-3.0",
+   "exercises": [
+    "import",
+    "export",
+    "custom-properties",
+    "ui-panels",
+    "many-modules"
+   ],
+   "expect": "registers",
+   "repo": "Sollumz/Sollumz",
+   "commit": "2a42da6531d47ea828d895873987df074c055482",
+   "sha256": "e05dce275f960162d5cb09f921d9c74c307110803e55dfc55fa8524232f1d3f8",
+   "package_path": "",
+   "root_layout": true,
+   "note": "691 stars, last push 2026-11-22, 830 KB tarball"
+  },
+  {
+   "slug": "mustard-ui",
+   "name": "MustardUI",
+   "kind": "third-party",
+   "package": "MustardUI",
+   "license": "GPL-3.0",
+   "exercises": [
+    "ui-framework",
+    "properties",
+    "dynamic-menus",
+    "addon-preferences"
+   ],
+   "expect": "registers",
+   "repo": "Mustard2/MustardUI",
+   "commit": "efb4537b29d0870fd2bb83668db528e08c212ba0",
+   "sha256": "b900b03b0eeea37810ea7eaec91bb61592069a1e94773b817eceb6495663eaad",
+   "package_path": "",
+   "root_layout": true,
+   "note": "478 stars, last push 2026-11-20, 7077 KB tarball"
+  },
+  {
+   "slug": "fspy",
+   "name": "fSpy importer",
+   "kind": "third-party",
+   "package": "fspy_blender",
+   "license": "GPL-3.0",
+   "exercises": [
+    "import",
+    "camera",
+    "operators",
+    "addon-preferences"
+   ],
+   "expect": "registers",
+   "repo": "perarnia/fSpy-Blender",
+   "commit": "eec40b085d45cc623fd379998d85b88de679d4b8",
+   "sha256": "40e9e906e1f21b1677242589fc74d5e431c3421985a85b463e138a932232d985",
+   "package_path": "fspy_blender",
+   "root_layout": false,
+   "note": "1477 stars, last push 2022-05-04, 10539 KB tarball"
+  },
+  {
+   "slug": "b3dsdf",
+   "name": "b3dsdf",
+   "kind": "third-party",
+   "package": "b3dsdf",
+   "license": "GPL-3.0",
+   "exercises": [
+    "node-groups",
+    "shader",
+    "operators",
+    "ui-menus"
+   ],
+   "expect": "registers",
+   "repo": "williamchange/b3dsdf",
+   "commit": "26e7851018030b9975247a7f45279e57b0819d3e",
+   "sha256": "13c588d7396543a1fc533276ee4774939065036ddbb452fa1e6736d5c2e5e31f",
+   "package_path": "",
+   "root_layout": true,
+   "note": "516 stars, last push 2025-12-14, 1509 KB tarball"
+  },
+  {
+   "slug": "cascadeur-bridge",
+   "name": "Cascadeur Bridge",
+   "kind": "third-party",
+   "package": "cascadeur_bridge",
+   "license": "GPL-3.0",
+   "exercises": [
+    "import",
+    "export",
+    "animation"
+   ],
+   "expect": "registers",
+   "repo": "arcsikex/cascadeur_bridge",
+   "commit": "dd93ce5bc4e177c332be585cb1dbdbbd80d062ff",
+   "sha256": "f41a4659f8f848c3ecfa96f2ac5534d0b28a7faa34c55f70e95bca55131761a2",
+   "package_path": "",
+   "root_layout": true,
+   "note": "445 stars, last push 2025-03-10, 103 KB tarball"
+  },
+  {
+   "slug": "blendarmocap",
+   "name": "BlendArMocap",
+   "kind": "third-party",
+   "package": "BlendArMocap",
+   "license": "GPL-3.0",
+   "exercises": [
+    "handlers",
+    "ui-panels",
+    "operators",
+    "external-data"
+   ],
+   "expect": "registers",
+   "repo": "cgtinker/BlendArMocap",
+   "commit": "ecb4c91c01befbe29b75196eb72321867810ddf0",
+   "sha256": "f2f8864dd91833299562cdee830f34fcae5beb1cc95c80b246071a1ddeb4645d",
+   "package_path": "",
+   "root_layout": true,
+   "note": "1101 stars, last push 2025-12-01, 120 KB tarball"
+  },
+  {
+   "slug": "godot-exporter",
+   "name": "Godot exporter",
+   "kind": "third-party",
+   "package": "io_scene_godot",
+   "license": "GPL-2.0",
+   "exercises": [
+    "export",
+    "materials",
+    "scenes"
+   ],
+   "expect": "registers",
+   "repo": "godotengine/godot-blender-exporter",
+   "commit": "2394c7a371e78746c21d1c8478a6199dcc3a4274",
+   "sha256": "d8c338ac3e37b1031daae22273ad503857310f6d9ec8ca0c7b0c95da1d4b4935",
+   "package_path": "io_scene_godot",
+   "root_layout": false,
+   "note": "1233 stars, last push 2026-11-03, 12426 KB tarball"
+  },
+  {
+   "slug": "maps-models-importer",
+   "name": "Maps Models Importer",
+   "kind": "third-party",
+   "package": "MapsModelsImporter",
+   "license": "GPL-3.0",
+   "exercises": [
+    "import",
+    "operators",
+    "ui-panels"
+   ],
+   "expect": "registers",
+   "repo": "eliemichel/MapsModelsImporter",
+   "commit": "70fca735bd42b1785356622a07e13c2604ff9af1",
+   "sha256": "f94a93f995259a356a75d1024a848826b747be4717508582636957645a3cb9ac",
+   "package_path": "blender/MapsModelsImporter",
+   "root_layout": false,
+   "note": "2831 stars, last push 2024-04-21, 11666 KB tarball"
+  },
+  {
+   "slug": "photogrammetry-importer",
+   "name": "Photogrammetry Importer",
+   "kind": "third-party",
+   "package": "photogrammetry_importer",
+   "license": "MIT",
+   "exercises": [
+    "import",
+    "operators",
+    "addon-preferences",
+    "ui-lists"
+   ],
+   "expect": "registers",
+   "repo": "SBCV/Blender-Addon-Photogrammetry-Importer",
+   "commit": "665d460ed2d2239d8876b69bff3013067b58ac46",
+   "sha256": "95c73fe8ae6852bdeaf241935e465c2ff6161ff2513457d2f8cc14c1cf036cdf",
+   "package_path": "photogrammetry_importer",
+   "root_layout": false,
+   "note": "1384 stars, last push 2026-02-16, 22734 KB tarball"
+  },
+  {
+   "slug": "quickmenu",
+   "name": "Quick Menu",
+   "kind": "third-party",
+   "package": "quickmenu",
+   "license": "GPL-3.0",
+   "exercises": [
+    "keymaps",
+    "ui-menus",
+    "operators",
+    "properties"
+   ],
+   "expect": "registers",
+   "repo": "passivestar/quickmenu",
+   "commit": "e34842ba9e63599b4ab4979cfa3a806369fe9f9e",
+   "sha256": "a2661b0f22412b434a30045ebac7fbacf9a7598624abaa543d76f932d483eaf8",
+   "package_path": "",
+   "root_layout": true,
+   "note": "1382 stars, last push 2026-07-29, 3251 KB tarball"
+  },
+  {
+   "slug": "sprytile",
+   "name": "Sprytile",
+   "kind": "third-party",
+   "package": "Sprytile",
+   "license": "MIT",
+   "exercises": [
+    "gpu-draw",
+    "operators",
+    "ui-panels"
+   ],
+   "expect": "known-failure",
+   "repo": "Sprytile/Sprytile",
+   "commit": "6b68d0069aef5bfed6ab40d1d5a94a3382b41619",
+   "sha256": "4a2e1d031be38a4a1d27106f5c2a8b1f8ce28b5337be1fc603b925019659677c",
+   "package_path": "",
+   "root_layout": true,
+   "reason": "imports bgl, which Blender removed in 4.0 - a 2.8x add-on that no fork can load without a compatibility shim",
+   "note": "1163 stars, last push 2023-10-10, 152 KB tarball"
+  },
+  {
+   "slug": "power-sequencer",
+   "name": "Power Sequencer",
+   "kind": "third-party",
+   "package": "power_sequencer",
+   "license": "GPL-3.0",
+   "exercises": [
+    "sequencer",
+    "operators",
+    "keymaps"
+   ],
+   "expect": "known-failure",
+   "repo": "GDQuest/blender-power-sequencer",
+   "commit": "5f32400e102fde15d29ff70ee72af9575041cfff",
+   "sha256": "fbed9e5519b27b19f35fe83075b97600a92f043e05ced78f81cecf7e307a88d7",
+   "package_path": "",
+   "root_layout": true,
+   "reason": "same bgl import as Sprytile: the sequencer UI is drawn through the removed 2.8x API",
+   "note": "732 stars, last push 2026-01-16, 92 KB tarball"
+  },
+  {
+   "slug": "pcb2blender",
+   "name": "PCB2Blender",
+   "kind": "third-party",
+   "package": "pcb2blender_importer",
+   "license": "GPL-3.0",
+   "exercises": [
+    "import",
+    "operators",
+    "ui-panels",
+    "addon-preferences"
+   ],
+   "expect": "known-failure",
+   "repo": "30350n/pcb2blender",
+   "commit": "2a2ac8282d22978dda0debb66e1fa31aa485bd1d",
+   "sha256": "59d054d738b0270cfc798c94702d291a978a0d280031a2c54cd9888c1ce96c18",
+   "package_path": "pcb2blender_importer",
+   "root_layout": false,
+   "reason": "imports error_helper, which a clean install of the pinned commit does not contain (users install it separately)",
+   "note": "804 stars, last push 2026-04-21, 30161 KB tarball"
+  },
+  {
+   "slug": "psk-psa",
+   "name": "PSK/PSA importer",
+   "kind": "third-party",
+   "package": "io_scene_psk_psa",
+   "license": "GPL-3.0",
+   "exercises": [
+    "import",
+    "export",
+    "armatures",
+    "animation"
+   ],
+   "expect": "known-failure",
+   "repo": "DarklightGames/io_scene_psk_psa",
+   "commit": "27558f40118d0df7f81340ec39360a3718ad6f79",
+   "sha256": "d5c6a491171366233918ae106f9c2d7fcb7977e955a39c2cec4c996a0bf013ef",
+   "package_path": "io_scene_psk_psa",
+   "root_layout": false,
+   "reason": "imports psk_psa_py, the add-on ships it as a separate package - absent at the pinned commit",
+   "note": "654 stars, last push 2026-11-12, 10298 KB tarball"
+  },
+  {
+   "slug": "import-3dm",
+   "name": "Rhino 3DM importer",
+   "kind": "third-party",
+   "package": "import_3dm",
+   "license": "MIT",
+   "exercises": [
+    "import",
+    "curves",
+    "materials"
+   ],
+   "expect": "known-failure",
+   "repo": "jesterKing/import_3dm",
+   "commit": "77c53bf97d3c9a3ee1accdb5ef78eb283747c5a1",
+   "sha256": "e6995a19af37a2e2a00c4c8294bc0120bb0cda3e774f9735542ec2c5292fdd20",
+   "package_path": "import_3dm",
+   "root_layout": false,
+   "reason": "needs rhino3dm from PyPI; without it the importer cannot even register, and a clean environment has no network",
+   "note": "414 stars, last push 2026-02-24, 38608 KB tarball"
+  },
+  {
+   "slug": "sourceio",
+   "name": "SourceIO",
+   "kind": "third-party",
+   "package": "SourceIO",
+   "license": "MIT",
+   "exercises": [
+    "import",
+    "export",
+    "textures",
+    "many-modules"
+   ],
+   "expect": "known-failure",
+   "repo": "REDxEYE/SourceIO",
+   "commit": "86b04403264fbb83d678f5ab71b712764036b5ff",
+   "sha256": "1b4912c484e3ca841b3239eebba5cfdc0765e038c9006e3b694e4e1a53265f7e",
+   "package_path": "",
+   "root_layout": true,
+   "reason": "enable() finds no register() on the package itself; the pinned commit re-exports its entry point differently",
+   "note": "1000 stars, last push 2026-11-28, 18198 KB tarball"
+  },
+  {
+   "slug": "phobos",
+   "name": "Phobos",
+   "kind": "third-party",
+   "package": "phobos",
+   "license": "BSD-3-Clause",
+   "exercises": [
+    "import",
+    "export",
+    "ui-panels",
+    "operators"
+   ],
+   "expect": "known-failure",
+   "repo": "dfki-ric/phobos",
+   "commit": "a613e31e8cbfcd904e002f4e3670e59d90efbe72",
+   "sha256": "d9716bd580787d42d04e374d02e8f6c46cc66cf89bab02e944b1382501986b2f",
+   "package_path": "phobos",
+   "root_layout": false,
+   "reason": "runs pip install during import - in a gate that is offline by design that is a failure, and an add-on that installs at import time is a supply-chain problem anyway",
+   "note": "916 stars, last push 2026-07-14, 3024 KB tarball"
+  },
+  {
+   "slug": "embark-blender-tools",
+   "name": "Embark Blender Tools",
+   "kind": "third-party",
+   "package": "blender_tools",
+   "license": "Apache-2.0",
+   "exercises": [
+    "import",
+    "export",
+    "operators",
+    "pipeline"
+   ],
+   "expect": "known-failure",
+   "repo": "EmbarkStudios/blender-tools",
+   "commit": "68e5c367bc040b6f327ad9507aab4c7b5b0a559b",
+   "sha256": "edb468aa57fcb5805d2770b125c90c92917616b0fa6a136314ab6f987b58b024",
+   "package_path": "",
+   "root_layout": true,
+   "reason": "imports distutils, removed from Python in 3.12 - the pinned commit predates the move to setuptools",
+   "note": "460 stars, last push 2021-01-27, 836 KB tarball"
+  },
+  {
+   "slug": "mixer",
+   "name": "Mixer",
+   "kind": "third-party",
+   "package": "mixer",
+   "license": "GPL-3.0",
+   "exercises": [
+    "collaboration",
+    "operators",
+    "ui-panels",
+    "properties"
+   ],
+   "expect": "known-failure",
+   "repo": "ubisoft/mixer",
+   "commit": "5f6edaf971f6f5dc9fa976b1f4181bdf982aa482",
+   "sha256": "a8629a2e57aa83eef8bd326d17332f988ad34fe56bd198881f5fe74703af6d39",
+   "package_path": "mixer",
+   "root_layout": false,
+   "reason": "uses EffectSequence from the 2.8x sequencer API; the class has been gone for several releases",
+   "note": "1344 stars, last push 2022-08-01, 2055 KB tarball"
+  }
+ ]
+}

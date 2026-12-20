@@ -1,0 +1,551 @@
+// SPDX-FileCopyrightText: 2026 the Sculper contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// The scene: primitives, a camera, a light, and the picture that comes out.
+//
+// The claims:
+//
+//  * **A primitive is correct before it is rendered.** Every triangle of a cube, a sphere and a plane
+//    has its normal pointing away from the centre of its shape, and its winding agrees with that
+//    normal. Both are checked directly: the cross product of the two edges must point the same way as
+//    the stored normal. A cube with one face wound the wrong way is invisible from outside, and no
+//    pixel test would tell you which of the twelve triangles did it.
+//
+//  * **A cube has edges, a sphere has none.** The cube is 24 vertices (four per face, one normal each)
+//    and not 8; the sphere shares its vertices and its normals are the directions they sit in. A test
+//    that only counted triangles would accept a "cube" that renders as a pillow.
+//
+//  * **The scene refuses instead of truncating.** Object count, triangle budget and a broken OBJ file
+//    all produce a sentence and leave the scene as it was.
+//
+//  * **The picture is stable.** The same scene twice gives the same hash, and the supersampled render
+//    is not the same as the aliased one - which is how "samples" can be shown to do something.
+//
+// Run: make -C sculper/tests test
+
+#include "../render/scene.h"
+
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <string>
+
+namespace {
+
+int g_checks = 0;
+int g_failures = 0;
+
+void check(bool condition, const std::string& what, int line) {
+  ++g_checks;
+  if (!condition) {
+    ++g_failures;
+    std::printf("  FAIL (line %d): %s\n", line, what.c_str());
+  }
+}
+
+#define CHECK(cond) check((cond), #cond, __LINE__)
+
+using sculper::geometry::cross;
+using sculper::geometry::dot;
+using sculper::geometry::ObjMesh;
+using sculper::geometry::normalized;
+using sculper::geometry::Vec3;
+using sculper::render::build_cube;
+using sculper::render::build_plane;
+using sculper::render::build_sphere;
+using sculper::render::camera_ray;
+using sculper::render::Highlight;
+using sculper::render::Camera;
+using sculper::render::Light;
+using sculper::render::PickHit;
+using sculper::render::Primitive;
+using sculper::render::project_point;
+using sculper::render::Ray;
+using sculper::render::RasterStats;
+using sculper::render::Scene;
+using sculper::shell::Rgba;
+using sculper::shell::Surface;
+
+/// Checks the two geometric promises every triangle of a closed shape makes: the stored normals point
+/// away from `centre`, and the winding agrees with them.
+void check_outward(const ObjMesh& mesh, const Vec3& centre, const char* name) {
+  bool normals_outward = true;
+  bool winding_agrees = true;
+  for (std::size_t index = 0; index + 2 < mesh.indices.size(); index += 3) {
+    const std::uint32_t a = mesh.indices[index + 0];
+    const std::uint32_t b = mesh.indices[index + 1];
+    const std::uint32_t c = mesh.indices[index + 2];
+    const Vec3& pa = mesh.positions[a];
+    const Vec3& pb = mesh.positions[b];
+    const Vec3& pc = mesh.positions[c];
+    const Vec3 geometric = cross(pb - pa, pc - pa);
+    const Vec3 centre_of_triangle = (pa + pb + pc) / 3.0f;
+    if (dot(geometric, centre_of_triangle - centre) <= 0.0f) winding_agrees = false;
+    if (mesh.normals.size() == mesh.positions.size()) {
+      const Vec3 stored = mesh.normals[a] + mesh.normals[b] + mesh.normals[c];
+      if (dot(stored, centre_of_triangle - centre) <= 0.0f) normals_outward = false;
+    }
+  }
+  check(winding_agrees, std::string(name) + ": every triangle winds outwards", __LINE__);
+  check(normals_outward, std::string(name) + ": every stored normal points outwards", __LINE__);
+}
+
+void test_a_cube_is_twelve_triangles_with_edges() {
+  const ObjMesh cube = build_cube(2.0f, Vec3{});
+  CHECK(cube.triangles() == 12);
+  // Four vertices per face, one normal each: sharing them would average the corner normals and turn
+  // the box into a pillow.
+  CHECK(cube.positions.size() == 24);
+  CHECK(cube.normals.size() == 24);
+  check_outward(cube, Vec3{}, "cube");
+
+  // The eight corners, at +-1: the size is the edge length, not the radius.
+  const auto box = cube.bounds();
+  CHECK(std::fabs(box.min.x + 1.0f) < 1e-5f && std::fabs(box.max.x - 1.0f) < 1e-5f);
+  CHECK(std::fabs(box.max.z - 1.0f) < 1e-5f);
+  // Moved, not just built at the origin.
+  const ObjMesh moved = build_cube(2.0f, Vec3{5.0f, 0.0f, 0.0f});
+  CHECK(std::fabs(moved.bounds().min.x - 4.0f) < 1e-5f);
+}
+
+void test_a_sphere_is_smooth_and_closed() {
+  const ObjMesh sphere = build_sphere(1.0f, Vec3{});
+  CHECK(sphere.positions.size() > 400);
+  CHECK(sphere.normals.size() == sphere.positions.size());
+  // Every normal is the direction its vertex sits in, and every vertex is on the radius: that is what
+  // makes a sphere smooth without a normal buffer that someone has to maintain.
+  bool on_shell = true;
+  bool radial = true;
+  for (std::size_t index = 0; index < sphere.positions.size(); ++index) {
+    const Vec3& position = sphere.positions[index];
+    if (std::fabs(sculper::geometry::length(position) - 1.0f) > 1e-4f) on_shell = false;
+    if (dot(normalized(position), sphere.normals[index]) < 0.999f) radial = false;
+  }
+  CHECK(on_shell);
+  CHECK(radial);
+  check_outward(sphere, Vec3{}, "sphere");
+  // No degenerate triangles at the poles: the ring at the top emits one triangle per segment, not a
+  // quad with a zero-length edge.
+  std::uint32_t wasted = 0;
+  for (std::size_t index = 0; index + 2 < sphere.indices.size(); index += 3) {
+    const Vec3 a = sphere.positions[sphere.indices[index + 0]];
+    const Vec3 b = sphere.positions[sphere.indices[index + 1]];
+    const Vec3 c = sphere.positions[sphere.indices[index + 2]];
+    if (sculper::geometry::length(cross(b - a, c - a)) < 1e-6f) ++wasted;
+  }
+  CHECK(wasted == 0);
+}
+
+void test_a_plane_faces_up() {
+  const ObjMesh plane = build_plane(4.0f, Vec3{});
+  CHECK(plane.triangles() == 2);
+  CHECK(plane.normals.size() == 4);
+  for (const Vec3& normal : plane.normals) CHECK(normal.z == 1.0f);
+  const auto box = plane.bounds();
+  CHECK(box.max.x == 2.0f && box.min.x == -2.0f);
+}
+
+void test_the_scene_refuses_instead_of_truncating() {
+  Scene scene(sculper::render::SceneLimits{4, 200, 200});
+  std::string error;
+  // A size of zero is not a small cube, it is a request the scene can refuse out loud.
+  CHECK(!scene.add_primitive(Primitive::kCube, 0.0f, Vec3{}, Rgba{255, 255, 255, 255}, &error));
+  CHECK(error.find("size") != std::string::npos);
+  CHECK(scene.objects().empty());
+
+  CHECK(scene.add_primitive(Primitive::kCube, 1.0f, Vec3{}, Rgba{255, 255, 255, 255}, &error));
+  // The triangle budget: 200 triangles is enough for a cube, and a second ice sphere is not.
+  CHECK(!scene.add_primitive(Primitive::kSphere, 40.0f, Vec3{}, Rgba{255, 255, 255, 255}, &error));
+  CHECK(error.find("triangles") != std::string::npos);
+  CHECK(scene.objects().size() == 1);  // unchanged by the refusal
+
+  // A broken OBJ file is a sentence, and the report is handed back for the caller to log.
+  sculper::geometry::ObjReport report;
+  CHECK(!scene.add_obj_text("v 0 0 0\nf 1 2 3\n", 16, "broken", Rgba{255, 255, 255, 255}, &report,
+                            &error));
+  CHECK(error.find("OBJ") != std::string::npos);
+  CHECK(scene.objects().size() == 1);
+
+  // A file with vertices but no faces is refused with both numbers, because "0 triangles" of 1000
+  // vertices is a point cloud and this renderer draws triangles.
+  CHECK(!scene.add_obj_text("v 0 0 0\nv 1 0 0\n", 16, "cloud", Rgba{255, 255, 255, 255}, &report,
+                            &error));
+  CHECK(error.find("point cloud") != std::string::npos || error.find("no triangles") != std::string::npos);
+}
+
+void test_an_obj_file_reaches_the_scene() {
+  // A tetrahedron, written the way a script would write it.
+  const char* text =
+      "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\n"
+      "f 1 3 2\nf 1 2 4\nf 2 3 4\nf 3 1 4\n";
+  Scene scene;
+  sculper::geometry::ObjReport report;
+  std::string error;
+  CHECK(scene.add_obj_text(text, std::strlen(text), "tetra", Rgba{10, 20, 30, 255}, &report, &error));
+  CHECK(report.ok);
+  CHECK(report.triangles == 4);
+  CHECK(scene.triangles() == 4);
+  CHECK(scene.objects().size() == 1);
+  CHECK(scene.objects()[0].name == "tetra");
+  CHECK(scene.objects()[0].base.r == 10);
+}
+
+void test_the_picture_is_stable_and_samples_change_it() {
+  Scene scene;
+  std::string error;
+  scene.camera() = Camera::orbit(35.0f, 25.0f, 6.0f, Vec3{});
+  CHECK(scene.add_primitive(Primitive::kCube, 2.0f, Vec3{}, Rgba{200, 150, 90, 255}, &error));
+  CHECK(scene.add_primitive(Primitive::kPlane, 20.0f, Vec3{0.0f, 0.0f, -1.0f},
+                            Rgba{80, 90, 100, 255}, &error));
+
+  Surface aliased;
+  Surface aliased_again;
+  RasterStats stats;
+  CHECK(scene.render(160, 120, 1, &aliased, &stats, &error));
+  CHECK(scene.render(160, 120, 1, &aliased_again, &stats, &error));
+  CHECK(aliased.hash() == aliased_again.hash());
+  CHECK(aliased.width() == 160 && aliased.height() == 120);
+  // 14 triangles, and the plane is culled from this angle or clipped, but the cube's three visible
+  // faces are drawn: the counter is a fact about the picture, not about the file.
+  CHECK(stats.triangles == 14);
+  CHECK(stats.drawn >= 6);
+  CHECK(stats.pixels > 1000);
+
+  Surface smoothed;
+  CHECK(scene.render(160, 120, 2, &smoothed, &stats, &error));
+  CHECK(smoothed.width() == 160);
+  CHECK(smoothed.hash() != aliased.hash());
+  // A supersampled edge has more distinct colours than an aliased one: that is what the box filter
+  // is for, and it is the only number that shows it without an eye.
+  CHECK(smoothed.distinct_colours(255) > aliased.distinct_colours(255));
+
+  // Samples is a value, not a switch: 3 is refused with a sentence.
+  CHECK(!scene.render(64, 64, 3, &smoothed, &stats, &error));
+  CHECK(error.find("1, 2 or 4") != std::string::npos);
+}
+
+void test_a_bad_camera_is_refused_by_the_render() {
+  Scene scene;
+  std::string error;
+  CHECK(scene.add_primitive(Primitive::kCube, 1.0f, Vec3{}, Rgba{255, 255, 255, 255}, &error));
+  scene.camera().eye = Vec3{0.0f, 0.0f, 0.0f};
+  scene.camera().target = Vec3{0.0f, 0.0f, 0.0f};
+  Surface image;
+  RasterStats stats;
+  CHECK(!scene.render(32, 32, 1, &image, &stats, &error));
+  CHECK(error.find("own position") != std::string::npos);
+  CHECK(!image.valid());  // nothing was written: a refused render leaves the last picture alone
+}
+
+void test_reset_is_the_default_state() {
+  Scene scene;
+  std::string error;
+  CHECK(scene.add_primitive(Primitive::kCube, 2.0f, Vec3{}, Rgba{255, 255, 255, 255}, &error));
+  scene.camera() = Camera::orbit(10.0f, 10.0f, 20.0f, Vec3{1.0f, 2.0f, 3.0f});
+  scene.light().ambient = 0.9f;
+  scene.background() = Rgba{1, 2, 3, 255};
+  scene.reset();
+  CHECK(scene.objects().empty());
+  CHECK(scene.triangles() == 0);
+  CHECK(scene.camera().eye == Camera{}.eye);
+  CHECK(scene.light().ambient == Light{}.ambient);
+  CHECK(scene.background().r == 24);
+  CHECK(scene.bounds().empty);
+}
+
+/// A click is a ray, and the ray has to land on the pixel it came from. The first check is the one
+/// that keeps the two halves honest: `camera_ray` builds the direction, `project_point` builds the
+/// inverse, and the point one metre down the ray must project back onto the pixel it started from.
+void test_a_ray_through_a_pixel_is_the_pixel() {
+  const Camera camera =
+      Camera::orbit(35.0f, 25.0f, 7.0f, Vec3{0.0f, 0.0f, 0.0f});
+  const std::int32_t width = 320;
+  const std::int32_t height = 240;
+  const float pixels[3][2] = {{160.0f, 120.0f}, {20.0f, 30.0f}, {300.0f, 210.0f}};
+  for (const auto& pixel : pixels) {
+    Ray ray;
+    std::string error;
+    CHECK(camera_ray(camera, width, height, pixel[0], pixel[1], &ray, &error));
+    CHECK(error.empty());
+    CHECK(std::fabs(length(ray.direction) - 1.0f) < 1e-5f);
+    const Vec3 ahead = ray.origin + ray.direction * 5.0f;
+    float x = -1.0f;
+    float y = -1.0f;
+    CHECK(project_point(camera, width, height, ahead, &x, &y));
+    CHECK(std::fabs(x - pixel[0]) < 0.01f);
+    CHECK(std::fabs(y - pixel[1]) < 0.01f);
+  }
+
+  // Behind the camera there is no pixel, and a picture without pixels has no ray.
+  float x = 0.0f;
+  float y = 0.0f;
+  const Vec3 backwards = camera.eye - normalized(camera.target - camera.eye) * 2.0f;
+  CHECK(!project_point(camera, width, height, backwards, &x, &y));
+  Ray ray;
+  std::string error;
+  CHECK(!camera_ray(camera, 0, 240, 10.0f, 10.0f, &ray, &error));
+  CHECK(!error.empty());
+  error.clear();
+  Camera broken = camera;
+  broken.fov_y_degrees = 0.0f;
+  CHECK(!camera_ray(broken, width, height, 10.0f, 10.0f, &ray, &error));
+  CHECK(!error.empty());
+}
+
+/// Picking a cube: the centre of the picture hits the object in the middle, the corner of the picture
+/// hits nothing, and the distance is the distance to its surface - not to its centre.
+void test_a_click_finds_the_object_under_it() {
+  Scene scene;
+  std::string error;
+  CHECK(scene.add_primitive(Primitive::kCube, 2.0f, Vec3{0.0f, 0.0f, 0.0f},
+                            Rgba{200, 200, 205, 255}, &error));
+  const Camera camera =
+      Camera::orbit(0.0f, 0.0f, 6.0f, Vec3{0.0f, 0.0f, 0.0f});
+  const std::int32_t width = 200;
+  const std::int32_t height = 200;
+
+  const PickHit middle = scene.pick(camera, width, height, 100.0f, 100.0f);
+  CHECK(middle.valid());
+  CHECK(middle.object == 0);
+  CHECK(middle.distance > 4.9f);
+  CHECK(middle.distance < 5.1f);  // eye at 6, the face of a size-2 cube at 1: 5 units
+  CHECK(std::fabs(middle.point.x - 1.0f) < 1e-3f);  // the face at x = 1, not the centre
+
+  const PickHit corner = scene.pick(camera, width, height, 1.0f, 1.0f);
+  CHECK(!corner.valid());
+
+  // A ray built by hand, for the geometry without a camera: straight down the -y axis onto the cube.
+  Ray ray;
+  ray.origin = Vec3{0.0f, 10.0f, 0.0f};
+  ray.direction = Vec3{0.0f, -1.0f, 0.0f};
+  const PickHit straight = scene.pick_ray(ray);
+  CHECK(straight.valid());
+  CHECK(std::fabs(straight.distance - 9.0f) < 1e-3f);
+  CHECK(std::fabs(straight.point.y - 1.0f) < 1e-3f);
+
+  // An empty scene finds nothing - which is an answer, not a failure.
+  Scene empty;
+  CHECK(!empty.pick(camera, width, height, 100.0f, 100.0f).valid());
+}
+
+/// Nearest wins, and the answer does not depend on the order the objects were added in when the
+/// distances are equal - a tie is decided by the index, so the same scene always gives the same pick.
+void test_the_nearest_object_wins() {
+  Scene scene;
+  std::string error;
+  CHECK(scene.add_primitive(Primitive::kCube, 2.0f, Vec3{0.0f, 0.0f, 0.0f},
+                            Rgba{200, 0, 0, 255}, &error));
+  // `orbit(0, 0, 6)` looks along -x with +y to the right, so "to the right in the picture" is +y.
+  CHECK(scene.add_primitive(Primitive::kCube, 2.0f, Vec3{0.0f, 2.0f, 0.0f},
+                            Rgba{0, 200, 0, 255}, &error));
+  const Camera camera =
+      Camera::orbit(0.0f, 0.0f, 6.0f, Vec3{0.0f, 0.0f, 0.0f});
+  // Off to the right, where the second cube is: at distance 6 with a 40-degree field the visible half
+  // width is tan(20 degrees) * 6 * (400/200) = 4.36 units, so world y = 2 is pixel 292 of 400.
+  const PickHit right = scene.pick(camera, 400, 200, 292.0f, 100.0f);
+  CHECK(right.valid());
+  if (right.valid()) {
+    CHECK(right.object == 1);
+    CHECK(right.distance > 4.0f);
+  }
+  // Centred on the first, still the first.
+  const PickHit left = scene.pick(camera, 400, 200, 200.0f, 100.0f);
+  CHECK(left.valid());
+  if (left.valid()) CHECK(left.object == 0);
+
+  // Two coincident cubes: the first one added wins, every time.
+  Scene twins;
+  CHECK(twins.add_primitive(Primitive::kCube, 2.0f, Vec3{0.0f, 0.0f, 0.0f},
+                            Rgba{200, 0, 0, 255}, &error));
+  CHECK(twins.add_primitive(Primitive::kCube, 2.0f, Vec3{0.0f, 0.0f, 0.0f},
+                            Rgba{0, 200, 0, 255}, &error));
+  const PickHit first = twins.pick(camera, 200, 200, 100.0f, 100.0f);
+  const PickHit again = twins.pick(camera, 200, 200, 100.0f, 100.0f);
+  CHECK(first.valid() && first.object == 0);
+  CHECK(again.valid() && again.object == first.object);
+  CHECK(again.distance == first.distance);
+}
+
+/// A plane faces up, so it is picked from above and not from below - the same rule the rasteriser
+/// applies when it culls. A picker that ignored the winding would select an invisible surface.
+void test_a_plane_is_picked_from_the_side_it_faces() {
+  Scene scene;
+  std::string error;
+  CHECK(scene.add_primitive(Primitive::kPlane, 8.0f, Vec3{0.0f, 0.0f, 0.0f},
+                            Rgba{90, 90, 95, 255}, &error));
+  Ray down;
+  down.origin = Vec3{0.0f, 0.0f, 5.0f};
+  down.direction = Vec3{0.0f, 0.0f, -1.0f};
+  const PickHit from_above = scene.pick_ray(down);
+  CHECK(from_above.valid());
+  CHECK(std::fabs(from_above.distance - 5.0f) < 1e-3f);
+
+  Ray up;
+  up.origin = Vec3{0.0f, 0.0f, -5.0f};
+  up.direction = Vec3{0.0f, 0.0f, 1.0f};
+  CHECK(!scene.pick_ray(up).valid());
+}
+
+/// An imported mesh is pickable for the same reason a primitive is: the ray goes at triangles, and an
+/// OBJ file is triangles. The tetrahedron's front face is hit; a ray beside it is not.
+void test_an_imported_mesh_can_be_picked() {
+  const char* text =
+      "v 0 0 0\n"
+      "v 1 0 0\n"
+      "v 0 1 0\n"
+      "v 0 0 1\n"
+      "f 1 3 2\n"
+      "f 1 2 4\n"
+      "f 2 3 4\n"
+      "f 3 1 4\n";
+  Scene scene;
+  std::string error;
+  sculper::geometry::ObjReport report;
+  CHECK(scene.add_obj_text(text, std::strlen(text), "tetra", Rgba{200, 200, 205, 255}, &report,
+                           &error));
+  CHECK(scene.objects().size() == 1);
+  // Through the middle of the tetrahedron from above: the first triangle it meets.
+  Ray ray;
+  ray.origin = Vec3{0.25f, 0.25f, 4.0f};
+  ray.direction = Vec3{0.0f, 0.0f, -1.0f};
+  const PickHit hit = scene.pick_ray(ray);
+  CHECK(hit.valid());
+  CHECK(hit.object == 0);
+  CHECK(hit.triangle < 4u);
+  CHECK(hit.distance > 3.0f && hit.distance < 3.8f);
+
+  Ray beside;
+  beside.origin = Vec3{3.0f, 3.0f, 4.0f};
+  beside.direction = Vec3{0.0f, 0.0f, -1.0f};
+  CHECK(!scene.pick_ray(beside).valid());
+}
+
+std::uint32_t count_colour(const Surface& surface, const Rgba& colour) {
+  std::uint32_t count = 0;
+  for (std::int32_t y = 0; y < surface.height(); ++y) {
+    for (std::int32_t x = 0; x < surface.width(); ++x) {
+      if (surface.pixel(x, y) == colour) ++count;
+    }
+  }
+  return count;
+}
+
+bool same_picture(const Surface& left, const Surface& right) {
+  if (left.width() != right.width() || left.height() != right.height()) return false;
+  if (left.bytes() != right.bytes()) return false;
+  for (std::size_t at = 0; at < left.bytes(); ++at) {
+    if (left.data()[at] != right.data()[at]) return false;
+  }
+  return true;
+}
+
+void test_a_selection_becomes_a_silhouette() {
+  // The mark is drawn on the *picture*, not on the geometry: the same scene renders with and without
+  // it, and the difference is exactly the ring.
+  Scene scene;
+  std::string error;
+  CHECK(scene.add_primitive(Primitive::kCube, 2.0f, Vec3{}, Rgba{200, 200, 205, 255}, &error));
+  Surface plain(160, 120);
+  RasterStats plain_stats;
+  CHECK(scene.render(160, 120, 1, &plain, &plain_stats, &error));
+
+  Highlight highlight;
+  highlight.objects = {0};
+  Surface marked(160, 120);
+  RasterStats marked_stats;
+  CHECK(scene.render(160, 120, 1, &marked, &marked_stats, &error, highlight));
+
+  // The objects cost the same either way: a mark is not a second render.
+  CHECK(marked_stats.pixels == plain_stats.pixels);
+  CHECK(plain_stats.outline == 0u);
+  CHECK(marked_stats.outline > 0u);
+  // `outline` is what was painted, and the ring colour is in the picture exactly that often - and
+  // nowhere else, because the cube's own base colour is a different one.
+  CHECK(count_colour(marked, highlight.colour) == marked_stats.outline);
+  CHECK(count_colour(plain, highlight.colour) == 0u);
+  CHECK(!same_picture(plain, marked));
+
+  // An empty highlight is not a mark: byte for byte the same picture, no cost, no drift.
+  Surface unmarked(160, 120);
+  RasterStats unmarked_stats;
+  CHECK(scene.render(160, 120, 1, &unmarked, &unmarked_stats, &error, Highlight{}));
+  CHECK(same_picture(unmarked, plain));
+  CHECK(unmarked_stats.outline == 0u);
+
+  // A mark names an object; an index that is not in the scene is a sentence, not a picture that
+  // silently marks nothing.
+  Highlight stranger;
+  stranger.objects = {7};
+  Surface refused(160, 120);
+  RasterStats refused_stats;
+  std::string refused_error;
+  CHECK(!scene.render(160, 120, 1, &refused, &refused_stats, &refused_error, stranger));
+  CHECK(refused_error.find("7") != std::string::npos);
+  CHECK(refused_error.find("1") != std::string::npos);  // how many the scene has
+  Highlight negative;
+  negative.objects = {-1};
+  CHECK(!scene.render(160, 120, 1, &refused, &refused_stats, &refused_error, negative));
+}
+
+void test_the_silhouette_survives_downsampling() {
+  // At 2x the ring would be half a pixel wide and the filter would turn it into a haze. So the ids
+  // are brought down by majority and the ring is drawn on the final picture - the claim is that every
+  // ring pixel is exactly the ring colour, at every sample count.
+  for (std::uint32_t samples : {1u, 2u}) {
+    Scene scene;
+    std::string error;
+    CHECK(scene.add_primitive(Primitive::kCube, 2.0f, Vec3{}, Rgba{200, 200, 205, 255}, &error));
+    Highlight highlight;
+    highlight.objects = {0};
+    Surface marked(120, 90);
+    RasterStats stats;
+    CHECK(scene.render(120, 90, samples, &marked, &stats, &error, highlight));
+    CHECK(stats.outline > 0u);
+    CHECK(count_colour(marked, highlight.colour) == stats.outline);
+    // The ring is a contour, not a wash: it covers a small part of the picture (a perimeter, not an
+    // area), which is the number that distinguishes an outline from a tint.
+    const std::uint64_t area = static_cast<std::uint64_t>(marked.width()) *
+                              static_cast<std::uint64_t>(marked.height());
+    CHECK(static_cast<std::uint64_t>(stats.outline) * 8u < area);
+  }
+}
+
+void test_a_highlight_knows_what_it_contains() {
+  Highlight highlight;
+  CHECK(highlight.empty());
+  CHECK(!highlight.contains(0));
+  highlight.objects = {2, 5};
+  CHECK(!highlight.empty());
+  CHECK(highlight.contains(2));
+  CHECK(highlight.contains(5));
+  CHECK(!highlight.contains(0));
+  CHECK(!highlight.contains(-1));
+}
+
+void run_all() {
+  test_a_cube_is_twelve_triangles_with_edges();
+  test_a_sphere_is_smooth_and_closed();
+  test_a_plane_faces_up();
+  test_the_scene_refuses_instead_of_truncating();
+  test_an_obj_file_reaches_the_scene();
+  test_the_picture_is_stable_and_samples_change_it();
+  test_a_bad_camera_is_refused_by_the_render();
+  test_reset_is_the_default_state();
+  test_a_ray_through_a_pixel_is_the_pixel();
+  test_a_click_finds_the_object_under_it();
+  test_the_nearest_object_wins();
+  test_a_plane_is_picked_from_the_side_it_faces();
+  test_an_imported_mesh_can_be_picked();
+  test_a_selection_becomes_a_silhouette();
+  test_the_silhouette_survives_downsampling();
+  test_a_highlight_knows_what_it_contains();
+}
+
+}  // namespace
+
+int main() {
+  std::printf("scene\n");
+  run_all();
+  std::printf("  %d checks, %d failure(s)\n", g_checks, g_failures);
+  return g_failures == 0 ? 0 : 1;
+}

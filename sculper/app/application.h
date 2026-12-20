@@ -1,0 +1,247 @@
+// SPDX-FileCopyrightText: 2026 the Sculper contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// The application: everything the shell has built, in one object that a loop can run.
+//
+// Until now every layer existed on its own - theme, tokens, layout, five draw passes, the display
+// list, damage, batches, a rasteriser - and none of them had ever been assembled into a frame that a
+// person could look at. That is what this file is: not a window (there is no platform window here),
+// but the thing a window would call. `open` reads the theme and lays the editors out, `render` builds
+// one frame of pixels, `resize` lays it out again, and `write_ppm` puts the result where a human can
+// see it.
+//
+// Three decisions worth naming:
+//
+//  * **A frame is a value, not a side effect.** `render()` returns the frame's numbers - items,
+//    batches, quads painted, pixels touched, the hash of the image - and the surface is reachable as
+//    `surface()`. So "the application runs" is asserted in a test without a window, a GPU or a clock,
+//    and the same call is what a real backend would drive.
+//
+//  * **Deterministic.** No wall clock, no randomness, no frame history: frame N is a pure function of
+//    (theme, size, scale, state). A screenshot that changes between two runs is not a screenshot.
+//
+//  * **It refuses before it draws.** A theme that does not read, a surface too small to hold the
+//    editors' minimum, a scale outside the range the shell supports - each is a sentence from `open`,
+//    not a frame with an odd colour. An application that starts with a broken theme and shows grey
+//    has told the user nothing about what went wrong.
+
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "../shell/editors/outliner_draw.h"
+#include "../shell/editors/properties_draw.h"
+#include "../render/scene.h"
+#include "../shell/editors/viewport_draw.h"
+#include "../shell/text/ttf_font.h"
+#include "../shell/editors/reflow_draw.h"
+#include "../shell/paint.h"
+#include "../shell/renderer.h"
+#include "../shell/surface.h"
+#include "sculper/btheme_reader.h"
+
+namespace sculper::app {
+
+/// The one frame number the application reports back. Every field is measured during `render`.
+struct FrameReport {
+  std::uint32_t frame = 0;         ///< the frame's index, from 0
+  std::uint32_t items = 0;         ///< items in the display list
+  std::uint32_t items_dropped = 0; ///< items the list refused (full)
+  std::uint32_t batches = 0;       ///< batches the plan asked for
+  std::uint32_t quads = 0;         ///< quads painted
+  std::uint32_t quads_refused = 0; ///< quads outside their scissor or the surface
+  std::uint64_t pixels = 0;        ///< pixel writes
+  std::uint32_t damage_permille = 0;
+  std::uint64_t hash = 0;          ///< FNV-1a over the finished surface
+  std::uint32_t areas = 0;         ///< editors laid out
+  std::uint32_t glyphs = 0;        ///< textured quads painted: the letters that made it to the surface
+  std::uint32_t viewport_triangles = 0;  ///< 3D triangles submitted for the viewport image
+  std::uint64_t viewport_pixels = 0;     ///< pixels the 3D rasteriser wrote into that image
+  std::uint64_t viewport_blit_pixels = 0; ///< pixels of the image that reached the frame
+  bool viewport_rendered = false;         ///< the picture was rasterised again on this frame
+  std::uint64_t viewport_hash = 0;       ///< identity of the picture, 0 when there was none
+  std::uint32_t viewport_handles = 0;    ///< object origins projected into the picture
+  std::uint32_t viewport_handles_selected = 0;  ///< how many of them are the selection
+  std::uint32_t viewport_outline = 0;  ///< pixels the selection's silhouette cost in the picture
+  std::int32_t selection = -1;           ///< the active object (the last one clicked), -1 for nothing
+  std::uint32_t selection_count = 0;     ///< how many objects are selected
+};
+
+struct ApplicationSettings {
+  std::int32_t width = 1600;
+  std::int32_t height = 900;
+  float scale = 1.0f;              ///< user scale, 1.0 .. 2.5 (the shell's range)
+  std::string theme_path;          ///< the btheme image; empty means "no theme, use the defaults"
+  bool overlay = false;            ///< draw the frame-time overlay corner
+};
+
+/// The application. Not copyable: it owns a surface, a display list and the theme bytes.
+class Application {
+ public:
+  Application() = default;
+  Application(const Application&) = delete;
+  Application& operator=(const Application&) = delete;
+
+  /// Reads the theme, lays the editors out and allocates the frame storage. On failure `reason` says
+  /// what is wrong, in a sentence, and the object is left closed.
+  bool open(const ApplicationSettings& settings, std::string* reason);
+  void close();
+  bool is_open() const { return surface_.valid(); }
+
+  const ApplicationSettings& settings() const { return settings_; }
+  const sculper::shell::Surface& surface() const { return surface_; }
+  const sculper::shell::editors::Layout& layout() const { return layout_; }
+  const std::string& theme_name() const { return theme_name_; }
+  /// The font the frame is drawn with, or nullptr when this build has none (the labels are then
+  /// missing and everything else still draws - a frame without text is a state, not a failure).
+  const sculper::shell::text::Font* font() const {
+    return font_ != nullptr && font_->is_open() ? font_.get() : nullptr;
+  }
+  /// Glyph coverage page the font rasterises into. One byte per pixel; the sink samples it.
+  const std::uint8_t* glyph_page() const { return glyph_page_.data(); }
+  std::int32_t glyph_page_stride() const { return kGlyphPageSize; }
+  /// The model the viewport shows. Borrowed, not owned: the headless session keeps the scene (it works
+  /// without a window) and hands it over for the frames it asks for. A null scene is a viewport with
+  /// no picture - which is what the application had until now.
+  void set_scene(const render::Scene* scene) { scene_ = scene; }
+  const render::Scene* scene() const { return scene_; }
+  /// The last picture the viewport rendered, and what it cost. Empty until a frame with a scene ran.
+  const shell::Surface& viewport_image() const { return viewport_image_; }
+  const render::RasterStats& viewport_stats() const { return viewport_stats_; }
+  const shell::Rect& viewport_rect() const { return viewport_rect_; }
+  /// The **active** object: the last one clicked, as an index into `scene()->objects()`; -1 when
+  /// nothing is selected. The active one is what a panel would show; the others are still marked.
+  std::int32_t selection() const { return selection_.empty() ? -1 : selection_.back(); }
+  /// How many objects are selected. One click selects one; Shift-click adds and removes.
+  std::uint32_t selection_count() const { return static_cast<std::uint32_t>(selection_.size()); }
+  /// The selection in click order, the active object last. Read by the report, which names objects
+  /// instead of only counting them.
+  const std::vector<std::int32_t>& selection_objects() const { return selection_; }
+  /// True when `object` is part of the selection - what the overlay's handles and the picture's
+  /// silhouette both read, so the two cannot disagree.
+  bool is_selected(std::int32_t object) const;
+
+  /// Selects what is under a *window* pixel. False when the pixel is not over the picture (another
+  /// editor, the header, outside the window) or when there is nothing there - either way the
+  /// selection is replaced, because a click on empty space deselects.
+  bool pick(std::int32_t x, std::int32_t y);
+  /// The same click with Shift held: an object that was not selected joins the selection, one that
+  /// was leaves it. The active object follows the click either way, so a Shift-click on nothing
+  /// keeps the selection and only moves the focus to nothing.
+  bool toggle_pick(std::int32_t x, std::int32_t y);
+  /// Selection by index, for a script that does not want to compute a pixel: `add` keeps the others.
+  /// An index that is not in the scene is refused with a sentence - a selection is an index into a
+  /// list, and an index past the end of the list is a bug, not an empty selection.
+  bool select(std::int32_t object, bool add, std::string* error);
+  /// Nothing selected. The picture loses its silhouette with the next frame, because the key changes.
+  void clear_selection();
+
+  /// Which file the font came from, empty when none was found.
+  const std::string& font_path() const { return font_path_; }
+  /// The pixel size the font was opened at, 0 when there is none. The concrete font is kept out of
+  /// the accessors on purpose: the draw passes take a `Font`, and only the app needs the size.
+  std::uint32_t font_pixel_size() const { return font_ != nullptr ? font_->pixel_size() : 0u; }
+  /// What the last frame put on the surface, in paint order. The headless stream reads it to answer
+  /// "what is drawn where", which is otherwise only observable by looking at pixels.
+  const sculper::shell::DisplayList& display_list() const { return list_; }
+
+  /// Lays the editors out again for a new size. Returns false (and keeps the old layout) when the
+  /// size cannot hold them; `reason` says why.
+  bool resize(std::int32_t width, std::int32_t height, std::string* reason);
+
+  /// Renders the next frame into `surface()`. Returns what happened; every field is measured.
+  FrameReport render();
+
+  /// Writes the last rendered frame as a binary PPM. `error` gets the reason on failure.
+  bool write_ppm(const std::string& path, std::string* error) const;
+
+  /// The same frame as a PNG: the format a user double-clicks. Same pixels, same hash - the encoder
+  /// lives in `Surface` so that a test can check both files against one surface.
+  bool write_png(const std::string& path, std::string* error) const;
+
+ private:
+  void compose_display_list();
+  void load_palette();
+  void draw_editor_content();
+  /// Renders the borrowed scene into `viewport_image_` for the viewport's image rect, if there is one.
+  /// Returns false when there is nothing to draw - no scene, no objects, no viewport, or a camera the
+  /// rasteriser refuses; the caller then draws the flat region instead of failing the frame.
+  bool render_viewport_image();
+  /// A number that changes exactly when the picture would: the viewport's rect and everything in the
+  /// scene the rasteriser reads. Two frames with the same key are the same picture, and the second one
+  /// reuses it instead of spending the frame on 3D nothing changed.
+  std::uint64_t picture_key(const shell::Rect& rect) const;
+
+  /// Reads the vendored font at the size this scale needs. Not a failure when it is missing: the
+  /// labels disappear, the frame does not.
+  bool load_font(std::uint32_t pixel_size);
+
+  /// One atlas page, in pixels: 512 by 512 is 40 lines of a 13 px UI font with room to spare, and a
+  /// quarter of a megabyte - the size at which a second page would be a draw-call problem, not a
+  /// memory one.
+  static constexpr std::int32_t kGlyphPageSize = 512;
+
+  ApplicationSettings settings_{};
+  sculper::shell::Surface surface_{};
+  sculper::shell::DisplayList list_{nullptr, nullptr, 0};
+  /// The viewport's own list, submitted as a second pass and only for the viewport area: its header,
+  /// labels, gizmo and cursor. It exists because the picture is composited *between* the two passes -
+  /// a display list paints solid rectangles, so the one thing it cannot paint is a render target.
+  sculper::shell::DisplayList overlay_{nullptr, nullptr, 0};
+  sculper::shell::Damage damage_{};
+  sculper::shell::Rgba background_{};
+  sculper::shell::Plan plan_{};
+  sculper::shell::editors::Layout layout_{};
+  sculper::shell::editors::Palette palette_{};
+  /// One palette per editor kind: a theme names three different backgrounds, and a window whose
+  /// panels all share one colour reads as a single dark rectangle.
+  std::array<sculper::shell::editors::Palette, 3> area_palettes_{};
+  sculper::shell::Rgba chrome_{};  ///< separators and hairlines
+  /// The two content passes' palettes, mapped from the theme the same way as the chrome.
+  sculper::shell::editors::OutlinerPalette outliner_palette_{};
+  sculper::shell::editors::PropertiesPalette properties_palette_{};
+  sculper::shell::editors::ViewportPalette viewport_palette_{};
+  const render::Scene* scene_ = nullptr;
+  shell::Surface viewport_image_;
+  render::RasterStats viewport_stats_{};
+  shell::Rect viewport_rect_{};
+  std::uint64_t viewport_key_ = 0;   ///< the key of the picture currently in `viewport_image_`
+  bool viewport_rendered_ = false;   ///< this call rasterised, rather than reusing, the picture
+  /// The selection, in click order, no duplicates: the last entry is the active object.
+  std::vector<std::int32_t> selection_;
+  std::uint32_t viewport_handles_ = 0;           ///< handles the last overlay pass was given
+  std::uint32_t viewport_handles_selected_ = 0;  ///< how many of them were the selection
+  /// A viewport picture is a preview, not a frame: it is rendered at most this wide and scaled into
+  /// the rect. A GPU backend would render at native size; this one is the reference, and a 1600-pixel
+  /// wide 3D render per frame would make the reference the slowest part of the application.
+  static constexpr std::int32_t kViewportImageMaxWidth = 640;
+  /// The font, its file, and everything it writes into. Owned here because the paint path must not
+  /// allocate: the page, the glyph table and the cache are sized once, when the window opens.
+  std::unique_ptr<sculper::shell::text::TrueTypeFont> font_{};
+  std::vector<std::uint8_t> font_bytes_{};
+  std::vector<std::uint8_t> glyph_page_{};
+  std::vector<std::uint16_t> glyph_slots_{};
+  std::vector<sculper::shell::text::TrueTypeFont::Cached> glyph_cache_{};
+  std::vector<std::uint32_t> glyph_row_scratch_{};
+  std::string font_path_{};
+  /// Scratch for the properties layout: the pass hands back one item per row drawn, into caller
+  /// storage, because nothing on the frame path allocates.
+  std::vector<sculper::shell::editors::PropertyItem> property_items_{};
+  sculper::shell::Rgba header_{};  ///< the top and status bars
+  std::vector<std::uint8_t> theme_bytes_{};
+  std::vector<sculper::shell::Item> items_{};      ///< display-list storage, sized once
+  std::vector<sculper::shell::ItemId> ids_{};
+  std::vector<sculper::shell::Item> overlay_items_{};  ///< the second pass' storage, sized once
+  std::vector<sculper::shell::ItemId> overlay_ids_{};
+  std::vector<sculper::shell::Quad> quads_{};      ///< plan storage, sized once
+  std::vector<sculper::shell::Batch> batch_storage_{};
+  std::string theme_name_{};
+  std::uint32_t frame_index_ = 0;
+  FrameReport last_{};
+};
+
+}  // namespace sculper::app

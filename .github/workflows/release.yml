@@ -1,0 +1,119 @@
+# SPDX-FileCopyrightText: 2026 the Sculper contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Sculper release and signing
+#
+# Signing is not part of `quality.yml` on purpose: a signature is a statement about a specific
+# build, so it happens on tags and on demand, never on every push (document 12, §5).
+#
+# Two things are deliberately uncomfortable here:
+#
+#   1. Without a certificate the job stops. An unsigned installer still installs, but it teaches
+#      users to click through SmartScreen warnings, and that habit outlives the release.
+#   2. The certificate never becomes a file in the repository. It is base64 in a secret, written
+#      to the runner's temp directory, and deleted by the runner when the job ends.
+#
+# The artifacts this job signs do not exist yet: they are what M1 produces. Until then the
+# preflight fails with "nothing to sign yet", which is the honest answer.
+
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Run every gate, sign nothing"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    name: preflight
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install the pinned toolchain
+        run: tools/toolchain/bootstrap.sh
+
+      - name: Tool tests, including this workflow
+        run: .toolchain/venv/bin/python -m unittest discover -s tools/packaging -t tools/packaging
+
+      - name: MSIX identity matches the manifest
+        run: python3 tools/packaging/msix.py --check
+
+      - name: Publisher parses and the package family name is stable
+        run: python3 tools/packaging/sign.py --check --print-pfn
+
+      - name: Licenses are vendored and complete
+        run: python3 tools/legal/check_licenses.py
+
+      - name: Print the release checklist
+        run: python3 tools/packaging/release.py --plan
+
+      # Exit 1 means "not built yet", exit 2 means "built, but no certificate". The job must
+      # fail either way - what it must not do is fail for an unexplained reason.
+      - name: Artifacts and certificate present
+        run: python3 tools/packaging/release.py --check
+
+  sign:
+    name: sign
+    needs: preflight
+    if: ${{ github.event_name == 'push' || inputs.dry_run == false }}
+    runs-on: windows-latest
+    env:
+      PFX_BASE64: ${{ secrets.SCULPER_PFX_BASE64 }}
+      PFX_PASSWORD: ${{ secrets.SCULPER_PFX_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Refuse to continue without a certificate
+        if: env.PFX_BASE64 == ''
+        run: |
+          echo "::error::SCULPER_PFX_BASE64 is not set. A release without a signature is a"
+          echo "release that trains users to ignore warnings; see docs/12-signierung.md."
+          exit 1
+
+      - name: Restore the certificate into the runner's temp directory
+        run: |
+          $path = Join-Path $env:RUNNER_TEMP "sculper.pfx"
+          [IO.File]::WriteAllBytes($path, [Convert]::FromBase64String($env:PFX_BASE64))
+          echo "PFX_PATH=$path" >> $env:GITHUB_ENV
+
+      - name: The certificate's subject must match the MSIX publisher
+        run: python tools/packaging/sign.py --cert "$env:PFX_PATH" --password-env PFX_PASSWORD
+
+      - name: Sign the binaries, then the package
+        run: |
+          signtool sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 `
+            /f "$env:PFX_PATH" /p "$env:PFX_PASSWORD" `
+            build\bin\sculper.exe build\bin\sculper-launcher.exe
+          signtool sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 `
+            /f "$env:PFX_PATH" /p "$env:PFX_PASSWORD" build\Sculper.msix
+
+      # Signing without verifying is a ritual, not a guarantee.
+      - name: Verify the signatures
+        run: signtool verify /pa /v build\Sculper.msix
+
+      - name: Keep the signed package
+        uses: actions/upload-artifact@v4
+        with:
+          name: sculper-signed
+          path: build/Sculper.msix
+          if-no-files-found: error
+
+      - name: Remove the certificate from the runner
+        if: always()
+        run: Remove-Item -Force "$env:PFX_PATH" -ErrorAction SilentlyContinue

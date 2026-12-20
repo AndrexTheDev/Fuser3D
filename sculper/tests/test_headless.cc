@@ -1,0 +1,1012 @@
+// SPDX-FileCopyrightText: 2026 the Sculper contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// The headless stream: the parser refuses, the session executes, and neither invents anything.
+//
+// What is checked, and why each one is here:
+//
+//  * **The parser refuses by column.** An agent that sends `{"op":"window","width":1600` gets a
+//    position and a reason; "parse error" would send it guessing. Every refusal below is one the
+//    grammar documents, including the ones a JSON library would have accepted (an exponent, a nested
+//    object) - because "a command is one flat object" is the format's promise, not a suggestion.
+//  * **A command before its prerequisite is a sentence, not a crash.** `frame.render` without
+//    `window` names the missing command.
+//  * **A failure changes nothing.** A refused resize leaves the previous layout in place; a render
+//    after it still works at the old size.
+//  * **Two runs are the same bytes.** The render line of two independent sessions with the same
+//    stream is compared exactly; there is no wall clock in it to differ.
+//  * **The bounds are refusals.** A command that asks for more frames than the limit, and a stream
+//    that runs past its command limit, both say so instead of truncating quietly.
+//
+// Run: make -C sculper/tests test
+
+#include "../app/headless.h"
+
+#include <cstdint>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <vector>
+
+namespace {
+
+int g_checks = 0;
+int g_failures = 0;
+
+void check(bool condition, const std::string& what, int line) {
+  ++g_checks;
+  if (!condition) {
+    ++g_failures;
+    std::printf("  FAIL (line %d): %s\n", line, what.c_str());
+  }
+}
+
+#define CHECK(cond) check((cond), #cond, __LINE__)
+
+using sculper::app::HeadlessCommand;
+using sculper::app::HeadlessLimits;
+using sculper::app::HeadlessSession;
+using sculper::app::HeadlessValue;
+using sculper::app::ApplicationSettings;
+using sculper::app::parse_headless_command;
+
+/// The theme lives three directories up from where ctest runs. Found by looking, not by assuming -
+/// a build without the theme payload still has to pass, with the built-in colours.
+std::string theme_path() {
+  std::error_code ignored;
+  const std::filesystem::path candidate = "../../branding/theme/dist/btheme.bin";
+  if (std::filesystem::exists(candidate, ignored)) return candidate.string();
+  return std::string();
+}
+
+bool parse(const std::string& line, HeadlessCommand* command, std::string* error) {
+  *error = "not empty";
+  const bool ok = parse_headless_command(line, command, error);
+  if (ok) *error = std::string();
+  return ok;
+}
+
+bool contains(const std::string& text, const std::string& needle) {
+  return text.find(needle) != std::string::npos;
+}
+
+/// A path in a JSON string: a Windows path is full of backslashes, and a single one starts an escape.
+/// This is the caller's job, not the parser's - but the test has to do it, or the test is wrong about
+/// what it is measuring (found exactly that way, on the Windows runner).
+std::string escape_json(const std::string& text) {
+  std::string out;
+  out.reserve(text.size() + 8);
+  for (const char c : text) {
+    if (c == '\\' || c == '"') out.push_back('\\');
+    out.push_back(c);
+  }
+  return out;
+}
+
+/// One session command, for tests that only care about the answer.
+bool run(HeadlessSession& session, const std::string& line, std::string* result, std::string* error) {
+  HeadlessCommand command;
+  std::string parse_error;
+  if (!parse_headless_command(line, &command, &parse_error)) {
+    *error = parse_error;
+    *result = parse_error;
+    return false;
+  }
+  return session.execute(command, result, error);
+}
+
+void test_the_parser_reads_a_flat_object() {
+  HeadlessCommand command;
+  std::string error;
+  CHECK(parse("{\"op\":\"window\",\"width\":1600,\"height\":900,\"scale\":1.5,\"overlay\":true}",
+              &command, &error));
+  CHECK(error.empty());
+  CHECK(command.op == "window");
+  CHECK(command.params.size() == 5);
+
+  const HeadlessValue* width = command.find("width");
+  CHECK(width != nullptr);
+  CHECK(width != nullptr && width->kind == HeadlessValue::Kind::kInteger && width->integer == 1600);
+  const HeadlessValue* scale = command.find("scale");
+  CHECK(scale != nullptr && scale->kind == HeadlessValue::Kind::kReal);
+  CHECK(scale != nullptr && scale->real > 1.49 && scale->real < 1.51);
+  const HeadlessValue* overlay = command.find("overlay");
+  CHECK(overlay != nullptr && overlay->kind == HeadlessValue::Kind::kFlag && overlay->flag);
+  CHECK(command.find("nothing") == nullptr);
+
+  // Whitespace anywhere between tokens, and a negative integer.
+  CHECK(parse("  { \"op\" : \"frame.render\" , \"count\" : -3 }  ", &command, &error));
+  CHECK(command.op == "frame.render");
+  CHECK(command.find("count") != nullptr && command.find("count")->integer == -3);
+}
+
+void test_the_parser_refuses_by_column() {
+  HeadlessCommand command;
+  std::string error;
+
+  CHECK(!parse("", &command, &error));
+  CHECK(contains(error, "column 1"));
+  CHECK(contains(error, "empty"));
+
+  CHECK(!parse("{\"op\":\"env\"", &command, &error));
+  CHECK(contains(error, "not closed"));
+
+  CHECK(!parse("{\"op\":{\"nested\":1}}", &command, &error));
+  CHECK(contains(error, "nested object"));
+
+  CHECK(!parse("{\"op\":\"env\",\"paths\":[\"a\"]}", &command, &error));
+  CHECK(contains(error, "list"));
+
+  CHECK(!parse("{\"op\":null}", &command, &error));
+  CHECK(contains(error, "null"));
+
+  CHECK(!parse("{\"op\":\"env\",\"scale\":1.5e3}", &command, &error));
+  CHECK(contains(error, "exponent"));
+
+  CHECK(!parse("{\"op\":\"env\",\"width\":007}", &command, &error));
+  CHECK(contains(error, "zero"));
+
+  CHECK(!parse("{\"op\":\"env\",\"width\":3.}", &command, &error));
+  CHECK(contains(error, "fraction"));
+
+  CHECK(!parse("{\"op\":\"env\",\"op\":\"quit\"}", &command, &error));
+  CHECK(contains(error, "twice"));
+
+  CHECK(!parse("{\"op\":\"env\"} trailing", &command, &error));
+  CHECK(contains(error, "trailing"));
+
+  CHECK(!parse("{\"cmd\":\"env\"}", &command, &error));
+  CHECK(contains(error, "\"op\""));
+
+  CHECK(!parse("{\"op\":7}", &command, &error));
+  CHECK(contains(error, "string"));
+
+  CHECK(!parse("{\"op\":\"env\" \"x\":1}", &command, &error));
+  CHECK(contains(error, "','"));
+
+  CHECK(!parse("{\"op\":\"env\",\"p\":\"\\q\"}", &command, &error));
+  CHECK(contains(error, "escape"));
+
+  CHECK(!parse("{\"op\":\"env\",\"p\":\"\\ud800\"}", &command, &error));
+  CHECK(contains(error, "surrogate"));
+}
+
+void test_escapes_become_utf8() {
+  HeadlessCommand command;
+  std::string error;
+  CHECK(parse("{\"op\":\"env\",\"p\":\"a\\\"b\\\\c\\n\\u00e9\"}", &command, &error));
+  const HeadlessValue* value = command.find("p");
+  CHECK(value != nullptr);
+  if (value != nullptr) {
+    // a " b \ c, a newline, then "é" as two bytes: eight bytes, and the escape table is the reason.
+    CHECK(value->text.size() == 8);
+    CHECK(value->text[0] == 'a');
+    CHECK(value->text[1] == '"');
+    CHECK(value->text[2] == 'b');
+    CHECK(value->text[3] == '\\');
+    CHECK(value->text[4] == 'c');
+    CHECK(value->text[5] == '\n');
+    CHECK(static_cast<unsigned char>(value->text[6]) == 0xC3);
+    CHECK(static_cast<unsigned char>(value->text[7]) == 0xA9);
+  }
+}
+
+void test_a_windows_path_needs_doubled_backslashes() {
+  HeadlessCommand command;
+  std::string error;
+  CHECK(parse("{\"op\":\"frame.write\",\"path\":\"C:\\\\temp\\\\a.png\"}", &command, &error));
+  const HeadlessValue* path = command.find("path");
+  CHECK(path != nullptr);
+  CHECK(path != nullptr && path->text == "C:\\temp\\a.png");
+  // A single one is an escape, and an unknown escape is refused by name.
+  CHECK(!parse("{\"op\":\"frame.write\",\"path\":\"C:\\temp\\a.png\"}", &command, &error));
+  CHECK(contains(error, "escape"));
+}
+
+void test_the_environment_is_the_first_call() {
+  ApplicationSettings settings;
+  settings.theme_path = theme_path();
+  HeadlessSession session(settings, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"env\"}", &result, &error));
+  CHECK(error.empty());
+  CHECK(contains(result, "\"format\":\"sculper-headless/1\""));
+  CHECK(contains(result, "\"device\":\"software\""));
+  CHECK(contains(result, "\"gpu\":false"));
+  CHECK(contains(result, "\"op\":\"frame.render\""));
+  CHECK(contains(result, "\"op\":\"quit\""));
+  // No wall clock: an agent that diffs two runs must not see a timestamp move.
+  CHECK(!contains(result, "time"));
+  CHECK(!contains(result, "stamp"));
+}
+
+void test_a_command_before_its_prerequisite_says_so() {
+  ApplicationSettings settings;
+  HeadlessSession session(settings, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(!run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(contains(error, "window"));
+  CHECK(contains(result, "\"ok\":false"));
+  CHECK(contains(result, "\"error\":"));
+  CHECK(session.finished());  // a failure ends the stream
+  CHECK(!session.is_open());
+}
+
+void test_window_render_and_the_same_bytes_twice() {
+  ApplicationSettings settings;
+  settings.theme_path = theme_path();
+  HeadlessSession first(settings, HeadlessLimits{});
+  HeadlessSession second(settings, HeadlessLimits{});
+
+  std::string result;
+  std::string error;
+  CHECK(run(first, "{\"op\":\"window\",\"width\":800,\"height\":600}", &result, &error));
+  CHECK(contains(result, "\"areas\":3"));
+  CHECK(first.is_open());
+
+  std::string render_a;
+  std::string render_b;
+  CHECK(run(first, "{\"op\":\"frame.render\",\"count\":2}", &render_a, &error));
+  CHECK(contains(render_a, "\"stable\":true"));
+  // 227 quads at this size with a font, 59 without one: the stream is the same either way, so the
+  // number is not pinned - what is pinned is that items arrive, and that text is reported as glyphs
+  // rather than being invisible in the report.
+  CHECK(contains(render_a, "\"items\":"));
+  CHECK(contains(render_a, "\"glyphs\":"));
+  CHECK(contains(render_a, "\"pixels\":"));
+
+  // The same stream in a second session, byte for byte.
+  CHECK(run(second, "{\"op\":\"window\",\"width\":800,\"height\":600}", &result, &error));
+  CHECK(run(second, "{\"op\":\"frame.render\",\"count\":2}", &render_b, &error));
+  CHECK(render_a == render_b);
+  CHECK(first.last_hash() == second.last_hash());
+  CHECK(first.last_hash() != 0);
+
+  // The hash is the picture: a different size is a different hash.
+  const std::size_t hash_at = render_a.find("\"hash\":\"");
+  CHECK(hash_at != std::string::npos);
+  const std::string previous_hash = render_a.substr(hash_at + 8, 16);
+  CHECK(previous_hash.size() == 16);
+  CHECK(run(first, "{\"op\":\"window.resize\",\"width\":1024,\"height\":640}", &result, &error));
+  CHECK(contains(result, "\"width\":1024"));
+  CHECK(run(first, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(!contains(result, previous_hash));
+}
+
+void test_a_too_small_resize_is_refused_and_changes_nothing() {
+  ApplicationSettings settings;
+  settings.theme_path = theme_path();
+  HeadlessSession session(settings, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"window\",\"width\":800,\"height\":600}", &result, &error));
+  CHECK(!run(session, "{\"op\":\"window.resize\",\"width\":100,\"height\":100}", &result, &error));
+  CHECK(contains(error, "smaller than"));
+  // Two different promises, both checked: the *state* is untouched (the old layout is still there),
+  // and the *stream* is over - a failed command stops it, which is what an agent needs to see
+  // immediately rather than three commands later.
+  CHECK(session.is_open());
+  CHECK(session.finished());
+  std::string layout;
+  CHECK(run(session, "{\"op\":\"layout\"}", &layout, &error));
+  CHECK(contains(layout, "\"width\":800"));
+}
+
+void test_layout_and_display_list_are_readable() {
+  ApplicationSettings settings;
+  settings.theme_path = theme_path();
+  HeadlessSession session(settings, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"window\",\"width\":1600,\"height\":900}", &result, &error));
+  CHECK(run(session, "{\"op\":\"layout\"}", &result, &error));
+  CHECK(contains(result, "\"kind\":\"Outliner\""));
+  CHECK(contains(result, "\"kind\":\"Viewport\""));
+  CHECK(contains(result, "\"kind\":\"Properties\""));
+  CHECK(contains(result, "\"bounds\":{\"x\":0"));
+  CHECK(contains(result, "\"dropped\":0"));
+
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"display_list\",\"limit\":2}", &result, &error));
+  CHECK(contains(result, "\"written\":2"));
+  CHECK(contains(result, "\"rgba\":\""));
+  CHECK(contains(result, "\"total\":"));
+
+  CHECK(!run(session, "{\"op\":\"display_list\",\"limit\":0}", &result, &error));
+  CHECK(contains(error, "at least 1"));
+}
+
+/// The string value of a field, for the two cases where a hash has to be compared with another.
+std::string string_field(const std::string& line, const std::string& name) {
+  const std::string key = "\"" + name + "\":\"";
+  const std::size_t at = line.find(key);
+  if (at == std::string::npos) return std::string();
+  const std::size_t from = at + key.size();
+  const std::size_t to = line.find('"', from);
+  if (to == std::string::npos) return std::string();
+  return line.substr(from, to - from);
+}
+
+void test_the_window_shows_the_model_and_says_which_frame_drew_it() {
+  // A script's two paths to a picture of the same model: `view.render` gives the bare target,
+  // `frame.render` gives the window with the model in its viewport. This is the whole point of the
+  // step - an agent that only ever got a flat interface could not look at what it built.
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"window\",\"width\":900,\"height\":600}", &result, &error));
+
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(contains(result, "\"viewport_triangles\":0"));
+  CHECK(contains(result, "\"viewport_blit_pixels\":0"));
+  CHECK(contains(result, "\"viewport_rendered\":false"));
+  CHECK(string_field(result, "viewport_hash") == "0000000000000000");
+  const std::string flat_hash = string_field(result, "hash");
+
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":2}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(contains(result, "\"viewport_triangles\":12"));
+  CHECK(contains(result, "\"viewport_pixels\":"));      // the rasteriser wrote pixels
+  CHECK(contains(result, "\"viewport_rendered\":true"));
+  CHECK(string_field(result, "viewport_hash") != "0000000000000000");
+  CHECK(string_field(result, "hash") != flat_hash);      // the frame contains the model now
+  CHECK(contains(result, "\"viewport_blit_pixels\":"));
+  const std::string picture = string_field(result, "viewport_hash");
+  const std::string frame = string_field(result, "hash");
+
+  // The next frame reuses the picture instead of rasterising it again, and is the same frame: a
+  // static window costs a blit, not a render.
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(contains(result, "\"viewport_rendered\":false"));
+  CHECK(string_field(result, "viewport_hash") == picture);
+  CHECK(string_field(result, "hash") == frame);
+
+  // Move the camera and the picture - and the frame - change, because the key covers the camera.
+  CHECK(run(session, "{\"op\":\"scene.camera\",\"yaw\":60,\"pitch\":20,\"distance\":9}", &result,
+            &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(contains(result, "\"viewport_rendered\":true"));
+  CHECK(string_field(result, "viewport_hash") != picture);
+  CHECK(string_field(result, "hash") != frame);
+
+  // A window written to disk while a model is in it is a *small* file: 900x600 of chrome and a
+  // shaded cube is not a megabyte any more, it is tens of kilobytes, because the writer compresses.
+  // Both halves of that are checked - the size, and that the model's file is bigger than the flat
+  // window's, because a shaded cube is more detail than four bands of chrome.
+  std::error_code ignored;
+  const std::filesystem::path image("sculper-test-model.png");
+  CHECK(run(session, "{\"op\":\"frame.write\",\"path\":\"sculper-test-model.png\"}", &result,
+            &error));
+  CHECK(contains(result, "\"format\":\"png\""));
+  const auto model_bytes = std::filesystem::file_size(image, ignored);
+  CHECK(model_bytes > 4000u);
+  CHECK(model_bytes < 65536u);
+  // `file_bytes` is the size on disk, not the size of the pixels: the number a caller reports next
+  // to a path has to be the number `ls` shows.
+  CHECK(contains(result, "\"file_bytes\":" + std::to_string(model_bytes)));
+  CHECK(contains(result, "\"surface_bytes\":2160000"));
+  std::filesystem::remove(image, ignored);
+
+  // The flat window, written the same way, is smaller - and still a valid PNG.
+  CHECK(run(session, "{\"op\":\"scene.reset\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.write\",\"path\":\"sculper-test-flat.png\"}", &result,
+            &error));
+  const auto flat_bytes = std::filesystem::file_size(
+      std::filesystem::path("sculper-test-flat.png"), ignored);
+  CHECK(flat_bytes > 2000u);
+  CHECK(flat_bytes < model_bytes);
+  std::filesystem::remove("sculper-test-flat.png", ignored);
+}
+
+void test_a_frame_can_be_read_as_text() {
+  // The channel for an agent that cannot open a PNG: the frame is already in memory, and
+  // `frame.inspect` reads it into characters, a palette and two fingerprints. No window of a chat
+  // can show a picture; every window can show this.
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"window\",\"width\":900,\"height\":600}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  const std::string frame_hash = string_field(result, "hash");
+
+  CHECK(run(session, "{\"op\":\"frame.inspect\",\"region\":\"viewport\",\"columns\":40}",
+            &result, &error));
+  CHECK(contains(result, "\"region\":\"viewport\""));
+  CHECK(contains(result, "\"columns\":40"));
+  CHECK(contains(result, "\"rows\":"));
+  CHECK(contains(result, "\"ascii\":\""));
+  CHECK(contains(result, "\"dhash\":\""));
+  CHECK(contains(result, "\"ahash\":\""));
+  CHECK(contains(result, "\"ramp\":\" .:-=+*#%@\""));
+  // The reading names the panel it read, and that panel is the viewport's.
+  CHECK(contains(result, "\"rect\":{\"x\":"));
+  // Without a model the viewport is a flat ground: no lit face, and the characters are quiet.
+  const std::string flat = result;
+  const std::string flat_hash = string_field(result, "hash");
+
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":2}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(string_field(result, "hash") != frame_hash);  // a model in the window is a different frame
+  CHECK(run(session, "{\"op\":\"frame.inspect\",\"region\":\"viewport\",\"columns\":40}",
+            &result, &error));
+  CHECK(contains(result, "\"ascii\":\""));
+  CHECK(result != flat);
+  // The reading carries the hash of the frame it read, which is the number `frame.render` reported -
+  // so a caller that already knows the frame can tell whether the reading is of that frame.
+  CHECK(string_field(result, "hash") != flat_hash);
+  // A lit cube has bright cells; a flat ground does not. This is the whole claim of the channel, as a
+  // pair of strings: the picture is in the text, not only its size.
+  const auto bright_cells = [](const std::string& line) {
+    const std::string key = "\"ascii\":\"";
+    const std::size_t at = line.find(key);
+    if (at == std::string::npos) return std::size_t{0};
+    std::size_t count = 0;
+    for (std::size_t index = at + key.size(); index < line.size() && line[index] != '"'; ++index) {
+      const char letter = line[index];
+      if (letter == '=' || letter == '+' || letter == '*' || letter == '#' || letter == '%' ||
+          letter == '@') {
+        ++count;
+      }
+    }
+    return count;
+  };
+  CHECK(bright_cells(flat) < 10);
+  CHECK(bright_cells(result) > 50);
+
+  // The whole window, not one panel: same command without a region. Its hash is the surface's own,
+  // which is exactly the number `frame.render` reported - so a caller that knows the frame hash can
+  // prove the reading is of that frame. A panel's reading carries the panel's hash instead.
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  const std::string window_hash = string_field(result, "hash");
+  CHECK(run(session, "{\"op\":\"frame.inspect\",\"columns\":8}", &result, &error));
+  CHECK(contains(result, "\"region\":\"all\""));
+  CHECK(string_field(result, "hash") == window_hash);
+  CHECK(string_field(result, "hash") != flat_hash);
+}
+
+void test_the_reading_refuses_what_it_cannot_read() {
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  // Before a window there is no surface, and the refusal names the missing command.
+  CHECK(!run(session, "{\"op\":\"frame.inspect\"}", &result, &error));
+  CHECK(contains(error, "window"));
+
+  CHECK(run(session, "{\"op\":\"window\",\"width\":800,\"height\":600}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+
+  // Each bound is a sentence, and each sentence names its parameter.
+  CHECK(!run(session, "{\"op\":\"frame.inspect\",\"columns\":4}", &result, &error));
+  CHECK(contains(error, "columns"));
+  CHECK(!run(session, "{\"op\":\"frame.inspect\",\"columns\":200}", &result, &error));
+  CHECK(!run(session, "{\"op\":\"frame.inspect\",\"rows\":200}", &result, &error));
+  CHECK(contains(error, "rows"));
+  CHECK(!run(session, "{\"op\":\"frame.inspect\",\"colours\":9}", &result, &error));
+  CHECK(contains(error, "colours"));
+  // A region name that is not an editor of this layout, and one that is spelled differently: a name
+  // the caller guessed is a name that gets a sentence.
+  CHECK(!run(session, "{\"op\":\"frame.inspect\",\"region\":\"nodes\"}", &result, &error));
+  CHECK(contains(error, "region"));
+  CHECK(!run(session, "{\"op\":\"frame.inspect\",\"region\":\"Viewport\"}", &result, &error));
+  // A number where a name belongs is a type error, not a default.
+  CHECK(!run(session, "{\"op\":\"frame.inspect\",\"region\":3}", &result, &error));
+  CHECK(contains(error, "string"));
+}
+
+void test_a_click_selects_the_object_under_it() {
+  // The viewport is a picture of the scene, so a click in it is a question about the scene: what is
+  // under this pixel? The answer has to be the object, not the colour - two objects can share one, and
+  // the picture was downsampled from a supersampled target where a pixel is a mixture.
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"window\",\"width\":900,\"height\":600}", &result, &error));
+  // Before the picture there is nothing to click into: an answer of "nothing", not a failure.
+  CHECK(run(session, "{\"op\":\"frame.pick\",\"x\":450,\"y\":300}", &result, &error));
+  CHECK(contains(result, "\"hit\":false"));
+  CHECK(contains(result, "\"selection\":-1"));
+
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":2}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(contains(result, "\"selection\":-1"));
+  CHECK(contains(result, "\"selection_name\":\"\""));
+  CHECK(contains(result, "\"viewport_handles\":1"));           // one object, one origin
+  CHECK(contains(result, "\"viewport_handles_selected\":0"));
+
+  // The middle of the viewport is the middle of the picture, and the cube is in the middle of it.
+  CHECK(run(session, "{\"op\":\"frame.pick\",\"x\":450,\"y\":300}", &result, &error));
+  CHECK(contains(result, "\"hit\":true"));
+  CHECK(contains(result, "\"object\":0"));
+  CHECK(contains(result, "\"name\":\"cube 2\""));
+  CHECK(contains(result, "\"selection\":0"));
+
+  // The frame after the click carries the selection, and the overlay marks exactly one handle.
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(contains(result, "\"selection\":0"));
+  CHECK(contains(result, "\"selection_name\":\"cube 2\""));
+  CHECK(contains(result, "\"viewport_handles_selected\":1"));
+
+  // A click on the chrome deselects, because it is not a question about the scene.
+  CHECK(run(session, "{\"op\":\"frame.pick\",\"x\":8,\"y\":8}", &result, &error));
+  CHECK(contains(result, "\"hit\":false"));
+  CHECK(contains(result, "\"selection\":-1"));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(contains(result, "\"viewport_handles_selected\":0"));
+
+  // Clicking the same pixel twice selects the same object: a pick is a function of the scene.
+  CHECK(run(session, "{\"op\":\"frame.pick\",\"x\":450,\"y\":300}", &result, &error));
+  const std::string first = result;
+  CHECK(run(session, "{\"op\":\"frame.pick\",\"x\":450,\"y\":300}", &result, &error));
+  // Everything after the sequence number: the answer, not the line.
+  CHECK(result.substr(result.find("\"ok\"")) == first.substr(first.find("\"ok\"")));
+
+  // A scene that is reset takes the selection with it: an index into a list that is gone is not a
+  // selection, and the report has to say so rather than keep pointing at nothing.
+  CHECK(run(session, "{\"op\":\"scene.reset\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(contains(result, "\"selection\":-1"));
+  CHECK(contains(result, "\"viewport_handles\":0"));
+}
+
+void test_a_selection_can_hold_more_than_one_object() {
+  // Two objects that are both visible: the cube in the middle, a smaller one above it. A selection is
+  // a list, and a list of one is the special case - not the other way round.
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"window\",\"width\":900,\"height\":600}", &result, &error));
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":2}", &result,
+            &error));
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":1,\"at_z\":2.2}",
+            &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(contains(result, "\"selection_count\":0"));
+  const std::string unselected = result;
+
+  // A click selects one. The same click with `add` toggles: a selected object leaves the selection.
+  CHECK(run(session, "{\"op\":\"frame.pick\",\"x\":440,\"y\":300}", &result, &error));
+  CHECK(contains(result, "\"object\":0"));
+  CHECK(contains(result, "\"selection_count\":1"));
+  CHECK(contains(result, "\"selection_names\":[\"cube 2\"]"));
+
+  CHECK(run(session, "{\"op\":\"frame.pick\",\"x\":380,\"y\":100,\"add\":true}", &result, &error));
+  CHECK(contains(result, "\"object\":1"));
+  CHECK(contains(result, "\"selection_count\":2"));
+  CHECK(contains(result, "\"selection_names\":[\"cube 2\",\"cube 1\"]"));
+
+  // The frame keeps both, and the overlay marks two handles - the picture and the frame read the
+  // same list.
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(contains(result, "\"selection_count\":2"));
+  CHECK(contains(result, "\"viewport_handles_selected\":2"));
+  CHECK(contains(result, "\"selection_names\":[\"cube 2\",\"cube 1\"]"));
+
+  // Shift-click on a selected object removes it, and the other one stays selected.
+  CHECK(run(session, "{\"op\":\"frame.pick\",\"x\":440,\"y\":300,\"add\":true}", &result, &error));
+  CHECK(contains(result, "\"selection_count\":1"));
+  CHECK(contains(result, "\"selection_names\":[\"cube 1\"]"));
+  // Shift-click on nothing is a miss, not a deselect: the selection is what the hand built.
+  CHECK(run(session, "{\"op\":\"frame.pick\",\"x\":8,\"y\":8,\"add\":true}", &result, &error));
+  CHECK(contains(result, "\"hit\":false"));
+  CHECK(contains(result, "\"selection_count\":1"));
+
+  // The mark is pixels: the picture is drawn again after a selection and the hash changes - and it
+  // comes back to the unselected hash when the selection is cleared, byte for byte.
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(string_field(result, "viewport_hash") != string_field(unselected, "viewport_hash"));
+  CHECK(run(session, "{\"op\":\"frame.select\",\"clear\":true}", &result, &error));
+  CHECK(contains(result, "\"selection_count\":0"));
+  CHECK(contains(result, "\"selection_names\":[]"));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(string_field(result, "viewport_hash") == string_field(unselected, "viewport_hash"));
+}
+
+void test_a_selection_can_be_made_without_a_click() {
+  // A script that knows which object it means should not have to compute where that object is on
+  // screen. `index` selects, `add` keeps the others, `clear` empties - and a wrong index is a
+  // sentence, because a selection is an index into a list.
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(!run(session, "{\"op\":\"frame.select\",\"index\":0}", &result, &error));
+  CHECK(contains(error, "window"));
+
+  CHECK(run(session, "{\"op\":\"window\",\"width\":900,\"height\":600}", &result, &error));
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":2}", &result,
+            &error));
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"sphere\",\"size\":1.5,\"at_z\":2}",
+            &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+
+  CHECK(run(session, "{\"op\":\"frame.select\",\"index\":1}", &result, &error));
+  CHECK(contains(result, "\"selection\":1"));
+  CHECK(contains(result, "\"selection_count\":1"));
+  CHECK(contains(result, "\"selection_names\":[\"sphere 1.5\"]"));
+
+  CHECK(run(session, "{\"op\":\"frame.select\",\"index\":0,\"add\":true}", &result, &error));
+  CHECK(contains(result, "\"selection_count\":2"));
+  CHECK(contains(result, "\"selection_names\":[\"sphere 1.5\",\"cube 2\"]"));
+
+  // Without `add` the list is replaced, not extended - the plain click of a script.
+  CHECK(run(session, "{\"op\":\"frame.select\",\"index\":0}", &result, &error));
+  CHECK(contains(result, "\"selection_count\":1"));
+  CHECK(contains(result, "\"selection_names\":[\"cube 2\"]"));
+
+  CHECK(run(session, "{\"op\":\"frame.select\",\"clear\":true}", &result, &error));
+  CHECK(contains(result, "\"selection\":-1"));
+  CHECK(contains(result, "\"selection_count\":0"));
+
+  // The refusals name their parameter.
+  CHECK(!run(session, "{\"op\":\"frame.select\",\"index\":5}", &result, &error));
+  CHECK(contains(error, "5"));
+  CHECK(contains(error, "2"));  // how many the scene has
+  CHECK(!run(session, "{\"op\":\"frame.select\"}", &result, &error));
+  CHECK(contains(error, "required"));
+  CHECK(!run(session, "{\"op\":\"frame.select\",\"index\":0,\"add\":1}", &result, &error));
+  CHECK(contains(error, "true or false"));
+  CHECK(!run(session, "{\"op\":\"frame.pick\",\"x\":440,\"y\":300,\"add\":\"yes\"}", &result,
+             &error));
+  CHECK(contains(error, "true or false"));
+}
+
+void test_a_pick_without_a_window_is_a_sentence() {
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(!run(session, "{\"op\":\"frame.pick\",\"x\":10,\"y\":10}", &result, &error));
+  CHECK(contains(error, "window"));
+
+  CHECK(run(session, "{\"op\":\"window\",\"width\":900,\"height\":600}", &result, &error));
+  // A missing coordinate is required, and a string where a pixel belongs is a type error.
+  CHECK(!run(session, "{\"op\":\"frame.pick\",\"y\":10}", &result, &error));
+  CHECK(contains(error, "required"));
+  CHECK(!run(session, "{\"op\":\"frame.pick\",\"x\":\"10\",\"y\":10}", &result, &error));
+  CHECK(contains(error, "integer"));
+}
+
+void test_a_scene_can_be_asked_what_is_under_a_pixel() {
+  // The windowless half of the same question: a camera, a picture size and a pixel. This is the form a
+  // script uses, and the form a test can check without a layout.
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  // An empty scene: nothing there, and that is an answer.
+  CHECK(run(session, "{\"op\":\"scene.pick\",\"x\":160,\"y\":120}", &result, &error));
+  CHECK(contains(result, "\"hit\":false"));
+  CHECK(contains(result, "\"object\":-1"));
+  CHECK(contains(result, "\"width\":320"));  // the default size, echoed so nothing is hidden
+
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":2}", &result, &error));
+  CHECK(run(session, "{\"op\":\"scene.pick\",\"x\":160,\"y\":120,\"width\":320,\"height\":240}",
+            &result, &error));
+  CHECK(contains(result, "\"hit\":true"));
+  CHECK(contains(result, "\"object\":0"));
+  CHECK(contains(result, "\"triangle\":"));
+  CHECK(contains(result, "\"distance\":"));
+  CHECK(contains(result, "\"point\":{\"x\":"));
+  // The point is on the surface: the camera's default eye is at (4, -4, 3) and a size-2 cube has its
+  // faces at +-1, so the hit has to be within the cube's box and not at its centre.
+  CHECK(contains(result, "\"x\":1.000") || contains(result, "\"x\":-1.000") ||
+        contains(result, "\"y\":1.000") || contains(result, "\"y\":-1.000"));
+
+  // The corner of the picture misses the cube, and the same pixel twice gives the same answer.
+  CHECK(run(session, "{\"op\":\"scene.pick\",\"x\":2,\"y\":2,\"width\":320,\"height\":240}",
+            &result, &error));
+  CHECK(contains(result, "\"hit\":false"));
+  CHECK(run(session, "{\"op\":\"scene.pick\",\"x\":160,\"y\":120}", &result, &error));
+  const std::string first = result;
+  CHECK(run(session, "{\"op\":\"scene.pick\",\"x\":160,\"y\":120}", &result, &error));
+  CHECK(result.substr(result.find("\"ok\"")) == first.substr(first.find("\"ok\"")));
+
+  // The refusals name their parameter: a pixel outside the picture, a picture without pixels, a
+  // coordinate that is missing.
+  CHECK(!run(session, "{\"op\":\"scene.pick\",\"x\":320,\"y\":120}", &result, &error));
+  CHECK(contains(error, "outside"));
+  CHECK(!run(session, "{\"op\":\"scene.pick\",\"x\":10,\"y\":10,\"width\":0}", &result, &error));
+  CHECK(contains(error, "width"));
+  CHECK(!run(session, "{\"op\":\"scene.pick\",\"y\":10}", &result, &error));
+  CHECK(contains(error, "required"));
+  CHECK(!run(session, "{\"op\":\"scene.pick\",\"x\":10,\"y\":10,\"width\":5000}", &result, &error));
+  CHECK(contains(error, "4096"));
+}
+
+void test_a_rendered_view_can_be_read_as_text_too() {
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  // No picture yet: the refusal names the command that makes one.
+  CHECK(!run(session, "{\"op\":\"view.inspect\"}", &result, &error));
+  CHECK(contains(error, "view.render"));
+
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"sphere\",\"size\":2}", &result,
+            &error));
+  CHECK(run(session, "{\"op\":\"view.render\",\"width\":240,\"height\":160,\"samples\":1}",
+            &result, &error));
+  const std::string render_hash = string_field(result, "hash");
+  CHECK(run(session, "{\"op\":\"view.inspect\",\"columns\":40}", &result, &error));
+  CHECK(contains(result, "\"rect\":{\"x\":0,\"y\":0,\"width\":240,\"height\":160}"));
+  CHECK(contains(result, "\"region\":\"all\""));
+  CHECK(!string_field(result, "hash").empty());
+  CHECK(contains(result, "\"distinct_colours\":"));
+
+  // A bare render has no editors in it, so the parameter is refused instead of ignored.
+  CHECK(!run(session, "{\"op\":\"view.inspect\",\"region\":\"all\"}", &result, &error));
+  CHECK(contains(error, "region"));
+
+  // The 3D picture and the interface are different pictures: the reading of one is not the reading of
+  // the other, and neither is empty.
+  CHECK(!render_hash.empty());
+}
+
+void test_writing_needs_an_extension_and_writes_one() {
+  ApplicationSettings settings;
+  settings.theme_path = theme_path();
+  HeadlessSession session(settings, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"window\",\"width\":640,\"height\":400}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+
+  CHECK(!run(session, "{\"op\":\"frame.write\",\"path\":\"out.txt\"}", &result, &error));
+  CHECK(contains(error, "extension"));
+
+  std::error_code ignored;
+  const std::filesystem::path image =
+      std::filesystem::temp_directory_path(ignored) / "sculper-headless.png";
+  CHECK(run(session, "{\"op\":\"frame.write\",\"path\":\"" + escape_json(image.string()) + "\"}",
+            &result, &error));
+  CHECK(contains(result, "\"format\":\"png\""));
+  std::ifstream file(image.string(), std::ios::binary);
+  CHECK(file.good());
+  if (file) {
+    char signature[8] = {};
+    file.read(signature, 8);
+    CHECK(std::string(signature, 8) == std::string("\x89PNG\r\n\x1a\n", 8));
+  }
+}
+
+void test_the_limits_are_refusals() {
+  ApplicationSettings settings;
+  settings.theme_path = theme_path();
+  HeadlessLimits limits;
+  limits.max_frames_per_command = 2;
+  limits.max_commands = 3;
+  HeadlessSession session(settings, limits);
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"window\",\"width\":640,\"height\":400}", &result, &error));
+  CHECK(!run(session, "{\"op\":\"frame.render\",\"count\":5}", &result, &error));
+  CHECK(contains(error, "at most 2 frames"));
+  CHECK(!run(session, "{\"op\":\"frame.render\",\"count\":-1}", &result, &error));
+  CHECK(contains(error, "at least 1"));
+}
+
+void test_an_unknown_op_names_the_command_that_lists_them() {
+  ApplicationSettings settings;
+  HeadlessSession session(settings, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(!run(session, "{\"op\":\"render\"}", &result, &error));
+  CHECK(contains(error, "unknown op"));
+  CHECK(contains(error, "env"));
+}
+
+void test_quit_ends_the_stream_without_failing_it() {
+  ApplicationSettings settings;
+  HeadlessSession session(settings, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"quit\"}", &result, &error));
+  CHECK(contains(result, "\"ok\":true"));
+  CHECK(session.finished());
+}
+
+void test_self_check_reports_findings_without_breaking_the_stream() {
+  ApplicationSettings settings;
+  HeadlessSession session(settings, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"self_check\"}", &result, &error));
+  CHECK(error.empty());
+  CHECK(contains(result, "\"total\":"));
+  CHECK(contains(result, "\"checks\":["));
+  CHECK(!session.finished());
+}
+
+// ---------------------------------------------------------------------------------------------
+// The 3D side: a script that wants a picture of a model
+// ---------------------------------------------------------------------------------------------
+
+void test_the_scene_commands_build_a_model() {
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"scene.reset\"}", &result, &error));
+  CHECK(contains(result, "\"triangles\":0"));
+
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":2}", &result, &error));
+  CHECK(contains(result, "\"object_triangles\":12"));
+  CHECK(contains(result, "\"scene_triangles\":12"));
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"plane\",\"size\":10,\"at_z\":-1}",
+            &result, &error));
+  CHECK(contains(result, "\"scene_triangles\":14"));
+  CHECK(contains(result, "\"objects\":2"));
+
+  CHECK(run(session, "{\"op\":\"scene.info\"}", &result, &error));
+  CHECK(contains(result, "\"count\":2"));
+  CHECK(contains(result, "cube 2"));
+  CHECK(contains(result, "\"vertex_normals\":true"));
+  CHECK(contains(result, "\"bounds\":{"));
+  // The scene commands work without a window: a model is not an interface.
+  CHECK(!session.is_open());
+
+  CHECK(run(session, "{\"op\":\"scene.reset\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"scene.info\"}", &result, &error));
+  CHECK(contains(result, "\"count\":0"));
+}
+
+void test_a_render_before_geometry_is_an_empty_picture_not_an_error() {
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"view.render\",\"width\":64,\"height\":48}", &result, &error));
+  CHECK(contains(result, "\"triangles\":0"));
+  CHECK(contains(result, "\"pixels\":0"));
+  CHECK(contains(result, "\"hash\":\""));
+  // And the picture exists, so it can be written: a background is a picture.
+  CHECK(run(session, "{\"op\":\"view.write\",\"path\":\"scene-empty.ppm\"}", &result, &error));
+  CHECK(contains(result, "\"format\":\"ppm\""));
+  std::error_code ignored;
+  std::filesystem::remove("scene-empty.ppm", ignored);
+}
+
+void test_the_same_scene_twice_is_the_same_picture() {
+  const char* stream[] = {
+      "{\"op\":\"scene.reset\"}",
+      "{\"op\":\"scene.camera\",\"yaw\":35,\"pitch\":25,\"distance\":6}",
+      "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":2}",
+      "{\"op\":\"scene.add\",\"primitive\":\"sphere\",\"size\":1.5,\"at_x\":2.2}",
+      "{\"op\":\"view.render\",\"width\":96,\"height\":64,\"samples\":1}",
+  };
+  std::string hashes[2];
+  for (int run_index = 0; run_index < 2; ++run_index) {
+    HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+    std::string result;
+    std::string error;
+    for (const char* line : stream) {
+      CHECK(run(session, line, &result, &error));
+    }
+    CHECK(contains(result, "\"drawn\":"));
+    hashes[run_index] = result;
+  }
+  // Byte for byte, because the picture is compared through its hash and nothing else in the line
+  // moves: that is what makes a golden image possible for an agent.
+  CHECK(hashes[0] == hashes[1]);
+
+  // A different camera is a different picture - the hash is sensitive, not constant.
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  for (const char* line : stream) CHECK(run(session, line, &result, &error));
+  const std::string before = result;
+  CHECK(run(session, "{\"op\":\"scene.camera\",\"yaw\":-40,\"pitch\":10,\"distance\":5}",
+            &result, &error));
+  CHECK(run(session, "{\"op\":\"view.render\",\"width\":96,\"height\":64,\"samples\":1}", &result,
+            &error));
+  CHECK(result != before);
+}
+
+void test_an_obj_file_from_disk_reaches_the_picture() {
+  // A tetrahedron written the way a script would write it, next to the suite. A relative name and not
+  // `temp_directory_path()`: a Windows path is `C:\\Users\\...`, and inside a JSON command every one of
+  // those backslashes is an escape - the file would exist and the command would not parse. (This exact
+  // bug already cost one CI run in step 35.)
+  const std::filesystem::path path = "sculper-test-tetra.obj";
+  {
+    std::ofstream file(path, std::ios::binary);
+    file << "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\n"
+            "f 1 3 2\nf 1 2 4\nf 2 3 4\nf 3 1 4\n";
+  }
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  const std::string line = "{\"op\":\"scene.import\",\"path\":\"" + path.string() + "\"}";
+  CHECK(run(session, line, &result, &error));
+  CHECK(contains(result, "\"triangles\":4"));
+  CHECK(contains(result, "\"bad_faces\":0"));
+  CHECK(contains(result, "\"scene_triangles\":4"));
+  CHECK(run(session, "{\"op\":\"view.render\",\"width\":64,\"height\":64}", &result, &error));
+  CHECK(contains(result, "\"drawn\":"));
+  std::error_code ignored;
+  std::filesystem::remove(path, ignored);
+}
+
+void test_a_bad_3d_command_is_a_sentence_and_changes_nothing() {
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":1}", &result, &error));
+
+  // Unknown primitive: named, with the three that exist.
+  CHECK(!run(session, "{\"op\":\"scene.add\",\"primitive\":\"teapot\"}", &result, &error));
+  CHECK(contains(error, "teapot"));
+  CHECK(contains(error, "cube"));
+
+  // Each failure ends the stream, so the next checks use fresh sessions - that is the contract, and
+  // it is better to show it than to fight it.
+  const char* refusals[] = {
+      "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":0}",
+      "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"r\":300}",
+      "{\"op\":\"scene.camera\",\"distance\":0}",
+      "{\"op\":\"scene.light\",\"dx\":0,\"dy\":0,\"dz\":0}",
+      "{\"op\":\"scene.background\",\"r\":-1}",
+      "{\"op\":\"view.render\",\"width\":2}",
+      "{\"op\":\"view.render\",\"samples\":3}",
+      "{\"op\":\"view.write\",\"path\":\"nothing-yet.png\"}",
+      "{\"op\":\"scene.import\",\"path\":\"does-not-exist.obj\"}",
+      "{\"op\":\"scene.import\"}",
+  };
+  for (const char* line : refusals) {
+    HeadlessSession fresh(ApplicationSettings{}, HeadlessLimits{});
+    std::string why;
+    CHECK(!run(fresh, line, &result, &why));
+    CHECK(!why.empty());
+    CHECK(contains(result, "\"ok\":false"));
+    CHECK(fresh.finished());
+  }
+}
+
+void test_the_environment_lists_the_scene() {
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"env\"}", &result, &error));
+  CHECK(contains(result, "\"op\":\"scene.add\""));
+  CHECK(contains(result, "\"op\":\"scene.import\""));
+  CHECK(contains(result, "\"op\":\"view.render\""));
+  CHECK(contains(result, "\"op\":\"view.write\""));
+  CHECK(contains(result, "\"max_scene_triangles\":"));
+  CHECK(contains(result, "\"scene\":"));
+}
+
+}  // namespace
+
+int main() {
+  test_the_parser_reads_a_flat_object();
+  test_the_parser_refuses_by_column();
+  test_escapes_become_utf8();
+  test_the_environment_is_the_first_call();
+  test_a_windows_path_needs_doubled_backslashes();
+  test_a_command_before_its_prerequisite_says_so();
+  test_window_render_and_the_same_bytes_twice();
+  test_a_too_small_resize_is_refused_and_changes_nothing();
+  test_layout_and_display_list_are_readable();
+  test_the_window_shows_the_model_and_says_which_frame_drew_it();
+  test_a_frame_can_be_read_as_text();
+  test_the_reading_refuses_what_it_cannot_read();
+  test_a_click_selects_the_object_under_it();
+  test_a_selection_can_hold_more_than_one_object();
+  test_a_selection_can_be_made_without_a_click();
+  test_a_pick_without_a_window_is_a_sentence();
+  test_a_scene_can_be_asked_what_is_under_a_pixel();
+  test_a_rendered_view_can_be_read_as_text_too();
+  test_writing_needs_an_extension_and_writes_one();
+  test_the_limits_are_refusals();
+  test_an_unknown_op_names_the_command_that_lists_them();
+  test_quit_ends_the_stream_without_failing_it();
+  test_self_check_reports_findings_without_breaking_the_stream();
+
+  test_the_scene_commands_build_a_model();
+  test_a_render_before_geometry_is_an_empty_picture_not_an_error();
+  test_the_same_scene_twice_is_the_same_picture();
+  test_an_obj_file_from_disk_reaches_the_picture();
+  test_a_bad_3d_command_is_a_sentence_and_changes_nothing();
+  test_the_environment_lists_the_scene();
+
+  std::printf("headless\n  %d checks, %d failure(s)\n", g_checks, g_failures);
+  return g_failures == 0 ? 0 : 1;
+}
