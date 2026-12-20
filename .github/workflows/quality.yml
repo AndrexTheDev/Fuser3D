@@ -303,14 +303,20 @@ jobs:
           set -e
           stage="$RUNNER_TEMP/sculper-windows"
           rm -rf "$stage"
-          mkdir -p "$stage/branding/theme/dist"
+          mkdir -p "$stage/branding/theme/dist" "$stage/branding/wordmark/fonts"
+          # The font is not decoration: without it the frame is a window with panels and no words,
+          # which looks like a rendering bug rather than a missing file. It travels for the same
+          # reason the theme does - the binary looks for it relative to the working directory.
+          test -f branding/wordmark/fonts/inter-latin-600-normal.ttf
           cp build/Release/sculper.exe "$stage/"
           cp branding/theme/dist/btheme.bin "$stage/branding/theme/dist/"
+          cp branding/wordmark/fonts/inter-latin-600-normal.ttf "$stage/branding/wordmark/fonts/"
           cp README.md LICENSE "$stage/"
           cat > "$stage/HOW-TO-RUN.txt" <<'NOTE'
           Sculper, unsigned build from CI.
 
-          1. Unzip this folder anywhere - the program needs the branding folder next to it.
+          1. Unzip this folder anywhere - the program needs the branding folder next to it,
+             theme and font both.
           2. Shift + right click on an empty spot in the folder -> "Open PowerShell window here".
           3. A real window:    .\sculper.exe --window
              Frames to a file:  .\sculper.exe --frames 30 --out fenster.png
@@ -323,8 +329,13 @@ jobs:
           NOTE
           # As packaged: run from inside the folder, so the theme path is the one the note promises.
           ( cd "$stage" && ./sculper.exe --version | grep -q "Sculper" )
-          ( cd "$stage" && ./sculper.exe --frames 2 --size 800x600 --out packaged.ppm | grep -q "picture stable" )
+          # Seven checks, font included: a package that lost the .ttf says so here.
+          ( cd "$stage" && ./sculper.exe --self-check | grep -q "7 of 7" )
+          ( cd "$stage" && ./sculper.exe --frames 2 --size 800x600 --out packaged.ppm \
+              | tee packaged.log | grep -q "picture stable" )
           ( cd "$stage" && head -c 2 packaged.ppm | grep -q "P6" )
+          # And the labels are in the picture, not just the intent to draw them.
+          ( cd "$stage" && grep -qE ", [1-9][0-9]* glyphs," packaged.log )
           ls -l "$stage"
 
       # The window itself, on the one platform whose backend exists: the program opens a real Win32
