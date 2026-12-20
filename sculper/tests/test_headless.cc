@@ -478,8 +478,11 @@ void test_the_same_scene_twice_is_the_same_picture() {
 }
 
 void test_an_obj_file_from_disk_reaches_the_picture() {
-  // A tetrahedron written the way a script would write it, into a temporary file.
-  const std::filesystem::path path = std::filesystem::temp_directory_path() / "sculper-test-tetra.obj";
+  // A tetrahedron written the way a script would write it, next to the suite. A relative name and not
+  // `temp_directory_path()`: a Windows path is `C:\\Users\\...`, and inside a JSON command every one of
+  // those backslashes is an escape - the file would exist and the command would not parse. (This exact
+  // bug already cost one CI run in step 35.)
+  const std::filesystem::path path = "sculper-test-tetra.obj";
   {
     std::ofstream file(path, std::ios::binary);
     file << "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\n"

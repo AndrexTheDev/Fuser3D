@@ -373,7 +373,7 @@ shell::Surface downsample(const shell::Surface& source, std::int32_t width, std:
           const std::size_t at = (static_cast<std::size_t>(source_y) * static_cast<std::size_t>(sx) +
                                   static_cast<std::size_t>(source_x)) *
                                  4;
-          for (int channel = 0; channel < 4; ++channel) sum[channel] += input[at + channel];
+          for (std::size_t channel = 0; channel < 4; ++channel) sum[channel] += input[at + channel];
           ++count;
         }
       }
@@ -381,7 +381,7 @@ shell::Surface downsample(const shell::Surface& source, std::int32_t width, std:
                               static_cast<std::size_t>(x)) *
                              4;
       const std::uint32_t safe = count == 0 ? 1u : count;
-      for (int channel = 0; channel < 4; ++channel) {
+      for (std::size_t channel = 0; channel < 4; ++channel) {
         target[at + channel] = static_cast<std::uint8_t>((sum[channel] + safe / 2) / safe);
       }
     }
