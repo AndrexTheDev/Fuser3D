@@ -10,6 +10,7 @@ ergänzt" ab.
 | [`GPL-3.0.txt`](GPL-3.0.txt) | GNU GPL v3, 35.147 B | Sculper als Ganzes, der geforkte Upstream-Code und alle First-Party-Quellen |
 | [`Apache-2.0.txt`](Apache-2.0.txt) | Apache License 2.0, 11.358 B | Cycles, unverändert übernommen |
 | [`OFL-1.1-Inter.txt`](OFL-1.1-Inter.txt) | SIL OFL 1.1, 4.477 B | Inter — als Umrisse in der Wortmarke eingebettet |
+| [`MIT-miniz.txt`](MIT-miniz.txt) | MIT, 1.184 B | miniz — der Deflate-Kompressor, mit dem die PNGs klein werden |
 
 ## Herkunft
 
@@ -20,6 +21,12 @@ garantiert zusammen.
 
 `OFL-1.1-Inter.txt` stammt aus dem npm-Paket `@fontsource/inter@5.3.0` (`package/LICENSE`), also
 aus genau dem Build, aus dem die Wortmarken-Umrisse extrahiert wurden.
+
+`MIT-miniz.txt` ist die `LICENSE` aus `richgel999/miniz@3.1.2` (Commit `77d0dce8…`), byte-identisch
+mit Zeilenenden, wie upstream sie pflegt. MIT hat keinen kanonischen Text — die Copyright-Zeile ist
+Teil der Lizenz —, deshalb steht hier `canonical_sha256: null` und der Pin ist der Tag mit Commit.
+Die vendorten Dateien selbst liegen in [`vendor/miniz/`](../vendor/miniz/) und sind dort in
+[`MANIFEST.json`](../vendor/miniz/MANIFEST.json) einzeln mit Hash verzeichnet.
 
 ## Was ein Release-Paket enthalten muss
 

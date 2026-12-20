@@ -22,6 +22,7 @@
 //
 // Run: make -C sculper/tests test
 
+#include "../shell/deflate.h"
 #include "../shell/paint.h"
 #include "../shell/surface.h"
 
@@ -328,57 +329,15 @@ std::uint32_t be32(const std::string& bytes, std::size_t at) {
          static_cast<std::uint32_t>(static_cast<std::uint8_t>(bytes[at + 3]));
 }
 
-/// Reads the zlib stream out of an IDAT, accepting exactly the shape the writer produces: every
-/// deflate block stored (BTYPE 00), which is what makes the file checkable without a decompressor.
-/// A PNG with real compression would fail this - deliberately, because a writer that silently
-/// started compressing would be a writer whose output the test no longer understands.
-bool inflate_stored(const std::string& zlib_stream, std::string* out, std::string* why) {
-  if (zlib_stream.size() < 2 + 4) {
-    *why = "too short for a zlib stream";
-    return false;
-  }
-  const auto cmf = static_cast<std::uint8_t>(zlib_stream[0]);
-  if ((cmf & 0x0Fu) != 8u) {
-    *why = "not a deflate stream";
-    return false;
-  }
-  std::size_t at = 2;
-  bool last = false;
-  while (!last) {
-    if (at >= zlib_stream.size()) {
-      *why = "the stream ends inside a block header";
-      return false;
-    }
-    const auto head = static_cast<std::uint8_t>(zlib_stream[at++]);
-    last = (head & 0x01u) != 0u;
-    if ((head >> 1) != 0u) {
-      *why = "the block is not stored - the decoder only knows stored blocks";
-      return false;
-    }
-    if (at + 4 > zlib_stream.size()) {
-      *why = "the stream ends inside a stored header";
-      return false;
-    }
-    const auto length = static_cast<std::uint16_t>(
-        static_cast<std::uint8_t>(zlib_stream[at]) |
-        (static_cast<std::uint16_t>(static_cast<std::uint8_t>(zlib_stream[at + 1])) << 8));
-    const auto complement = static_cast<std::uint16_t>(
-        static_cast<std::uint8_t>(zlib_stream[at + 2]) |
-        (static_cast<std::uint16_t>(static_cast<std::uint8_t>(zlib_stream[at + 3])) << 8));
-    if (static_cast<std::uint16_t>(length ^ 0xFFFFu) != complement) {
-      *why = "LEN and NLEN disagree";
-      return false;
-    }
-    at += 4;
-    if (at + length > zlib_stream.size()) {
-      *why = "the stream ends inside the data";
-      return false;
-    }
-    out->append(zlib_stream, at, length);
-    at += length;
-  }
-  if (at + 4 != zlib_stream.size()) {
-    *why = "trailing bytes after the last block";
+/// Reads the zlib stream out of an IDAT. The writer compresses with the vendored miniz; the test
+/// inflates with the same library's other half, because a test that re-implemented deflate would be
+/// a test of the re-implementation. Independence is bought elsewhere: a CI step decodes the same
+/// file with Python's zlib - an implementation that has never seen miniz - and compares the pixels
+/// with the PPM the same program writes.
+bool inflate(const std::string& zlib_stream, std::string* out, std::string* why) {
+  std::string error;
+  if (!sculper::shell::zlib_decompress(zlib_stream, out, &error)) {
+    *why = error;
     return false;
   }
   return true;
@@ -386,10 +345,9 @@ bool inflate_stored(const std::string& zlib_stream, std::string* out, std::strin
 
 }  // namespace
 
-/// A PNG a user can double-click, written without a library. The test does not trust the writer with
-/// anything it can check itself: it parses the chunks, recomputes every CRC, and rebuilds the pixels
-/// from the deflate blocks - so "the file opens" is a claim about bytes, not about GIMP being
-/// installed.
+/// A PNG a user can double-click. The test does not trust the writer with anything it can check
+/// itself: it parses the chunks, recomputes every CRC, and rebuilds the pixels from the compressed
+/// stream - so "the file opens" is a claim about bytes, not about GIMP being installed.
 void test_a_png_can_be_opened_by_a_human() {
   Surface surface(3, 2);
   surface.clear(Rgba{0, 0, 0, 255});
@@ -447,7 +405,7 @@ void test_a_png_can_be_opened_by_a_human() {
 
   std::string raw;
   std::string why;
-  CHECK(inflate_stored(idat, &raw, &why));
+  CHECK(inflate(idat, &raw, &why));
   CHECK(why.empty());
   // Three bytes per pixel plus one filter byte per row; the filter is "none", so the bytes *are*
   // the pixels and can be compared with the surface, which is the point of choosing it.
@@ -475,9 +433,12 @@ void test_a_png_can_be_opened_by_a_human() {
   CHECK(!error.empty());
 }
 
-/// More raw bytes than one stored block can hold (65535): the writer has to continue the stream in a
-/// second block, and a reader that stopped after the first would show blue stripes on a real frame.
-void test_a_png_larger_than_one_stored_block() {
+/// The stream is **compressed**, and it survives being long. Two things in one: a 200x200 frame is
+/// 120.401 raw bytes, and a writer that still emitted stored blocks would hand back roughly that many
+/// bytes in the IDAT. The picture is almost black, so deflate has to find it in a few hundred - the
+/// same claim the whole step is about, as a number. The cyan column in the last pixel is the tail
+/// check: a stream that stops early would lose it.
+void test_a_png_is_compressed_and_reads_back_exactly() {
   Surface surface(200, 200);
   surface.clear(Rgba{0, 0, 0, 255});
   surface.fill(Rect{199, 0, 1, 200}, Rgba{0, 255, 255, 255}, surface.bounds());
@@ -500,13 +461,25 @@ void test_a_png_larger_than_one_stored_block() {
   }
   std::string raw;
   std::string why;
-  CHECK(inflate_stored(idat, &raw, &why));
+  CHECK(inflate(idat, &raw, &why));
+  CHECK(why.empty());
   CHECK(raw.size() == (200u * 3u + 1u) * 200u);
-  CHECK(raw.size() > 65535u);
-  // The last pixel of the last row is the cyan column: proof the tail survived the block split.
+  CHECK(raw.size() > 65535u);  // the raw stream is longer than one deflate block could hold
+  // The compressed stream is a fraction of the raw one: 120.401 bytes in, well under 2.000 out.
+  CHECK(idat.size() < 2000u);
+  CHECK(idat.size() * 50u < raw.size());
+  // The last pixel of the last row is the cyan column: proof the tail survived.
   const std::size_t last = raw.size() - 3;
   CHECK(static_cast<std::uint8_t>(raw[last + 2]) == 255u);
   CHECK(static_cast<std::uint8_t>(raw[last]) == 0u);
+  // And the same surface writes the same bytes twice - a compressed golden file, not a snapshot.
+  const std::filesystem::path again =
+      std::filesystem::temp_directory_path(ignored) / "sculper-png-big-again.png";
+  CHECK(surface.write_png(again.string(), &error));
+  std::ifstream second(again.string(), std::ios::binary);
+  const std::string other((std::istreambuf_iterator<char>(second)),
+                          std::istreambuf_iterator<char>());
+  CHECK(other == bytes);
 }
 
 /// Two batches, two colours, two rectangles: the second batch's `first` is not zero, so a sink that
@@ -713,7 +686,7 @@ void run_all() {
   test_the_hash_is_the_picture();
   test_a_ppm_can_be_looked_at();
   test_a_png_can_be_opened_by_a_human();
-  test_a_png_larger_than_one_stored_block();
+  test_a_png_is_compressed_and_reads_back_exactly();
   test_the_sink_paints_each_batch_where_the_plan_says();
   test_coverage_is_sampled_from_the_glyph_and_not_the_pixel();
   test_a_glyph_quad_is_sampled_not_filled();

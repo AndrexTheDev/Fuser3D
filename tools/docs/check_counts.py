@@ -104,6 +104,7 @@ LABELS: tuple[tuple[str, str], ...] = (
     ("test_cpu_raster", "Software-Rasterizer"),
     ("test_scene", "Szene"),
     ("test_inspect", "Bild als Text"),
+    ("test_deflate", "Deflate"),
     ("test_app", "Selbstprüfung"),
 )
 

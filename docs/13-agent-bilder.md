@@ -5,19 +5,25 @@ das PNG liegt auf der Maschine, die es gerendert hat, und die Sandbox hat dort k
 Dokument sammelt die Kanäle, die es trotzdem gibt, misst ihre Kosten und begründet, welchen Sculper
 baut.
 
-**Kurzfassung.** Ein Bild ist das eine Ergebnis, das durch *jeden* Kanal außer Text fällt. Also gibt es
-zwei Antworten, und Sculper hat jetzt beide: wer rechnen kann, rendert selbst — der Rasterizer ist
-deterministisch, dieselbe Szene ergibt auf dem Runner und in der Sandbox dieselben Bytes. Und wer
-nur Text bekommt, liest den Frame als Text: `frame.inspect` macht aus dem fertigen Bild Zeichen,
-eine Palette und zwei Fingerprints — 2 KB statt 1,6 MB, ohne Datei, ohne Token, ohne Ablaufdatum.
+**Kurzfassung.** Ein Bild ist das eine Ergebnis, das durch *jeden* Kanal außer Text fällt. Sculper hat
+deshalb drei Antworten, und alle drei sind gebaut: wer rechnen kann, rendert selbst — der Rasterizer
+ist deterministisch, dieselbe Szene ergibt auf dem Runner und in der Sandbox dieselben Bytes. Wer nur
+Text bekommt, liest den Frame als Text: `frame.inspect` macht aus dem fertigen Bild Zeichen, eine
+Palette und zwei Fingerprints, 1,7 KB statt 1,6 MB. Und seit dem vierzigsten Schritt ist das PNG
+selbst klein: 27 KiB für ein 900×600-Fenster statt 1,6 MB, weil der Writer jetzt komprimiert
+(vendortes miniz, MIT). Damit sind auch die Kanäle wieder offen, die an der Dateigröße gescheitert
+waren — Golden Frames im Baum und Base64 im Text.
 
 ---
 
 ## 1. Das Problem, in Zahlen gemessen
 
-Ein Fenster von 900×600 ist 540.000 Pixel, als PNG schreibt Sculper dafür **1.620.788 Bytes** — der
-Encoder schreibt *stored* Deflate-Blöcke, weil der Build kein zlib hat. Base64 daraus sind 2,16 MB
-Text: zu groß für eine PR-Zeile, zu groß für eine Antwort, zu groß für alles außer einer Datei.
+Ein Fenster von 900×600 ist 540.000 Pixel, also **1.620.600 Bytes** Rohdaten (drei Bytes pro Pixel,
+ein Filterbyte pro Zeile). Der erste PNG-Writer schrieb dafür **1.620.788 Bytes** — er konnte nicht
+komprimieren, weil der Build keinen Kompressor hatte, und schrieb *stored* Deflate-Blöcke. Base64
+daraus sind 2,16 MB Text: zu groß für eine PR-Zeile, zu groß für eine Antwort, zu groß für alles außer
+einer Datei. Mit dem vendorten Kompressor sind es **27.137 Bytes** (Faktor 60) und als Base64 36 KiB —
+ein Kommentar (262 KiB) trägt das Bild jetzt wirklich.
 
 Die Kanäle, die ein Runner anbietet, haben alle eine Kante:
 
@@ -57,13 +63,15 @@ Annahme, die in manchen Agenten-Umgebungen nicht gilt.
 
 **B. Golden Frames im Repository.** Ein Bild, das im Baum liegt, ist nach dem Checkout in der Sandbox,
 in der PR-Ansicht, unter `raw.githubusercontent.com` und in jedem Klon — ohne Token, ohne Ablauf.
-Der Preis ist Git-Größe, und der ist eine Frage der Kompression: mit echtem Deflate sind es **26 KiB**
-für das 900×600-Fenster und **2,2 KiB** für einen 320×240-Render (heute 1,6 MB und 230 KiB — Faktor 60
-und 104). Ein halbes Dutzend solcher Bilder wäre also ein Problem von 100 KiB, nicht von 10 MB.
+Der Preis ist Git-Größe, und der ist seit dem vierzigsten Schritt klein: **27.137 Bytes** für das
+900×600-Fenster mit Würfel, **2.205 Bytes** für einen 320×240-Render, **13.075 Bytes** für 1600×900.
+Ein halbes Dutzend solcher Bilder wäre ein Problem von 100 KiB, nicht von 10 MB — Golden Frames sind
+damit eine Option und nicht nur eine Idee.
 
-**C. Base64 im Text.** Ein PNG als Base64 in einer JSON-Zeile oder einem Kommentar. Bei 26 KiB sind das
-35 KiB Text — passt in einen Kommentar (262 KiB) und in jede Antwort. Bei 1,6 MB sind es 2,2 MB: passt
-nirgends. Dieser Kanal existiert also erst, wenn der PNG-Writer komprimiert.
+**C. Base64 im Text.** Ein PNG als Base64 in einer JSON-Zeile oder einem Kommentar. Aus 27 KiB werden
+36 KiB Text — das passt in einen Kommentar (262 KiB) und in jede Antwort. Vor der Kompression waren es
+2,2 MB und der Kanal existierte nicht; jetzt existiert er, und es fehlt nur der Befehl, der ihn
+ausgibt.
 
 **D. Text statt Bild (gebaut).** Der Frame wird gelesen, nicht transportiert: ein Raster aus Zeichen,
 eine Palette, zwei 64-Bit-Fingerprints. 1.169 Bytes Zeichen für 1600×900 bei 64 Spalten, 1,7 KB für
@@ -156,24 +164,42 @@ printf '%s\n' '{"op":"window","width":900,"height":600}' \
 Damit ist die Kette geschlossen: der Runner rendert, der Runner liest, und was übrig bleibt, ist
 Text.
 
-## 5. Freie Komponenten, die als Nächstes zählen
+## 5. Die Komponente, die jetzt drin ist — und die, die es nicht wurden
 
-Der Text-Kanal ist ohne jede Fremdkomponente gebaut — er ist reine Arithmetik über Pixeln, die
-schon im Speicher liegen. Für den PNG-Kanal (B und C) ist die fehlende Komponente Deflate:
+Der Text-Kanal ist ohne jede Fremdkomponente gebaut: reine Arithmetik über Pixeln, die schon im
+Speicher liegen. Für den PNG-Kanal fehlte Deflate, und seit dem vierzigsten Schritt liegt es im Baum:
+**miniz 3.1.2**, MIT, acht Dateien in `vendor/miniz/`, jede mit Hash in `vendor/miniz/MANIFEST.json`,
+Lizenztext als `licenses/MIT-miniz.txt`, geprüft von `tools/legal/check_licenses.py`.
 
-| Komponente | Lizenz | Was sie bringt |
+Wie das gebaut ist, sagt mehr über die Entscheidung als der Name:
+
+* **Nur was gebraucht wird.** `miniz.c` (CRC-32, Adler-32, Allokatoren), `miniz.h`, `miniz_common.h`,
+  die beiden Hälften `miniz_tdef.c` (Kompressor) und `miniz_tinfl.c` (Dekompressor) und die Header
+  dazwischen. Nicht dabei: `miniz_zip.c` (ZIP brauchen wir nicht) und die Beispiele.
+* **Fremder Code, eigene Regeln.** Die drei `.c`-Dateien werden mit `-w` übersetzt, ihre Header als
+  `-isystem` eingebunden. Unser `-Werror` ist ein Versprechen über Code, den wir schreiben; eine
+  Warnung, die man in fremdem Code wegpatcht, ist eine Warnung, die niemand mehr sieht.
+* **Eine Zeile von uns.** `miniz_export.h` (drei Zeilen) erzeugt upstreams CMake beim Amalgamieren
+  selbst; ohne sie kompiliert keiner der Header. Sie steht im Manifest unter `authored`.
+* **Der Beweis kommt von außerhalb.** `tools/image/png_verify.py` liest das PNG mit Pythons `zlib` —
+  einer Implementierung, die miniz nie gesehen hat —, rechnet jeden CRC nach, macht die Zeilenfilter
+  rückgängig und vergleicht die Pixel mit dem PPM derselben Szene. Ein Test, der mit demselben
+  Kompressor dekomprimiert, prüft die Rundreise; dieser prüft das Format.
+
+Die Alternativen, die es nicht wurden:
+
+| Komponente | Lizenz | Warum nicht |
 |---|---|---|
-| [miniz](https://github.com/richgel999/miniz) | MIT, ein `.c`/`.h`-Paar | Deflate + Inflate + ZIP + PNG-Writer; kompatibel zu GPL-3.0, keine zlib-Lizenzpflichten |
-| [libdeflate](https://github.com/ebiggers/libdeflate) | MIT | schnellstes Deflate, größere API-Fläche |
-| [zlib](https://zlib.net/) | zlib-Lizenz | der De-facto-Standard, Build-Konfiguration nötig |
-| [stb_image_write](https://github.com/nothings/stb) | Public Domain / MIT | PNG-Writer mit zlib-Aufruf |
-| [lodepng](https://github.com/lvandeve/lodepng) | zlib | PNG rein/raus in einer Datei |
+| [libdeflate](https://github.com/ebiggers/libdeflate) | MIT | schneller, aber wir komprimieren 1,6 MB pro Bild — Geschwindigkeit ist hier kein Engpass |
+| [zlib](https://zlib.net/) | zlib-Lizenz | der De-facto-Standard, aber ein Build-System plus Konfiguration für eine Funktion, die wir an zwei Stellen rufen |
+| [stb_image_write](https://github.com/nothings/stb) | Public Domain / MIT | schreibt PNG nur mit zlib im Rücken; wir hätten den Container von jemand anderem plus den Kompressor |
+| [lodepng](https://github.com/lvandeve/lodepng) | zlib | PNG rein/raus in einer Datei, aber ein PNG-Writer, wo wir nur den Stream brauchen |
+| eigener Huffman-Code | — | die letzte Wahl: Kompression ist der Ort, an dem ein selbstgeschriebener Fehler als „Datei kaputt" beim Nutzer ankommt |
 
-Warum noch nicht eingebaut: dieses Repository vendort nichts ohne Provenienz-Eintrag, Lizenztext
-und Gate (`tools/legal/check_licenses.py`, `provenance/third-party.md`), und eine Kompression ist
-eine Entscheidung, kein Download. Der gemessene Gewinn ist aber so klar, dass er der nächste Schritt ist: **60× kleiner bei einem
-Fenster, 104× bei einem Render** — und damit werden aus „26 KiB pro Golden Frame" committbare
-Dateien und aus „2,2 MB Base64" ein Kommentar.
+**Was das gekostet hat, in Zahlen:** 1.620.600 Rohbytes → 27.137 Bytes für das Fenster
+(Faktor 60), 230.640 → 2.205 für einen 320×240-Render (Faktor 105), 1.440.900 → 13.075 für
+1600×900 (Faktor 330, die meiste Fläche ist Hintergrund). Und was das geändert hat: ein PNG ist
+jetzt eine Datei, die man in ein Repository legen kann, und ein Bild, das in einen Kommentar passt.
 
 ## 6. Was dieser Kanal nicht kann
 

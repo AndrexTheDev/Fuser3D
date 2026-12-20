@@ -739,6 +739,7 @@ jobs:
           - tools/bench
           - tools/docs
           - tools/quality
+          - tools/image
     steps:
       - uses: actions/checkout@v4
 
@@ -1074,6 +1075,28 @@ jobs:
             '{"op":"view.write","path":"scene.png"}' \
             | "$app" --headless | tail -2 | head -1 | grep -q '"format":"png"'
           head -c 8 scene.png | od -An -tx1 | tr -d ' \n' | grep -q "^89504e470d0a1a0a$"
+
+          # The PNG is compressed, and it is checked by a decoder that is not the compressor: Python's
+          # zlib reads the IDAT, undoes the filters, recomputes every CRC, and compares the pixels
+          # with the same picture written as PPM. A writer and a reader from the same library can
+          # agree on a mistake; a second implementation cannot.
+          printf '%s\n' \
+            '{"op":"window","width":900,"height":600}' \
+            '{"op":"scene.add","primitive":"cube","size":2}' \
+            '{"op":"frame.render"}' \
+            '{"op":"frame.write","path":"window.png"}' \
+            '{"op":"frame.write","path":"window.ppm"}' \
+            | "$app" --headless > window_files.log
+          python3 tools/image/png_verify.py --png window.png --ppm window.ppm
+          # 900x600 is 1.620.600 raw bytes; the file is a few tens of kilobytes, and the *claim* is
+          # the threshold, not the number of the day.
+          window_bytes=$(wc -c < window.png | tr -d ' ')
+          test "$window_bytes" -lt 65536
+          test "$window_bytes" -gt 4000
+          # And `file_bytes` is the size on disk: a report that disagrees with `wc -c` is a report
+          # somebody will quote in a bug.
+          grep -q "\"file_bytes\":$window_bytes" window_files.log
+          echo "the PNG is compressed and decodes elsewhere: $window_bytes bytes for 1.620.600 raw"
 
           # And the same model *in the window*: after `scene.add`, `frame.render` paints the picture
           # into the viewport, and the frame says so. Three claims are checked here - the picture was

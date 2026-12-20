@@ -12,7 +12,7 @@
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
 > SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files, Blenders eigene
 > Python-Testsuite und der Keymap-Abgleich — zusammen ein Performance-Vertrag mit 880
-> Python-Tests, 44.698 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
+> Python-Tests, 44.748 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
 > ASan+UBSan+LSan, ein zweiter Compiler (clang), die Pyflakes-Regeln für Python, mypy über alle
 > Werkzeuge (Produktionscode bei null Fehlern), die
 > SDNA-Parität gegen die Referenz und ein Gate, das die **hier genannten Zahlen** mit dem
@@ -180,6 +180,24 @@ Hintergrund und Szeneninhalt entscheidet. Ein stehendes Fenster kostet deshalb n
 Was der Rasterizer bewusst nicht tut: Schatten, Texturen, mehr als ein Licht, und schnell sein. Er ist
 die **Referenz**, an der ein GPU-Backend gemessen wird — und der Grund, warum „headless" hier nicht
 „ohne Bild" heißt.
+
+### Ein PNG, das man weitergeben kann
+
+Der erste PNG-Writer konnte nicht komprimieren — kein zlib im Build, also *stored* Deflate-Blöcke, und
+ein 900×600-Fenster war **1,6 MB**. Seit dem vierzigsten Schritt liegt der Kompressor im Baum:
+`vendor/miniz/`, acht Dateien aus `richgel999/miniz@3.1.2` (MIT), jede mit Hash in einem Manifest,
+Lizenztext in `licenses/`, geprüft von `tools/legal/check_licenses.py`. Fremder Code wird mit
+ausgeschalteten Warnungen übersetzt und als System-Header eingebunden — unser `-Werror` ist ein
+Versprechen über Code, den wir schreiben.
+
+Dasselbe Fenster ist jetzt **27.137 Bytes** (Faktor 60), ein 320×240-Render **2.205 Bytes** (Faktor
+105) und 1600×900 **13.075 Bytes**. Das ist der Unterschied zwischen einem Bild, das nur als Datei
+existiert, und einem, das in einen Kommentar, ein Repository oder eine Job-Summary passt.
+
+Und der Beweis kommt von außerhalb: `tools/image/png_verify.py` liest das PNG mit Pythons `zlib`,
+rechnet jeden CRC nach, macht die Zeilenfilter rückgängig und vergleicht die Pixel mit dem PPM
+derselben Szene. Ein Test, der mit demselben Kompressor dekomprimiert, prüft die Rundreise; dieser
+prüft das Format.
 
 ### Ein Bild, das ein Agent lesen kann
 

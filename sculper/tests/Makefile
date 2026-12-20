@@ -7,6 +7,7 @@
 
 CXX      ?= g++
 CXXFLAGS ?= -std=c++20 -O2 -Wall -Wextra -Wpedantic -Werror -Wshadow -Wconversion
+CXXFLAGS += -isystem $(MINIZ)
 THREADS  ?= -pthread
 # The window backend is Win32; only a Windows build has to link the platform libraries.
 WINLIBS  ?=
@@ -21,6 +22,11 @@ APP       = ../app
 RENDER    = ../render
 INCLUDE   = ../../include
 BUILD     = build
+# miniz: der einzige fremde Code, der kompiliert wird. Als `-isystem`, damit seine Header nicht
+# gegen unsere `-Werror`-Regeln antreten, und mit `-w` beim Übersetzen, weil fremder Code nicht an
+# einer Regel scheitern darf, für die er nicht geschrieben wurde.
+MINIZ     = ../../vendor/miniz
+DEFLATE   = $(SHELLDIR)/deflate.cc $(BUILD)/miniz.o $(BUILD)/miniz_tdef.o $(BUILD)/miniz_tinfl.o
 
 .PHONY: all test sim core clean
 
@@ -28,6 +34,18 @@ all: test sim core
 
 $(BUILD):
 	mkdir -p $(BUILD)
+
+# Die drei Übersetzungsschritte des Kompressors. Getrennt, nicht zusammengelegt: zwei C-Dateien in
+# eine Übersetzungseinheit zu kleben ist eine Änderung an fremdem Code, die man später nicht mehr
+# sieht.
+$(BUILD)/miniz.o: $(MINIZ)/miniz.c $(MINIZ)/miniz.h | $(BUILD)
+	$(CXX) -std=c++20 -O2 -w -I$(MINIZ) -c $< -o $@
+
+$(BUILD)/miniz_tdef.o: $(MINIZ)/miniz_tdef.c $(MINIZ)/miniz_tdef.h $(MINIZ)/miniz.h | $(BUILD)
+	$(CXX) -std=c++20 -O2 -w -I$(MINIZ) -c $< -o $@
+
+$(BUILD)/miniz_tinfl.o: $(MINIZ)/miniz_tinfl.c $(MINIZ)/miniz_tinfl.h $(MINIZ)/miniz.h | $(BUILD)
+	$(CXX) -std=c++20 -O2 -w -I$(MINIZ) -c $< -o $@
 
 $(BUILD)/test_quality_governor: test_quality_governor.cc $(CORE)/quality_governor.cc | $(BUILD)
 	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_quality_governor.cc $(CORE)/quality_governor.cc
@@ -299,26 +317,31 @@ $(BUILD)/test_app: test_app.cc ../app/self_check.cc ../app/self_check.h $(CORE)/
 
 # The binary itself, so `make app` and a CI job can run it end to end. `--plugin-check` is the second
 # thing it can do without a window: start a plugin under its plan, negotiate, call it once, stop it.
-$(BUILD)/sculper_app: ../app/main.cc ../app/self_check.cc ../app/plugin_check.cc ../app/plugin_check.h ../app/application.cc ../app/application.h ../app/headless.cc ../app/headless.h $(SHELLDIR)/renderer.cc $(SHELLDIR)/surface.cc $(SHELLDIR)/paint.cc $(SHELLDIR)/inspect.cc $(SHELLDIR)/editors/reflow_draw.cc $(SHELLDIR)/editors/outliner_draw.cc $(SHELLDIR)/editors/properties_draw.cc $(SHELLDIR)/editors/viewport_draw.cc $(SHELLDIR)/text/font.cc $(SHELLDIR)/text/raster.cc $(SHELLDIR)/text/ttf_font.cc $(SHELLDIR)/scaling.cc $(SHELLDIR)/platform_window.cc $(RENDER)/cpu_raster.cc $(RENDER)/scene.cc $(GEOMETRY)/obj.cc $(CORE)/btheme_reader.cc $(CORE)/btheme_writer.cc $(PLUGINS)/session.cc $(PLUGINS)/launcher.cc $(PLUGINS)/plugin_profile.cc $(PLUGINS)/file_broker.cc $(PLUGINS)/isolation.cc $(PLUGINS)/pipe.cc $(PLUGINS)/sandbox.cc $(PLUGINS)/host.cc $(PLUGINS)/descriptor.cc | $(BUILD)
-	$(CXX) $(CXXFLAGS) $(THREADS) -I$(INCLUDE) -o $@ ../app/main.cc ../app/self_check.cc ../app/plugin_check.cc ../app/application.cc ../app/headless.cc $(SHELLDIR)/renderer.cc $(SHELLDIR)/surface.cc $(SHELLDIR)/paint.cc $(SHELLDIR)/inspect.cc $(SHELLDIR)/editors/reflow_draw.cc $(SHELLDIR)/editors/outliner_draw.cc $(SHELLDIR)/editors/properties_draw.cc $(SHELLDIR)/editors/viewport_draw.cc $(SHELLDIR)/text/font.cc $(SHELLDIR)/text/raster.cc $(SHELLDIR)/text/ttf_font.cc $(SHELLDIR)/scaling.cc $(SHELLDIR)/platform_window.cc $(RENDER)/cpu_raster.cc $(RENDER)/scene.cc $(GEOMETRY)/obj.cc $(WINLIBS) $(CORE)/btheme_reader.cc $(CORE)/btheme_writer.cc $(PLUGINS)/session.cc $(PLUGINS)/launcher.cc $(PLUGINS)/plugin_profile.cc $(PLUGINS)/file_broker.cc $(PLUGINS)/isolation.cc $(PLUGINS)/pipe.cc $(PLUGINS)/sandbox.cc $(PLUGINS)/host.cc $(PLUGINS)/descriptor.cc
+$(BUILD)/sculper_app: ../app/main.cc ../app/self_check.cc ../app/plugin_check.cc ../app/plugin_check.h ../app/application.cc ../app/application.h ../app/headless.cc ../app/headless.h $(SHELLDIR)/renderer.cc $(SHELLDIR)/surface.cc $(SHELLDIR)/paint.cc $(SHELLDIR)/inspect.cc $(SHELLDIR)/editors/reflow_draw.cc $(SHELLDIR)/editors/outliner_draw.cc $(SHELLDIR)/editors/properties_draw.cc $(SHELLDIR)/editors/viewport_draw.cc $(SHELLDIR)/text/font.cc $(SHELLDIR)/text/raster.cc $(SHELLDIR)/text/ttf_font.cc $(SHELLDIR)/scaling.cc $(SHELLDIR)/platform_window.cc $(RENDER)/cpu_raster.cc $(RENDER)/scene.cc $(GEOMETRY)/obj.cc $(CORE)/btheme_reader.cc $(CORE)/btheme_writer.cc $(PLUGINS)/session.cc $(PLUGINS)/launcher.cc $(PLUGINS)/plugin_profile.cc $(PLUGINS)/file_broker.cc $(PLUGINS)/isolation.cc $(PLUGINS)/pipe.cc $(PLUGINS)/sandbox.cc $(PLUGINS)/host.cc $(PLUGINS)/descriptor.cc $(DEFLATE) | $(BUILD)
+	$(CXX) $(CXXFLAGS) $(THREADS) -I$(INCLUDE) -o $@ ../app/main.cc ../app/self_check.cc ../app/plugin_check.cc ../app/application.cc ../app/headless.cc $(SHELLDIR)/renderer.cc $(SHELLDIR)/surface.cc $(DEFLATE) $(SHELLDIR)/paint.cc $(SHELLDIR)/inspect.cc $(SHELLDIR)/editors/reflow_draw.cc $(SHELLDIR)/editors/outliner_draw.cc $(SHELLDIR)/editors/properties_draw.cc $(SHELLDIR)/editors/viewport_draw.cc $(SHELLDIR)/text/font.cc $(SHELLDIR)/text/raster.cc $(SHELLDIR)/text/ttf_font.cc $(SHELLDIR)/scaling.cc $(SHELLDIR)/platform_window.cc $(RENDER)/cpu_raster.cc $(RENDER)/scene.cc $(GEOMETRY)/obj.cc $(WINLIBS) $(CORE)/btheme_reader.cc $(CORE)/btheme_writer.cc $(PLUGINS)/session.cc $(PLUGINS)/launcher.cc $(PLUGINS)/plugin_profile.cc $(PLUGINS)/file_broker.cc $(PLUGINS)/isolation.cc $(PLUGINS)/pipe.cc $(PLUGINS)/sandbox.cc $(PLUGINS)/host.cc $(PLUGINS)/descriptor.cc
 
 # The pixel stage: a surface, a rounded fill, and the sink that paints a plan. The frame a GPU backend
 # would produce, produced once without one - and the hash that makes a golden frame possible.
-$(BUILD)/test_surface: test_surface.cc $(SHELLDIR)/surface.cc $(SHELLDIR)/surface.h $(SHELLDIR)/paint.cc $(SHELLDIR)/paint.h $(SHELLDIR)/renderer.cc $(SHELLDIR)/renderer.h | $(BUILD)
-	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_surface.cc $(SHELLDIR)/surface.cc $(SHELLDIR)/paint.cc $(SHELLDIR)/inspect.cc $(SHELLDIR)/renderer.cc
+# Der Kompressor selbst: Rundreise über ein Megabyte, Zlib-Rahmen (CMF/FLG/Adler-32, hier
+# nachgerechnet), gleiche Bytes bei gleicher Eingabe, und jede kaputte Eingabe als Satz.
+$(BUILD)/test_deflate: test_deflate.cc $(SHELLDIR)/deflate.cc $(SHELLDIR)/deflate.h $(BUILD)/miniz.o $(BUILD)/miniz_tdef.o $(BUILD)/miniz_tinfl.o | $(BUILD)
+	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_deflate.cc $(SHELLDIR)/deflate.cc $(BUILD)/miniz.o $(BUILD)/miniz_tdef.o $(BUILD)/miniz_tinfl.o
+
+$(BUILD)/test_surface: test_surface.cc $(SHELLDIR)/surface.cc $(SHELLDIR)/surface.h $(SHELLDIR)/paint.cc $(SHELLDIR)/paint.h $(SHELLDIR)/renderer.cc $(SHELLDIR)/renderer.h $(DEFLATE) | $(BUILD)
+	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_surface.cc $(SHELLDIR)/surface.cc $(DEFLATE) $(SHELLDIR)/paint.cc $(SHELLDIR)/inspect.cc $(SHELLDIR)/renderer.cc
 
 # The application end to end: theme, layout, frame, resize, and the same bytes twice.
-$(BUILD)/test_application: test_application.cc ../app/application.cc ../app/application.h $(SHELLDIR)/renderer.cc $(SHELLDIR)/surface.cc $(SHELLDIR)/paint.cc $(SHELLDIR)/inspect.cc $(SHELLDIR)/editors/reflow_draw.cc $(SHELLDIR)/editors/outliner_draw.cc $(SHELLDIR)/editors/properties_draw.cc $(SHELLDIR)/editors/viewport_draw.cc $(SHELLDIR)/text/font.cc $(SHELLDIR)/text/raster.cc $(SHELLDIR)/text/ttf_font.cc $(SHELLDIR)/scaling.cc $(RENDER)/cpu_raster.cc $(RENDER)/scene.cc $(GEOMETRY)/obj.cc $(CORE)/btheme_reader.cc | $(BUILD)
-	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_application.cc ../app/application.cc $(SHELLDIR)/renderer.cc $(SHELLDIR)/surface.cc $(SHELLDIR)/paint.cc $(SHELLDIR)/inspect.cc $(SHELLDIR)/editors/reflow_draw.cc $(SHELLDIR)/editors/outliner_draw.cc $(SHELLDIR)/editors/properties_draw.cc $(SHELLDIR)/editors/viewport_draw.cc $(SHELLDIR)/text/font.cc $(SHELLDIR)/text/raster.cc $(SHELLDIR)/text/ttf_font.cc $(SHELLDIR)/scaling.cc $(RENDER)/cpu_raster.cc $(RENDER)/scene.cc $(GEOMETRY)/obj.cc $(CORE)/btheme_reader.cc
+$(BUILD)/test_application: test_application.cc ../app/application.cc ../app/application.h $(SHELLDIR)/renderer.cc $(SHELLDIR)/surface.cc $(SHELLDIR)/paint.cc $(SHELLDIR)/inspect.cc $(SHELLDIR)/editors/reflow_draw.cc $(SHELLDIR)/editors/outliner_draw.cc $(SHELLDIR)/editors/properties_draw.cc $(SHELLDIR)/editors/viewport_draw.cc $(SHELLDIR)/text/font.cc $(SHELLDIR)/text/raster.cc $(SHELLDIR)/text/ttf_font.cc $(SHELLDIR)/scaling.cc $(RENDER)/cpu_raster.cc $(RENDER)/scene.cc $(GEOMETRY)/obj.cc $(CORE)/btheme_reader.cc $(DEFLATE) | $(BUILD)
+	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_application.cc ../app/application.cc $(SHELLDIR)/renderer.cc $(SHELLDIR)/surface.cc $(DEFLATE) $(SHELLDIR)/paint.cc $(SHELLDIR)/inspect.cc $(SHELLDIR)/editors/reflow_draw.cc $(SHELLDIR)/editors/outliner_draw.cc $(SHELLDIR)/editors/properties_draw.cc $(SHELLDIR)/editors/viewport_draw.cc $(SHELLDIR)/text/font.cc $(SHELLDIR)/text/raster.cc $(SHELLDIR)/text/ttf_font.cc $(SHELLDIR)/scaling.cc $(RENDER)/cpu_raster.cc $(RENDER)/scene.cc $(GEOMETRY)/obj.cc $(CORE)/btheme_reader.cc
 
 # The window: an open one on Windows, a sentence everywhere else. No display needed - the test
 # never looks at what a compositor did, only at what the API answered.
 
-$(BUILD)/test_headless: test_headless.cc ../app/headless.cc ../app/headless.h ../app/application.cc ../app/application.h $(SHELLDIR)/renderer.cc $(SHELLDIR)/surface.cc $(SHELLDIR)/paint.cc $(SHELLDIR)/inspect.cc $(SHELLDIR)/editors/reflow_draw.cc $(SHELLDIR)/editors/outliner_draw.cc $(SHELLDIR)/editors/properties_draw.cc $(SHELLDIR)/editors/viewport_draw.cc $(SHELLDIR)/text/font.cc $(SHELLDIR)/text/raster.cc $(SHELLDIR)/text/ttf_font.cc $(SHELLDIR)/scaling.cc $(RENDER)/cpu_raster.cc $(RENDER)/scene.cc $(GEOMETRY)/obj.cc $(CORE)/btheme_reader.cc ../app/self_check.cc | $(BUILD)
-	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_headless.cc ../app/headless.cc ../app/self_check.cc ../app/application.cc $(SHELLDIR)/renderer.cc $(SHELLDIR)/surface.cc $(SHELLDIR)/paint.cc $(SHELLDIR)/inspect.cc $(SHELLDIR)/editors/reflow_draw.cc $(SHELLDIR)/editors/outliner_draw.cc $(SHELLDIR)/editors/properties_draw.cc $(SHELLDIR)/editors/viewport_draw.cc $(SHELLDIR)/text/font.cc $(SHELLDIR)/text/raster.cc $(SHELLDIR)/text/ttf_font.cc $(SHELLDIR)/scaling.cc $(RENDER)/cpu_raster.cc $(RENDER)/scene.cc $(GEOMETRY)/obj.cc $(CORE)/btheme_reader.cc $(CORE)/btheme_writer.cc
+$(BUILD)/test_headless: test_headless.cc ../app/headless.cc ../app/headless.h ../app/application.cc ../app/application.h $(SHELLDIR)/renderer.cc $(SHELLDIR)/surface.cc $(SHELLDIR)/paint.cc $(SHELLDIR)/inspect.cc $(SHELLDIR)/editors/reflow_draw.cc $(SHELLDIR)/editors/outliner_draw.cc $(SHELLDIR)/editors/properties_draw.cc $(SHELLDIR)/editors/viewport_draw.cc $(SHELLDIR)/text/font.cc $(SHELLDIR)/text/raster.cc $(SHELLDIR)/text/ttf_font.cc $(SHELLDIR)/scaling.cc $(RENDER)/cpu_raster.cc $(RENDER)/scene.cc $(GEOMETRY)/obj.cc $(CORE)/btheme_reader.cc ../app/self_check.cc $(DEFLATE) | $(BUILD)
+	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_headless.cc ../app/headless.cc ../app/self_check.cc ../app/application.cc $(SHELLDIR)/renderer.cc $(SHELLDIR)/surface.cc $(DEFLATE) $(SHELLDIR)/paint.cc $(SHELLDIR)/inspect.cc $(SHELLDIR)/editors/reflow_draw.cc $(SHELLDIR)/editors/outliner_draw.cc $(SHELLDIR)/editors/properties_draw.cc $(SHELLDIR)/editors/viewport_draw.cc $(SHELLDIR)/text/font.cc $(SHELLDIR)/text/raster.cc $(SHELLDIR)/text/ttf_font.cc $(SHELLDIR)/scaling.cc $(RENDER)/cpu_raster.cc $(RENDER)/scene.cc $(GEOMETRY)/obj.cc $(CORE)/btheme_reader.cc $(CORE)/btheme_writer.cc
 
-$(BUILD)/test_platform_window: test_platform_window.cc $(SHELLDIR)/platform_window.cc $(SHELLDIR)/platform_window.h $(SHELLDIR)/surface.cc $(SHELLDIR)/surface.h $(SHELLDIR)/renderer.cc $(SHELLDIR)/renderer.h | $(BUILD)
-	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_platform_window.cc $(SHELLDIR)/platform_window.cc $(SHELLDIR)/surface.cc $(SHELLDIR)/renderer.cc $(WINLIBS)
+$(BUILD)/test_platform_window: test_platform_window.cc $(SHELLDIR)/platform_window.cc $(SHELLDIR)/platform_window.h $(SHELLDIR)/surface.cc $(SHELLDIR)/surface.h $(SHELLDIR)/renderer.cc $(SHELLDIR)/renderer.h $(DEFLATE) | $(BUILD)
+	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_platform_window.cc $(SHELLDIR)/platform_window.cc $(SHELLDIR)/surface.cc $(DEFLATE) $(SHELLDIR)/renderer.cc $(WINLIBS)
 
 # The descriptor format: what a plugin author writes, and every way the reader refuses it. No process,
 # no policy - just the file and the sentences a typo earns.
@@ -346,17 +369,17 @@ $(BUILD)/test_obj: test_obj.cc $(GEOMETRY)/obj.cc $(GEOMETRY)/obj.h $(GEOMETRY)/
 	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_obj.cc $(GEOMETRY)/obj.cc
 
 # The CPU rasteriser: triangles, a 1/z depth buffer and one light, with no GPU anywhere in the path.
-$(BUILD)/test_cpu_raster: test_cpu_raster.cc $(RENDER)/cpu_raster.cc $(RENDER)/cpu_raster.h $(GEOMETRY)/obj.cc $(SHELLDIR)/surface.cc $(SHELLDIR)/renderer.cc | $(BUILD)
-	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_cpu_raster.cc $(RENDER)/cpu_raster.cc $(GEOMETRY)/obj.cc $(SHELLDIR)/surface.cc $(SHELLDIR)/renderer.cc
+$(BUILD)/test_cpu_raster: test_cpu_raster.cc $(RENDER)/cpu_raster.cc $(RENDER)/cpu_raster.h $(GEOMETRY)/obj.cc $(SHELLDIR)/surface.cc $(SHELLDIR)/renderer.cc $(DEFLATE) | $(BUILD)
+	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_cpu_raster.cc $(RENDER)/cpu_raster.cc $(GEOMETRY)/obj.cc $(SHELLDIR)/surface.cc $(DEFLATE) $(SHELLDIR)/renderer.cc
 
 # The scene: primitives with the winding and normals their shape has, plus the render path.
-$(BUILD)/test_inspect: test_inspect.cc $(SHELLDIR)/inspect.cc $(SHELLDIR)/inspect.h $(SHELLDIR)/surface.cc $(SHELLDIR)/renderer.cc | $(BUILD)
-	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_inspect.cc $(SHELLDIR)/inspect.cc $(SHELLDIR)/surface.cc $(SHELLDIR)/renderer.cc
+$(BUILD)/test_inspect: test_inspect.cc $(SHELLDIR)/inspect.cc $(SHELLDIR)/inspect.h $(SHELLDIR)/surface.cc $(SHELLDIR)/renderer.cc $(DEFLATE) | $(BUILD)
+	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_inspect.cc $(SHELLDIR)/inspect.cc $(SHELLDIR)/surface.cc $(DEFLATE) $(SHELLDIR)/renderer.cc
 
-$(BUILD)/test_scene: test_scene.cc $(RENDER)/scene.cc $(RENDER)/cpu_raster.cc $(GEOMETRY)/obj.cc $(SHELLDIR)/surface.cc $(SHELLDIR)/renderer.cc | $(BUILD)
-	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_scene.cc $(RENDER)/scene.cc $(RENDER)/cpu_raster.cc $(GEOMETRY)/obj.cc $(SHELLDIR)/surface.cc $(SHELLDIR)/renderer.cc
+$(BUILD)/test_scene: test_scene.cc $(RENDER)/scene.cc $(RENDER)/cpu_raster.cc $(GEOMETRY)/obj.cc $(SHELLDIR)/surface.cc $(SHELLDIR)/renderer.cc $(DEFLATE) | $(BUILD)
+	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -o $@ test_scene.cc $(RENDER)/scene.cc $(RENDER)/cpu_raster.cc $(GEOMETRY)/obj.cc $(SHELLDIR)/surface.cc $(DEFLATE) $(SHELLDIR)/renderer.cc
 
-test: $(BUILD)/test_quality_governor $(BUILD)/test_mesh $(BUILD)/test_pipeline $(BUILD)/test_cluster $(BUILD)/test_lod $(BUILD)/test_shading $(BUILD)/test_plugins $(BUILD)/test_pipe $(BUILD)/test_supervisor $(BUILD)/test_sandbox $(BUILD)/test_isolation $(BUILD)/test_device_profile $(BUILD)/test_residency $(BUILD)/test_pso_cache $(BUILD)/test_null_device $(BUILD)/test_frame_graph $(BUILD)/test_barriers $(BUILD)/test_transients $(BUILD)/test_submit $(BUILD)/test_schedule $(BUILD)/test_async_frame $(BUILD)/test_overlay $(BUILD)/test_gpu_timing $(BUILD)/test_renderer $(BUILD)/test_text $(BUILD)/test_btheme_assignments $(BUILD)/test_btheme_offsets $(BUILD)/test_btheme_writer $(BUILD)/test_keymap $(BUILD)/test_dispatch $(BUILD)/test_scaling $(BUILD)/test_reflow $(BUILD)/test_editor_layout $(BUILD)/test_outliner $(BUILD)/test_properties $(BUILD)/test_viewport $(BUILD)/test_nodes $(BUILD)/test_timeline $(BUILD)/test_raster $(BUILD)/test_ttf_font $(BUILD)/test_sdf $(BUILD)/test_platform $(BUILD)/test_ime $(BUILD)/test_tablet $(BUILD)/test_ndof $(BUILD)/test_default_keymaps $(BUILD)/test_update_surface $(BUILD)/test_fsr $(BUILD)/test_tri_index $(BUILD)/test_plugin_profile $(BUILD)/test_file_broker $(BUILD)/test_launcher $(BUILD)/test_session $(BUILD)/test_descriptor $(BUILD)/test_plugin_check $(BUILD)/test_surface $(BUILD)/test_application $(BUILD)/test_platform_window $(BUILD)/test_headless $(BUILD)/test_app $(BUILD)/test_obj $(BUILD)/test_cpu_raster $(BUILD)/test_scene $(BUILD)/test_inspect
+test: $(BUILD)/test_quality_governor $(BUILD)/test_mesh $(BUILD)/test_pipeline $(BUILD)/test_cluster $(BUILD)/test_lod $(BUILD)/test_shading $(BUILD)/test_plugins $(BUILD)/test_pipe $(BUILD)/test_supervisor $(BUILD)/test_sandbox $(BUILD)/test_isolation $(BUILD)/test_device_profile $(BUILD)/test_residency $(BUILD)/test_pso_cache $(BUILD)/test_null_device $(BUILD)/test_frame_graph $(BUILD)/test_barriers $(BUILD)/test_transients $(BUILD)/test_submit $(BUILD)/test_schedule $(BUILD)/test_async_frame $(BUILD)/test_overlay $(BUILD)/test_gpu_timing $(BUILD)/test_renderer $(BUILD)/test_text $(BUILD)/test_btheme_assignments $(BUILD)/test_btheme_offsets $(BUILD)/test_btheme_writer $(BUILD)/test_keymap $(BUILD)/test_dispatch $(BUILD)/test_scaling $(BUILD)/test_reflow $(BUILD)/test_editor_layout $(BUILD)/test_outliner $(BUILD)/test_properties $(BUILD)/test_viewport $(BUILD)/test_nodes $(BUILD)/test_timeline $(BUILD)/test_raster $(BUILD)/test_ttf_font $(BUILD)/test_sdf $(BUILD)/test_platform $(BUILD)/test_ime $(BUILD)/test_tablet $(BUILD)/test_ndof $(BUILD)/test_default_keymaps $(BUILD)/test_update_surface $(BUILD)/test_fsr $(BUILD)/test_tri_index $(BUILD)/test_plugin_profile $(BUILD)/test_file_broker $(BUILD)/test_launcher $(BUILD)/test_session $(BUILD)/test_descriptor $(BUILD)/test_plugin_check $(BUILD)/test_surface $(BUILD)/test_application $(BUILD)/test_platform_window $(BUILD)/test_headless $(BUILD)/test_app $(BUILD)/test_obj $(BUILD)/test_cpu_raster $(BUILD)/test_scene $(BUILD)/test_inspect $(BUILD)/test_deflate
 	./$(BUILD)/test_quality_governor
 	./$(BUILD)/test_mesh
 	./$(BUILD)/test_pipeline
@@ -415,6 +438,7 @@ test: $(BUILD)/test_quality_governor $(BUILD)/test_mesh $(BUILD)/test_pipeline $
 	./$(BUILD)/test_cpu_raster
 	./$(BUILD)/test_scene
 	./$(BUILD)/test_inspect
+	./$(BUILD)/test_deflate
 	./$(BUILD)/test_descriptor
 	./$(BUILD)/test_plugin_check
 	./$(BUILD)/test_app

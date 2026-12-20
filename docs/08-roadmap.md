@@ -542,6 +542,18 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    Szene, hunderte mit" und legt die Lektüre in die Job-Summary. Die systematische Abwägung der Kanäle
    (mit Messungen, Lizenzen und dem, was jeder Kanal kostet) steht in
    [13 — Ein Bild, das ein Agent lesen kann](13-agent-bilder.md).
+   *Vorhanden (neu):* **das PNG ist komprimiert.** Der erste Writer schrieb stored Deflate-Blöcke,
+   weil der Build keinen Kompressor hatte: 1.620.788 Bytes für ein 900×600-Fenster. Jetzt liegt
+   miniz 3.1.2 (MIT, `vendor/miniz/`, acht Dateien mit Hash in `vendor/miniz/MANIFEST.json`,
+   Lizenztext in `licenses/MIT-miniz.txt`) im Baum und der Writer schreibt echtes Deflate: dasselbe
+   Fenster **27.137 Bytes** (Faktor 60), ein 320×240-Render 2.205 (Faktor 105), 1600×900 13.075.
+   Fremder Code wird mit `-w` übersetzt und als System-Header eingebunden — unser `-Werror` gilt für
+   Code, den wir schreiben. Geprüft wird die Kompression von beiden Seiten: `test_deflate` dreht die
+   Richtung mit demselben Bibliotheks-Dekompressor um (Adler-32 und CMF/FLG rechnet der Test selbst
+   nach), und `tools/image/png_verify.py` dekodiert dieselbe Datei mit Pythons `zlib` — einer
+   Implementierung, die miniz nie gesehen hat — und vergleicht die Pixel mit dem PPM. Erst damit sind
+   Golden Frames im Baum und Base64 im Text Kanäle und keine Absichten ([13](13-agent-bilder.md)).
+
 4. Eingabe + Keymaps, DPI-Skalierung 100–250 %.
    *Vorhanden:* `sculper/shell/input/keymap.{h,cc}` — Ereignisse, Bindings, Keymap-Tabelle und
    ein Prioritäts-Stack, in dem **die vordere Keymap gewinnt, auch wenn ihr Treffer deaktiviert

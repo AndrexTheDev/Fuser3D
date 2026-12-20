@@ -200,6 +200,21 @@ Der vorliegende Logo-Entwurf ist ein **Konzept** (KI-generiert). Für das finale
 - **Kein Code aus inkompatiblen Quellen.** Externe Snippets nur mit Lizenznachweis
   (MIT/BSD/Apache/GPL-kompatibel) und Eintrag in `provenance/third-party.md`.
 
+### Die erste Komponente, die im Baum liegt: miniz (MIT)
+
+Ein PNG ohne Kompression ist 1,6 MB groß, und ein Bild, das nicht durch Text passt, ist ein Bild, das
+eine Agenten-Sandbox nicht sieht (siehe [13 — Ein Bild, das ein Agent lesen kann](13-agent-bilder.md)).
+Deshalb liegt seit dem vierzigsten Schritt fremder Code im Repository: `vendor/miniz/` mit acht
+Dateien aus `richgel999/miniz@3.1.2`, MIT.
+
+Was daran GPL-konform ist, in drei Sätzen: MIT ist permissiv und mit GPL-3.0-or-later kompatibel; die
+Lizenz **erlaubt** das Einbinden, verlangt aber, dass Copyright- und Erlaubnistext mitgeliefert werden
+— das ist `licenses/MIT-miniz.txt`, byte-exakt, geprüft von `check_licenses.py`. Und weil fremder
+Code nicht so aussieht wie unserer, steht er unter `vendor/` (kein SPDX-Header, keine
+`-Werror`-Regeln) und ist in `vendor/miniz/MANIFEST.json` Datei für Datei mit Hash gepinnt; eine
+einzige von uns stammende Zeile (`miniz_export.h`, drei Zeilen, die upstreams CMake selbst schreibt)
+ist dort als `authored` ausgewiesen.
+
 ## 6. Geschäftsmodell, das zur GPL passt
 
 | Erlösquelle | Warum GPL-konform | Potenzial |

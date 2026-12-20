@@ -61,3 +61,31 @@ sich bewegt hat. Die OFL verlangt, dass der Lizenztext mitgeliefert wird; er lie
 - **Keine generierten Artefakte.** `branding/theme/dist/btheme.bin` und die Glyph-Konturen sind
   aus den oben genannten Quellen erzeugt; ihre Herkunft steht in `branding/theme/dist/btheme.json`
   bzw. `branding/wordmark/glyphs.json`.
+
+## Kompression (`vendor/miniz/`, gepinnt in `vendor/miniz/MANIFEST.json`)
+
+Acht Dateien aus `richgel999/miniz@3.1.2` (Commit `77d0dce8…`, MIT, Lizenztext in
+[`licenses/MIT-miniz.txt`](../licenses/MIT-miniz.txt)). Sie werden **kompiliert**, nicht gelesen: der
+PNG-Writer braucht Deflate, um aus 1,6 MB Fenster 26 KiB zu machen, und der Test braucht den
+Gegenweg, um zu beweisen, dass die Pixel heil ankommen.
+
+| Datei | Bytes | SHA-256 (Anfang) | Wofür |
+| --- | --- | --- | --- |
+| `vendor/miniz/miniz.c` | 25 991 | `f23204efee2bfaff` | `mz_crc32`, `mz_adler32`, `mz_free`, Standard-Allokatoren |
+| `vendor/miniz/miniz.h` | 28 290 | `f0b67217bdd8e45b` | die Deklarationen aller Teile |
+| `vendor/miniz/miniz_common.h` | 2 529 | `f1ba29821c8caef8` | Typen, Fehler-Codes, Allokator-Schnittstelle |
+| `vendor/miniz/miniz_tdef.c` | 75 526 | `85b93205232d51d0` | der Kompressor (`tdefl_*`) |
+| `vendor/miniz/miniz_tdef.h` | 10 733 | `d62da02953c3834d` | Kompressor-Deklarationen |
+| `vendor/miniz/miniz_tinfl.c` | 40 637 | `2296ebd21ef9af5e` | der Dekompressor (`tinfl_*`), die Gegenprobe im Test |
+| `vendor/miniz/miniz_tinfl.h` | 8 695 | `da4850920fdf09f8` | Dekompressor-Deklarationen |
+| `vendor/miniz/miniz_zip.h` | 26 742 | `b062a5def545445c` | nur Deklarationen; `miniz.h` zieht den Header nach |
+
+Nicht vendort: `miniz_zip.c` (ZIP wird nicht gebraucht), die Beispiele und die Build-Skripte. Die
+Bytes sind unverändert; kompiliert werden sie mit ausgeschalteten Warnungen (`-w`), weil fremder Code
+nicht an unseren `-Werror`-Regeln scheitern darf — und weil eine Warnung, die man wegpatcht, eine
+Warnung ist, die man nicht mehr sieht.
+
+Eine Datei in diesem Verzeichnis stammt von uns: `vendor/miniz/miniz_export.h` (49 B, drei Zeilen).
+Upstreams CMake schreibt genau diese Zeile beim Amalgamieren in den Code; ohne sie kompiliert keiner
+der Header, und ein CMake-Lauf in der CI ist keine Voraussetzung, die ein Makefile-Build erfüllen
+kann. Sie steht deshalb auch im Manifest, aber unter `authored`, nicht unter `files`.

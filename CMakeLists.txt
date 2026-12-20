@@ -47,6 +47,28 @@ endif()
 
 find_package(Threads REQUIRED)
 
+# The one vendored component that is compiled rather than read: miniz (MIT, `vendor/miniz/`,
+# pinned with hashes in its MANIFEST). It is its own target for one reason - warnings. Our
+# `-Werror` contract is a contract for code we write; somebody else's C code does not have to
+# satisfy it, and a warning that gets patched away is a warning nobody sees. The headers come in as
+# system headers, so their warnings are suppressed as well.
+add_library(sculper_miniz STATIC
+  vendor/miniz/miniz.c
+  vendor/miniz/miniz_tdef.c
+  vendor/miniz/miniz_tinfl.c
+)
+target_include_directories(sculper_miniz SYSTEM PUBLIC vendor/miniz)
+# Upstream ships C; the project is CXX-only, so the same files are compiled as C++ - which miniz
+# supports (`extern "C"` in every header).
+set_source_files_properties(
+  vendor/miniz/miniz.c vendor/miniz/miniz_tdef.c vendor/miniz/miniz_tinfl.c
+  PROPERTIES LANGUAGE CXX)
+if(MSVC)
+  target_compile_options(sculper_miniz PRIVATE /w)
+else()
+  target_compile_options(sculper_miniz PRIVATE -w)
+endif()
+
 add_library(sculper_core STATIC
   sculper/core/quality_governor.cc
   sculper/core/device_profile.cc
@@ -159,6 +181,8 @@ add_library(sculper_core STATIC
   sculper/shell/surface.cc
   # A frame read as text: the channel an agent without a PNG has.
   sculper/shell/inspect.cc
+  # Deflate, from a vendored compressor: what turns a 1.6 MB PNG into 27 KiB.
+  sculper/shell/deflate.cc
   sculper/shell/paint.cc
   sculper/shell/platform_window.cc
   sculper/app/application.cc
@@ -209,6 +233,7 @@ endif()
 
 target_include_directories(sculper_core PUBLIC include)
 target_link_libraries(sculper_core PUBLIC sculper_warnings Threads::Threads)
+target_link_libraries(sculper_core PRIVATE sculper_miniz)
 
 # The window backend is Win32: GDI for the device bitmap, user32 for the messages. Everywhere else the
 # same source compiles to a refusal, and the libraries do not exist to link.
@@ -279,6 +304,7 @@ sculper_test(test_obj)
 sculper_test(test_cpu_raster)
 sculper_test(test_scene)
 sculper_test(test_inspect)
+sculper_test(test_deflate)
 sculper_test(test_descriptor)
 sculper_test(test_plugin_check)
 add_dependencies(test_plugin_check plugin_echo)

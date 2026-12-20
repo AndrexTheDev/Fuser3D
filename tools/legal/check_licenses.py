@@ -184,6 +184,10 @@ PIN_MANIFESTS = (
     "licenses/licenses.lock.json",
     "sdna/upstream/manifest.json",
     "branding/wordmark/fonts/FONT.json",
+    # Vendored code is pinned the same way a vendored font is: one row per file, hash and size. A
+    # directory of somebody else's bytes with no register entry is the failure mode this list exists
+    # to prevent, and `vendor/` is exactly where that would happen silently.
+    "vendor/miniz/MANIFEST.json",
 )
 REGISTER = "provenance/third-party.md"
 

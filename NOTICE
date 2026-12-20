@@ -27,6 +27,8 @@ Sculper's own code is licensed GPL-3.0-or-later (see LICENSE).
 2. Components under other licenses
 ----------------------------------
     Cycles (render engine)      Apache-2.0        used unmodified; text vendored as licenses/Apache-2.0.txt
+    miniz 3.1.2                 MIT               deflate for the PNG writer; text in licenses/MIT-miniz.txt,
+                                                  bytes in vendor/miniz/ with a per-file MANIFEST.json
     meshoptimizer               MIT               cluster/meshlet generation (Sculper Geometry)
     Tracy                       BSD-3-Clause      profiling (bench/, CI captures)
     Inter, JetBrains Mono       SIL OFL 1.1       UI and monospace typefaces

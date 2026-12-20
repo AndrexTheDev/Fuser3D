@@ -372,15 +372,34 @@ void test_the_window_shows_the_model_and_says_which_frame_drew_it() {
   CHECK(string_field(result, "viewport_hash") != picture);
   CHECK(string_field(result, "hash") != frame);
 
-  // A window written to disk while a model is in it is bigger than the flat one: the picture is
-  // thousands of distinct colours, not four bands of chrome.
+  // A window written to disk while a model is in it is a *small* file: 900x600 of chrome and a
+  // shaded cube is not a megabyte any more, it is tens of kilobytes, because the writer compresses.
+  // Both halves of that are checked - the size, and that the model's file is bigger than the flat
+  // window's, because a shaded cube is more detail than four bands of chrome.
   std::error_code ignored;
   const std::filesystem::path image("sculper-test-model.png");
   CHECK(run(session, "{\"op\":\"frame.write\",\"path\":\"sculper-test-model.png\"}", &result,
             &error));
   CHECK(contains(result, "\"format\":\"png\""));
-  CHECK(std::filesystem::file_size(image, ignored) > 100000);
+  const auto model_bytes = std::filesystem::file_size(image, ignored);
+  CHECK(model_bytes > 4000u);
+  CHECK(model_bytes < 65536u);
+  // `file_bytes` is the size on disk, not the size of the pixels: the number a caller reports next
+  // to a path has to be the number `ls` shows.
+  CHECK(contains(result, "\"file_bytes\":" + std::to_string(model_bytes)));
+  CHECK(contains(result, "\"surface_bytes\":2160000"));
   std::filesystem::remove(image, ignored);
+
+  // The flat window, written the same way, is smaller - and still a valid PNG.
+  CHECK(run(session, "{\"op\":\"scene.reset\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.write\",\"path\":\"sculper-test-flat.png\"}", &result,
+            &error));
+  const auto flat_bytes = std::filesystem::file_size(
+      std::filesystem::path("sculper-test-flat.png"), ignored);
+  CHECK(flat_bytes > 2000u);
+  CHECK(flat_bytes < model_bytes);
+  std::filesystem::remove("sculper-test-flat.png", ignored);
 }
 
 void test_a_frame_can_be_read_as_text() {
