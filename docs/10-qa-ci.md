@@ -110,8 +110,7 @@ einen Skip verwandeln.
 | Bild als Text | Ein Frame wird gelesen statt geschrieben: `inspect_surface` legt ein Gitter über die Fläche, jede Zelle ein **Mittelwert** ihres Blocks (keine Stichprobe — sonst malt ein einzelnes helles Pixel eine ganze Zelle hell und die Lektüre zeigt Glanzlichter statt Layout), zehn Stufen, `rows = 0` leitet die Zeilenzahl aus dem Seitenverhältnis ab (Zelle doppelt so hoch wie breit). Geprüft wird die Form (Zeilen = `rows`, Spalten = `columns`, Zeichen aus der Rampe), die **Bedeutung** (ein heller Block ist heller als ein dunkler, ein Gradient läuft in die erwartete Richtung), dass der Mittelwert kein Stichprobenwert ist (ein einzelnes weißes Pixel in einem dunklen Block ändert die Zelle nicht), die Palette (stabil sortiert, Anteile in Promille, gedeckelt bei acht), und die Fingerprints: `dhash` und `ahash` stehen bei einer Helligkeitsverschiebung **still**, ein Spiegelbild kippt sie, und eine Lektüre der ganzen Fläche trägt den Hash der Fläche (`Surface::hash()`), also die Zahl, die der Render gemeldet hat. Dazu die Grenzen als Sätze statt als stille Kürzung (`columns` 8–160, `rows` ≤ 120, `colours` ≤ 8) | `test_inspect` |
 | Das Programm selbst | `sculper` wird gebaut und **ausgeführt**, mit den Rückgabecodes, auf die ein Skript verzweigt: 0 für die Selbstprüfung, 0 für `--version`, 2 für „kein Fenster in diesem Build", 2 für ein unbekanntes Argument, 1 für ein Theme, das nicht das Theme ist, dazu die zwei Modi ohne Plattformfenster: `--plugin-check PATH --capability LIST` startet ein Plugin unter seinem Plan, verhandelt, ruft es einmal und stoppt es (0/1/2 wie oben), und `--frames N --size WxH --scale S --out PATH` **rendert die Anwendung**: 30 Frames, ein PPM mit passender Kopfzeile und ein PNG mit der Signatur, die jedes Betriebssystem doppelklicken kann, derselbe Hash bei zwei Läufen mit denselben Einstellungen, ein anderer bei 200 %, und 2 für ein Fenster, das drei Editoren nicht fasst. Ein Argumentparser, den niemand startet, ist ein Parser, der irgendwann nicht mehr läuft — und ein Renderer, den niemand aufruft, ist eine Behauptung. Dazu `--window`: auf einer Plattform ohne Backend die Note 1 mit einem Satz, auf Windows ein echtes Fenster, dreißig Frames hinein und ein PNG daneben. Seit dem achtunddreißigsten Schritt zeigt das Fenster ein Modell: `main` reicht der Anwendung eine Szene mit einem Würfel, der Viewport rendert sie über den Software-Rasterizer in ein Bild und blittet das Bild zwischen die zwei Pässe des Fensters (unter der Leiste, über dem Panel), sodass Gizmo, Cursor und Beschriftung **auf** dem Modell liegen | `make -C sculper/tests app` + dreiundzwanzig Aufrufe, `--window` zusätzlich im Windows-Job, dazu der Headless-Strom: `env`, eine Sitzung über stdin, derselbe Hash bei zwei Läufen, Exit 1 für einen Befehl, der nicht laufen kann, 1 für eine Zeile, die nicht parst (mit Spalte), 7 für `--script-exit-code 7`, 2 für ein Skript, das sich nicht öffnen lässt — und im Windows-Job der **Pack-Test**: der Ordner, den ein Mensch herunterlädt, läuft aus sich selbst heraus (`--self-check` sagt 7 von 7, also ist Theme *und* Schrift dabei), rendert ein PPM und nennt in derselben Zeile eine Glyphenzahl > 0; ein Paket ohne `.ttf` wäre sonst ein Fenster mit Panels und ohne Wörter, das wie ein Zeichenfehler aussieht und keiner ist |
 
-**Zwei weitere Fehlerklassen, die nur im CI existieren — beide im November 2026 gefunden, beide
-jetzt zu:**
+**Drei Fehlerklassen, die nur im CI existieren — alle im November 2026 gefunden, alle jetzt zu:**
 
 1. **Fehlende Systemwerkzeuge.** Der MSIX-Gate fragte ImageMagick nach den Pixelmaßen der
    Kacheln; auf `ubuntu-latest` ist ImageMagick nicht installiert, also hieß es „asset StoreLogo is
@@ -122,6 +121,17 @@ jetzt zu:**
    Fehler ist das ein Buildfehler — auf Linux und macOS nicht. Die beiden Theme-Tests lesen ihre
    Referenz jetzt mit `std::ifstream`. `_CRT_SECURE_NO_WARNINGS` wäre die Abkürzung gewesen und
    hätte genau die Warnungsklasse abgeschaltet, die den Fehler gefunden hat.
+
+3. **Zwei Build-Listen.** Ein neues Übersetzungsobjekt muss in `sculper/tests/Makefile` **und** in der
+   Quellenliste der Wurzel-`CMakeLists.txt` stehen. Im fünfundvierzigsten Schritt kam
+   `app/gesture.cc` hinzu, der Makefile wurde gepflegt, die CMake-Liste nicht — lokal grün (der
+   Makefile baut), im CI rot auf **allen drei** Plattformen, mit sieben `unresolved external symbol`
+   je Programm: `selection_for`, `gesture_kind_name`, `Marquee::begin/move/release/cancel/dragging`.
+   Der gcc-Build der Suite konnte das nicht finden, weil er die eine Liste liest, die stimmte. Die
+   Lehre ist nicht „aufpassen", sondern dass eine zweite Liste eine zweite Wahrheit ist: der
+   `tools/build`-Selbsttest baut die CMake-Seite mit `-Werror` und hätte es gefunden, wenn der Job
+   nicht selbst an derselben Liste gescheitert wäre. Wer eine Quelle hinzufügt, fügt sie zweimal
+   hinzu — und die Meldung nennt jetzt das Symbol, nicht die Datei.
 
 **Und die Lehre daraus für die Sichtbarkeit:** Eine Job-Bezeichnung, die „Tool self-tests" heißt,
 verschweigt, welches der elf Verzeichnisse gebrochen ist. Die Selbsttests laufen deshalb als

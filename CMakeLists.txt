@@ -186,6 +186,11 @@ add_library(sculper_core STATIC
   sculper/shell/paint.cc
   sculper/shell/platform_window.cc
   sculper/app/application.cc
+  # The gesture: a press, some motion and a release become one of three answers. It is separate from
+  # `application.cc` because the transitions are the part worth testing without a window - and because
+  # the Makefile in `sculper/tests` and this list are two places a new file must appear in, which is
+  # exactly the mistake this comment is here to prevent (found in CI on MSVC, not by gcc).
+  sculper/app/gesture.cc
   sculper/app/headless.cc
   # `sculper --plugin-check`: the same session the editor will hold, reachable from the binary.
   sculper/app/plugin_check.cc
