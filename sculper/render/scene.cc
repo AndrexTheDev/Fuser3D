@@ -360,6 +360,59 @@ bool Scene::render(std::int32_t width, std::int32_t height, std::uint32_t sample
   return true;
 }
 
+PixelRect PixelRect::between(float ax, float ay, float bx, float by) {
+  PixelRect rect;
+  rect.x0 = ax < bx ? ax : bx;
+  rect.y0 = ay < by ? ay : by;
+  rect.x1 = ax < bx ? bx : ax;
+  rect.y1 = ay < by ? by : ay;
+  return rect;
+}
+
+std::vector<std::int32_t> Scene::objects_in_rect(const Camera& camera, std::int32_t width,
+                                                 std::int32_t height,
+                                                 const PixelRect& rect) const {
+  std::vector<std::int32_t> found;
+  if (rect.empty() || width <= 0 || height <= 0) return found;
+  for (std::size_t index = 0; index < objects_.size(); ++index) {
+    geometry::Box box;
+    for (const Vec3& position : objects_[index].mesh.positions) box.grow(position);
+    if (box.empty) continue;
+    bool unbounded = false;  // a corner the camera cannot name means no bounded projection
+    float min_x = 0.0f;
+    float min_y = 0.0f;
+    float max_x = 0.0f;
+    float max_y = 0.0f;
+    bool first = true;
+    for (int corner = 0; corner < 8 && !unbounded; ++corner) {
+      const Vec3 point{(corner & 1) != 0 ? box.max.x : box.min.x,
+                       (corner & 2) != 0 ? box.max.y : box.min.y,
+                       (corner & 4) != 0 ? box.max.z : box.min.z};
+      float px = 0.0f;
+      float py = 0.0f;
+      if (!project_point(camera, width, height, point, &px, &py)) {
+        unbounded = true;
+        break;
+      }
+      if (first) {
+        min_x = max_x = px;
+        min_y = max_y = py;
+        first = false;
+        continue;
+      }
+      if (px < min_x) min_x = px;
+      if (px > max_x) max_x = px;
+      if (py < min_y) min_y = py;
+      if (py > max_y) max_y = py;
+    }
+    if (!unbounded && (max_x < rect.x0 || min_x > rect.x1 || max_y < rect.y0 || min_y > rect.y1)) {
+      continue;  // the projected box is outside the rubber band
+    }
+    found.push_back(static_cast<std::int32_t>(index));
+  }
+  return found;
+}
+
 namespace {
 
 /// Möller-Trumbore. Returns the distance along the ray, or a negative number when it misses.

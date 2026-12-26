@@ -484,6 +484,76 @@ void test_a_selection_is_multi_and_visible() {
   CHECK(after_reset.viewport_handles == 0);
 }
 
+void test_a_rubber_band_selects_what_it_covers() {
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1200, 700), &reason));
+  sculper::render::Scene scene;
+  CHECK(add_cube(scene, &reason));
+  CHECK(scene.add_primitive(sculper::render::Primitive::kSphere, 1.0f,
+                            sculper::render::Vec3{2.5f, 0.0f, 0.0f}, Rgba{190, 120, 90, 255}, &reason));
+  app.set_scene(&scene);
+  const sculper::app::FrameReport unselected = app.render();
+  const sculper::shell::Rect picture = app.viewport_rect();
+  CHECK(!picture.empty());
+
+  // A band over the whole picture finds both, and the selection is exactly the list it found. The
+  // active object is the last one - the band has no click, so the order is the scene's.
+  const std::uint32_t all = app.box_pick(picture.x, picture.y, picture.right() - 1,
+                                         picture.bottom() - 1, false);
+  CHECK(all == 2);
+  CHECK(app.selection_count() == 2);
+  CHECK(app.selection() == 1);
+  const sculper::app::FrameReport marked = app.render();
+  CHECK(marked.viewport_handles_selected == 2);
+  CHECK(marked.viewport_hash != unselected.viewport_hash);
+
+  // A band in the corner of the picture finds nothing and clears the selection, because a rubber
+  // band without Shift is a new selection.
+  const std::uint32_t none = app.box_pick(picture.x, picture.y, picture.x + 2, picture.y + 2, false);
+  CHECK(none == 0);
+  CHECK(app.selection_count() == 0);
+  app.render();
+  app.box_pick(picture.x, picture.y, picture.right() - 1, picture.bottom() - 1, false);
+  app.render();
+
+  // With `add` the band only grows the selection: a band around one object keeps the other.
+  const std::uint32_t added =
+      app.box_pick(picture.x, picture.y, picture.x + picture.w / 2, picture.bottom() - 1, true);
+  CHECK(added >= 1);
+  CHECK(app.selection_count() == 2);
+
+  // A band that never reaches the picture - a drag that starts and ends on the panel - is not a
+  // selection, and without Shift it clears: the same rule as a click on the chrome.
+  const std::uint32_t panel = app.box_pick(4, 4, 40, 40, false);
+  CHECK(panel == 0);
+  CHECK(app.selection_count() == 0);
+
+  // Drawing the band bottom-up is the same band: the corners are sorted, not trusted.
+  const std::uint32_t down = app.box_pick(picture.x, picture.y, picture.right() - 1,
+                                          picture.bottom() - 1, false);
+  const std::uint32_t up = app.box_pick(picture.right() - 1, picture.bottom() - 1, picture.x,
+                                        picture.y, false);
+  CHECK(down == up);
+  CHECK(app.selection_count() == up);
+
+  // A small band around one object's projected centre finds that object and not the other, which is
+  // the claim a hand would check: "the box I drew contains what I put in it".
+  float px = 0.0f;
+  float py = 0.0f;
+  CHECK(sculper::render::project_point(scene.camera(), app.viewport_image().width(),
+                                       app.viewport_image().height(),
+                                       sculper::render::Vec3{}, &px, &py));
+  const std::int32_t window_x = picture.x + static_cast<std::int32_t>(
+      (px + 0.5f) * static_cast<float>(picture.w) /
+      static_cast<float>(app.viewport_image().width()));
+  const std::int32_t window_y = picture.y + static_cast<std::int32_t>(
+      (py + 0.5f) * static_cast<float>(picture.h) /
+      static_cast<float>(app.viewport_image().height()));
+  CHECK(app.box_pick(window_x - 6, window_y - 6, window_x + 6, window_y + 6, false) == 1);
+  CHECK(app.selection_count() == 1);
+}
+
 void test_a_scene_too_expensive_for_the_viewport_is_not_a_frame_failure() {
   // The viewport renders a preview. A scene the rasteriser refuses must leave the flat ground, not a
   // frame that fails: the interface is still the interface.
@@ -553,6 +623,7 @@ void run_all() {
   test_the_viewport_draws_the_scene_it_was_given();
   test_the_picture_is_reused_until_the_scene_changes();
   test_a_selection_is_multi_and_visible();
+  test_a_rubber_band_selects_what_it_covers();
   test_a_scene_too_expensive_for_the_viewport_is_not_a_frame_failure();
   test_a_frame_can_be_written_for_a_human();
   test_closed_is_closed();

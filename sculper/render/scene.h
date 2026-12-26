@@ -72,6 +72,22 @@ struct Highlight {
   bool contains(std::int32_t object) const;
 };
 
+/// A rectangle of the picture, in pixels, edges inclusive. Not `shell::Rect` on purpose: that one is
+/// integer UI geometry with a window's origin, and a rubber band is a pair of float corners that can
+/// start outside the picture and end anywhere.
+struct PixelRect {
+  float x0 = 0.0f;
+  float y0 = 0.0f;
+  float x1 = 0.0f;
+  float y1 = 0.0f;
+
+  /// A rectangle from any two corners: dragging up-left is as normal as dragging down-right.
+  static PixelRect between(float ax, float ay, float bx, float by);
+  bool empty() const { return x1 < x0 || y1 < y0; }
+  float width() const { return x1 - x0; }
+  float height() const { return y1 - y0; }
+};
+
 /// What a scene may hold. Every bound is a refusal with a sentence, not a truncation.
 struct SceneLimits {
   std::uint32_t max_objects = 64;
@@ -119,6 +135,21 @@ class Scene {
   /// The same test for a ray that is already built, which is what makes the geometry checkable
   /// without a picture.
   PickHit pick_ray(const Ray& ray) const;
+
+  /// Which objects lie in a rectangle of the picture this camera would take at `width` x `height`,
+  /// in ascending order and **through** occlusion: this is a spatial query, not a visibility one.
+  ///
+  /// The difference to `pick` is deliberate and is what a person expects from the two gestures: a
+  /// click asks "what is at this pixel" and gets the nearest surface; a rubber band asks "what is in
+  /// this area" and gets everything whose projected bounds overlap it - a leg behind a table is still
+  /// in the area, and a box that silently skipped it would be a box you cannot trust.
+  ///
+  /// The bounds are the eight corners of the object's box, projected; an object with a corner behind
+  /// the camera has no bounded projection, so it counts as overlapping rather than as absent -
+  /// selecting one thing too many is recoverable, missing one is not.
+  std::vector<std::int32_t> objects_in_rect(const Camera& camera, std::int32_t width,
+                                            std::int32_t height,
+                                            const PixelRect& rect) const;
 
   /// Renders every object into `out`. `samples` is 1, 2 or 4; the picture is always `width` x
   /// `height`, whatever the internal resolution was. `stats` sums over all objects.

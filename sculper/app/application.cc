@@ -464,10 +464,14 @@ std::uint64_t Application::picture_key(const shell::Rect& rect) const {
     feed((static_cast<std::uint64_t>(colour.r) << 24) | (static_cast<std::uint64_t>(colour.g) << 16) |
          (static_cast<std::uint64_t>(colour.b) << 8) | static_cast<std::uint64_t>(colour.a));
   };
-  feed(static_cast<std::uint64_t>(rect.x) & 0xFFFFFFFFull);
-  feed(static_cast<std::uint64_t>(rect.y) & 0xFFFFFFFFull);
-  feed(static_cast<std::uint64_t>(rect.w) & 0xFFFFFFFFull);
-  feed(static_cast<std::uint64_t>(rect.h) & 0xFFFFFFFFull);
+  // Through `uint32_t` and not through a mask: `x & 0xFFFFFFFFull` is an `unsigned long long` on this
+  // platform and back into a `uint64_t` is a conversion gcc flags and clang does not - the kind of
+  // difference that only shows up on one compiler. The cast is exact for both signs (two's complement)
+  // and needs no mask at all.
+  feed(static_cast<std::uint64_t>(static_cast<std::uint32_t>(rect.x)));
+  feed(static_cast<std::uint64_t>(static_cast<std::uint32_t>(rect.y)));
+  feed(static_cast<std::uint64_t>(static_cast<std::uint32_t>(rect.w)));
+  feed(static_cast<std::uint64_t>(static_cast<std::uint32_t>(rect.h)));
   if (scene_ == nullptr) return key + 1;  // a key no scene can produce: "there is nothing to draw"
 
   const render::Camera& camera = scene_->camera();
@@ -497,7 +501,9 @@ std::uint64_t Application::picture_key(const shell::Rect& rect) const {
   // The selection is part of the picture - a silhouette is pixels - so a click that changes it has to
   // change the key, or the mark would only appear once the camera moved.
   feed(static_cast<std::uint64_t>(selection_.size()));
-  for (std::int32_t object : selection_) feed(static_cast<std::uint64_t>(object) & 0xFFFFFFFFull);
+  for (std::int32_t object : selection_) {
+    feed(static_cast<std::uint64_t>(static_cast<std::uint32_t>(object)));
+  }
   const shell::Rgba& mark = kSelectionColour;
   feed_colour(mark);
   return key;
@@ -776,6 +782,55 @@ bool Application::toggle_pick(std::int32_t x, std::int32_t y) {
   }
   selection_.push_back(hit.object);
   return true;
+}
+
+std::uint32_t Application::box_pick(std::int32_t x0, std::int32_t y0, std::int32_t x1,
+                                    std::int32_t y1, bool add) {
+  if (scene_ == nullptr || !viewport_image_.valid() || viewport_rect_.empty()) {
+    if (!add) clear_selection();
+    return 0;
+  }
+  // Window pixels into picture pixels: the same inverse of the blit that a click uses, for both
+  // corners, so a band and a click agree about where the picture is.
+  const auto to_image = [this](std::int32_t window_x, std::int32_t window_y, float* px,
+                               float* py) {
+    *px = (static_cast<float>(window_x - viewport_rect_.x) + 0.5f) *
+              static_cast<float>(viewport_image_.width()) /
+              static_cast<float>(viewport_rect_.w) -
+          0.5f;
+    *py = (static_cast<float>(window_y - viewport_rect_.y) + 0.5f) *
+              static_cast<float>(viewport_image_.height()) /
+              static_cast<float>(viewport_rect_.h) -
+          0.5f;
+  };
+  float ax = 0.0f;
+  float ay = 0.0f;
+  float bx = 0.0f;
+  float by = 0.0f;
+  to_image(x0, y0, &ax, &ay);
+  to_image(x1, y1, &bx, &by);
+  render::PixelRect band = render::PixelRect::between(ax, ay, bx, by);
+  // Clipped to the picture: the part of the band outside is not part of the question.
+  const float left = 0.0f;
+  const float top = 0.0f;
+  const float right = static_cast<float>(viewport_image_.width()) - 1.0f;
+  const float bottom = static_cast<float>(viewport_image_.height()) - 1.0f;
+  if (band.x0 < left) band.x0 = left;
+  if (band.y0 < top) band.y0 = top;
+  if (band.x1 > right) band.x1 = right;
+  if (band.y1 > bottom) band.y1 = bottom;
+  if (band.empty() || band.x1 < left || band.y1 < top) {
+    // The band never reached the picture: a click on the panel, not a selection.
+    if (!add) clear_selection();
+    return 0;
+  }
+  const std::vector<std::int32_t> found = scene_->objects_in_rect(
+      scene_->camera(), viewport_image_.width(), viewport_image_.height(), band);
+  if (!add) clear_selection();
+  for (std::int32_t object : found) {
+    if (!is_selected(object)) selection_.push_back(object);
+  }
+  return static_cast<std::uint32_t>(found.size());
 }
 
 bool Application::select(std::int32_t object, bool add, std::string* error) {

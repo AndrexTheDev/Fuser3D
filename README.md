@@ -12,7 +12,7 @@
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
 > SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files, Blenders eigene
 > Python-Testsuite und der Keymap-Abgleich — zusammen ein Performance-Vertrag mit 880
-> Python-Tests, 45.053 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
+> Python-Tests, 45.151 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
 > ASan+UBSan+LSan, ein zweiter Compiler (clang), die Pyflakes-Regeln für Python, mypy über alle
 > Werkzeuge (Produktionscode bei null Fehlern), die
 > SDNA-Parität gegen die Referenz und ein Gate, das die **hier genannten Zahlen** mit dem
@@ -228,7 +228,32 @@ printf '%s\n' '{"op":"window","width":900,"height":600}' \
 
 Die Auswahl ist eine **Liste**: Klick ersetzt sie, `add` (die Shift-Taste) toggelt — ein Klick auf
 nichts ist mit Shift ein Fehlschlag und kein Abwählen —, und `frame.select` wählt per Index, ohne dass
-ein Skript rechnen muss, wo das Objekt auf dem Schirm liegt. Dass die Marke billig und folgenlos ist,
+ein Skript rechnen muss, wo das Objekt auf dem Schirm liegt.
+
+### Ein Rahmen, der durchsieht
+
+Ein Klick beantwortet „was ist an diesem Pixel" und bekommt die nächste Fläche. Ein aufgezogener Rahmen
+beantwortet „was ist in diesem Bereich" — und das ist eine **räumliche** Frage, keine Sichtbarkeits-,
+frage: ein Bein hinter einem Tisch liegt im Bereich. Ein Rahmen, der es stillschweigend überspringt,
+wäre ein Rahmen, dem man nicht trauen kann. Deshalb projiziert `objects_in_rect` die acht Ecken der
+Objektbox, nimmt deren Hülle und prüft den Überlapp — inklusive Kanten, sodass ein Rahmen, der ein
+Objekt berührt, es wählt.
+
+```bash
+printf '%s\n' '{"op":"window","width":900,"height":600}' \
+               '{"op":"scene.add","primitive":"cube","size":2}' \
+               '{"op":"scene.add","primitive":"cube","size":1,"at_z":2.2}' \
+               '{"op":"frame.render"}' \
+               '{"op":"scene.box","x0":0,"y0":0,"x1":319,"y1":239}' \
+               '{"op":"frame.box","x0":304,"y0":78,"x1":579,"y1":577}' | sculper --headless
+# … "objects":2,"indices":[0,1],"names":["cube 2","cube 1"] …          (ohne Fenster)
+# … "objects":2,"selection_count":2,"selection_names":["cube 2","cube 1"] …  (im Fenster)
+```
+
+Zwei Fälle sind Absicht und keine Lücke: eine Ecke **hinter der Kamera** heißt, dass die Projektion
+nicht durch die Ecken begrenzt ist — das Objekt zählt als überlappend (eins zu viel auswählen kann man
+rückgängig machen, eins zu wenig nicht), und ein Rahmen, der die Bildfläche nie erreicht, ist ein Klick
+auf die Leiste: er wählt ab, statt eine leere Auswahl zu behaupten. Dass die Marke billig und folgenlos ist,
 sind Zahlen, keine Absichten: `RasterStats::outline` zählt die Ringpixel, die Objektpixel bleiben
 dieselben, und dieselbe Szene **ohne** Auswahl ist byte-gleich — der Frame-Hash geht beim Wählen weg
 und beim Abwählen exakt auf den alten Wert zurück.

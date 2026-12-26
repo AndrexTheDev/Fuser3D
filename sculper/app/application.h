@@ -133,6 +133,12 @@ class Application {
   /// was leaves it. The active object follows the click either way, so a Shift-click on nothing
   /// keeps the selection and only moves the focus to nothing.
   bool toggle_pick(std::int32_t x, std::int32_t y);
+  /// A rubber band drawn between two window pixels: everything whose projected bounds overlap it.
+  /// The rectangle is clipped to the picture, so a drag that starts in the panel still selects what
+  /// it covers; `add` keeps the selection (the Shift key again). Returns how many objects the band
+  /// found - which is not the size of the selection when `add` is set.
+  std::uint32_t box_pick(std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1,
+                         bool add);
   /// Selection by index, for a script that does not want to compute a pixel: `add` keeps the others.
   /// An index that is not in the scene is refused with a sentence - a selection is an index into a
   /// list, and an index past the end of the list is a bug, not an empty selection.

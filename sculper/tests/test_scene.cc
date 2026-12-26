@@ -58,6 +58,7 @@ using sculper::render::Highlight;
 using sculper::render::Camera;
 using sculper::render::Light;
 using sculper::render::PickHit;
+using sculper::render::PixelRect;
 using sculper::render::Primitive;
 using sculper::render::project_point;
 using sculper::render::Ray;
@@ -522,6 +523,115 @@ void test_a_highlight_knows_what_it_contains() {
   CHECK(!highlight.contains(-1));
 }
 
+void test_a_rectangle_finds_what_is_inside_it() {
+  // Two cubes side by side, and the rectangle is put where their centres project - not at hand-picked
+  // pixel numbers, so the test says "the object I aimed at" and not "the pixel 292".
+  Scene scene;
+  std::string error;
+  CHECK(scene.add_primitive(Primitive::kCube, 2.0f, Vec3{}, Rgba{200, 200, 205, 255}, &error));
+  CHECK(scene.add_primitive(Primitive::kCube, 1.0f, Vec3{0.0f, 3.0f, 0.0f}, Rgba{190, 120, 90, 255},
+                            &error));
+  const Camera camera = scene.camera();
+  float ax = 0.0f;
+  float ay = 0.0f;
+  float bx = 0.0f;
+  float by = 0.0f;
+  CHECK(project_point(camera, 240, 180, Vec3{0.0f, 0.0f, 0.0f}, &ax, &ay));
+  CHECK(project_point(camera, 240, 180, Vec3{0.0f, 3.0f, 0.0f}, &bx, &by));
+  CHECK(bx > ax);  // "right in the picture" is +y for this camera; if that flips, the test is wrong
+
+  // A band around one centre finds exactly that object - and not the other one.
+  const std::vector<std::int32_t> first =
+      scene.objects_in_rect(camera, 240, 180, PixelRect::between(ax - 1.0f, ay - 1.0f, ax + 1.0f,
+                                                                 ay + 1.0f));
+  CHECK(first.size() == 1);
+  CHECK(!first.empty() && first[0] == 0);
+  const std::vector<std::int32_t> second =
+      scene.objects_in_rect(camera, 240, 180, PixelRect::between(bx - 1.0f, by - 1.0f, bx + 1.0f,
+                                                                 by + 1.0f));
+  CHECK(second.size() == 1);
+  CHECK(!second.empty() && second[0] == 1);
+
+  // One rectangle over both, in any dragging direction: the corners are sorted, so up-left is as
+  // normal as down-right - and the answer is the same list in the same order.
+  const std::vector<std::int32_t> both =
+      scene.objects_in_rect(camera, 240, 180, PixelRect::between(ax - 40.0f, ay - 40.0f, bx + 40.0f,
+                                                                 by + 40.0f));
+  CHECK(both.size() == 2);
+  const std::vector<std::int32_t> reversed =
+      scene.objects_in_rect(camera, 240, 180, PixelRect::between(bx + 40.0f, by + 40.0f,
+                                                                 ax - 40.0f, ay - 40.0f));
+  CHECK(reversed == both);
+
+  // A rectangle that touches the corner of a projected box still counts; one a pixel away does not.
+  // The edges are inclusive, which is what makes a rubber band around an object select it.
+  float min_x = 1e9f;
+  float min_y = 1e9f;
+  float max_x = -1e9f;
+  float max_y = -1e9f;
+  for (int corner = 0; corner < 8; ++corner) {
+    const Vec3 point{(corner & 1) != 0 ? 1.0f : -1.0f, (corner & 2) != 0 ? 1.0f : -1.0f,
+                     (corner & 4) != 0 ? 1.0f : -1.0f};
+    float px = 0.0f;
+    float py = 0.0f;
+    CHECK(project_point(camera, 240, 180, point, &px, &py));
+    if (px < min_x) min_x = px;
+    if (px > max_x) max_x = px;
+    if (py < min_y) min_y = py;
+    if (py > max_y) max_y = py;
+  }
+  const std::vector<std::int32_t> touching =
+      scene.objects_in_rect(camera, 240, 180, PixelRect::between(max_x, min_y - 2.0f, max_x + 2.0f,
+                                                                 min_y));
+  CHECK(!touching.empty());
+  const std::vector<std::int32_t> outside =
+      scene.objects_in_rect(camera, 240, 180, PixelRect::between(max_x + 2.0f, min_y - 2.0f,
+                                                                 max_x + 4.0f, min_y));
+  CHECK(outside.empty());
+
+  // Nothing in an empty corner of the picture, nothing in an empty rectangle, nothing at a picture
+  // size of 0.
+  CHECK(scene.objects_in_rect(camera, 240, 180, PixelRect::between(0.0f, 0.0f, 2.0f, 2.0f)).empty());
+  CHECK(scene.objects_in_rect(camera, 240, 180, PixelRect{}).empty());
+  CHECK(scene.objects_in_rect(camera, 0, 0, PixelRect::between(0.0f, 0.0f, 240.0f, 180.0f)).empty());
+
+  // A one-pixel rectangle over the pixel a click would hit finds that same object: the two gestures
+  // read the same picture, so they cannot disagree about what is there.
+  float hx = 0.0f;
+  float hy = 0.0f;
+  CHECK(project_point(camera, 240, 180, Vec3{0.0f, 0.0f, 0.0f}, &hx, &hy));
+  const PickHit click = scene.pick(camera, 240, 180, hx, hy);
+  CHECK(click.valid());
+  const std::vector<std::int32_t> single =
+      scene.objects_in_rect(camera, 240, 180, PixelRect::between(hx, hy, hx, hy));
+  CHECK(!single.empty() && single[0] == click.object);
+}
+
+void test_a_rectangle_is_a_spatial_query_not_a_visibility_one() {
+  // The difference to a click, written down as a test: an object behind the camera has no bounded
+  // projection, so it counts as inside any rectangle rather than as absent. Selecting one thing too
+  // many is recoverable; a rubber band that silently misses an object is not.
+  Scene scene;
+  std::string error;
+  CHECK(scene.add_primitive(Primitive::kCube, 2.0f, Vec3{}, Rgba{200, 200, 205, 255}, &error));
+  const Camera camera = scene.camera();
+  // Behind the eye, along the view direction: eye (4,-4,3) looking at the origin.
+  CHECK(scene.add_primitive(Primitive::kCube, 2.0f, Vec3{12.0f, -12.0f, 9.0f},
+                            Rgba{190, 120, 90, 255}, &error));
+  const std::vector<std::int32_t> corner =
+      scene.objects_in_rect(camera, 120, 90, PixelRect::between(0.0f, 0.0f, 1.0f, 1.0f));
+  CHECK(corner.size() == 1);  // the visible cube is not in the corner; the unbounded one is counted
+  // And the same rectangle over the visible cube selects only the visible one plus the unbounded,
+  // because the second one is conservative: it is in *every* rectangle.
+  float cx = 0.0f;
+  float cy = 0.0f;
+  CHECK(project_point(camera, 120, 90, Vec3{}, &cx, &cy));
+  const std::vector<std::int32_t> at_cube =
+      scene.objects_in_rect(camera, 120, 90, PixelRect::between(cx - 2.0f, cy - 2.0f, cx + 2.0f,
+                                                                 cy + 2.0f));
+  CHECK(at_cube.size() == 2);
+}
+
 void run_all() {
   test_a_cube_is_twelve_triangles_with_edges();
   test_a_sphere_is_smooth_and_closed();
@@ -539,6 +649,8 @@ void run_all() {
   test_a_selection_becomes_a_silhouette();
   test_the_silhouette_survives_downsampling();
   test_a_highlight_knows_what_it_contains();
+  test_a_rectangle_finds_what_is_inside_it();
+  test_a_rectangle_is_a_spatial_query_not_a_visibility_one();
 }
 
 }  // namespace

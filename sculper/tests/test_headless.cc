@@ -653,6 +653,101 @@ void test_a_selection_can_be_made_without_a_click() {
   CHECK(contains(error, "true or false"));
 }
 
+void test_a_band_can_be_drawn_without_a_mouse() {
+  // Two versions of the same gesture: `scene.box` asks a camera and a picture (a script's band),
+  // `frame.box` asks the window (a hand's band). Both answer with objects, not with pixels.
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":2}", &result,
+            &error));
+
+  // Without a window: the whole default picture finds the cube, and the answer echoes the band.
+  CHECK(run(session, "{\"op\":\"scene.box\",\"x0\":0,\"y0\":0,\"x1\":319,\"y1\":239}",
+            &result, &error));
+  CHECK(contains(result, "\"objects\":1"));
+  CHECK(contains(result, "\"indices\":[0]"));
+  CHECK(contains(result, "\"names\":[\"cube 2\"]"));
+  CHECK(contains(result, "\"width\":320"));
+  CHECK(contains(result, "\"height\":240"));
+  // A corner finds nothing, and the list is empty rather than missing.
+  CHECK(run(session, "{\"op\":\"scene.box\",\"x0\":0,\"y0\":0,\"x1\":1,\"y1\":1}", &result,
+            &error));
+  CHECK(contains(result, "\"objects\":0"));
+  CHECK(contains(result, "\"indices\":[]"));
+  // Corners come in any order: a band dragged up-left is the same band, and the echo is sorted.
+  CHECK(run(session, "{\"op\":\"scene.box\",\"x0\":319,\"y0\":239,\"x1\":0,\"y1\":0}",
+            &result, &error));
+  CHECK(contains(result, "\"objects\":1"));
+  CHECK(contains(result, "\"x0\":0.000"));
+  CHECK(contains(result, "\"x1\":319.000"));
+
+  // The refusals name their parameter.
+  CHECK(!run(session, "{\"op\":\"scene.box\",\"y0\":0,\"x1\":10,\"y1\":10}", &result, &error));
+  CHECK(contains(error, "required"));
+  CHECK(!run(session, "{\"op\":\"scene.box\",\"x0\":\"0\",\"y0\":0,\"x1\":10,\"y1\":10}",
+             &result, &error));
+  CHECK(contains(error, "number"));
+  CHECK(!run(session, "{\"op\":\"scene.box\",\"x0\":0,\"y0\":0,\"x1\":10,\"y1\":10,"
+                      "\"width\":5000}",
+             &result, &error));
+  CHECK(contains(error, "4096"));
+}
+
+void test_a_band_in_the_window_is_a_selection() {
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(!run(session, "{\"op\":\"frame.box\",\"x0\":0,\"y0\":0,\"x1\":10,\"y1\":10}",
+             &result, &error));
+  CHECK(contains(error, "window"));
+
+  CHECK(run(session, "{\"op\":\"window\",\"width\":900,\"height\":600}", &result, &error));
+  // The type is checked once there is a window to ask: a string corner is a type error, not a band.
+  CHECK(!run(session, "{\"op\":\"frame.box\",\"x0\":\"0\",\"y0\":0,\"x1\":10,\"y1\":10}",
+             &result, &error));
+  CHECK(contains(error, "integer"));
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":2}", &result,
+            &error));
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":1,\"at_z\":2.2}",
+            &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  const std::string unselected = result;
+
+  // The band over the picture selects both objects, and the frame after it marks both.
+  CHECK(run(session, "{\"op\":\"frame.box\",\"x0\":304,\"y0\":78,\"x1\":579,\"y1\":577}",
+            &result, &error));
+  CHECK(contains(result, "\"objects\":2"));
+  CHECK(contains(result, "\"selection_count\":2"));
+  CHECK(contains(result, "\"selection_names\":[\"cube 2\",\"cube 1\"]"));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(contains(result, "\"viewport_handles_selected\":2"));
+  CHECK(string_field(result, "viewport_hash") != string_field(unselected, "viewport_hash"));
+
+  // `add` grows the selection instead of replacing it; a band over nothing with `add` keeps it.
+  CHECK(run(session, "{\"op\":\"frame.box\",\"x0\":310,\"y0\":80,\"x1\":360,\"y1\":140,"
+                     "\"add\":true}",
+            &result, &error));
+  CHECK(contains(result, "\"add\":true"));
+  CHECK(contains(result, "\"selection_count\":2"));
+
+  // Without `add` a band over nothing is a new selection: nothing.
+  CHECK(run(session, "{\"op\":\"frame.box\",\"x0\":310,\"y0\":80,\"x1\":312,\"y1\":82}",
+            &result, &error));
+  CHECK(contains(result, "\"selection_count\":0"));
+  CHECK(contains(result, "\"selection\":-1"));
+
+  // A band on the top bar never reaches the picture: it is a click on the chrome, not a selection.
+  CHECK(run(session, "{\"op\":\"frame.box\",\"x0\":2,\"y0\":2,\"x1\":30,\"y1\":20}",
+            &result, &error));
+  CHECK(contains(result, "\"objects\":0"));
+  CHECK(contains(result, "\"selection_count\":0"));
+  CHECK(!run(session, "{\"op\":\"frame.box\",\"x0\":0,\"y0\":0,\"x1\":10,\"y1\":10,"
+                      "\"add\":\"yes\"}",
+             &result, &error));
+  CHECK(contains(error, "true or false"));
+}
+
 void test_a_pick_without_a_window_is_a_sentence() {
   HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
   std::string result;
@@ -991,6 +1086,8 @@ int main() {
   test_a_click_selects_the_object_under_it();
   test_a_selection_can_hold_more_than_one_object();
   test_a_selection_can_be_made_without_a_click();
+  test_a_band_can_be_drawn_without_a_mouse();
+  test_a_band_in_the_window_is_a_selection();
   test_a_pick_without_a_window_is_a_sentence();
   test_a_scene_can_be_asked_what_is_under_a_pixel();
   test_a_rendered_view_can_be_read_as_text_too();

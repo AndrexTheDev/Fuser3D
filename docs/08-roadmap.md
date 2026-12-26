@@ -587,6 +587,20 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    nichts ist mit Shift ein Fehlschlag, kein Abwählen), `frame.select` wählt per Index ohne Pixel,
    und der Report nennt `selection_count` und `selection_names` — die Zahl für Maschinen, die Namen
    für Menschen. 167 Checks in `test_application`, 448 in `test_headless`.
+   *Vorhanden (neu):* **ein Rahmen, der durchsieht.** Ein Klick beantwortet „was ist an diesem Pixel"
+   und bekommt die nächste Fläche; ein aufgezogener Rahmen beantwortet „was ist in diesem Bereich" —
+   eine **räumliche** Frage, keine Sichtbarkeitsfrage. `Scene::objects_in_rect` projiziert die acht
+   Ecken der Objektbox, nimmt deren Hülle und prüft den Überlapp, Kanten inklusive; ein Bein hinter
+   einem Tisch liegt also im Bereich, und ein Rahmen, der es stillschweigend überspringt, wäre einer,
+   dem man nicht traut. Zwei Fälle sind Absicht: eine Ecke **hinter der Kamera** heißt, die Projektion
+   ist nicht durch die Ecken begrenzt, also zählt das Objekt als überlappend (eins zu viel wählen kann
+   man rückgängig machen, eins zu wenig nicht); und ein Rahmen, der die Bildfläche nie erreicht, ist ein
+   Klick auf die Leiste — er wählt ab, statt eine leere Auswahl zu behaupten. Gezogene Ecken werden
+   sortiert, nicht geglaubt (von unten links nach oben rechts ist derselbe Rahmen), das Rechteck wird
+   auf das Bild geklemmt, und die beiden Gesten können sich nicht widersprechen: der Test legt einen
+   Ein-Pixel-Rahmen auf das Pixel, das ein Klick trifft, und verlangt dasselbe Objekt. 189 Checks in
+   `test_scene`, 187 in `test_application`, 494 in `test_headless` — mit `scene.box` (Kamera, Bildgröße,
+   Rechteck) und `frame.box` (zwei Fensterpixel) ist das auch ohne Maus prüfbar.
 
 4. Eingabe + Keymaps, DPI-Skalierung 100–250 %.
    *Vorhanden:* `sculper/shell/input/keymap.{h,cc}` — Ereignisse, Bindings, Keymap-Tabelle und
