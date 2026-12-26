@@ -57,6 +57,7 @@ using sculper::render::camera_ray;
 using sculper::render::Highlight;
 using sculper::render::Camera;
 using sculper::render::Light;
+using sculper::render::BandMode;
 using sculper::render::PickHit;
 using sculper::render::PixelRect;
 using sculper::render::Primitive;
@@ -607,6 +608,79 @@ void test_a_rectangle_finds_what_is_inside_it() {
   CHECK(!single.empty() && single[0] == click.object);
 }
 
+void test_a_band_can_touch_or_enclose() {
+  // Two answers to "what is in this area": everything the band covers, and everything it contains.
+  // The difference is only visible on a band that cuts through an object - which is why the test uses
+  // one, and why the two modes exist at all.
+  Scene scene;
+  std::string error;
+  CHECK(scene.add_primitive(Primitive::kCube, 2.0f, Vec3{}, Rgba{200, 200, 205, 255}, &error));
+  const Camera camera = scene.camera();
+  float min_x = 1e9f;
+  float min_y = 1e9f;
+  float max_x = -1e9f;
+  float max_y = -1e9f;
+  for (int corner = 0; corner < 8; ++corner) {
+    const Vec3 point{(corner & 1) != 0 ? 1.0f : -1.0f, (corner & 2) != 0 ? 1.0f : -1.0f,
+                     (corner & 4) != 0 ? 1.0f : -1.0f};
+    float px = 0.0f;
+    float py = 0.0f;
+    CHECK(project_point(camera, 240, 180, point, &px, &py));
+    if (px < min_x) min_x = px;
+    if (px > max_x) max_x = px;
+    if (py < min_y) min_y = py;
+    if (py > max_y) max_y = py;
+  }
+  const float mid_x = (min_x + max_x) * 0.5f;
+
+  // A band that contains the whole cube: both modes find it.
+  const PixelRect around = PixelRect::between(min_x - 2.0f, min_y - 2.0f, max_x + 2.0f, max_y + 2.0f);
+  CHECK(scene.objects_in_rect(camera, 240, 180, around, BandMode::kTouch).size() == 1);
+  CHECK(scene.objects_in_rect(camera, 240, 180, around, BandMode::kEnclose).size() == 1);
+
+  // A band that cuts through the cube: `kTouch` takes it, `kEnclose` refuses - this is the whole
+  // difference between the two gestures, in one pair of checks.
+  const PixelRect half = PixelRect::between(mid_x, min_y - 2.0f, max_x + 2.0f, max_y + 2.0f);
+  CHECK(scene.objects_in_rect(camera, 240, 180, half, BandMode::kTouch).size() == 1);
+  CHECK(scene.objects_in_rect(camera, 240, 180, half, BandMode::kEnclose).empty());
+
+  // A band that contains nothing is nothing in both modes, and the default is `kTouch`, so a caller
+  // that does not know the modes gets the generous answer.
+  const PixelRect nothing = PixelRect::between(0.0f, 0.0f, 2.0f, 2.0f);
+  CHECK(scene.objects_in_rect(camera, 240, 180, nothing, BandMode::kEnclose).empty());
+  CHECK(scene.objects_in_rect(camera, 240, 180, half) ==
+        scene.objects_in_rect(camera, 240, 180, half, BandMode::kTouch));
+
+  // A band one pixel inside the projected corners still encloses: the edges are inclusive, so the
+  // promise "everything in the rectangle" holds for an object that touches the border exactly.
+  CHECK(scene.objects_in_rect(camera, 240, 180,
+                              PixelRect::between(min_x, min_y, max_x, max_y), BandMode::kEnclose)
+            .size() == 1);
+  CHECK(scene.objects_in_rect(camera, 240, 180,
+                              PixelRect::between(min_x + 1.0f, min_y, max_x, max_y),
+                              BandMode::kEnclose)
+            .empty());
+}
+
+void test_an_enclosing_band_does_not_take_what_it_cannot_see() {
+  // The mirror of the conservative rule: `kTouch` takes an object it cannot bound, `kEnclose` does
+  // not - a projection that cannot be bounded cannot be known to be inside. One object is visible,
+  // one sits behind the camera.
+  Scene scene;
+  std::string error;
+  CHECK(scene.add_primitive(Primitive::kCube, 2.0f, Vec3{}, Rgba{200, 200, 205, 255}, &error));
+  CHECK(scene.add_primitive(Primitive::kCube, 2.0f, Vec3{12.0f, -12.0f, 9.0f},
+                            Rgba{190, 120, 90, 255}, &error));
+  const Camera camera = scene.camera();
+  const PixelRect whole = PixelRect::between(0.0f, 0.0f, 119.0f, 89.0f);
+  const std::vector<std::int32_t> touched =
+      scene.objects_in_rect(camera, 120, 90, whole, BandMode::kTouch);
+  const std::vector<std::int32_t> enclosed =
+      scene.objects_in_rect(camera, 120, 90, whole, BandMode::kEnclose);
+  CHECK(touched.size() == 2);
+  CHECK(enclosed.size() == 1);  // the visible one, and only if it fits - see below
+}
+
 void test_a_rectangle_is_a_spatial_query_not_a_visibility_one() {
   // The difference to a click, written down as a test: an object behind the camera has no bounded
   // projection, so it counts as inside any rectangle rather than as absent. Selecting one thing too
@@ -651,6 +725,8 @@ void run_all() {
   test_a_highlight_knows_what_it_contains();
   test_a_rectangle_finds_what_is_inside_it();
   test_a_rectangle_is_a_spatial_query_not_a_visibility_one();
+  test_a_band_can_touch_or_enclose();
+  test_an_enclosing_band_does_not_take_what_it_cannot_see();
 }
 
 }  // namespace

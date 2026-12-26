@@ -88,6 +88,11 @@ struct PixelRect {
   float height() const { return y1 - y0; }
 };
 
+/// How a rubber band treats an object that only half fits: `kTouch` takes what it covers, `kEnclose`
+/// only what it contains. Two promises, and the difference matters: "everything I touched" is a
+/// generous question, "everything I enclosed" is a strict one.
+enum class BandMode : std::uint8_t { kTouch, kEnclose };
+
 /// What a scene may hold. Every bound is a refusal with a sentence, not a truncation.
 struct SceneLimits {
   std::uint32_t max_objects = 64;
@@ -147,9 +152,13 @@ class Scene {
   /// The bounds are the eight corners of the object's box, projected; an object with a corner behind
   /// the camera has no bounded projection, so it counts as overlapping rather than as absent -
   /// selecting one thing too many is recoverable, missing one is not.
+  ///
+  /// `kEnclose` turns that around on purpose: a projection that cannot be bounded cannot be known to
+  /// be *inside*, so such an object is not enclosed. The generosity of `kTouch` and the strictness of
+  /// `kEnclose` are the same idea seen from two sides - be wrong on the side you can undo.
   std::vector<std::int32_t> objects_in_rect(const Camera& camera, std::int32_t width,
-                                            std::int32_t height,
-                                            const PixelRect& rect) const;
+                                            std::int32_t height, const PixelRect& rect,
+                                            BandMode mode = BandMode::kTouch) const;
 
   /// Renders every object into `out`. `samples` is 1, 2 or 4; the picture is always `width` x
   /// `height`, whatever the internal resolution was. `stats` sums over all objects.

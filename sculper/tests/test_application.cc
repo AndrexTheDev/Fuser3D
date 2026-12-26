@@ -500,7 +500,7 @@ void test_a_rubber_band_selects_what_it_covers() {
   // A band over the whole picture finds both, and the selection is exactly the list it found. The
   // active object is the last one - the band has no click, so the order is the scene's.
   const std::uint32_t all = app.box_pick(picture.x, picture.y, picture.right() - 1,
-                                         picture.bottom() - 1, false);
+                                         picture.bottom() - 1);
   CHECK(all == 2);
   CHECK(app.selection_count() == 2);
   CHECK(app.selection() == 1);
@@ -510,30 +510,32 @@ void test_a_rubber_band_selects_what_it_covers() {
 
   // A band in the corner of the picture finds nothing and clears the selection, because a rubber
   // band without Shift is a new selection.
-  const std::uint32_t none = app.box_pick(picture.x, picture.y, picture.x + 2, picture.y + 2, false);
+  const std::uint32_t none = app.box_pick(picture.x, picture.y, picture.x + 2, picture.y + 2);
   CHECK(none == 0);
   CHECK(app.selection_count() == 0);
   app.render();
-  app.box_pick(picture.x, picture.y, picture.right() - 1, picture.bottom() - 1, false);
+  app.box_pick(picture.x, picture.y, picture.right() - 1, picture.bottom() - 1);
   app.render();
 
   // With `add` the band only grows the selection: a band around one object keeps the other.
-  const std::uint32_t added =
-      app.box_pick(picture.x, picture.y, picture.x + picture.w / 2, picture.bottom() - 1, true);
+  const sculper::app::BoxSelection add_one{sculper::app::BoxOp::kAdd,
+                                           sculper::render::BandMode::kTouch};
+  const std::uint32_t added = app.box_pick(picture.x, picture.y, picture.x + picture.w / 2,
+                                           picture.bottom() - 1, add_one);
   CHECK(added >= 1);
   CHECK(app.selection_count() == 2);
 
   // A band that never reaches the picture - a drag that starts and ends on the panel - is not a
   // selection, and without Shift it clears: the same rule as a click on the chrome.
-  const std::uint32_t panel = app.box_pick(4, 4, 40, 40, false);
+  const std::uint32_t panel = app.box_pick(4, 4, 40, 40);
   CHECK(panel == 0);
   CHECK(app.selection_count() == 0);
 
   // Drawing the band bottom-up is the same band: the corners are sorted, not trusted.
   const std::uint32_t down = app.box_pick(picture.x, picture.y, picture.right() - 1,
-                                          picture.bottom() - 1, false);
+                                          picture.bottom() - 1);
   const std::uint32_t up = app.box_pick(picture.right() - 1, picture.bottom() - 1, picture.x,
-                                        picture.y, false);
+                                        picture.y);
   CHECK(down == up);
   CHECK(app.selection_count() == up);
 
@@ -550,8 +552,78 @@ void test_a_rubber_band_selects_what_it_covers() {
   const std::int32_t window_y = picture.y + static_cast<std::int32_t>(
       (py + 0.5f) * static_cast<float>(picture.h) /
       static_cast<float>(app.viewport_image().height()));
-  CHECK(app.box_pick(window_x - 6, window_y - 6, window_x + 6, window_y + 6, false) == 1);
+  CHECK(app.box_pick(window_x - 6, window_y - 6, window_x + 6, window_y + 6) == 1);
   CHECK(app.selection_count() == 1);
+}
+
+void test_a_band_can_take_away_and_can_enclose() {
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1200, 700), &reason));
+  sculper::render::Scene scene;
+  CHECK(add_cube(scene, &reason));
+  CHECK(scene.add_primitive(sculper::render::Primitive::kSphere, 1.0f,
+                            sculper::render::Vec3{2.5f, 0.0f, 0.0f}, Rgba{190, 120, 90, 255}, &reason));
+  app.set_scene(&scene);
+  app.render();
+  const sculper::shell::Rect picture = app.viewport_rect();
+  CHECK(!picture.empty());
+
+  // The whole picture, then take the cube away with a band around its projected centre. What is left
+  // is the other object, and the active object follows the list - not the band.
+  app.box_pick(picture.x, picture.y, picture.right() - 1, picture.bottom() - 1);
+  CHECK(app.selection_count() == 2);
+
+  float px = 0.0f;
+  float py = 0.0f;
+  CHECK(sculper::render::project_point(scene.camera(), app.viewport_image().width(),
+                                       app.viewport_image().height(),
+                                       sculper::render::Vec3{}, &px, &py));
+  const std::int32_t window_x = picture.x + static_cast<std::int32_t>(
+      (px + 0.5f) * static_cast<float>(picture.w) /
+      static_cast<float>(app.viewport_image().width()));
+  const std::int32_t window_y = picture.y + static_cast<std::int32_t>(
+      (py + 0.5f) * static_cast<float>(picture.h) /
+      static_cast<float>(app.viewport_image().height()));
+
+  const sculper::app::BoxSelection take_away{sculper::app::BoxOp::kSubtract,
+                                             sculper::render::BandMode::kTouch};
+  const std::uint32_t taken =
+      app.box_pick(window_x - 6, window_y - 6, window_x + 6, window_y + 6, take_away);
+  CHECK(taken == 1);
+  CHECK(app.selection_count() == 1);
+  CHECK(!app.is_selected(0));   // the cube left
+  CHECK(app.is_selected(1));    // the sphere stayed
+  CHECK(app.selection() == 1);  // and is now the active object
+
+  // Taking away a band that covers nothing changes nothing: subtracting is not "clear".
+  const std::uint32_t nothing =
+      app.box_pick(picture.x, picture.y, picture.x + 2, picture.y + 2, take_away);
+  CHECK(nothing == 0);
+  CHECK(app.selection_count() == 1);
+
+  // Taking away everything is a cleared selection, not a broken one.
+  app.box_pick(picture.x, picture.y, picture.right() - 1, picture.bottom() - 1);
+  CHECK(app.selection_count() == 2);
+  app.box_pick(picture.x, picture.y, picture.right() - 1, picture.bottom() - 1, take_away);
+  CHECK(app.selection_count() == 0);
+  CHECK(app.selection() == -1);
+
+  // `enclose` is the strict question: a band that only covers part of an object does not contain it,
+  // so the same band that selects it in `touch` finds nothing in `enclose`.
+  const sculper::app::BoxSelection strict{sculper::app::BoxOp::kReplace,
+                                          sculper::render::BandMode::kEnclose};
+  CHECK(app.box_pick(window_x - 6, window_y - 6, window_x + 6, window_y + 6) == 1);
+  CHECK(app.box_pick(window_x - 6, window_y - 6, window_x + 6, window_y + 6, strict) == 0);
+  CHECK(app.selection_count() == 0);
+
+  // The invariant that ties the two modes together: what is enclosed is always also touched. It
+  // holds for every rectangle, which is why it is checked on the extremes rather than on one band.
+  const std::uint32_t touched =
+      app.box_pick(picture.x, picture.y, picture.right() - 1, picture.bottom() - 1);
+  const std::uint32_t enclosed = app.box_pick(picture.x, picture.y, picture.right() - 1,
+                                              picture.bottom() - 1, strict);
+  CHECK(enclosed <= touched);
 }
 
 void test_a_scene_too_expensive_for_the_viewport_is_not_a_frame_failure() {
@@ -624,6 +696,7 @@ void run_all() {
   test_the_picture_is_reused_until_the_scene_changes();
   test_a_selection_is_multi_and_visible();
   test_a_rubber_band_selects_what_it_covers();
+  test_a_band_can_take_away_and_can_enclose();
   test_a_scene_too_expensive_for_the_viewport_is_not_a_frame_failure();
   test_a_frame_can_be_written_for_a_human();
   test_closed_is_closed();

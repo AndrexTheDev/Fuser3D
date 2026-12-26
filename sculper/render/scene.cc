@@ -370,8 +370,8 @@ PixelRect PixelRect::between(float ax, float ay, float bx, float by) {
 }
 
 std::vector<std::int32_t> Scene::objects_in_rect(const Camera& camera, std::int32_t width,
-                                                 std::int32_t height,
-                                                 const PixelRect& rect) const {
+                                                 std::int32_t height, const PixelRect& rect,
+                                                 BandMode mode) const {
   std::vector<std::int32_t> found;
   if (rect.empty() || width <= 0 || height <= 0) return found;
   for (std::size_t index = 0; index < objects_.size(); ++index) {
@@ -405,7 +405,13 @@ std::vector<std::int32_t> Scene::objects_in_rect(const Camera& camera, std::int3
       if (py < min_y) min_y = py;
       if (py > max_y) max_y = py;
     }
-    if (!unbounded && (max_x < rect.x0 || min_x > rect.x1 || max_y < rect.y0 || min_y > rect.y1)) {
+    if (mode == BandMode::kEnclose) {
+      // Strict: every projected corner has to be inside the band. An unbounded projection is not
+      // inside anything, so it is skipped - the same object `kTouch` takes generously.
+      if (unbounded) continue;
+      if (min_x < rect.x0 || max_x > rect.x1 || min_y < rect.y0 || max_y > rect.y1) continue;
+    } else if (!unbounded &&
+               (max_x < rect.x0 || min_x > rect.x1 || max_y < rect.y0 || min_y > rect.y1)) {
       continue;  // the projected box is outside the rubber band
     }
     found.push_back(static_cast<std::int32_t>(index));

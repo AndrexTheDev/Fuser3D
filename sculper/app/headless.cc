@@ -360,8 +360,8 @@ constexpr OpInfo kOps[] = {
     {"scene.pick", "x, y (number), width, height (integer, default 320x240)", "hit, object, name, triangle, distance, point{x,y,z}, x, y, width, height"},
     {"frame.pick", "x, y (integer, window pixels), add (flag)", "hit, object, name, add, selection, selection_count, selection_names"},
     {"frame.select", "index (integer), add (flag), clear (flag)", "selection, selection_count, selection_names"},
-    {"frame.box", "x0, y0, x1, y1 (integer, window pixels), add (flag)", "objects, add, selection, selection_count, selection_names"},
-    {"scene.box", "x0, y0, x1, y1 (number), width, height (integer, default 320x240)", "objects, indices, names, x0, y0, x1, y1, width, height"},
+    {"frame.box", "x0, y0, x1, y1 (integer, window pixels), add, subtract, enclose (flags)", "objects, op, band, add, subtract, enclose, selection, selection_count, selection_names"},
+    {"scene.box", "x0, y0, x1, y1 (number), width, height (integer, default 320x240), enclose (flag)", "objects, band, indices, names, x0, y0, x1, y1, width, height"},
     {"view.inspect", "columns (8..160), rows (0..120), colours (0..8)", "region, rect, columns, rows, pixels, mean_luma, distinct_colours, distinct_capped, colours[{rgba,permille}], ramp, hash, dhash, ahash, ascii"},
     {"quit", "", ""},
 };
@@ -865,9 +865,11 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
     double y1 = 0.0;
     std::int64_t width = 320;
     std::int64_t height = 240;
+    bool enclose = false;
     if (!need_real("x0", &x0, true) || !need_real("y0", &y0, true) ||
         !need_real("x1", &x1, true) || !need_real("y1", &y1, true) ||
-        !need_integer("width", &width, false) || !need_integer("height", &height, false)) {
+        !need_integer("width", &width, false) || !need_integer("height", &height, false) ||
+        !need_flag("enclose", &enclose, false)) {
       ok = false;
     } else if (width < 1 || height < 1 || width > 4096 || height > 4096) {
       failure = "\"width\" and \"height\" are between 1 and 4096";
@@ -878,7 +880,7 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
           static_cast<float>(y1));
       const std::vector<std::int32_t> found = scene_.objects_in_rect(
           scene_.camera(), static_cast<std::int32_t>(width), static_cast<std::int32_t>(height),
-          band);
+          band, enclose ? render::BandMode::kEnclose : render::BandMode::kTouch);
       std::string indices;
       std::string names;
       for (std::size_t index = 0; index < found.size(); ++index) {
@@ -890,6 +892,7 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
         names += quote(scene_.objects()[static_cast<std::size_t>(found[index])].name);
       }
       fields = "\"objects\":" + integer_text(static_cast<std::int64_t>(found.size())) +
+               ",\"band\":" + quote(enclose ? "enclose" : "touch") +
                ",\"indices\":[" + indices + "]" +
                ",\"names\":[" + names + "]" +
                ",\"x0\":" + real_text(static_cast<double>(band.x0)) +
@@ -906,18 +909,34 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
     std::int64_t x1 = 0;
     std::int64_t y1 = 0;
     bool add = false;
+    bool subtract = false;
+    bool enclose = false;
     if (!require_open(&failure)) {
       ok = false;
     } else if (!need_integer("x0", &x0, true) || !need_integer("y0", &y0, true) ||
                !need_integer("x1", &x1, true) || !need_integer("y1", &y1, true) ||
-               !need_flag("add", &add, false)) {
+               !need_flag("add", &add, false) || !need_flag("subtract", &subtract, false) ||
+               !need_flag("enclose", &enclose, false)) {
+      ok = false;
+    } else if (add && subtract) {
+      // Two verbs for one band: a script that says both does not know what it wants, and guessing
+      // would make the answer depend on the order of two ifs.
+      failure = "\"add\" and \"subtract\" are two answers to one question - pick one";
       ok = false;
     } else {
+      app::BoxSelection how;
+      how.op = subtract ? app::BoxOp::kSubtract : (add ? app::BoxOp::kAdd : app::BoxOp::kReplace);
+      how.band = enclose ? render::BandMode::kEnclose : render::BandMode::kTouch;
       const std::uint32_t found = application_->box_pick(
           static_cast<std::int32_t>(x0), static_cast<std::int32_t>(y0),
-          static_cast<std::int32_t>(x1), static_cast<std::int32_t>(y1), add);
+          static_cast<std::int32_t>(x1), static_cast<std::int32_t>(y1), how);
+      const char* verb = subtract ? "subtract" : (add ? "add" : "replace");
       fields = "\"objects\":" + integer_text(static_cast<std::int64_t>(found)) +
+               ",\"op\":" + quote(verb) +
+               ",\"band\":" + quote(enclose ? "enclose" : "touch") +
                ",\"add\":" + flag_text(add) +
+               ",\"subtract\":" + flag_text(subtract) +
+               ",\"enclose\":" + flag_text(enclose) +
                ",\"selection\":" + integer_text(application_->selection()) +
                ",\"selection_count\":" + integer_text(application_->selection_count()) +
                ",\"selection_names\":" + selection_names_json();

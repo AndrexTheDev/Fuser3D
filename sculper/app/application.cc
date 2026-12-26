@@ -785,9 +785,9 @@ bool Application::toggle_pick(std::int32_t x, std::int32_t y) {
 }
 
 std::uint32_t Application::box_pick(std::int32_t x0, std::int32_t y0, std::int32_t x1,
-                                    std::int32_t y1, bool add) {
+                                    std::int32_t y1, BoxSelection how) {
   if (scene_ == nullptr || !viewport_image_.valid() || viewport_rect_.empty()) {
-    if (!add) clear_selection();
+    if (how.op == BoxOp::kReplace) clear_selection();
     return 0;
   }
   // Window pixels into picture pixels: the same inverse of the blit that a click uses, for both
@@ -820,13 +820,32 @@ std::uint32_t Application::box_pick(std::int32_t x0, std::int32_t y0, std::int32
   if (band.x1 > right) band.x1 = right;
   if (band.y1 > bottom) band.y1 = bottom;
   if (band.empty() || band.x1 < left || band.y1 < top) {
-    // The band never reached the picture: a click on the panel, not a selection.
-    if (!add) clear_selection();
+    // The band never reached the picture: a click on the panel, not a selection. Replacing clears,
+    // adding and subtracting leave the selection alone - there was nothing to add or take away.
+    if (how.op == BoxOp::kReplace) clear_selection();
     return 0;
   }
   const std::vector<std::int32_t> found = scene_->objects_in_rect(
-      scene_->camera(), viewport_image_.width(), viewport_image_.height(), band);
-  if (!add) clear_selection();
+      scene_->camera(), viewport_image_.width(), viewport_image_.height(), band, how.band);
+  if (how.op == BoxOp::kReplace) clear_selection();
+  if (how.op == BoxOp::kSubtract) {
+    // The band takes away what it covers, in click order preserved: the active object stays the last
+    // one that is still selected, or becomes nothing when the band took everything.
+    std::vector<std::int32_t> kept;
+    kept.reserve(selection_.size());
+    for (std::int32_t selected : selection_) {
+      bool taken = false;
+      for (std::int32_t object : found) {
+        if (object == selected) {
+          taken = true;
+          break;
+        }
+      }
+      if (!taken) kept.push_back(selected);
+    }
+    selection_.swap(kept);
+    return static_cast<std::uint32_t>(found.size());
+  }
   for (std::int32_t object : found) {
     if (!is_selected(object)) selection_.push_back(object);
   }

@@ -601,6 +601,18 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    Ein-Pixel-Rahmen auf das Pixel, das ein Klick trifft, und verlangt dasselbe Objekt. 189 Checks in
    `test_scene`, 187 in `test_application`, 494 in `test_headless` — mit `scene.box` (Kamera, Bildgröße,
    Rechteck) und `frame.box` (zwei Fensterpixel) ist das auch ohne Maus prüfbar.
+   *Vorhanden (neu):* **drei Verben, zwei Formen.** Das Verb ist die Taste: ohne Taste ersetzt der
+   Rahmen die Auswahl, `add` (Shift) fügt hinzu, `subtract` (Alt) nimmt weg — und Wegnehmen ist nicht
+   Leeren: ein Alt-Rahmen über nichts lässt die Auswahl stehen, ein Alt-Rahmen über alles leert sie.
+   Die Form ist die Frage: `enclose` nimmt nur, was **ganz** im Rechteck liegt, und kehrt damit die
+   Regel von oben um — was sich nicht begrenzen lässt (eine Ecke hinter der Kamera), kann nicht innen
+   liegen und wird nicht umschlossen. Beide Regeln sind dieselbe Idee von zwei Seiten: sei auf der
+   Seite falsch, die du rückgängig machen kannst. Der Test prüft die Invariante, die sie verbindet —
+   **umschlossen ist immer auch berührt** —, und den Unterschied an dem einen Fall, an dem er sichtbar
+   wird: ein Band, das durch ein Objekt schneidet, findet es in `touch` und nicht in `enclose`.
+   `add` und `subtract` zusammen sind ein Satz und kein Münzwurf, weil ein Skript, das beides sagt,
+   nicht weiß, was es will. 210 Checks in `test_scene`, 207 in `test_application`, 526 in
+   `test_headless`.
 
 4. Eingabe + Keymaps, DPI-Skalierung 100–250 %.
    *Vorhanden:* `sculper/shell/input/keymap.{h,cc}` — Ereignisse, Bindings, Keymap-Tabelle und

@@ -748,6 +748,81 @@ void test_a_band_in_the_window_is_a_selection() {
   CHECK(contains(error, "true or false"));
 }
 
+void test_a_band_can_add_take_away_and_enclose() {
+  // Three verbs and two shapes on one gesture: `add` (Shift), `subtract` (Alt) and a plain band that
+  // replaces; and `enclose` for "only what fits inside". The refusals are part of the design: a band
+  // that says both "add" and "subtract" does not know what it wants.
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":0.5}", &result,
+            &error));
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":0.5,\"at_z\":1.2}",
+            &result, &error));
+
+  // The whole picture encloses a small object and touches everything in it; a band around one centre
+  // touches what it covers but encloses nothing of it.
+  CHECK(run(session, "{\"op\":\"scene.box\",\"x0\":0,\"y0\":0,\"x1\":319,\"y1\":239,"
+                     "\"enclose\":true}",
+            &result, &error));
+  CHECK(contains(result, "\"band\":\"enclose\""));
+  CHECK(contains(result, "\"objects\":2"));
+  CHECK(run(session, "{\"op\":\"scene.box\",\"x0\":158,\"y0\":118,\"x1\":162,\"y1\":122}",
+            &result, &error));
+  CHECK(contains(result, "\"objects\":1"));
+  CHECK(run(session, "{\"op\":\"scene.box\",\"x0\":158,\"y0\":118,\"x1\":162,\"y1\":122,"
+                     "\"enclose\":true}",
+            &result, &error));
+  CHECK(contains(result, "\"objects\":0"));
+
+  CHECK(run(session, "{\"op\":\"window\",\"width\":900,\"height\":600}", &result, &error));
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":2}", &result,
+            &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+
+  // Replace, then subtract the whole picture: the selection empties, and both verbs are echoed.
+  CHECK(run(session, "{\"op\":\"frame.box\",\"x0\":304,\"y0\":78,\"x1\":579,\"y1\":577}",
+            &result, &error));
+  CHECK(contains(result, "\"op\":\"replace\""));
+  CHECK(contains(result, "\"selection_count\":3"));
+  CHECK(run(session, "{\"op\":\"frame.box\",\"x0\":304,\"y0\":78,\"x1\":579,\"y1\":577,"
+                     "\"subtract\":true}",
+            &result, &error));
+  CHECK(contains(result, "\"op\":\"subtract\""));
+  CHECK(contains(result, "\"objects\":3"));
+  CHECK(contains(result, "\"selection_count\":0"));
+
+  // Subtracting nothing keeps what is there - subtracting is not clearing.
+  CHECK(run(session, "{\"op\":\"frame.select\",\"index\":0}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.box\",\"x0\":306,\"y0\":80,\"x1\":308,\"y1\":82,"
+                     "\"subtract\":true}",
+            &result, &error));
+  CHECK(contains(result, "\"objects\":0"));
+  CHECK(contains(result, "\"selection_count\":1"));
+
+  // Enclose in the window: the whole picture is not enough for the big cube (it is cut by the edges of
+  // a portrait viewport), but it is for the small ones - so the count is a subset of `touch`.
+  CHECK(run(session, "{\"op\":\"frame.box\",\"x0\":304,\"y0\":78,\"x1\":579,\"y1\":577}",
+            &result, &error));
+  const std::int64_t touched = 3;
+  CHECK(contains(result, "\"selection_count\":" + std::to_string(touched)));
+  CHECK(run(session, "{\"op\":\"frame.box\",\"x0\":304,\"y0\":78,\"x1\":579,\"y1\":577,"
+                     "\"enclose\":true}",
+            &result, &error));
+  CHECK(contains(result, "\"band\":\"enclose\""));
+  CHECK(contains(result, "\"selection_count\":2"));  // the two small cubes fit, the big one does not
+
+  // Two verbs for one band is a sentence, not a coin flip.
+  CHECK(!run(session, "{\"op\":\"frame.box\",\"x0\":0,\"y0\":0,\"x1\":10,\"y1\":10,"
+                      "\"add\":true,\"subtract\":true}",
+             &result, &error));
+  CHECK(contains(error, "pick one"));
+  CHECK(!run(session, "{\"op\":\"frame.box\",\"x0\":0,\"y0\":0,\"x1\":10,\"y1\":10,"
+                      "\"enclose\":1}",
+             &result, &error));
+  CHECK(contains(error, "true or false"));
+}
+
 void test_a_pick_without_a_window_is_a_sentence() {
   HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
   std::string result;
@@ -1088,6 +1163,7 @@ int main() {
   test_a_selection_can_be_made_without_a_click();
   test_a_band_can_be_drawn_without_a_mouse();
   test_a_band_in_the_window_is_a_selection();
+  test_a_band_can_add_take_away_and_enclose();
   test_a_pick_without_a_window_is_a_sentence();
   test_a_scene_can_be_asked_what_is_under_a_pixel();
   test_a_rendered_view_can_be_read_as_text_too();

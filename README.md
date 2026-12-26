@@ -12,7 +12,7 @@
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
 > SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files, Blenders eigene
 > Python-Testsuite und der Keymap-Abgleich — zusammen ein Performance-Vertrag mit 880
-> Python-Tests, 45.151 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
+> Python-Tests, 45.224 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
 > ASan+UBSan+LSan, ein zweiter Compiler (clang), die Pyflakes-Regeln für Python, mypy über alle
 > Werkzeuge (Produktionscode bei null Fehlern), die
 > SDNA-Parität gegen die Referenz und ein Gate, das die **hier genannten Zahlen** mit dem
@@ -253,10 +253,41 @@ printf '%s\n' '{"op":"window","width":900,"height":600}' \
 Zwei Fälle sind Absicht und keine Lücke: eine Ecke **hinter der Kamera** heißt, dass die Projektion
 nicht durch die Ecken begrenzt ist — das Objekt zählt als überlappend (eins zu viel auswählen kann man
 rückgängig machen, eins zu wenig nicht), und ein Rahmen, der die Bildfläche nie erreicht, ist ein Klick
-auf die Leiste: er wählt ab, statt eine leere Auswahl zu behaupten. Dass die Marke billig und folgenlos ist,
-sind Zahlen, keine Absichten: `RasterStats::outline` zählt die Ringpixel, die Objektpixel bleiben
-dieselben, und dieselbe Szene **ohne** Auswahl ist byte-gleich — der Frame-Hash geht beim Wählen weg
-und beim Abwählen exakt auf den alten Wert zurück.
+auf die Leiste: er wählt ab, statt eine leere Auswahl zu behaupten. Dass die Marke billig und
+folgenlos ist, sind Zahlen, keine Absichten: `RasterStats::outline` zählt die Ringpixel, die
+Objektpixel bleiben dieselben, und dieselbe Szene **ohne** Auswahl ist byte-gleich — der
+Frame-Hash geht beim Wählen weg und beim Abwählen exakt auf den alten Wert zurück.
+
+Ein Rahmen hat **drei Verben** und **zwei Formen**. Das Verb ist die Taste: ohne Taste ersetzt er die
+Auswahl, `add` (Shift) fügt hinzu, `subtract` (Alt) nimmt weg — und Wegnehmen ist nicht Leeren, ein
+Rahmen über nichts lässt die Auswahl stehen. Die Form ist die Frage: `enclose` nimmt nur, was **ganz**
+im Rechteck liegt. Damit kehrt sich die Regel von oben um, mit Absicht: was sich nicht begrenzen lässt
+(eine Ecke hinter der Kamera), kann nicht *innen* liegen und wird nicht umschlossen. Die beiden Regeln
+sind dieselbe Idee von zwei Seiten — sei auf der Seite falsch, die du rückgängig machen kannst —, und
+der Test prüft die Invariante, die sie verbindet: **umschlossen ist immer auch berührt**.
+
+```bash
+printf '%s\n' '{"op":"window","width":900,"height":600}' \
+               '{"op":"scene.add","primitive":"cube","size":2}' \
+               '{"op":"scene.add","primitive":"cube","size":1,"at_z":2.2}' \
+               '{"op":"frame.render"}' \
+               '{"op":"frame.box","x0":304,"y0":78,"x1":579,"y1":577}' \
+               '{"op":"frame.box","x0":304,"y0":78,"x1":579,"y1":120,"subtract":true}' \
+               '{"op":"frame.box","x0":304,"y0":78,"x1":579,"y1":577}' \
+               '{"op":"scene.add","primitive":"cube","size":0.4}' \
+               '{"op":"frame.render"}' \
+               '{"op":"frame.box","x0":304,"y0":78,"x1":579,"y1":577,"enclose":true}' | sculper --headless
+# … "op":"replace","objects":2,"selection_count":2 …                       (beide Würfel)
+# … "op":"subtract","objects":1,"selection_names":["cube 2"] …             (der Streifen nimmt den kleinen mit)
+# … "op":"replace","objects":3,"selection_count":3 …                       (jetzt drei)
+# … "band":"enclose","objects":1,"selection_names":["cube 0.4"] …          (nur der kleine passt ganz hinein)
+```
+
+Der Unterschied ist am deutlichsten an dem Objekt, das hineinpasst: derselbe Rahmen findet drei Würfel
+mit `touch` und einen mit `enclose` — und im hochkant Viewport ist der ganze Rahmen für die beiden
+großen zu klein, weil jeder von ihnen über den Bildrand ragt. Wer „alles, was ich umschlossen habe"
+meint, meint genau das: ein Objekt, das halb draußen ist, ist nicht umschlossen, auch wenn der Rahmen
+es berührt.
 
 ### Ein PNG, das man weitergeben kann
 
