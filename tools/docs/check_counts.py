@@ -144,20 +144,39 @@ def find_build_dir(explicit: Path | None) -> Path | None:
     return None
 
 
-def run_suite(binary: Path) -> Measured:
-    try:
-        completed = subprocess.run([str(binary)], capture_output=True, text=True, timeout=300, check=False)
-    except (OSError, subprocess.TimeoutExpired) as failure:
-        # Not `error`: PEP 3110 deletes the name bound by `except ... as` at the end of the block,
-        # and the variable of the same name below is used after it.
-        return Measured(binary.name, None, error=str(failure))
-    output = completed.stdout + completed.stderr
-    matches = COUNT_PATTERN.findall(output)
-    checks = int(matches[-1]) if matches else None
-    error = ""
-    if completed.returncode != 0:
-        error = f"exited {completed.returncode}"
-    return Measured(binary.name, checks, output=output, error=error)
+# SIGKILL, once as the shell reports it (128 + 9) and once as Python reports a signal (-9). A suite
+# that was *killed* did not fail a check, and a gate that cannot tell the two apart gets rerun until it
+# is green - which is the same as being off. Everything else (1, 2, SIGSEGV as 139) is reported at
+# once: a crash is a bug, and a bug does not improve on a second run.
+KILLED_BY_THE_OS: tuple[int, ...] = (137, -9)
+
+
+def run_suite(binary: Path, attempts: int = 2) -> Measured:
+    result: Measured | None = None
+    for attempt in range(attempts):
+        try:
+            completed = subprocess.run(
+                [str(binary)], capture_output=True, text=True, timeout=300, check=False
+            )
+        except (OSError, subprocess.TimeoutExpired) as failure:
+            # Not `error`: PEP 3110 deletes the name bound by `except ... as` at the end of the block,
+            # and the variable of the same name below is used after it.
+            return Measured(binary.name, None, error=str(failure))
+        output = completed.stdout + completed.stderr
+        matches = COUNT_PATTERN.findall(output)
+        checks = int(matches[-1]) if matches else None
+        killed = completed.returncode in KILLED_BY_THE_OS
+        error = ""
+        if killed:
+            error = "killed by the OS (SIGKILL) on every attempt"
+        elif completed.returncode != 0:
+            error = f"exited {completed.returncode}"
+        result = Measured(binary.name, checks, output=output, error=error)
+        if killed and attempt + 1 < attempts:
+            continue  # the runner's memory, not a check that drifted: run it once more
+        return result
+    assert result is not None
+    return result
 
 
 def measure(build_dir: Path) -> tuple[list[Measured], list[str]]:

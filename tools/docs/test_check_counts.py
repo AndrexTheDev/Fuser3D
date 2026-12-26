@@ -88,6 +88,56 @@ class ReadingTest(unittest.TestCase):
             self.assertEqual(measured.checks, 7)
             self.assertEqual(measured.error, "exited 1")
 
+    def test_a_suite_killed_by_the_os_is_run_again(self) -> None:
+        # A shared runner can kill a suite for memory. That is not a check that drifted, so the first
+        # kill is retried; the second one is reported, because a gate that guesses is worse than one
+        # that says "I could not".
+        with tempfile.TemporaryDirectory() as tmp:
+            marker = Path(tmp) / "killed"
+            binary = write_script(
+                Path(tmp) / "test_x",
+                "#!/bin/sh\n"
+                f'if [ ! -f "{marker}" ]; then\n'
+                f'  : > "{marker}"\n'
+                "  kill -9 $$\n"
+                "fi\n"
+                "echo '  12 checks, 0 failure(s)'\n",
+            )
+            measured = check_counts.run_suite(binary)
+            self.assertEqual(measured.checks, 12)
+            self.assertEqual(measured.error, "")
+            self.assertTrue(marker.is_file())  # the first attempt really did get killed
+
+    def test_a_suite_that_is_always_killed_is_a_problem(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            counter = Path(tmp) / "attempts"
+            binary = write_script(
+                Path(tmp) / "test_x",
+                "#!/bin/sh\n"
+                f'echo x >> "{counter}"\n'
+                "echo '  3 checks, 0 failure(s)'\n"
+                "kill -9 $$\n",
+            )
+            measured = check_counts.run_suite(binary)
+            self.assertEqual(measured.checks, 3)
+            self.assertIn("killed by the OS", measured.error)
+            self.assertEqual(len(counter.read_text().split()), 2)  # two attempts, not an endless loop
+
+    def test_a_crash_is_not_retried(self) -> None:
+        # SIGSEGV is a bug: retrying it would turn a crash into a slow crash.
+        with tempfile.TemporaryDirectory() as tmp:
+            counter = Path(tmp) / "attempts"
+            binary = write_script(
+                Path(tmp) / "test_x",
+                "#!/bin/sh\n"
+                f'echo x >> "{counter}"\n'
+                "echo '  5 checks, 0 failure(s)'\n"
+                "exit 139\n",
+            )
+            measured = check_counts.run_suite(binary)
+            self.assertEqual(measured.error, "exited 139")
+            self.assertEqual(len(counter.read_text().split()), 1)
+
     def test_the_counter_comes_from_stderr_too(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             binary = write_script(Path(tmp) / "test_x",

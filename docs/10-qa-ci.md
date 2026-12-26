@@ -399,6 +399,14 @@ Zwei Dinge, die dabei aufgefallen sind und die man nicht noch einmal herausfinde
   und `deflate.cc` fand `miniz.h` nicht. Die Lehre: fremde Flags gehören in ein `override`, und
   ein zweiter Compiler ist kein Luxus, sondern die Hälfte der Warnungen. Beides ist behoben und
   die Lektion steht hier, damit sie nicht zum dritten Mal kommt.
+- **Ein Gate, das nicht unterscheiden kann, wird abgeschaltet — oder es lügt.** `check_counts` startet
+  jede Suite selbst. Im `push`-Lauf `51985173729` hat der Kernel eine davon mit SIGKILL beendet
+  (Speicher auf einem geteilten Runner), während `make test` im selben Job grün war und der
+  `pull_request`-Lauf desselben Commits vollständig grün wurde: dieselbe Datei, zwei Antworten. Ein
+  Abbruch durch das Betriebssystem ist **kein** gedrifteter Check, also wird die Suite genau einmal
+  wiederholt — und erst der zweite SIGKILL ist ein Problem. Ein `SIGSEGV` (139) dagegen wird nicht
+  wiederholt: ein Absturz ist ein Bug, und ein Bug wird beim zweiten Versuch nicht besser. Beides hat
+  einen Selbsttest, der einen echten Kindprozess killt.
 
 ## 10. Werkzeuge
 
