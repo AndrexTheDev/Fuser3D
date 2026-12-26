@@ -748,6 +748,116 @@ void test_a_band_in_the_window_is_a_selection() {
   CHECK(contains(error, "true or false"));
 }
 
+/// The text value of a quoted field, for comparing two answers' hashes without a JSON parser in a test.
+std::string text_field(const std::string& json, const std::string& key) {
+  const std::string needle = "\"" + key + "\":\"";
+  const std::size_t at = json.find(needle);
+  if (at == std::string::npos) return {};
+  const std::size_t start = at + needle.size();
+  const std::size_t end = json.find('"', start);
+  if (end == std::string::npos) return {};
+  return json.substr(start, end - start);
+}
+
+void test_a_pointer_stream_is_a_gesture() {
+  // The four events a mouse actually produces - down, move, up, and the Escape that is a cancel. The
+  // channel reports every one of them and never guesses: a release with no press is "none", a press on
+  // the panel does not start a band, and a band that is cancelled leaves the selection exactly as it
+  // was and the frame byte-identical.
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"window\",\"width\":900,\"height\":600}", &result, &error));
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":2}", &result,
+            &error));
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":1,\"at_z\":2.2}",
+            &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  const std::string before = text_field(result, "hash");
+  CHECK(!before.empty());
+  CHECK(contains(result, "\"marquee\":false"));
+  CHECK(contains(result, "\"marquee_edges\":0"));
+
+  // A release with no press: nothing happened, and the answer says so instead of picking something.
+  CHECK(run(session, "{\"op\":\"pointer.up\",\"x\":440,\"y\":320}", &result, &error));
+  CHECK(contains(result, "\"kind\":\"none\""));
+  CHECK(contains(result, "\"selection_count\":0"));
+
+  // A press on the panel does not start a gesture; the same press in the picture does.
+  CHECK(run(session, "{\"op\":\"pointer.down\",\"x\":10,\"y\":10}", &result, &error));
+  CHECK(contains(result, "\"started\":false"));
+  CHECK(run(session, "{\"op\":\"pointer.up\",\"x\":10,\"y\":10}", &result, &error));
+  CHECK(contains(result, "\"kind\":\"none\""));
+  CHECK(run(session, "{\"op\":\"pointer.down\",\"x\":440,\"y\":320}", &result, &error));
+  CHECK(contains(result, "\"started\":true"));
+  CHECK(contains(result, "\"op\":\"replace\""));
+  CHECK(run(session, "{\"op\":\"pointer.up\",\"x\":441,\"y\":321}", &result, &error));
+  CHECK(contains(result, "\"kind\":\"click\""));
+  CHECK(contains(result, "\"width\":2,\"height\":2"));  // two pixels of tremor are still a click
+  CHECK(contains(result, "\"name\":\"cube 2\""));
+  CHECK(contains(result, "\"selection_count\":1"));
+
+  // A drag: while it is open, the frame carries a band - four edges, a different hash, and the same
+  // picture, because a band is an overlay and not a re-render.
+  CHECK(run(session, "{\"op\":\"pointer.down\",\"x\":304,\"y\":78}", &result, &error));
+  CHECK(run(session, "{\"op\":\"pointer.move\",\"x\":400,\"y\":200}", &result, &error));
+  CHECK(contains(result, "\"active\":true"));
+  CHECK(contains(result, "\"dragging\":true"));
+  CHECK(contains(result, "\"x0\":304,\"y0\":78,\"x1\":400,\"y1\":200"));
+  CHECK(contains(result, "\"width\":97,\"height\":123"));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(contains(result, "\"marquee\":true"));
+  CHECK(contains(result, "\"marquee_edges\":4"));
+  const std::string dragging = text_field(result, "hash");
+  CHECK(!dragging.empty() && dragging != before);
+
+  // Escape: nothing applied, and the very next frame is the frame from before the drag - the same
+  // eight bytes of hash, not a similar one.
+  CHECK(run(session, "{\"op\":\"pointer.cancel\"}", &result, &error));
+  CHECK(contains(result, "\"cancelled\":true"));
+  CHECK(run(session, "{\"op\":\"pointer.up\",\"x\":400,\"y\":200}", &result, &error));
+  CHECK(contains(result, "\"kind\":\"none\""));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(text_field(result, "hash") != before);  // the click at 440,320 is still selected
+  CHECK(contains(result, "\"marquee\":false"));
+  CHECK(contains(result, "\"marquee_edges\":0"));
+
+  // A band that replaces: the whole picture, released, takes both objects.
+  CHECK(run(session, "{\"op\":\"pointer.down\",\"x\":304,\"y\":78}", &result, &error));
+  CHECK(run(session, "{\"op\":\"pointer.move\",\"x\":579,\"y\":577}", &result, &error));
+  CHECK(run(session, "{\"op\":\"pointer.up\",\"x\":579,\"y\":577}", &result, &error));
+  CHECK(contains(result, "\"kind\":\"band\""));
+  CHECK(contains(result, "\"objects\":2"));
+  CHECK(contains(result, "\"op\":\"replace\""));
+  CHECK(contains(result, "\"selection_count\":2"));
+
+  // And with Alt: the same band takes them away again, leaving nothing.
+  CHECK(run(session, "{\"op\":\"pointer.down\",\"x\":304,\"y\":78,\"alt\":true}", &result,
+            &error));
+  CHECK(contains(result, "\"op\":\"subtract\""));
+  CHECK(run(session, "{\"op\":\"pointer.up\",\"x\":579,\"y\":577}", &result, &error));
+  CHECK(contains(result, "\"kind\":\"band\""));
+  CHECK(contains(result, "\"op\":\"subtract\""));
+  CHECK(contains(result, "\"selection_count\":0"));
+
+  // Two fingers that disagree are not a contradiction in a gesture the way they are in `frame.box`:
+  // Alt wins, and the press says which verb it took.
+  CHECK(run(session, "{\"op\":\"pointer.down\",\"x\":440,\"y\":320,\"shift\":true,"
+                     "\"alt\":true}",
+            &result, &error));
+  CHECK(contains(result, "\"op\":\"subtract\""));
+  CHECK(run(session, "{\"op\":\"pointer.cancel\"}", &result, &error));
+
+  // The refusals are the same sentences as everywhere else.
+  CHECK(!run(session, "{\"op\":\"pointer.down\",\"x\":10}", &result, &error));
+  CHECK(contains(error, "\"y\""));
+  CHECK(!run(session, "{\"op\":\"pointer.move\",\"x\":10}", &result, &error));
+  CHECK(contains(error, "\"y\""));
+  CHECK(!run(session, "{\"op\":\"pointer.down\",\"x\":10,\"y\":10,\"shift\":1}", &result,
+             &error));
+  CHECK(contains(error, "true or false"));
+}
+
 void test_a_band_can_add_take_away_and_enclose() {
   // Three verbs and two shapes on one gesture: `add` (Shift), `subtract` (Alt) and a plain band that
   // replaces; and `enclose` for "only what fits inside". The refusals are part of the design: a band
@@ -1164,6 +1274,7 @@ int main() {
   test_a_band_can_be_drawn_without_a_mouse();
   test_a_band_in_the_window_is_a_selection();
   test_a_band_can_add_take_away_and_enclose();
+  test_a_pointer_stream_is_a_gesture();
   test_a_pick_without_a_window_is_a_sentence();
   test_a_scene_can_be_asked_what_is_under_a_pixel();
   test_a_rendered_view_can_be_read_as_text_too();

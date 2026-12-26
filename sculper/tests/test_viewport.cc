@@ -48,6 +48,7 @@ using sculper::shell::editors::ViewportDraw;
 using sculper::shell::editors::ViewportHandle;
 using sculper::shell::editors::ViewportHit;
 using sculper::shell::editors::ViewportLabels;
+using sculper::shell::editors::draw_marquee;
 using sculper::shell::editors::ViewportPalette;
 using sculper::shell::editors::ViewportPart;
 using sculper::shell::editors::viewport_part_name;
@@ -557,6 +558,59 @@ void test_the_labels_sit_where_they_belong() {
   CHECK(view_left >= image.x + padding);
 }
 
+void test_the_rubber_band_is_a_frame_inside_the_picture() {
+  Recorder recorder;
+  const Scaler scaler(1.0f);
+  const Rect picture{100, 60, 200, 140};
+  const Rgba amber = ViewportPalette{}.band;
+
+  // A band in the middle of the picture: four edges, each one pixel wide at 100 %, and all of them
+  // inside the picture - an overlay that paints over the panel next door is an overlay that moved.
+  const Rect band{140, 90, 80, 50};
+  CHECK(draw_marquee(band, picture, scaler, amber, recorder.list) == 4);
+  CHECK(recorder.count() == 4);
+  for (std::uint32_t index = 0; index < recorder.count(); ++index) {
+    const Item& item = recorder.item(index);
+    CHECK(item.color == amber);
+    CHECK(contains(picture, item.rect));
+  }
+  // The edges are the band's edges: the top one starts at the band's corner and is the band's width
+  // wide; the left one is the band's height tall.
+  const Item* top = nullptr;
+  const Item* left = nullptr;
+  for (std::uint32_t index = 0; index < recorder.count(); ++index) {
+    const Item& item = recorder.item(index);
+    if (item.rect.w == band.w && item.rect.y == band.y) top = &item;
+    if (item.rect.h == band.h && item.rect.x == band.x) left = &item;
+  }
+  CHECK(top != nullptr);
+  CHECK(left != nullptr);
+  if (top != nullptr) CHECK(top->rect.x == band.x);
+  if (left != nullptr) CHECK(left->rect.y == band.y);
+
+  // A band that hangs over the left and top edges is clipped to the picture: it asks about the picture,
+  // and the pixels of the panel are not part of the question.
+  Recorder clipped;
+  const Rect spilled{-40, 10, 200, 100};
+  CHECK(draw_marquee(spilled, picture, scaler, amber, clipped.list) == 4);
+  for (std::uint32_t index = 0; index < clipped.count(); ++index) {
+    CHECK(contains(picture, clipped.item(index).rect));
+  }
+  CHECK(clipped.item(0).rect.x == picture.x);  // the top edge starts where the picture starts
+
+  // A band that misses the picture costs nothing, and says so.
+  Recorder outside;
+  const Rect away{picture.right() + 20, picture.y, 30, 30};
+  CHECK(draw_marquee(away, picture, scaler, amber, outside.list) == 0);
+  CHECK(outside.count() == 0);
+
+  // At 200 % an edge is two pixels - the band is a line of the interface, and the interface scales.
+  Recorder doubled;
+  const Scaler two(2.0f);
+  CHECK(draw_marquee(band, picture, two, amber, doubled.list) == 4);
+  CHECK(doubled.item(0).rect.h >= 2);
+}
+
 void test_a_full_display_list_is_counted() {
   constexpr std::uint32_t kTiny = 6;
   Item items[kTiny]{};
@@ -626,6 +680,7 @@ void run_all() {
   test_a_hidden_handle_is_not_clickable();
   test_the_overlay_draws_its_parts_and_stays_inside();
   test_a_full_display_list_is_counted();
+  test_the_rubber_band_is_a_frame_inside_the_picture();
   test_the_labels_sit_where_they_belong();
   test_every_scale_keeps_the_overlay_inside_the_region();
 }

@@ -626,6 +626,179 @@ void test_a_band_can_take_away_and_can_enclose() {
   CHECK(enclosed <= touched);
 }
 
+void test_a_gesture_decides_its_verb_at_the_press() {
+  using sculper::app::BoxOp;
+  using sculper::app::GestureKind;
+  using sculper::app::kDragThreshold;
+  using sculper::app::Marquee;
+  using sculper::app::PointerModifiers;
+  using sculper::app::selection_for;
+
+  // The modifier mapping, including the case where two fingers disagree: Alt wins, because subtracting
+  // the wrong thing is undoable and silently not subtracting is not visible at all.
+  CHECK(selection_for(PointerModifiers{}).op == BoxOp::kReplace);
+  CHECK(selection_for(PointerModifiers{}).band == sculper::render::BandMode::kTouch);
+  CHECK(selection_for(PointerModifiers{true, false}).op == BoxOp::kAdd);
+  CHECK(selection_for(PointerModifiers{false, true}).op == BoxOp::kSubtract);
+  CHECK(selection_for(PointerModifiers{true, true}).op == BoxOp::kSubtract);
+
+  Marquee marquee;
+  CHECK(!marquee.active());
+  CHECK(!marquee.dragging());
+  CHECK(marquee.release(10, 10).kind == GestureKind::kNone);  // a release with no press is nothing
+  marquee.move(20, 20);
+  CHECK(!marquee.active());  // and a motion with no press does not start one
+
+  // A press and a release on the same pixel is a click, and its band is that one pixel.
+  CHECK(marquee.begin(30, 40, PointerModifiers{}));
+  CHECK(marquee.active());
+  CHECK(!marquee.dragging());
+  const sculper::app::GestureAnswer click = marquee.release(30, 40);
+  CHECK(click.kind == GestureKind::kClick);
+  CHECK(click.band.x == 30 && click.band.y == 40);
+  CHECK(click.band.w == 1 && click.band.h == 1);
+  CHECK(click.how.op == BoxOp::kReplace);
+  CHECK(!marquee.active());
+
+  // The threshold is a pixel count, not a feeling: one pixel short is still a click, on the number it
+  // becomes a band.
+  CHECK(marquee.begin(100, 100, PointerModifiers{}));
+  marquee.move(100 + kDragThreshold - 1, 100);
+  CHECK(!marquee.dragging());
+  CHECK(marquee.release(100 + kDragThreshold - 1, 100).kind == GestureKind::kClick);
+  CHECK(marquee.begin(100, 100, PointerModifiers{}));
+  marquee.move(100, 100 + kDragThreshold);
+  CHECK(marquee.dragging());
+  CHECK(marquee.release(100, 100 + kDragThreshold).kind == GestureKind::kBand);
+
+  // A band covers both ends inclusively: (10,10) to (14,12) is five by three, and the same drag
+  // backwards is the same rectangle - a band is an area, not a direction.
+  CHECK(marquee.begin(10, 10, PointerModifiers{}));
+  marquee.move(14, 12);
+  CHECK(marquee.band().x == 10 && marquee.band().y == 10);
+  CHECK(marquee.band().w == 5 && marquee.band().h == 3);
+  const sculper::shell::Rect forwards = marquee.band();
+  CHECK(marquee.begin(14, 12, PointerModifiers{}));
+  marquee.move(10, 10);
+  CHECK(marquee.band() == forwards);
+
+  // The verb comes from the press: a band opened with Shift is an "add" however it ends.
+  CHECK(marquee.begin(0, 0, PointerModifiers{true, false}));
+  CHECK(marquee.how().op == BoxOp::kAdd);
+  marquee.move(50, 50);
+  CHECK(marquee.release(50, 50).how.op == BoxOp::kAdd);
+
+  // Escape: dropping a gesture applies nothing, and dropping a second time is not an event.
+  CHECK(marquee.begin(5, 5, PointerModifiers{}));
+  marquee.move(60, 60);
+  CHECK(marquee.cancel());
+  CHECK(!marquee.active());
+  CHECK(marquee.release(60, 60).kind == GestureKind::kNone);
+  CHECK(!marquee.cancel());
+}
+
+void test_the_pointer_turns_a_press_into_a_click_or_a_band() {
+  using sculper::app::BoxOp;
+  using sculper::app::GestureKind;
+  using sculper::app::PointerModifiers;
+
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1200, 700), &reason));
+  sculper::render::Scene scene;
+  CHECK(add_cube(scene, &reason));
+  CHECK(scene.add_primitive(sculper::render::Primitive::kSphere, 1.0f,
+                            sculper::render::Vec3{2.5f, 0.0f, 0.0f}, Rgba{190, 120, 90, 255}, &reason));
+  app.set_scene(&scene);
+  app.render();
+  const sculper::shell::Rect picture = app.viewport_rect();
+  CHECK(!picture.empty());
+
+  // A press outside the picture is not a gesture: it belongs to the panel, and the application must not
+  // invent a band that starts outside the thing it selects in. Nothing is selected afterwards either.
+  CHECK(!app.pointer_press(2, 2, PointerModifiers{}));
+  CHECK(!app.marquee_active());
+  CHECK(app.selection_count() == 0);
+
+  // A click on the cube: the whole gesture in two events, and the answer names the object.
+  const std::int32_t centre_x = picture.x + picture.w / 2;
+  const std::int32_t centre_y = picture.y + picture.h / 2;
+  CHECK(app.pointer_press(centre_x, centre_y, PointerModifiers{}));
+  CHECK(app.marquee_active());
+  const sculper::app::GestureAnswer click = app.pointer_release(centre_x, centre_y);
+  CHECK(click.kind == GestureKind::kClick);
+  CHECK(click.found == 1);
+  CHECK(click.object == app.selection());
+  CHECK(app.selection_count() == 1);
+
+  // Shift-click takes it out again, and the answer still says the click found an object - `found` is
+  // what the gesture hit, not what the selection gained.
+  app.pointer_press(centre_x, centre_y, PointerModifiers{true, false});
+  const sculper::app::GestureAnswer toggled = app.pointer_release(centre_x, centre_y);
+  CHECK(toggled.how.op == BoxOp::kAdd);
+  CHECK(toggled.found == 1);
+  CHECK(app.selection_count() == 0);
+
+  // Alt-click on an object that is not selected removes nothing: it is "take this away", not "select in
+  // reverse", so the selection stays empty and the answer still reports the hit.
+  app.pointer_press(centre_x, centre_y, PointerModifiers{false, true});
+  const sculper::app::GestureAnswer subtracted = app.pointer_release(centre_x, centre_y);
+  CHECK(subtracted.how.op == BoxOp::kSubtract);
+  CHECK(subtracted.found == 1);
+  CHECK(app.selection_count() == 0);
+
+  // Select it, then Alt-click it: gone.
+  app.pointer_press(centre_x, centre_y, PointerModifiers{});
+  app.pointer_release(centre_x, centre_y);
+  CHECK(app.selection_count() == 1);
+  app.pointer_press(centre_x, centre_y, PointerModifiers{false, true});
+  CHECK(app.pointer_release(centre_x, centre_y).found == 1);
+  CHECK(app.selection_count() == 0);
+
+  // A band over the whole picture, opened with Shift, adds instead of replacing - and the band the
+  // application reports is the one the overlay would draw.
+  app.clear_selection();
+  CHECK(app.pointer_press(picture.x, picture.y, PointerModifiers{true, false}));
+  app.pointer_move(picture.right() - 1, picture.bottom() - 1);
+  CHECK(app.marquee_dragging());
+  CHECK(app.marquee_band() == picture);
+  CHECK(app.marquee_how().op == BoxOp::kAdd);
+  const sculper::app::GestureAnswer band = app.pointer_release(picture.right() - 1,
+                                                              picture.bottom() - 1);
+  CHECK(band.kind == GestureKind::kBand);
+  CHECK(band.found == 2);
+  CHECK(app.selection_count() == 2);
+
+  // Cancelling a drag that would have subtracted everything leaves the selection exactly as it was.
+  CHECK(app.pointer_press(picture.x, picture.y, PointerModifiers{false, true}));
+  app.pointer_move(picture.right() - 1, picture.bottom() - 1);
+  CHECK(app.pointer_cancel());
+  CHECK(app.selection_count() == 2);
+  CHECK(!app.marquee_active());
+  // And a release after the cancel applies nothing at all.
+  CHECK(app.pointer_release(picture.right() - 1, picture.bottom() - 1).kind == GestureKind::kNone);
+  CHECK(app.selection_count() == 2);
+
+  // While a drag is open, the frame draws it: four edges, and a hash that differs from the frame
+  // without one. The picture itself is untouched - the band is an overlay, so its hash does not move.
+  const sculper::app::FrameReport plain = app.render();
+  CHECK(plain.marquee_edges == 0);
+  CHECK(!plain.marquee);
+  CHECK(app.pointer_press(picture.x + 4, picture.y + 4, PointerModifiers{}));
+  app.pointer_move(picture.x + 60, picture.y + 40);
+  const sculper::app::FrameReport dragging = app.render();
+  CHECK(dragging.marquee);
+  CHECK(dragging.marquee_edges == 4);
+  CHECK(dragging.hash != plain.hash);
+  CHECK(dragging.viewport_hash == plain.viewport_hash);
+  CHECK(!dragging.viewport_rendered);  // the band costs an overlay, not a 3D render
+  // Cancel: the next frame is byte-identical to the one before the drag started.
+  CHECK(app.pointer_cancel());
+  const sculper::app::FrameReport after = app.render();
+  CHECK(after.hash == plain.hash);
+  CHECK(after.marquee_edges == 0);
+}
+
 void test_a_scene_too_expensive_for_the_viewport_is_not_a_frame_failure() {
   // The viewport renders a preview. A scene the rasteriser refuses must leave the flat ground, not a
   // frame that fails: the interface is still the interface.
@@ -697,6 +870,8 @@ void run_all() {
   test_a_selection_is_multi_and_visible();
   test_a_rubber_band_selects_what_it_covers();
   test_a_band_can_take_away_and_can_enclose();
+  test_a_gesture_decides_its_verb_at_the_press();
+  test_the_pointer_turns_a_press_into_a_click_or_a_band();
   test_a_scene_too_expensive_for_the_viewport_is_not_a_frame_failure();
   test_a_frame_can_be_written_for_a_human();
   test_closed_is_closed();

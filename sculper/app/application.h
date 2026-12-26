@@ -42,6 +42,7 @@
 #include "../shell/paint.h"
 #include "../shell/renderer.h"
 #include "../shell/surface.h"
+#include "gesture.h"
 #include "sculper/btheme_reader.h"
 
 namespace sculper::app {
@@ -69,6 +70,8 @@ struct FrameReport {
   std::uint32_t viewport_outline = 0;  ///< pixels the selection's silhouette cost in the picture
   std::int32_t selection = -1;           ///< the active object (the last one clicked), -1 for nothing
   std::uint32_t selection_count = 0;     ///< how many objects are selected
+  bool marquee = false;                  ///< a drag was open while this frame was built
+  std::uint32_t marquee_edges = 0;       ///< edges the rubber band listed in the overlay
 };
 
 struct ApplicationSettings {
@@ -77,17 +80,6 @@ struct ApplicationSettings {
   float scale = 1.0f;              ///< user scale, 1.0 .. 2.5 (the shell's range)
   std::string theme_path;          ///< the btheme image; empty means "no theme, use the defaults"
   bool overlay = false;            ///< draw the frame-time overlay corner
-};
-
-/// What a rubber band does to the selection. Three verbs, because a modifier key is a verb: Shift
-/// adds, Alt subtracts, and no key at all replaces.
-enum class BoxOp : std::uint8_t { kReplace, kAdd, kSubtract };
-
-/// A band's two decisions: what it does to the selection, and whether it takes what it touches or
-/// only what it contains. `render::BandMode` is the second half and lives with the geometry, not here.
-struct BoxSelection {
-  BoxOp op = BoxOp::kReplace;
-  render::BandMode band = render::BandMode::kTouch;
 };
 
 /// The application. Not copyable: it owns a surface, a display list and the theme bytes.
@@ -151,6 +143,32 @@ class Application {
   /// two changes it by two.
   std::uint32_t box_pick(std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1,
                          BoxSelection how = BoxSelection{});
+  /// A press in the picture begins a gesture; a press anywhere else does not, and returns false. The
+  /// gesture is the only path that can tell a click from a band, because only it has seen the motion in
+  /// between: `pick` below stays the verb a script calls, `pointer_*` is the verb a hand produces.
+  bool pointer_press(std::int32_t x, std::int32_t y, PointerModifiers modifiers = {});
+  /// A motion while the button is down. Ignored when there is no gesture, so a lost release cannot make
+  /// the next motion start one.
+  void pointer_move(std::int32_t x, std::int32_t y);
+  /// A release: ends the gesture and **applies** it - a click picks (or toggles, or takes away), a band
+  /// bands. The answer says which, with the rectangle and the verb; `found` and `object` are filled in
+  /// by the application, because only it knows what was under the rectangle.
+  GestureAnswer pointer_release(std::int32_t x, std::int32_t y);
+  /// Escape: drop the gesture. Nothing was applied, because a band applies on release - so a cancel
+  /// costs a repaint and no undo entry.
+  bool pointer_cancel();
+  bool marquee_active() const { return marquee_.active(); }
+  /// True once the press has travelled far enough to be a band: the point at which the overlay draws it
+  /// and the point at which the release will stop being a click.
+  bool marquee_dragging() const { return marquee_.dragging(); }
+  /// The band as it stands, in window pixels - what the overlay draws and what a report can quote.
+  const shell::Rect& marquee_band() const { return marquee_.band(); }
+  BoxSelection marquee_how() const { return marquee_.how(); }
+  /// A click with Alt held: the object under the pixel leaves the selection, if it was in it. False when
+  /// there was nothing there or it was not selected - Alt-click is not "select in reverse", it is
+  /// "remove this", and removing what is not there is not an event.
+  bool subtract_pick(std::int32_t x, std::int32_t y);
+
   /// Selection by index, for a script that does not want to compute a pixel: `add` keeps the others.
   /// An index that is not in the scene is refused with a sentence - a selection is an index into a
   /// list, and an index past the end of the list is a bug, not an empty selection.
@@ -185,6 +203,9 @@ class Application {
   void compose_display_list();
   void load_palette();
   void draw_editor_content();
+  /// The object under a window pixel - the ray test every click verb shares, so that "what is on top"
+  /// has one answer. -1 when the pixel is not over the picture or nothing is under it.
+  std::int32_t object_at(std::int32_t x, std::int32_t y) const;
   /// Renders the borrowed scene into `viewport_image_` for the viewport's image rect, if there is one.
   /// Returns false when there is nothing to draw - no scene, no objects, no viewport, or a camera the
   /// rasteriser refuses; the caller then draws the flat region instead of failing the frame.
@@ -231,6 +252,11 @@ class Application {
   bool viewport_rendered_ = false;   ///< this call rasterised, rather than reusing, the picture
   /// The selection, in click order, no duplicates: the last entry is the active object.
   std::vector<std::int32_t> selection_;
+  /// The gesture in flight, or one that is not: a press, some motion and a release.
+  Marquee marquee_;
+  /// Edges the band listed in the last frame's overlay. Reset at the start of every frame, so a report
+  /// can never quote a band that was drawn two frames ago.
+  std::uint32_t marquee_edges_ = 0;
   std::uint32_t viewport_handles_ = 0;           ///< handles the last overlay pass was given
   std::uint32_t viewport_handles_selected_ = 0;  ///< how many of them were the selection
   /// A viewport picture is a preview, not a frame: it is rendered at most this wide and scaled into

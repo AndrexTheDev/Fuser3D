@@ -348,4 +348,32 @@ ViewportDraw draw_viewport(const Rect& region, const ViewportLabels& labels, con
   return drawn;
 }
 
+std::uint32_t draw_marquee(const Rect& band, const Rect& image, const Scaler& scaler,
+                           const Rgba& color, DisplayList& list) {
+  const Rect area = intersect(band, image);
+  if (area.empty()) return 0;
+  const std::int32_t edge = std::max(scaler.px_min1(1.0f), 1);
+  // Four edges of one band, each clipped to the picture: a band that hangs over the border is drawn up
+  // to the border and no further, because the picture is the question and the panel next to it is not
+  // part of it. A band shorter than two edges is still a band - the edges then overlap, and an
+  // overlapping pixel is the same colour twice.
+  const Rect edges[4] = {
+      Rect{area.x, area.y, area.w, edge},
+      Rect{area.x, area.bottom() - edge, area.w, edge},
+      Rect{area.x, area.y, edge, area.h},
+      Rect{area.right() - edge, area.y, edge, area.h},
+  };
+  std::uint32_t added = 0;
+  for (const Rect& rect : edges) {
+    if (rect.empty()) continue;
+    Item item;
+    item.rect = rect;
+    item.color = color;
+    item.layer = kLayer;
+    if (list.add(item) == kNoItem) continue;  // a full list is the caller's dropped count, not ours
+    ++added;
+  }
+  return added;
+}
+
 }  // namespace sculper::shell::editors

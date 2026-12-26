@@ -339,7 +339,7 @@ constexpr OpInfo kOps[] = {
     {"window", "width, height (integer), scale (number), overlay (flag), theme (string)",
      "width, height, scale, areas, theme"},
     {"window.resize", "width, height (integer)", "width, height, areas"},
-    {"frame.render", "count (integer, default 1)", "frames, items, batches, quads, glyphs, pixels, damage_permille, hash, viewport_triangles, viewport_pixels, viewport_blit_pixels, viewport_hash, viewport_rendered, viewport_handles, viewport_handles_selected, viewport_outline, selection, selection_name, selection_count, selection_names"},
+    {"frame.render", "count (integer, default 1)", "frames, items, batches, quads, glyphs, pixels, damage_permille, hash, viewport_triangles, viewport_pixels, viewport_blit_pixels, viewport_hash, viewport_rendered, viewport_handles, viewport_handles_selected, viewport_outline, selection, selection_name, selection_count, selection_names, marquee, marquee_edges"},
     {"frame.write", "path (string)", "path, format, bytes, hash"},
     {"frame.inspect", "region (all|outliner|viewport|properties), columns (8..160), rows (0..120), colours (0..8)",
      "region, rect, columns, rows, pixels, mean_luma, distinct_colours, distinct_capped, colours[{rgba,permille}], ramp, hash, dhash, ahash, ascii"},
@@ -360,6 +360,11 @@ constexpr OpInfo kOps[] = {
     {"scene.pick", "x, y (number), width, height (integer, default 320x240)", "hit, object, name, triangle, distance, point{x,y,z}, x, y, width, height"},
     {"frame.pick", "x, y (integer, window pixels), add (flag)", "hit, object, name, add, selection, selection_count, selection_names"},
     {"frame.select", "index (integer), add (flag), clear (flag)", "selection, selection_count, selection_names"},
+    {"pointer.down", "x, y (integer, window pixels), shift, alt (flags)", "started, op, x, y"},
+    {"pointer.move", "x, y (integer, window pixels)", "active, dragging, op, x0, y0, x1, y1"},
+    {"pointer.up", "x, y (integer, window pixels)",
+     "kind, objects, object, name, op, band, x0, y0, x1, y1, selection, selection_count, selection_names"},
+    {"pointer.cancel", "", "cancelled"},
     {"frame.box", "x0, y0, x1, y1 (integer, window pixels), add, subtract, enclose (flags)", "objects, op, band, add, subtract, enclose, selection, selection_count, selection_names"},
     {"scene.box", "x0, y0, x1, y1 (number), width, height (integer, default 320x240), enclose (flag)", "objects, band, indices, names, x0, y0, x1, y1, width, height"},
     {"view.inspect", "columns (8..160), rows (0..120), colours (0..8)", "region, rect, columns, rows, pixels, mean_luma, distinct_colours, distinct_capped, colours[{rgba,permille}], ramp, hash, dhash, ahash, ascii"},
@@ -387,6 +392,19 @@ std::int64_t file_bytes_of(const std::string& path) {
   const std::uintmax_t size = std::filesystem::file_size(path, error);
   if (error) return -1;
   return static_cast<std::int64_t>(size);
+}
+
+/// The verb a band carries, as the word the answer uses.
+const char* box_op_name(const sculper::app::BoxSelection& how) {
+  switch (how.op) {
+    case sculper::app::BoxOp::kAdd:
+      return "add";
+    case sculper::app::BoxOp::kSubtract:
+      return "subtract";
+    case sculper::app::BoxOp::kReplace:
+      break;
+  }
+  return "replace";
 }
 
 std::string vec_json(const sculper::geometry::Vec3& value) {
@@ -811,6 +829,8 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
                  ",\"selection_name\":" + quote(selected_name(first.selection)) +
                  ",\"selection_count\":" + integer_text(first.selection_count) +
                  ",\"selection_names\":" + selection_names_json() +
+                 ",\"marquee\":" + flag_text(first.marquee) +
+                 ",\"marquee_edges\":" + integer_text(first.marquee_edges) +
                  ",\"batches\":" + integer_text(first.batches) +
                  ",\"quads\":" + integer_text(first.quads) +
                  ",\"glyphs\":" + integer_text(first.glyphs) +
@@ -930,9 +950,8 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
       const std::uint32_t found = application_->box_pick(
           static_cast<std::int32_t>(x0), static_cast<std::int32_t>(y0),
           static_cast<std::int32_t>(x1), static_cast<std::int32_t>(y1), how);
-      const char* verb = subtract ? "subtract" : (add ? "add" : "replace");
       fields = "\"objects\":" + integer_text(static_cast<std::int64_t>(found)) +
-               ",\"op\":" + quote(verb) +
+               ",\"op\":" + quote(box_op_name(how)) +
                ",\"band\":" + quote(enclose ? "enclose" : "touch") +
                ",\"add\":" + flag_text(add) +
                ",\"subtract\":" + flag_text(subtract) +
@@ -940,6 +959,86 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
                ",\"selection\":" + integer_text(application_->selection()) +
                ",\"selection_count\":" + integer_text(application_->selection_count()) +
                ",\"selection_names\":" + selection_names_json();
+    }
+  } else if (ok && command.op == "pointer.down") {
+    // The press. `shift` and `alt` are the keyboard at that moment; unlike `frame.box`, two of them
+    // together are not refused - two fingers that have not let go yet are a gesture, not a script that
+    // contradicts itself, and Alt is the stronger verb.
+    std::int64_t x = 0;
+    std::int64_t y = 0;
+    bool shift = false;
+    bool alt = false;
+    if (!require_open(&failure)) {
+      ok = false;
+    } else if (!need_integer("x", &x, true) || !need_integer("y", &y, true) ||
+               !need_flag("shift", &shift, false) || !need_flag("alt", &alt, false)) {
+      ok = false;
+    } else {
+      app::PointerModifiers modifiers;
+      modifiers.shift = shift;
+      modifiers.alt = alt;
+      const bool started = application_->pointer_press(static_cast<std::int32_t>(x),
+                                                       static_cast<std::int32_t>(y), modifiers);
+      fields = "\"started\":" + flag_text(started) +
+               ",\"op\":" + quote(box_op_name(app::selection_for(modifiers))) +
+               ",\"x\":" + integer_text(x) + ",\"y\":" + integer_text(y);
+    }
+  } else if (ok && command.op == "pointer.move") {
+    std::int64_t x = 0;
+    std::int64_t y = 0;
+    if (!require_open(&failure)) {
+      ok = false;
+    } else if (!need_integer("x", &x, true) || !need_integer("y", &y, true)) {
+      ok = false;
+    } else {
+      application_->pointer_move(static_cast<std::int32_t>(x), static_cast<std::int32_t>(y));
+      const bool active = application_->marquee_active();
+      const sculper::shell::Rect& band = application_->marquee_band();
+      fields = "\"active\":" + flag_text(active) +
+               ",\"dragging\":" + flag_text(application_->marquee_dragging()) +
+               ",\"x0\":" + integer_text(active ? band.x : x) +
+               ",\"y0\":" + integer_text(active ? band.y : y) +
+               ",\"x1\":" + integer_text(active ? band.right() - 1 : x) +
+               ",\"y1\":" + integer_text(active ? band.bottom() - 1 : y) +
+               ",\"width\":" + integer_text(active ? band.w : 1) +
+               ",\"height\":" + integer_text(active ? band.h : 1) +
+               (active ? ",\"op\":" + quote(box_op_name(application_->marquee_how())) : std::string());
+    }
+  } else if (ok && command.op == "pointer.up") {
+    std::int64_t x = 0;
+    std::int64_t y = 0;
+    if (!require_open(&failure)) {
+      ok = false;
+    } else if (!need_integer("x", &x, true) || !need_integer("y", &y, true)) {
+      ok = false;
+    } else {
+      const app::GestureAnswer answer =
+          application_->pointer_release(static_cast<std::int32_t>(x), static_cast<std::int32_t>(y));
+      fields = "\"kind\":" + quote(app::gesture_kind_name(answer.kind));
+      if (answer.kind != app::GestureKind::kNone) {
+        fields += ",\"objects\":" + integer_text(static_cast<std::int64_t>(answer.found)) +
+                  ",\"object\":" + integer_text(answer.object) +
+                  ",\"name\":" +
+                  quote(answer.object >= 0 ? selected_name(answer.object) : std::string()) +
+                  ",\"op\":" + quote(box_op_name(answer.how)) +
+                  ",\"band\":" +
+                  quote(answer.how.band == render::BandMode::kEnclose ? "enclose" : "touch") +
+                  ",\"x0\":" + integer_text(answer.band.x) +
+                  ",\"y0\":" + integer_text(answer.band.y) +
+                  ",\"x1\":" + integer_text(answer.band.right() - 1) +
+                  ",\"y1\":" + integer_text(answer.band.bottom() - 1) +
+                  ",\"width\":" + integer_text(answer.band.w) +
+                  ",\"height\":" + integer_text(answer.band.h);
+      }
+      fields += ",\"selection\":" + integer_text(application_->selection()) +
+                ",\"selection_count\":" + integer_text(application_->selection_count()) +
+                ",\"selection_names\":" + selection_names_json();
+    }
+  } else if (ok && command.op == "pointer.cancel") {
+    if (!require_open(&failure)) {
+      ok = false;
+    } else {
+      fields = "\"cancelled\":" + flag_text(application_->pointer_cancel());
     }
   } else if (ok && command.op == "frame.pick") {
     // The same click, in window pixels: the application maps it into the picture it blitted and keeps

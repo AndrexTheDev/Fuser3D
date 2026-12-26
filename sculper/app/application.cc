@@ -444,6 +444,13 @@ void Application::draw_editor_content() {
         viewport->main.rect, labels, axes, handles.empty() ? nullptr : handles.data(),
         static_cast<std::uint32_t>(handles.size()), cursor, style, scaler, viewport_palette_, font(),
         overlay_, !has_image);
+    // The rubber band goes on top of the picture, and only once it is a band: a press that has not
+    // travelled is still a click, and a click that draws a frame is a click the user cannot see the
+    // result of. The rectangle is in window pixels, which is what the overlay paints in.
+    if (has_image && marquee_.active() && marquee_.dragging()) {
+      marquee_edges_ = sculper::shell::editors::draw_marquee(marquee_.band(), image_rect, scaler,
+                                                            viewport_palette_.band, overlay_);
+    }
   }
 }
 
@@ -732,17 +739,13 @@ void Application::compose_display_list() {
   (void)window;
 }
 
-bool Application::pick(std::int32_t x, std::int32_t y) {
-  if (scene_ == nullptr || !viewport_image_.valid() || viewport_rect_.empty()) {
-    clear_selection();
-    return false;
-  }
+std::int32_t Application::object_at(std::int32_t x, std::int32_t y) const {
+  if (scene_ == nullptr || !viewport_image_.valid() || viewport_rect_.empty()) return -1;
   if (x < viewport_rect_.x || y < viewport_rect_.y || x >= viewport_rect_.right() ||
       y >= viewport_rect_.bottom()) {
-    clear_selection();
-    return false;
+    return -1;
   }
-  // The click in the window, as a pixel of the picture the rasteriser made.
+  // The click in the window, as a pixel of the picture the rasteriser made - the inverse of the blit.
   const float px = (static_cast<float>(x - viewport_rect_.x) + 0.5f) *
                        static_cast<float>(viewport_image_.width()) /
                        static_cast<float>(viewport_rect_.w) - 0.5f;
@@ -751,36 +754,44 @@ bool Application::pick(std::int32_t x, std::int32_t y) {
                        static_cast<float>(viewport_rect_.h) - 0.5f;
   const render::PickHit hit = scene_->pick(
       scene_->camera(), viewport_image_.width(), viewport_image_.height(), px, py);
+  return hit.valid() ? hit.object : -1;
+}
+
+bool Application::pick(std::int32_t x, std::int32_t y) {
+  // A click replaces the selection, whether it hit or not: a click on empty space deselects, and a
+  // click on the panel does too (it is the same sentence - "you clicked somewhere that is not an
+  // object"). That is the difference from Shift-click, which stays silent on a miss.
   clear_selection();
-  if (hit.valid()) selection_.push_back(hit.object);
-  return hit.valid();
+  const std::int32_t object = object_at(x, y);
+  if (object < 0) return false;
+  selection_.push_back(object);
+  return true;
+}
+
+bool Application::subtract_pick(std::int32_t x, std::int32_t y) {
+  const std::int32_t object = object_at(x, y);
+  if (object < 0) return false;
+  for (std::size_t index = 0; index < selection_.size(); ++index) {
+    if (selection_[index] != object) continue;
+    selection_.erase(selection_.begin() + static_cast<std::ptrdiff_t>(index));
+    return true;
+  }
+  return false;
 }
 
 bool Application::toggle_pick(std::int32_t x, std::int32_t y) {
   // Shift-click: the same ray, but the answer is combined with what is already selected. A click on
   // nothing leaves the selection alone - with Shift held, empty space is not a deselect, it is a miss.
-  if (scene_ == nullptr || !viewport_image_.valid() || viewport_rect_.empty()) return false;
-  if (x < viewport_rect_.x || y < viewport_rect_.y || x >= viewport_rect_.right() ||
-      y >= viewport_rect_.bottom()) {
-    return false;
-  }
-  const float px = (static_cast<float>(x - viewport_rect_.x) + 0.5f) *
-                       static_cast<float>(viewport_image_.width()) /
-                       static_cast<float>(viewport_rect_.w) - 0.5f;
-  const float py = (static_cast<float>(y - viewport_rect_.y) + 0.5f) *
-                       static_cast<float>(viewport_image_.height()) /
-                       static_cast<float>(viewport_rect_.h) - 0.5f;
-  const render::PickHit hit = scene_->pick(
-      scene_->camera(), viewport_image_.width(), viewport_image_.height(), px, py);
-  if (!hit.valid()) return false;
+  const std::int32_t object = object_at(x, y);
+  if (object < 0) return false;
   for (std::size_t index = 0; index < selection_.size(); ++index) {
-    if (selection_[index] != hit.object) continue;
+    if (selection_[index] != object) continue;
     selection_.erase(selection_.begin() + static_cast<std::ptrdiff_t>(index));
     // The removed object was the active one: the active object is now the previous click, not -1,
     // because the selection still holds objects a panel should show.
     return true;
   }
-  selection_.push_back(hit.object);
+  selection_.push_back(object);
   return true;
 }
 
@@ -852,6 +863,51 @@ std::uint32_t Application::box_pick(std::int32_t x0, std::int32_t y0, std::int32
   return static_cast<std::uint32_t>(found.size());
 }
 
+bool Application::pointer_press(std::int32_t x, std::int32_t y, PointerModifiers modifiers) {
+  // A gesture needs a picture to happen in. A press on the panel, the header or the outliner belongs to
+  // those editors - the application must not invent a band that starts outside the thing it selects in.
+  if (scene_ == nullptr || !viewport_image_.valid() || viewport_rect_.empty()) return false;
+  if (x < viewport_rect_.x || y < viewport_rect_.y || x >= viewport_rect_.right() ||
+      y >= viewport_rect_.bottom()) {
+    return false;
+  }
+  return marquee_.begin(x, y, modifiers);
+}
+
+void Application::pointer_move(std::int32_t x, std::int32_t y) { marquee_.move(x, y); }
+
+GestureAnswer Application::pointer_release(std::int32_t x, std::int32_t y) {
+  GestureAnswer answer = marquee_.release(x, y);
+  if (answer.kind == GestureKind::kNone) return answer;
+  if (answer.kind == GestureKind::kClick) {
+    const std::int32_t px = answer.band.x;
+    const std::int32_t py = answer.band.y;
+    // What the click hit is asked once, and `found` counts it - not what the selection gained. A
+    // Shift-click on a selected object removes it, and that click still found an object; a click on
+    // nothing found nothing, whatever its verb.
+    answer.object = object_at(px, py);
+    answer.found = answer.object >= 0 ? 1u : 0u;
+    switch (answer.how.op) {
+      case BoxOp::kSubtract:
+        subtract_pick(px, py);
+        break;
+      case BoxOp::kAdd:
+        toggle_pick(px, py);
+        break;
+      case BoxOp::kReplace:
+        pick(px, py);
+        break;
+    }
+    return answer;
+  }
+  answer.found = box_pick(answer.band.x, answer.band.y, answer.band.right() - 1,
+                          answer.band.bottom() - 1, answer.how);
+  answer.object = selection();
+  return answer;
+}
+
+bool Application::pointer_cancel() { return marquee_.cancel(); }
+
 bool Application::select(std::int32_t object, bool add, std::string* error) {
   if (scene_ == nullptr) {
     if (error != nullptr) *error = "there is no scene to select from";
@@ -888,6 +944,9 @@ FrameReport Application::render() {
   // under its overlay - so the header, the gizmo and the cursor end up on top of the model.
   const bool has_picture = render_viewport_image();
 
+  // A band is a frame's business: it is counted where it is drawn, and a frame that drew none must not
+  // report one from the frame before.
+  marquee_edges_ = 0;
   compose_display_list();
 
   damage_.clear();
@@ -948,6 +1007,8 @@ FrameReport Application::render() {
   selection_.swap(alive);
   report.selection = selection();
   report.selection_count = selection_count();
+  report.marquee = marquee_.active();
+  report.marquee_edges = marquee_edges_;
 
   last_ = report;
   ++frame_index_;

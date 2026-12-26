@@ -613,6 +613,26 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    `add` und `subtract` zusammen sind ein Satz und kein Münzwurf, weil ein Skript, das beides sagt,
    nicht weiß, was es will. 210 Checks in `test_scene`, 207 in `test_application`, 526 in
    `test_headless`.
+   *Vorhanden (neu):* **die Geste.** Verb und Form waren bis hierher Funktionen, die ein Skript
+   aufruft — `pick(x, y)`, `box_pick(x0, y0, x1, y1)` — und die eine Hand so nicht erzeugt. Jetzt gibt
+   es `pointer_press/move/release/cancel` und dazwischen einen Zustandsautomaten (`app/gesture.h`,
+   `box_op_name`, `Marquee`), der die drei Entscheidungen trifft, die in den Übergängen stecken: eine
+   Presse, die weniger als **drei Gerätepixel** wandert, ist ein **Klick** (ein Band fragt „was ist in
+   dieser Fläche", ein Klick „was liegt oben auf diesem Pixel" — bei verdeckten Objekten zwei
+   Antworten); das **Verb wird bei der Presse** gelesen, nicht beim Lösen, damit ein Zug nicht mitten
+   drin die Bedeutung wechselt; und **Alt gewinnt gegen Shift**, weil zwei Finger kein Widerspruch sind
+   wie zwei Flags in `frame.box` — das falsche Objekt wegzunehmen ist rückgängig zu machen, das
+   gemeinte nicht wegzunehmen fällt niemandem auf. Der Klick benutzt dieselben drei Verben: ersetzen,
+   umschalten (Shift), wegnehmen (Alt, und auf einem nicht gewählten Objekt nimmt er nichts weg). Das
+   Band wird gezeichnet, sobald es eines ist: **als Rahmen, nicht als Wäsche**, weil ein voll bedecktes
+   Pixel in dieser Fläche ersetzt statt gemischt wird und eine halbtransparente Fläche deshalb ein Loch
+   ins Bild schlüge; vier Items, kein 3D-Render, und ein Abbruch kehrt den Frame byte-gleich zurück
+   (265 Items / `b0db76e3b3c9d7f5` → 269 / `d863aa168386502d` → 265 / `b0db76e3b3c9d7f5`). Vier Befehle
+   sind dazugekommen (`pointer.down`, `pointer.move`, `pointer.up`, `pointer.cancel`), die Headless-Sprache
+   hat damit **30**. Was fehlt und benannt ist: das Plattformfenster hat **keine Eingabeschlange** —
+   es pumpt Nachrichten, um zu schließen und zu skalieren, und reicht weder Maus noch Tastatur weiter;
+   die Geste endet deshalb an der Anwendung, und ein Fenster, das Klicks annimmt, braucht zuerst eine
+   Schlange. 289 Checks in `test_application`, 726 in `test_viewport`, 588 in `test_headless`.
 
 4. Eingabe + Keymaps, DPI-Skalierung 100–250 %.
    *Vorhanden:* `sculper/shell/input/keymap.{h,cc}` — Ereignisse, Bindings, Keymap-Tabelle und

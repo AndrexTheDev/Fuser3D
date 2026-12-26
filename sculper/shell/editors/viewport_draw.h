@@ -99,6 +99,9 @@ struct ViewportPalette {
   Rgba cursor_outline{20, 20, 22};
   Rgba dot{200, 200, 205};
   Rgba dot_selected{255, 190, 60};
+  /// The rubber band: the same amber as a selected handle, because it is the same sentence - "this is
+  /// what the selection is about to become".
+  Rgba band{255, 190, 60};
 };
 
 /// What the header says. Both strings are borrowed.
@@ -183,6 +186,18 @@ ViewportDraw draw_viewport(const Rect& region, const ViewportLabels& labels, con
                            const Point& cursor, const ViewportStyle& style, const Scaler& scaler,
                            const ViewportPalette& palette, const text::Font* font, DisplayList& list,
                            bool paint_image = true);
+
+/// The rubber band a drag draws: a frame of one device pixel inside `band`, clipped to `image`.
+///
+/// A frame and not a wash, for a reason the surface makes concrete rather than stylistic: a fully
+/// covered pixel is *replaced* (the blend only applies to partial coverage), so a translucent rectangle
+/// would punch a hole in the picture instead of tinting it. A frame covers nothing it does not have to
+/// and reads as the edge of an area, which is exactly the question a band asks.
+///
+/// Returns how many edges were listed - 0 when the band falls outside the picture entirely, which is
+/// worth knowing rather than hiding.
+std::uint32_t draw_marquee(const Rect& band, const Rect& image, const Scaler& scaler,
+                           const Rgba& color, DisplayList& list);
 
 /// The area the picture goes into: the region below the header. Exported because whoever renders the
 /// image (the application, and the tests) has to know it before the pass runs - the picture is laid

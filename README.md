@@ -12,7 +12,7 @@
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
 > SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files, Blenders eigene
 > Python-Testsuite und der Keymap-Abgleich — zusammen ein Performance-Vertrag mit 880
-> Python-Tests, 45.224 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
+> Python-Tests, 45.392 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
 > ASan+UBSan+LSan, ein zweiter Compiler (clang), die Pyflakes-Regeln für Python, mypy über alle
 > Werkzeuge (Produktionscode bei null Fehlern), die
 > SDNA-Parität gegen die Referenz und ein Gate, das die **hier genannten Zahlen** mit dem
@@ -288,6 +288,50 @@ mit `touch` und einen mit `enclose` — und im hochkant Viewport ist der ganze R
 großen zu klein, weil jeder von ihnen über den Bildrand ragt. Wer „alles, was ich umschlossen habe"
 meint, meint genau das: ein Objekt, das halb draußen ist, ist nicht umschlossen, auch wenn der Rahmen
 es berührt.
+
+### Eine Presse ist kein Klick
+
+Bis hierher hatte die Auswahl Verben, aber keine Geste: `pick(x, y)` und `box_pick(x0, y0, x1, y1)` sind
+genau das, was ein Skript aufruft, und genau das, was eine Hand nicht erzeugt. Eine Hand erzeugt eine
+**Presse**, ein paar **Bewegungen** und ein **Lösen**, und die Entscheidungen stecken in den Übergängen.
+
+Drei davon sind es wert, benannt zu werden. Erstens: **eine Presse, die sich nicht bewegt, ist ein
+Klick** — kein Band von einem Pixel. Ein Band fragt „was ist in dieser Fläche", ein Klick fragt „was
+liegt oben auf diesem Pixel", und bei einem Objekt hinter einem anderen sind das zwei Antworten. Die
+Schwelle sind drei Gerätepixel: klein genug, dass ein gewollter Zug nie als Klick endet, groß genug,
+dass das Zittern einer Hand kein Band aufzieht. Zweitens: **das Verb wird bei der Presse gelesen, nicht
+beim Lösen** — ein Band, das als „ersetzen" beginnt und als „wegnehmen" endet, weil unterwegs Alt
+gedrückt wurde, hat etwas getan, das niemand verlangt hat. Drittens: **Alt gewinnt gegen Shift**. In
+einem Skript sind zwei widersprüchliche Flags ein Fehler, den man verweigert; auf einer Tastatur sind
+es zwei Finger, die noch nicht losgelassen haben, und eine Geste zu verweigern ist eine tote
+Oberfläche. Das falsche Objekt wegzunehmen ist rückgängig zu machen; das gemeinte nicht wegzunehmen
+fällt niemandem auf.
+
+Das Band wird gezeichnet, sobald es eines ist, und **als Rahmen, nicht als Wäsche** — eine
+halbtransparente Fläche würde das Bild nicht tönen, sondern ein Loch hineinschlagen, weil ein voll
+bedecktes Pixel in dieser Fläche ersetzt und nicht gemischt wird. Der Rahmen kostet vier Items und
+keinen 3D-Render, und weil er nur ein Overlay ist, kehrt ein Abbruch den Frame **byte-gleich** zurück:
+
+```bash
+printf '%s\n' '{"op":"window","width":900,"height":600}' \
+               '{"op":"scene.add","primitive":"cube","size":2}' \
+               '{"op":"frame.render"}' \
+               '{"op":"pointer.down","x":304,"y":78}' \
+               '{"op":"pointer.move","x":400,"y":200}' \
+               '{"op":"frame.render"}' \
+               '{"op":"pointer.cancel"}' \
+               '{"op":"frame.render"}' | sculper --headless
+# … "items":265,"marquee":false,"marquee_edges":0 … "hash":"b0db76e3b3c9d7f5"
+# … "items":269,"marquee":true,"marquee_edges":4 … "hash":"d863aa168386502d"
+# … "items":265,"marquee":false,"marquee_edges":0 … "hash":"b0db76e3b3c9d7f5"   ← derselbe Frame
+```
+
+Vier Befehle sind dazugekommen (`pointer.down`, `pointer.move`, `pointer.up`, `pointer.cancel`), und
+damit hat die Headless-Sprache **30** Befehle. Eine Sache fehlt noch und wird nicht verschwiegen: das
+Plattformfenster hat keine Eingabeschlange — es pumpt Nachrichten, um zu schließen und zu skalieren,
+und reicht weder Maus noch Tastatur weiter. Die Geste endet deshalb dort, wo sie prüfbar ist: an der
+Anwendung. Ein Fenster, das Klicks annimmt, ist der nächste Schritt, und er braucht zuerst eine
+Schlange, nicht einen weiteren Zustandsautomaten.
 
 ### Ein PNG, das man weitergeben kann
 
