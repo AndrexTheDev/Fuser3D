@@ -1598,12 +1598,19 @@ void test_a_move_reaches_the_scene_and_can_be_taken_back() {
   CHECK(contains(result, "\"undo\":0"));
   CHECK(contains(result, "\"redo\":1"));  // the step is still there to be redone
 
-  // A scene added after all this is a *different* document with no history - and the move it replaces
-  // does not come back through the undo stack.
+  // Adding an object changes the *shape* of the document, and a step records vertices: an undo across
+  // that change would delete the object that was just added. So the steps from before it are dropped -
+  // "cannot undo across a structural change" is a sentence, "undid something else" is a bug.
   CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"sphere\",\"size\":1}", &result, &error));
+  CHECK(contains(result, "\"objects\":2"));
+  CHECK(run(session, "{\"op\":\"edit.undo\"}", &result, &error));
+  CHECK(contains(result, "\"undone\":false"));
+  CHECK(contains(result, "\"undo\":0"));
+  CHECK(contains(result, "\"redo\":0"));
   CHECK(run(session, "{\"op\":\"scene.info\"}", &result, &error));
-  CHECK(contains(result, "\"count\":2"));
+  CHECK(contains(result, "\"count\":2"));  // both objects are still there
   CHECK(contains(result, "\"name\":\"sphere 1\""));
+  CHECK(contains(result, "\"name\":\"cube 1\""));
 }
 
 void test_the_viewport_navigates_through_the_keymap() {

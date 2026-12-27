@@ -784,14 +784,17 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    *Vorhanden (neu):* **der Undo-Stapel** — `Ctrl+Z`/`Ctrl+Shift+Z` sind `ed.undo`/`ed.redo` aus der
    Referenz-Keymap `Screen`, die als gefilterte Kopie `Sculper Screen` hinter `Window` liegt (2 von 26
    Zeilen übernommen, 24 gezählt — die Referenz bindet `Ctrl+Z` zweimal, einmal für das Asset-System).
-   `History` hält **Schnappschüsse** ganzer Szenen statt Befehlsketten: das Rückwärts eines Moves muss
+   `History` hält **Schnappschüsse der Vertices** statt Befehlsketten: das Rückwärts eines Moves müsste
    sonst genau dort richtig sein, wo das Vorwärts richtig ist — eine zweite Implementierung jedes
-   Operators. Die Tiefe ist auf 32 Stufen begrenzt und steht im Bericht (`"undo"`, `"redo"`,
+   Operators. Eine Stufe gilt nur für ein Dokument **gleicher Form**: hat die Szene seit der Stufe ein
+   Objekt dazubekommen, wird sie abgelehnt und der Stapel fällt, weil das Zurücksetzen der Vertices das
+   neue Objekt löschen würde; `scene.add`, `scene.import` und `scene.reset` sagen es dem Stapel sofort
+   (`forget_history`), und die Prüfung sitzt zusätzlich im Stapel selbst. Die Tiefe ist auf 32 Stufen begrenzt und steht im Bericht (`"undo"`, `"redo"`,
    `"undo_label"`); ein Schnappschuss wird beim Beginn des Moves genommen und erst beim Bestätigen zur
    Stufe, ein abgebrochener oder ein leerer Move hinterlässt keine. `Ctrl+Z` während eines offenen
    Moves verwirft zuerst den Move; `set_scene` ist ein neues Dokument und löscht die Historie. Zwei
    neue Operatoren (`ed.undo`, `ed.redo`) und zwei neue Befehle im Textkanal (`edit.undo`,
-   `edit.redo`) — achtzehn Operatoren, 923 Checks in `test_application`, 972 in `test_headless`.
+   `edit.redo`) — achtzehn Operatoren, 1011 Checks in `test_application`, 978 in `test_headless`.
    Dazu `sculper/shell/input/ime.{h,cc}` für die Eingabemethoden. Die Regel, die zählt: **eine
    offene Komposition schluckt die Tastatur.** Enter schließt ab, Escape verwirft, alles andere
    gehört dem IME — sonst feuert das Tippen von „ni" in einer japanischen Komposition die Tasten N

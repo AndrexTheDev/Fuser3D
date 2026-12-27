@@ -287,6 +287,10 @@ class Application {
   /// The document the picture is taken from - the one the session lent, which a move edits in place.
   const render::Scene* editable_scene() const { return document_; }
 
+  /// Drops the history because the document changed *shape* (an object was added, removed or imported):
+  /// a step records vertices, and vertices of a document that has gained an object describe nothing. The
+  /// session that owns the document calls this, because it is the one that knows.
+  void forget_history() { history_.clear(); }
   /// The undo stack: `Ctrl+Z` and `Ctrl+Shift+Z` reach it through the reference's `Screen` keymap, and
   /// the depths are in the report so a script can read them instead of assuming. The label is the name
   /// of the step `Ctrl+Z` would take ("Move"), or empty.
@@ -507,15 +511,16 @@ class Application {
   /// command.
   History history_{};
   /// The move: which objects it took, where their vertices were, how far the pointer has come, and the
-  /// document as it stood before the first vertex moved. That last copy is the undo step; it is taken
-  /// once, when the move begins, and only becomes a step if the move ends with something moved.
+  /// vertices of the whole document before the first of them moved. That last record is the undo step;
+  /// it is taken once, when the move begins, and only becomes a step if the move ends with something
+  /// moved.
   struct MoveModal {
     std::int32_t start_x = 0;
     std::int32_t start_y = 0;
     std::vector<std::int32_t> objects;
     std::vector<std::vector<geometry::Vec3>> originals;
     geometry::Vec3 offset{};
-    std::optional<render::Scene> before{};
+    std::optional<std::vector<std::vector<geometry::Vec3>>> before{};
   } move_{};
   /// The `Screen` layer: two rows of the reference (`Ctrl+Z`, `Ctrl+Shift+Z`) and a count of the
   /// twenty-four it also has and this build does not.

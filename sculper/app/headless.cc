@@ -1518,6 +1518,11 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
     }
   } else if (ok && command.op == "scene.reset") {
     scene_.reset();
+    // The document has a different shape now, so the history describes a document that no longer
+    // exists: a step records vertices, and vertices of the objects that were just removed are not a
+    // state this scene can be put back into. Dropping it is the honest answer - the alternative is an
+    // undo that quietly resurrects a deleted cube.
+    if (application_) application_->forget_history();  // no window yet: nothing to forget
     view_valid_ = false;
     view_width_ = 0;
     view_height_ = 0;
@@ -1665,6 +1670,8 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
           failure = reason;
           ok = false;
         } else {
+          // One more object is a different shape: an undo step taken before it would delete it again.
+          if (application_) application_->forget_history();  // no window yet: nothing to forget
           view_valid_ = false;
           const render::SceneObject& added = scene_.objects().back();
           fields = "\"object\":" + quote(added.name) +
@@ -1713,6 +1720,8 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
             failure = reason;
             ok = false;
           } else {
+            // Imported geometry has a shape of its own; a step from before it describes another document.
+            if (application_) application_->forget_history();  // no window yet: nothing to forget
             view_valid_ = false;
             fields = "\"object\":" + quote(name) +
                      ",\"vertices\":" + integer_text(report.vertices) +
