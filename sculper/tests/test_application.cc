@@ -1449,9 +1449,10 @@ void test_the_keyboard_is_data_not_a_switch() {
   CHECK(app.selection_count() == 2);
   CHECK(app.last_operator() == "object.select_all");
 
-  // The operator table itself: fifteen names, and the ones that are ours are namespaced so they cannot
+  // The operator table itself: sixteen names, and the ones that are ours are namespaced so they cannot
   // be mistaken for Blender operators.
-  CHECK(sculper::app::operator_count() == 15);
+  CHECK(sculper::app::operator_count() == 16);
+  CHECK(sculper::app::find_operator("transform.translate") == sculper::app::Operator::kTranslate);
   CHECK(sculper::app::find_operator("sculper.gesture_confirm") ==
         sculper::app::Operator::kGestureConfirm);
   CHECK(sculper::app::find_operator("wm.toolbar") == sculper::app::Operator::kToolbar);
@@ -1762,6 +1763,8 @@ void test_a_drag_owns_the_keys_while_it_is_open() {
   // The vocabulary first: two of the reference's eight values are ours.
   CHECK(modal_verb_from_name("CANCEL") == ModalVerb::kCancel);
   CHECK(modal_verb_from_name("APPLY") == ModalVerb::kApply);
+  // The same verb under its other spelling: the standard map says `APPLY`, the transform map `CONFIRM`.
+  CHECK(modal_verb_from_name("CONFIRM") == ModalVerb::kApply);
   CHECK(modal_verb_from_name("SNAP") == ModalVerb::kNone);
   CHECK(modal_verb_from_name("SNAP_OFF") == ModalVerb::kNone);
   CHECK(modal_verb_from_name("cancel") == ModalVerb::kNone);  // exact, in Blender's spelling
@@ -1874,6 +1877,167 @@ void test_a_drag_owns_the_keys_while_it_is_open() {
   CHECK(app.keymaps().size() == 6);
 }
 
+void test_the_first_modal_waits_for_a_key_of_its_own() {
+  // Everything before this was modal in the narrow sense of "it has a keymap": a band lives as long as
+  // the button is down. `transform.translate` is the first operator that *outlives the press*: the
+  // pointer carries the selection, `Enter`/`LMB` confirm, `Esc`/`RMB` cancel, and the picture follows
+  // because the scene's revision changed - not because somebody remembered to drop the cache.
+  using sculper::app::Application;
+  using sculper::app::ModalOp;
+  using sculper::geometry::Vec3;
+  using sculper::shell::input::Event;
+  using sculper::shell::input::EventKind;
+  using sculper::shell::input::Key;
+
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1200, 700), &reason));
+  sculper::render::Scene scene;
+  CHECK(add_cube(scene, &reason));
+  app.set_scene(&scene);
+  const sculper::app::FrameReport before = app.render();
+  const sculper::shell::Rect picture = app.viewport_rect();
+  const std::int32_t centre_x = picture.x + picture.w / 2;
+  const std::int32_t centre_y = picture.y + picture.h / 2;
+  const Vec3 cube_centre_before = [&scene]() {
+    sculper::geometry::Box box;
+    for (const Vec3& position : scene.objects()[0].mesh.positions) box.grow(position);
+    return (box.min + box.max) * 0.5f;
+  }();
+
+  // The move's keymap: five rows out of the reference's fifty-six, and fifty-one counted.
+  const sculper::shell::input::Keymap* transform = app.transform_modal_keymap();
+  CHECK(transform != nullptr);
+  CHECK(transform->size() == sculper::app::kPushedTransformRows);
+  CHECK(app.transform_rows_skipped() ==
+        sculper::app::kTransformModalRows - sculper::app::kPushedTransformRows);
+  CHECK(std::string_view(transform->name()) == "Sculper Transform");
+
+  const auto pointer = [](EventKind kind, Key key, std::int32_t x, std::int32_t y) {
+    Event event;
+    event.kind = kind;
+    event.key = key;
+    event.x = x;
+    event.y = y;
+    return event;
+  };
+  const auto press = [](Key key) {
+    Event event;
+    event.kind = EventKind::KeyPress;
+    event.key = key;
+    return event;
+  };
+
+  // The selection has to exist: `G` with nothing selected is a refusal, not a move of nothing.
+  const sculper::app::InputOutcome empty = app.handle(press(Key::G));
+  CHECK(empty.refused == 1);
+  CHECK(app.last_operator() == "transform.translate");
+  CHECK(!app.modal_active());
+
+  CHECK(app.pick(centre_x, centre_y));
+  CHECK(app.selection_count() == 1);
+  const sculper::app::InputOutcome begin = app.handle(press(Key::G));
+  CHECK(begin.operators == 1);
+  CHECK(app.last_operator() == "transform.translate");
+  CHECK(app.last_keymap() == "Object Mode");  // the reference binds G there, not in `3D View`
+  CHECK(app.modal_name() == std::string_view("translate"));
+  CHECK(app.keymaps().at(0).name() == "Sculper Transform");
+  CHECK(app.keymaps().size() == 7);
+  CHECK(app.move_offset() == Vec3{});
+  CHECK(app.editable_scene() != &scene);  // a copy: the borrowed scene is not this app's to edit
+  CHECK(app.editable_scene()->revision() > 0);
+
+  // The pointer carries the selection. The offset is arithmetic: the camera's right and up, scaled by
+  // the world-units-per-pixel at the target's distance.
+  app.handle(pointer(EventKind::PointerMove, Key::None, centre_x + 60, centre_y));
+  // The arithmetic and not a guessed number: a horizontal drag moves the selection along the camera's
+  // own right vector, and nowhere else. Both are read from the same camera the picture is taken with.
+  const sculper::render::Camera move_camera = app.view_camera();
+  const Vec3 forward =
+      sculper::geometry::normalized(move_camera.target - move_camera.eye);
+  const Vec3 right = sculper::geometry::normalized(
+      sculper::geometry::cross(forward, move_camera.up));
+  const Vec3 camera_up = sculper::geometry::normalized(
+      sculper::geometry::cross(right, forward));
+  // A vertical drag moves it along the camera's up and *not* along its right, and the screen y grows
+  // downwards, so a drag downwards moves it down.
+  app.handle(pointer(EventKind::PointerMove, Key::None, centre_x, centre_y));
+  app.handle(pointer(EventKind::PointerMove, Key::None, centre_x, centre_y + 40));
+  CHECK(sculper::geometry::dot(app.move_offset(), camera_up) < 0.0f);
+  CHECK(std::abs(sculper::geometry::dot(app.move_offset(), right)) < 0.0001f);
+  // ... and back to the horizontal drag the rest of the test measures.
+  app.handle(pointer(EventKind::PointerMove, Key::None, centre_x + 60, centre_y));
+  CHECK(sculper::geometry::length(app.move_offset()) > 0.0f);
+  CHECK(sculper::geometry::dot(app.move_offset(), right) > 0.0f);
+  const Vec3 moved = [&app]() {
+    sculper::geometry::Box box;
+    for (const Vec3& position : app.editable_scene()->objects()[0].mesh.positions) box.grow(position);
+    return (box.min + box.max) * 0.5f;
+  }();
+  CHECK(moved != cube_centre_before);
+  // The picture follows: the revision is part of its key, so the next frame is rasterised again.
+  const sculper::app::FrameReport dragging = app.render();
+  CHECK(dragging.viewport_hash != before.viewport_hash);
+  // ... and the borrowed scene never moved.
+  sculper::geometry::Box original;
+  for (const Vec3& position : scene.objects()[0].mesh.positions) original.grow(position);
+  const Vec3 still_there = (original.min + original.max) * 0.5f;
+  CHECK(still_there == cube_centre_before);
+
+  // `Enter` confirms: the picture stays where the drag put it, the layer goes, the tool stays.
+  const sculper::app::InputOutcome confirmed = app.handle(press(Key::Enter));
+  CHECK(confirmed.operators == 1);
+  CHECK(app.last_operator() == "sculper.gesture_confirm");
+  CHECK(app.last_keymap() == "Sculper Transform");
+  CHECK(!app.modal_active());
+  CHECK(app.keymaps().size() == 6);
+  const Vec3 after_confirm = [&app]() {
+    sculper::geometry::Box box;
+    for (const Vec3& position : app.editable_scene()->objects()[0].mesh.positions) box.grow(position);
+    return (box.min + box.max) * 0.5f;
+  }();
+  CHECK(after_confirm == moved);
+
+  // `Esc` cancels the next one: the vertices go back to where they were, exactly, and the picture with
+  // them. Absolute offsets from the originals are why "exactly" is true after a hundred moves.
+  CHECK(app.handle(press(Key::G)).operators == 1);
+  CHECK(app.modal_name() == std::string_view("translate"));
+  for (std::int32_t step = 1; step <= 20; ++step) {
+    app.handle(pointer(EventKind::PointerMove, Key::None, centre_x + step * 7, centre_y + step * 3));
+  }
+  CHECK(sculper::geometry::length(app.move_offset()) > 0.0f);
+  const sculper::app::InputOutcome cancelled = app.handle(press(Key::Escape));
+  CHECK(cancelled.cancelled == 1);
+  CHECK(app.last_keymap() == "Sculper Transform");
+  CHECK(!app.modal_active());
+  CHECK(app.move_offset() == Vec3{});  // over is over: the offset belongs to the move
+  const Vec3 after_cancel = [&app]() {
+    sculper::geometry::Box box;
+    for (const Vec3& position : app.editable_scene()->objects()[0].mesh.positions) box.grow(position);
+    return (box.min + box.max) * 0.5f;
+  }();
+  CHECK(after_cancel == after_confirm);  // back to where the confirmed move left it
+
+  // The left button confirms as well - the reference's `Any+LMB -> CONFIRM` - and the release that
+  // follows it is the move's, not a band's: nothing starts, nothing is counted as unhandled.
+  CHECK(app.handle(press(Key::G)).operators == 1);
+  app.handle(pointer(EventKind::PointerMove, Key::None, centre_x + 30, centre_y + 20));
+  const sculper::app::InputOutcome by_button =
+      app.handle(pointer(EventKind::PointerPress, Key::MouseLeft, centre_x + 30, centre_y + 20));
+  CHECK(by_button.operators == 1);
+  CHECK(app.last_operator() == "sculper.gesture_confirm");
+  CHECK(!app.modal_active());
+  CHECK(!app.marquee_active());
+  const sculper::app::InputOutcome release =
+      app.handle(pointer(EventKind::PointerRelease, Key::MouseLeft, centre_x + 30, centre_y + 20));
+  CHECK(release.unhandled == 0);
+
+  // A scene that arrives from outside is a new document: the copy, and with it the edit, is gone.
+  app.set_scene(&scene);
+  CHECK(app.editable_scene() == &scene);
+  CHECK(!app.modal_active());
+}
+
 void run_all() {
   test_the_application_opens_and_draws_a_window();
   test_the_labels_reach_the_surface_when_a_font_is_there();
@@ -1896,6 +2060,7 @@ void run_all() {
   test_the_left_button_is_a_row_in_the_tool_keymap();
   test_space_opens_the_tools_as_a_keymap();
   test_a_drag_owns_the_keys_while_it_is_open();
+  test_the_first_modal_waits_for_a_key_of_its_own();
   test_a_scene_too_expensive_for_the_viewport_is_not_a_frame_failure();
   test_a_frame_can_be_written_for_a_human();
   test_closed_is_closed();

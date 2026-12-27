@@ -767,6 +767,20 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    fünfzehnte Operator, und `Escape` hat zwei Antworten, die sich benennen lassen: `"keymap":"Sculper"`
    ohne offene Geste, `"keymap":"Sculper Modal"` mit. Fünfzehn Operatoren, 710 Checks in
    `test_application`, 877 in `test_headless`.
+   *Vorhanden (neu):* **der erste modale Operator im engeren Sinn** — `G` (`transform.translate` in
+   `Object Mode`) öffnet einen Move, der Zeiger führt ihn, `LMB`/`Enter`/`NumpadEnter`/`Space`
+   bestätigen, `Esc`/`RMB` verwerfen. Die Karte dafür ist `Sculper Transform`: sechs der 56 Zeilen aus
+   der Referenz' `Transform Modal Map` (2× `CANCEL`, 4× `CONFIRM`), die anderen fünfzig — Snapping,
+   Proportional Editing, Achsen-Constraints, der Wechsel `G`/`R`/`S` mitten im Zug — werden gezählt
+   statt nachgebaut, weil eine Zeile ohne Operator jeden `Strg`-Druck zu einem `refused` machen würde.
+   Drei Entscheidungen: **Kopie statt Leihe** (der Move editiert eine Kopie der geborgten Szene; die
+   Sitzung sieht ihre Zahlen unverändert, und ein speicherbarer Move braucht das Dokumentmodell mit
+   Undo — das ist der nächste Schritt); **absolute Offsets** (jedes Vertex aus `Original + Offset`,
+   damit zwanzig Züge plus `Esc` exakt beim Start landen); und **`Scene::revision()` im Bildschlüssel**
+   (vorher veraltete nur die Kamera den Viewport-Cache, ein Move hätte das alte Bild stehen lassen).
+   `move_offset()` ist null, sobald der Move vorbei ist — ein bestätigter Move wird aus der Szene
+   gelesen, nicht aus dem nächsten Bericht. Sechzehn Operatoren, 761 Checks in `test_application`,
+   921 in `test_headless`.
    Dazu `sculper/shell/input/ime.{h,cc}` für die Eingabemethoden. Die Regel, die zählt: **eine
    offene Komposition schluckt die Tastatur.** Enter schließt ab, Escape verwirft, alles andere
    gehört dem IME — sonst feuert das Tippen von „ni" in einer japanischen Komposition die Tasten N

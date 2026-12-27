@@ -12,7 +12,7 @@
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
 > SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files, Blenders eigene
 > Python-Testsuite und der Keymap-Abgleich — zusammen ein Performance-Vertrag mit 880
-> Python-Tests, 46.219 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
+> Python-Tests, 46.314 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
 > ASan+UBSan+LSan, ein zweiter Compiler (clang), die Pyflakes-Regeln für Python, mypy über alle
 > Werkzeuge (Produktionscode bei null Fehlern), die
 > SDNA-Parität gegen die Referenz und ein Gate, das die **hier genannten Zahlen** mit dem
@@ -402,7 +402,7 @@ wäre. Die Tasten sind inzwischen Daten — der Abschnitt darunter.
 Im Shell-Code steht kein `if (ctrl && key == 'S')`. Eine Taste ist ein Ereignis, das Ereignis geht
 durch einen **Stapel von Keymaps**, und was herauskommt, ist ein Operatorname. Die Keymaps sind
 Blenders eigene, aus `sdna/keymap-5.2.json` generiert: 280 Keymaps, 3.095 Bindings. Die Anwendung hatte
-damit drei Operatoren (heute acht, siehe den nächsten Abschnitt). Der Abstand zwischen 3.095 und drei
+damit drei Operatoren (heute sechzehn, siehe die nächsten Abschnitte). Der Abstand zwischen 3.095 und drei
 ist der Punkt dieses Schritts — er wird **gezählt**, nicht überspielt.
 
 ```
@@ -657,6 +657,63 @@ Drei Details:
 * **Die Ebene kommt und geht mit der Geste.** Sie wird beim Beginn eines Bands (oder Klicks) angelegt
   und beim Anwenden, Verwerfen oder Fokusverlust wieder entfernt; `modal` im Bericht sagt, ob sie
   gerade liegt, und die Kette hat dann sieben Ebenen statt sechs — ganz vorn, vor der eigenen Zeile.
+
+### Der erste Operator, der auf eine Taste wartet
+
+Ein Band ist ein Modus, den man sieht. `G` ist einer, den man hört: die Taste geht los, der Zeiger
+führt, und erst ein zweiter Druck entscheidet, ob die Bewegung bleibt. Bis jetzt hatte dieser Bau
+keinen Operator, der eine **Zahl** verändert und dabei offen bleibt — und wieder braucht er dafür
+keine einzige neue Bindung: `G` ist in Blenders `Object Mode` `transform.translate`, und die Karte,
+die während des Zugs ganz oben liegt, heißt in der Referenz `Transform Modal Map`.
+
+| Zeile in der Referenz | Verb | hier |
+| --- | --- | --- |
+| `Any+Esc`, `Any+RMB` | `CANCEL` | **übernommen** — die Vertices gehen exakt zurück |
+| `Any+LMB`, `Any+Enter`, `Any+NumpadEnter`, `Any+Space` | `CONFIRM` | **übernommen** — die Bewegung bleibt |
+| `Any+Ctrl`, `Any+Shift+Ctrl`, Achsen (`X`/`Y`/`Z`, `Shift+X`…) | `SNAP`, Constraints | **nicht übernommen** (gezählt) |
+| `G`, `R`, `S` während des Zugs | Wechsel der Transformation | **nicht übernommen** (gezählt) |
+
+Sechs der 56 Zeilen werden gepusht, die anderen fünfzig **gezählt** — dieselbe Regel wie bei der
+Geste: eine Zeile zu übernehmen, deren Operator fehlt, macht aus jedem `Strg`-Druck während eines
+Zugs ein `refused`, also Lärm über ein Feature statt einer Antwort über eine Taste.
+
+```
+$ printf '%s\n' '{"op":"window","width":900,"height":600}' \
+               '{"op":"scene.add","primitive":"cube","size":1}' \
+               '{"op":"frame.render"}' \
+               '{"op":"frame.select","index":0}' \
+               '{"op":"input.event","kind":"key","key":"g"}' \
+               '{"op":"input.drain"}' \
+               '{"op":"input.event","kind":"move","x":600,"y":300}' \
+               '{"op":"input.drain"}' \
+               '{"op":"input.event","kind":"key","key":"enter"}' \
+               '{"op":"input.drain"}' | sculper --headless
+# … "operator":"transform.translate","keymap":"Object Mode","modal":true,"offset":{"x":0.000,"y":0.000,"z":0.000}
+# … "operator":"transform.translate","keymap":"Object Mode","modal":true,"offset":{"x":0.955,"y":1.128,"z":0.231}
+# … "operator":"sculper.gesture_confirm","keymap":"Sculper Transform","modal":false,"offset":{"x":0.000,…}
+```
+
+Vier Entscheidungen:
+
+* **`G` steht in `Object Mode`, nicht in `3D View`** — und der Bericht sagt, welche Karte geantwortet
+  hat. Das ist der Unterschied zwischen „die Taste funktioniert" und „die Taste funktioniert, weil ich
+  sie irgendwo eingetragen habe": die Startbedingung ist eine Zeile der Referenz, die Maus führt in
+  der Transform-Karte, und beide Namen stehen im Textkanal.
+* **Kopie statt Leihe.** Die Szene gehört der Sitzung, die sie hereingegeben hat; `begin_move` kopiert
+  sie, und das Bild zeigt von da an die Kopie. Was die Sitzung danach mit `scene.info` liest, sind
+  weiterhin die Zahlen ihrer Datei. Das ist die ehrliche Grenze dieses Schritts: ein Move, den man
+  **speichern** kann, braucht das Dokumentmodell mit Undo — hier ist er ein Bild mit einer Zahl
+  dahinter, und ein `scene.add` verwirft ihn folgerichtig, weil eine neue Szene ein neues Dokument ist.
+* **Absolute Offsets.** Jedes Vertex wird aus `Original + Offset` gerechnet, nie aus dem letzten
+  Stand. Zwanzig Züge und ein `Esc` landen **exakt** dort, wo der Move angefangen hat, und der
+  bestätigte Move bleibt dabei stehen — mit aufsummierenden Deltas wäre nach ein paar hundert
+  Bewegungen ein Tausendstel weg, und ein „exakt" wäre eine Behauptung statt eines Tests.
+* **Der Bildschlüssel kommt aus der Szene.** Bisher veraltete nur die Kamera den Viewport-Cache. Ein
+  Move, der die Kamera nicht anfasst, hätte also das alte Bild stehen lassen; `Scene::revision()`
+  fließt jetzt in den Schlüssel, und der Zeiger bewegt das Modell, ohne dass irgendwo ein Cache von
+  Hand weggeworfen wird. Ein Move ohne Auswahl ist ein `refused` mit Namen — und ein `LMB`, das den
+  Move bestätigt, hinterlässt kein Band und keine offene Ebene, denn ein Klick, der etwas beendet,
+  fängt nichts Neues an.
 
 ### Ein Bild, das ein Agent lesen kann
 

@@ -50,9 +50,16 @@ enum class ModalVerb : std::uint8_t { kNone = 0, kCancel, kApply };
 constexpr std::uint32_t kStandardModalRows = 8;
 constexpr std::uint32_t kPushedModalRows = 3;
 
-/// `"CANCEL"` -> `kCancel`, `"APPLY"` -> `kApply`, everything else `kNone`. Exact, in Blender's
-/// spelling, because the value comes out of the reference's table and a fuzzy match would make `SNAP`
-/// look like `SNAP_OFF`.
+/// The same for the move's map, `Transform Modal Map`: fifty-six rows, of which six are the two verbs
+/// this build has - `Any+Esc` and `Any+RMB` cancel, `Any+LMB`, `Any+Enter`, `Any+NumpadEnter` and
+/// `Any+Space` confirm. The rest is the transform tool's own vocabulary - snapping, proportional
+/// editing, axis constraints, the `G`/`R`/`S` switch - and is counted rather than pushed.
+constexpr std::uint32_t kTransformModalRows = 56;
+constexpr std::uint32_t kPushedTransformRows = 6;
+
+/// `"CANCEL"` -> `kCancel`, `"APPLY"` or `"CONFIRM"` -> `kApply`, everything else `kNone`. Exact, in
+/// Blender's spelling, because the value comes out of the reference's table and a fuzzy match would make
+/// `SNAP` look like `SNAP_OFF`.
 ModalVerb modal_verb_from_name(std::string_view value);
 
 /// `"CANCEL"`, `"APPLY"`, `""` - for a report.
