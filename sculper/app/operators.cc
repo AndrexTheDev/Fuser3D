@@ -16,6 +16,7 @@ namespace {
 constexpr OperatorEntry kOperators[] = {
     {"object.select_all", Operator::kSelectAll},
     {"sculper.gesture_cancel", Operator::kGestureCancel},
+    {"sculper.gesture_confirm", Operator::kGestureConfirm},
     {"view3d.move", Operator::kViewMove},
     {"view3d.rotate", Operator::kViewRotate},
     {"view3d.select", Operator::kSelect},

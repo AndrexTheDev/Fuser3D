@@ -49,8 +49,12 @@ enum class Operator : std::uint8_t {
   /// `view3d.select_box`: the box tool's button (`CLICK_DRAG`) and `B`. Armed from a key it hands the
   /// pointer one box from anywhere on the window; invoked from a press it begins the band there.
   kSelectBox,
-  /// `sculper.gesture_cancel`: drop whatever gesture is in flight.
+  /// `sculper.gesture_cancel`: drop whatever gesture is in flight. Reachable twice: as the shell's own
+  /// Escape row when nothing is in flight, and as the `CANCEL` entry of the modal map while a drag is.
   kGestureCancel,
+  /// `sculper.gesture_confirm`: apply the gesture where the pointer stands. It is the `APPLY` entry of
+  /// the modal map (`Enter`, `NumpadEnter`), and it does exactly what the button's release does.
+  kGestureConfirm,
   /// `wm.toolbar`: the toolbar popup, which is a keymap (`Toolbar Popup`) and a list of tools, not a
   /// menu drawn by hand. `Space` in the reference's `Window` keymap.
   kToolbar,

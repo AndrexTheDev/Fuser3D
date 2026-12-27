@@ -40,6 +40,7 @@
 #include "../render/scene.h"
 #include "../shell/input/event_queue.h"
 #include "../shell/input/keymap.h"
+#include "modal.h"
 #include "operators.h"
 #include "tools.h"
 #include "view_nav.h"
@@ -224,6 +225,19 @@ class Application {
   /// The name of the last operator a key resolved to, whether this build has it or not. Empty until
   /// the first key that matched something.
   const std::string& last_operator() const { return last_operator_; }
+  /// The keymap that answered the last event an operator came from: `"Sculper"` for the shell's own
+  /// Escape, `"Sculper Modal"` for the modal map's `CANCEL` during a drag, `"3D View"` for a numpad view.
+  /// It is the name and not the index, because the index changes every time a layer is pushed.
+  const std::string& last_keymap() const { return last_keymap_; }
+  /// True while the gesture's modal keymap is in the stack - which is exactly as long as a drag is open.
+  bool modal_active() const { return modal_active_; }
+  /// The modal map this build pushes: three rows out of the reference's eight. Exposed for the report
+  /// and for a test that wants to watch the layer appear and go away.
+  const shell::input::Keymap* modal_keymap() const {
+    return modal_keymap_.has_value() ? &*modal_keymap_ : nullptr;
+  }
+  /// Rows of `Standard Modal Map` this build does not push (`SNAP`, `SNAP_OFF` and the `LMB(ANY)` apply).
+  std::uint32_t modal_rows_skipped() const { return modal_rows_skipped_; }
   /// The active tool - whose keymap owns the left button. Set by `set_tool`; `open` starts in the box
   /// tool, which is the reference's default and the one whose four rows are the four band verbs.
   Tool tool() const { return tool_; }
@@ -346,6 +360,13 @@ class Application {
   bool push_tool_layer(Tool tool, std::string* reason);
   /// Re-reads the popup's rows (the tool that is active changes which one is marked).
   void refresh_toolbar_rows();
+  /// Builds the modal keymap out of the reference's `Standard Modal Map`: the rows whose value is one of
+  /// our two verbs become rows, the rest are counted. Built once, in `setup_keymaps`.
+  bool build_modal_keymap(std::string* reason);
+  /// Puts the modal layer in front of everything and takes it out again. Pushing twice is a no-op, so a
+  /// second press while a band is open cannot pile the layer up.
+  bool push_modal_layer();
+  bool pop_modal_layer();
   /// `object.select_all`, in one of its four flavours.
   void apply_select_all(SelectAction action);
   /// Starts one of the three view drags from the event's pixel. False when there is no picture to turn.
@@ -402,6 +423,16 @@ class Application {
   /// the report at the end - the popup is drawn inside the pass, the report is filled after it.
   bool toolbar_drawn_ = false;
   std::uint32_t toolbar_listed_ = 0;
+  /// The gesture's modal keymap, our own rows built from the reference's `Standard Modal Map`, and
+  /// whether it is currently in the stack.
+  std::optional<shell::input::Keymap> modal_keymap_{};
+  std::array<shell::input::Binding, kPushedModalRows + 2> modal_bindings_{};
+  bool modal_active_ = false;
+  std::uint32_t modal_rows_skipped_ = 0;
+  /// The answer a modal `APPLY` produced, waiting to be counted like a release - a modal that ended a
+  /// gesture is the same event as the button that ended it.
+  GestureAnswer confirmed_{};
+  bool has_confirmed_ = false;
   /// The view, once a hand has moved it. `optional` and not a camera: "unchanged" and "changed back to
   /// where it started" are different answers, and only the first one may claim the scene's camera.
   std::optional<render::Camera> camera_{};
@@ -413,6 +444,7 @@ class Application {
   std::optional<shell::input::Keymap> user_keymap_{};
   std::array<shell::input::Binding, 4> user_bindings_{};
   std::string last_operator_;
+  std::string last_keymap_;
   /// Edges the band listed in the last frame's overlay. Reset at the start of every frame, so a report
   /// can never quote a band that was drawn two frames ago.
   std::uint32_t marquee_edges_ = 0;

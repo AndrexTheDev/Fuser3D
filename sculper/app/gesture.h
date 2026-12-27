@@ -112,6 +112,9 @@ class Marquee {
   BoxSelection how() const { return how_; }
   std::int32_t press_x() const { return press_x_; }
   std::int32_t press_y() const { return press_y_; }
+  /// Where the pointer is now - the place a modal `APPLY` applies the band at.
+  std::int32_t pointer_x() const { return x_; }
+  std::int32_t pointer_y() const { return y_; }
 
  private:
   void place(std::int32_t x, std::int32_t y);
