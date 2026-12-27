@@ -487,7 +487,7 @@ bool Application::begin_move(const shell::input::Event& event) {
   // One snapshot per move, not per press: `G` while a move is open re-anchors it (the pointer starts
   // again from where it is), and the step `Ctrl+Z` takes must still be the state from *before* the
   // whole move, not from the middle of it.
-  if (!move_.before.has_value()) move_.before = *document_;
+  if (!move_.before.has_value()) move_.before = History::snapshot(*document_);
   move_.objects.clear();
   move_.originals.clear();
   move_.offset = geometry::Vec3{};
@@ -562,7 +562,7 @@ bool Application::end_move(bool apply) {
     // One step, taken once, at the end: `Ctrl+Z` after a move goes back to before it, and not to the
     // step in the middle. A move that never moved anything leaves no step - an undo that undoes nothing
     // is an undo the user has to press twice before anything happens.
-    history_.record("Move", *move_.before);
+    history_.record("Move", std::move(*move_.before));
   }
   move_.before.reset();
   pop_modal_layer();
@@ -578,7 +578,7 @@ bool Application::end_move(bool apply) {
 bool Application::undo() {
   if (document_ == nullptr) return false;
   cancel_modal_for_history();
-  // No `viewport_key_ = 0` here: `Scene::copy_from` bumps the scene's revision, and the picture key
+  // No `viewport_key_ = 0` here: `Scene::set_positions` bumps the scene's revision, and the picture key
   // carries it - the same door the move walks through, for the same reason.
   return history_.undo(*document_);
 }

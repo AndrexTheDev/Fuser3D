@@ -179,19 +179,6 @@ bool Scene::set_positions(std::size_t object, const std::vector<Vec3>& positions
   return true;
 }
 
-bool Scene::copy_from(const Scene& other) {
-  if (other.objects_.size() > limits_.max_objects) return false;
-  std::uint32_t triangles = 0;
-  for (const SceneObject& object : other.objects_) triangles += object.mesh.triangles();
-  if (triangles > limits_.max_triangles) return false;
-  objects_ = other.objects_;
-  camera_ = other.camera_;
-  light_ = other.light_;
-  background_ = other.background_;
-  ++revision_;
-  return true;
-}
-
 void Scene::reset() {
   ++revision_;
   objects_.clear();

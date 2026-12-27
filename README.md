@@ -12,7 +12,7 @@
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
 > SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files, Blenders eigene
 > Python-Testsuite und der Keymap-Abgleich — zusammen ein Performance-Vertrag mit 880
-> Python-Tests, 46.527 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
+> Python-Tests, 46.621 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
 > ASan+UBSan+LSan, ein zweiter Compiler (clang), die Pyflakes-Regeln für Python, mypy über alle
 > Werkzeuge (Produktionscode bei null Fehlern), die
 > SDNA-Parität gegen die Referenz und ein Gate, das die **hier genannten Zahlen** mit dem
@@ -752,15 +752,23 @@ $ printf '%s\n' '{"op":"window","width":900,"height":600}' \
 # … "redone":true,"undo":1,"redo":0,"label":"Move"
 ```
 
-Vier Entscheidungen:
+Fünf Entscheidungen:
 
 * **Schnappschüsse, keine Befehle.** Ein Undo als Liste von Kommandos („verschiebe um v") ist kleiner
   und ist zugleich eine zweite Implementierung jedes Operators: das Rückwärts eines Moves muss genau
-  dort richtig sein, wo das Vorwärts richtig ist. Ein Schnappschuss der Szene ist im schlimmsten Fall,
-  den dieser Bau zulässt (400 000 Dreiecke), ein Megabyte und exakt richtig für jede Operation, die
-  jemand später schreibt — auch für die, die ein Mesh verändert statt es zu verschieben. Wenn die
-  Szenen groß genug sind, dass das der falsche Handel ist, ist es ein Handel mit einer Zahl dahinter;
-  `history.h` ist der Kommentar, mit dem ein späterer Schritt streiten darf.
+  dort richtig sein, wo das Vorwärts richtig ist. Ein Schnappschuss ist im schlimmsten Fall, den dieser
+  Bau zulässt (400 000 Dreiecke), ein paar Megabyte und exakt richtig für jede Operation, die jemand
+  später schreibt — auch für die, die ein Mesh verändert statt es zu verschieben. Wenn die Szenen groß
+  genug sind, dass das der falsche Handel ist, ist es ein Handel mit einer Zahl dahinter; `history.h`
+  ist der Kommentar, mit dem ein späterer Schritt streiten darf.
+* **Eine Stufe ist eine Vertex-Stufe, und sie gilt nur für ein Dokument gleicher Form.** Der
+  Schnappschuss enthält die Vertices jedes Objekts und sonst nichts — Kamera, Licht und Hintergrund
+  gehören keinem Schritt, weil kein Schritt sie anfasst. Und wenn das Dokument seit der Stufe ein
+  Objekt **dazubekommen** hat, wird die Stufe abgelehnt statt angewendet: ihre Vertices zurückzusetzen
+  würde das gerade hinzugefügte Objekt löschen, und ein Undo, das Arbeit wegnimmt, die niemand
+  rückgängig machen wollte, ist der eine Fehler, den ein Undo nicht machen darf. Deshalb sagt der
+  Besitzer des Dokuments es auch selbst (`scene.add`, `scene.import`, `scene.reset` rufen
+  `forget_history`) — und die Prüfung sitzt trotzdem im Stapel, nicht im guten Benehmen des Aufrufers.
 * **Begrenzt, und die Grenze steht im Bericht.** `History::kDepth` = 32 Schritte, der älteste fällt
   unten heraus. Ein Undo-Stapel ohne Grenze ist ein Speicherleck, das der Nutzer mit einem Absturz im
   falschen Moment bezahlt; einer, der still aufhört zu schreiben, ist schlimmer. Die Tiefe steht in

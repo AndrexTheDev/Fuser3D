@@ -2295,6 +2295,71 @@ void test_the_history_is_bounded_and_a_new_edit_forgets_the_future() {
   CHECK(app.undo_depth() == sculper::app::History::kDepth);
 }
 
+void test_a_step_cannot_cross_a_structural_change() {
+  // A step records the *vertices* of every object. If the document has gained an object since, putting
+  // those vertices back would delete the newcomer - so the step refuses, and the stack goes with it. The
+  // alternative, an undo that quietly removes work nobody undid, is the one thing an undo must not do.
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1200, 700), &reason));
+  sculper::render::Scene scene;
+  CHECK(add_cube(scene, &reason));
+  app.set_scene(&scene);
+  app.render();
+  const sculper::shell::Rect picture = app.layout().at(1).main.rect;
+  const std::int32_t centre_x = picture.x + picture.w / 2;
+  const std::int32_t centre_y = picture.y + picture.h / 2;
+  const auto pointer = [](EventKind kind, std::int32_t x, std::int32_t y) {
+    Event event;
+    event.kind = kind;
+    event.key = Key::None;
+    event.x = x;
+    event.y = y;
+    return event;
+  };
+  const auto press = [](Key key) {
+    Event event;
+    event.kind = EventKind::KeyPress;
+    event.key = key;
+    return event;
+  };
+  CHECK(app.pick(centre_x, centre_y));
+  CHECK(app.handle(press(Key::G)).operators == 1);
+  app.handle(pointer(EventKind::PointerMove, centre_x + 60, centre_y));
+  CHECK(app.handle(press(Key::Enter)).operators == 1);
+  CHECK(app.undo_depth() == 1);
+  const std::vector<float> moved = all_positions(scene);
+
+  // The session adds a second object behind the application's back - which is exactly what the headless
+  // `scene.add` does, except that it also says so (`forget_history`). Here nothing says so, and the step
+  // still refuses: the check lives in the stack, not in the caller's good manners.
+  CHECK(scene.add_primitive(sculper::render::Primitive::kSphere, 1.0f, Vec3{3.0f, 0.0f, 0.0f},
+                            Rgba{200, 200, 205, 255}, &reason));
+  CHECK(scene.objects().size() == 2);
+  CHECK(app.undo_depth() == 1);  // the stack does not know yet that it cannot apply
+  Event undo;
+  undo.kind = EventKind::KeyPress;
+  undo.key = Key::Z;
+  undo.mods = sculper::shell::input::kCtrl;
+  CHECK(app.handle(undo).operators == 1);  // the verb ran ...
+  CHECK(app.undo_depth() == 0);            // ... and the step went, refused
+  CHECK(app.redo_depth() == 0);
+  CHECK(scene.objects().size() == 2);      // the sphere is still there
+  // The first object's vertices are untouched: a refused step changes nothing at all.
+  CHECK(all_positions(scene).size() == moved.size() + scene.objects()[1].mesh.positions.size() * 3);
+  for (std::size_t index = 0; index < scene.objects()[0].mesh.positions.size(); ++index) {
+    const Vec3& position = scene.objects()[0].mesh.positions[index];
+    CHECK(position.x == moved[index * 3 + 0]);
+    CHECK(position.y == moved[index * 3 + 1]);
+    CHECK(position.z == moved[index * 3 + 2]);
+  }
+
+  // And the eager path: when the owner says the shape changed, the stack is empty right away.
+  app.forget_history();
+  CHECK(app.undo_depth() == 0);
+  CHECK(app.undo_label().empty());
+}
+
 void test_a_new_document_forgets_the_history() {
   // `set_scene` is a new document, and history that outlived its document would undo somebody else's
   // edits into it - the closest thing to a crash that an undo stack can do.
@@ -2371,6 +2436,7 @@ void run_all() {
   test_a_cancelled_move_leaves_no_step();
   test_the_history_is_bounded_and_a_new_edit_forgets_the_future();
   test_a_new_document_forgets_the_history();
+  test_a_step_cannot_cross_a_structural_change();
   test_a_scene_too_expensive_for_the_viewport_is_not_a_frame_failure();
   test_a_frame_can_be_written_for_a_human();
   test_closed_is_closed();
