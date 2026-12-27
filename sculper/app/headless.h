@@ -164,6 +164,10 @@ class HeadlessSession {
   /// The 3D scene and the last picture of it. Separate from `application_` on purpose: `frame.*`
   /// renders the interface, `view.*` renders a model, and neither needs the other to exist. The day
   /// the viewport editor draws the same scene is the day this moves behind `Application`.
+  /// The queue `input.event` fills and `input.drain` empties: the same path the window will use, with
+  /// a script standing in for the platform. A test that pushes events here cannot tell whether a
+  /// window or a JSON line produced them, which is the point.
+  shell::input::EventQueue queue_;
   render::Scene scene_;
   shell::Surface view_image_;
   render::RasterStats view_stats_{};

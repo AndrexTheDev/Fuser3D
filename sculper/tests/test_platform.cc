@@ -9,6 +9,7 @@
 // multiples, UTF-16 halves, wrap-around timestamps - and check what the shell sees.
 // Run: make -C sculper/tests test
 
+#include "../shell/input/event_queue.h"
 #include "../shell/input/platform_events.h"
 
 #include <cmath>
@@ -19,6 +20,8 @@
 using sculper::shell::Point;
 using sculper::shell::Scaler;
 using sculper::shell::input::Event;
+using sculper::shell::input::EventQueue;
+using sculper::shell::input::is_motion;
 using sculper::shell::input::EventKind;
 using sculper::shell::input::Key;
 using sculper::shell::input::key_name;
@@ -709,6 +712,107 @@ void test_x11_smooth_scrolling_adds_up() {
 // The translation is a pure function of message and state
 // ---------------------------------------------------------------------------------------------
 
+Event pointer_event(EventKind kind, std::int32_t x, std::int32_t y) {
+  Event event;
+  event.kind = kind;
+  event.key = Key::MouseLeft;
+  event.x = x;
+  event.y = y;
+  return event;
+}
+
+void test_the_queue_keeps_order_and_folds_motion() {
+  EventQueue queue;
+  CHECK(queue.empty());
+  CHECK(queue.size() == 0);
+  CHECK(queue.peek() == nullptr);
+
+  // A press, then a release: two events, in the order they arrived. Nothing is reordered - the
+  // application's gesture depends on the sequence, not just on the set.
+  CHECK(queue.push(pointer_event(EventKind::PointerPress, 10, 20)));
+  CHECK(queue.push(pointer_event(EventKind::PointerRelease, 10, 20)));
+  CHECK(queue.size() == 2);
+  CHECK(queue.merged() == 0);
+  Event out;
+  CHECK(queue.pop(&out));
+  CHECK(out.kind == EventKind::PointerPress);
+  CHECK(out.x == 10 && out.y == 20);
+  CHECK(queue.peek() != nullptr && queue.peek()->kind == EventKind::PointerRelease);
+  CHECK(queue.pop(&out));
+  CHECK(out.kind == EventKind::PointerRelease);
+  CHECK(!queue.pop(&out));  // empty: the release was the last event
+
+  // Four moves are one move: what a drag needs is the latest position, not the path. The count says
+  // how many were folded, so "the queue is quiet" is distinguishable from "the mouse is still".
+  CHECK(queue.push(pointer_event(EventKind::PointerMove, 1, 1)));
+  CHECK(queue.push(pointer_event(EventKind::PointerMove, 2, 2)));
+  CHECK(queue.push(pointer_event(EventKind::PointerMove, 3, 3)));
+  CHECK(queue.push(pointer_event(EventKind::PointerMove, 4, 4)));
+  CHECK(queue.size() == 1);
+  CHECK(queue.merged() == 3);
+  CHECK(queue.pop(&out));
+  CHECK(out.x == 4 && out.y == 4);
+
+  // A move after a press does not fold into it, and a press after a move does not either: only a move
+  // on a move is the same question twice.
+  CHECK(queue.push(pointer_event(EventKind::PointerMove, 5, 5)));
+  CHECK(queue.push(pointer_event(EventKind::PointerPress, 5, 5)));
+  CHECK(queue.push(pointer_event(EventKind::PointerMove, 6, 6)));
+  CHECK(queue.size() == 3);
+  CHECK(queue.push(pointer_event(EventKind::PointerMove, 7, 7)));
+  CHECK(queue.size() == 3);
+  CHECK(queue.merged() == 4);
+
+  CHECK(is_motion(pointer_event(EventKind::PointerMove, 0, 0)));
+  CHECK(!is_motion(pointer_event(EventKind::PointerPress, 0, 0)));
+  CHECK(!is_motion(pointer_event(EventKind::Wheel, 0, 0)));
+}
+
+void test_a_full_queue_drops_the_newcomer_not_the_oldest() {
+  EventQueue queue;
+  Event press = pointer_event(EventKind::PointerPress, 0, 0);
+  Event release = pointer_event(EventKind::PointerRelease, 0, 0);
+  CHECK(queue.push(press));
+  // Fill the rest with presses: the ring is exactly as deep as it says it is.
+  for (std::uint32_t index = 1; index < EventQueue::kCapacity; ++index) {
+    CHECK(queue.push(press));
+  }
+  CHECK(queue.full());
+  CHECK(queue.size() == EventQueue::kCapacity);
+  // The newcomer is refused and counted, and the oldest event is still first: dropping the oldest
+  // would turn a press into a release without a press, which is a click the application never began.
+  CHECK(!queue.push(release));
+  CHECK(queue.dropped() == 1);
+  CHECK(queue.size() == EventQueue::kCapacity);
+  Event out;
+  CHECK(queue.pop(&out));
+  CHECK(out.kind == EventKind::PointerPress);
+}
+
+void test_a_focus_loss_voids_the_queue() {
+  EventQueue queue;
+  CHECK(queue.push(pointer_event(EventKind::PointerPress, 1, 1)));
+  CHECK(queue.push(pointer_event(EventKind::PointerMove, 2, 2)));
+  CHECK(queue.push(pointer_event(EventKind::PointerMove, 3, 3)));
+  CHECK(queue.size() == 2);  // the second move folded into the first
+  // The window lost focus in the middle of a drag: the release will go to another window, so what is
+  // queued is not a gesture any more - it is a press without an end.
+  CHECK(queue.cancel_pending() == 2);
+  CHECK(queue.empty());
+  CHECK(queue.cancelled() == 2);
+  CHECK(queue.cancel_pending() == 0);  // nothing left to void, and it says so
+  CHECK(queue.cancelled() == 2);
+
+  // `clear` is the other thing: a new frame from a known state, not a cancellation.
+  CHECK(queue.push(pointer_event(EventKind::PointerPress, 1, 1)));
+  queue.clear();
+  CHECK(queue.empty());
+  CHECK(queue.cancelled() == 2);
+  // And the counters survive a clear: they are history, not state.
+  CHECK(queue.dropped() == 0);
+  CHECK(queue.merged() == 1);
+}
+
 void test_the_same_message_twice_is_the_same_event() {
   Win32Message message = key_message(0x10, 0x51, false, win32::kModShift);
   message.time_ms = 7;
@@ -789,6 +893,9 @@ void run_all() {
   test_x11_buttons_and_the_two_wheels();
   test_x11_smooth_scrolling_adds_up();
   test_the_same_message_twice_is_the_same_event();
+  test_the_queue_keeps_order_and_folds_motion();
+  test_a_full_queue_drops_the_newcomer_not_the_oldest();
+  test_a_focus_loss_voids_the_queue();
   test_messages_that_are_not_input_are_ignored();
   test_every_key_name_survives_the_round_trip();
 }

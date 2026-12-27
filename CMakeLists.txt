@@ -191,6 +191,10 @@ add_library(sculper_core STATIC
   # the Makefile in `sculper/tests` and this list are two places a new file must appear in, which is
   # exactly the mistake this comment is here to prevent (found in CI on MSVC, not by gcc).
   sculper/app/gesture.cc
+  # The queue between the platform and the loop: motion is state (it coalesces), a full queue drops the
+  # newcomer instead of the oldest, and a focus loss voids what is queued. Its storage is inside the
+  # object, so draining it allocates nothing.
+  sculper/shell/input/event_queue.cc
   sculper/app/headless.cc
   # `sculper --plugin-check`: the same session the editor will hold, reachable from the binary.
   sculper/app/plugin_check.cc

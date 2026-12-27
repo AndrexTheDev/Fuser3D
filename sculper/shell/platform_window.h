@@ -27,6 +27,7 @@
 #include <memory>
 #include <string>
 
+#include "input/platform_events.h"
 #include "surface.h"
 
 namespace sculper::shell {
@@ -67,6 +68,26 @@ class PlatformWindow {
 
   /// Copies `surface` into the window. `failure` gets the reason when the platform refuses.
   bool present(const Surface& surface, std::string* failure);
+
+  /// One input message, unpacked, in the order the platform sent it. False when there is none.
+  ///
+  /// The window does **not** decide what a message means: `input::translate` does that, and the
+  /// application decides what the resulting event does. This is the seam that keeps a window
+  /// procedure from calling into the application - a window procedure runs inside the platform's
+  /// dispatch, where allocating or drawing is how a window freezes - and it is also what makes the
+  /// whole path testable: a test pushes the same structs a driver would.
+  ///
+  /// Bounded: a caller that never takes messages keeps the oldest 64 and the rest are dropped and
+  /// counted (`input_dropped`). A window procedure that blocked instead would deadlock the platform.
+  bool take_input(input::Win32Message* message);
+
+  /// Messages the platform delivered and nobody took. A number, not a silence.
+  std::uint32_t input_dropped() const;
+
+  /// Whether the window has the keyboard focus. A window that lost it will never deliver the release
+  /// that ends a drag - the platform sends it to whatever took the focus - so the loop uses this to
+  /// void the queue and cancel the gesture instead of waiting for an event that is not coming.
+  bool has_focus() const;
 
  private:
   struct Impl;

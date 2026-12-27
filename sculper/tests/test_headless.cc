@@ -759,6 +759,107 @@ std::string text_field(const std::string& json, const std::string& key) {
   return json.substr(start, end - start);
 }
 
+void test_events_go_through_a_queue_like_a_window_would() {
+  // The window's path without a window: `input.event` fills the queue, `input.drain` empties it into
+  // the application. The difference from `pointer.*` is where the events come from - and the fact
+  // that a move folds into the previous move, which is the whole reason the queue exists.
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"window\",\"width\":900,\"height\":600}", &result, &error));
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":2}", &result,
+            &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+
+  // A click, in two lines and one drain.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"press\",\"x\":440,\"y\":320}",
+            &result, &error));
+  CHECK(contains(result, "\"queued\":true"));
+  CHECK(contains(result, "\"pending\":1"));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"release\",\"x\":440,\"y\":320}",
+            &result, &error));
+  CHECK(contains(result, "\"pending\":2"));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"events\":2"));
+  CHECK(contains(result, "\"clicks\":1"));
+  CHECK(contains(result, "\"bands\":0"));
+  CHECK(contains(result, "\"selection_count\":1"));
+  CHECK(contains(result, "\"pending\":0"));
+
+  // Three moves become one: the count of *events handled* is smaller than the count of messages, and
+  // `merged` says how many were folded - two different numbers, which is why both are reported.
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"events\":0"));  // a second drain has nothing to do
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"press\",\"x\":304,\"y\":78}",
+            &result, &error));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"move\",\"x\":350,\"y\":120}",
+            &result, &error));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"move\",\"x\":400,\"y\":160}",
+            &result, &error));
+  CHECK(contains(result, "\"pending\":2"));
+  CHECK(contains(result, "\"merged\":1"));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"release\",\"x\":400,\"y\":160}",
+            &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"events\":3"));
+  CHECK(contains(result, "\"bands\":1"));
+
+  // A modifier on the press is what the band carries: Shift adds, so the previous selection stays and
+  // the band adds what it finds.
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":1,\"at_z\":2.2}",
+            &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"press\",\"x\":304,\"y\":78,"
+                     "\"shift\":true}",
+            &result, &error));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"release\",\"x\":579,\"y\":577}",
+            &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"bands\":1"));
+  CHECK(contains(result, "\"found\":2"));
+
+  // Escape cancels a drag: the queue drains, the gesture is dropped, and the counters say which.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"press\",\"x\":304,\"y\":78}",
+            &result, &error));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"move\",\"x\":420,\"y\":200}",
+            &result, &error));
+  CHECK(contains(result, "\"pending\":2"));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"escape\"}",
+            &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"cancelled\":1"));
+  CHECK(contains(result, "\"bands\":0"));
+
+  // The right button, a key that is not Escape, and the wheel: understood as events, unhandled by this
+  // layer, and counted instead of swallowed.
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"press\",\"x\":440,\"y\":320,"
+                     "\"button\":\"right\"}",
+            &result, &error));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"b\"}", &result,
+            &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"unhandled\":2"));
+
+  // The refusals name the parameter and the accepted values.
+  CHECK(!run(session, "{\"op\":\"input.event\",\"kind\":\"wiggle\",\"x\":1,\"y\":1}", &result,
+             &error));
+  CHECK(contains(error, "press, move, release, key"));
+  CHECK(!run(session, "{\"op\":\"input.event\",\"kind\":\"press\",\"y\":1}", &result, &error));
+  CHECK(contains(error, "\"x\""));
+  CHECK(!run(session, "{\"op\":\"input.event\",\"kind\":\"press\",\"x\":1,\"y\":1,"
+                      "\"button\":\"thumb\"}",
+             &result, &error));
+  CHECK(contains(error, "left, right, middle"));
+  CHECK(!run(session, "{\"op\":\"input.event\",\"kind\":\"key\"}", &result, &error));
+  CHECK(contains(error, "\"key\""));
+  CHECK(!run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"hyper\"}", &result,
+             &error));
+  CHECK(contains(error, "letters a-z"));
+  CHECK(!run(session, "{\"op\":\"input.event\",\"x\":1,\"y\":1}", &result, &error));
+  CHECK(contains(error, "\"kind\""));
+}
+
 void test_a_pointer_stream_is_a_gesture() {
   // The four events a mouse actually produces - down, move, up, and the Escape that is a cancel. The
   // channel reports every one of them and never guesses: a release with no press is "none", a press on
@@ -1275,6 +1376,7 @@ int main() {
   test_a_band_in_the_window_is_a_selection();
   test_a_band_can_add_take_away_and_enclose();
   test_a_pointer_stream_is_a_gesture();
+  test_events_go_through_a_queue_like_a_window_would();
   test_a_pick_without_a_window_is_a_sentence();
   test_a_scene_can_be_asked_what_is_under_a_pixel();
   test_a_rendered_view_can_be_read_as_text_too();

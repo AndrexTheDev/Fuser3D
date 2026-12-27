@@ -629,10 +629,10 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    ins Bild schlüge; vier Items, kein 3D-Render, und ein Abbruch kehrt den Frame byte-gleich zurück
    (265 Items / `b0db76e3b3c9d7f5` → 269 / `d863aa168386502d` → 265 / `b0db76e3b3c9d7f5`). Vier Befehle
    sind dazugekommen (`pointer.down`, `pointer.move`, `pointer.up`, `pointer.cancel`), die Headless-Sprache
-   hat damit **30**. Was fehlt und benannt ist: das Plattformfenster hat **keine Eingabeschlange** —
-   es pumpt Nachrichten, um zu schließen und zu skalieren, und reicht weder Maus noch Tastatur weiter;
-   die Geste endet deshalb an der Anwendung, und ein Fenster, das Klicks annimmt, braucht zuerst eine
-   Schlange. 289 Checks in `test_application`, 726 in `test_viewport`, 588 in `test_headless`.
+   hatte damit 30 (heute 32, siehe den nächsten Absatz). Was damals fehlte und benannt war: das
+   Plattformfenster hatte **keine Eingabeschlange** — es pumpte Nachrichten, um zu schließen und zu
+   skalieren, und reichte weder Maus noch Tastatur weiter; die Geste endete deshalb an der Anwendung.
+   Damals 289 Checks in `test_application`, 726 in `test_viewport`, 588 in `test_headless`.
 
 4. Eingabe + Keymaps, DPI-Skalierung 100–250 %.
    *Vorhanden:* `sculper/shell/input/keymap.{h,cc}` — Ereignisse, Bindings, Keymap-Tabelle und
@@ -665,8 +665,28 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    über (der Doppelklick darf daran nicht zerbrechen); das Rad zählt **Raststufen, nicht
    Nachrichten** (`WHEEL_DELTA` 120, ein Präzisionsrad schickt 30 — vier Nachrichten sind eine
    Stufe, nicht vier); und Zeigerkoordinaten kommen in physischen Client-Pixeln und gehen durch
-   denselben `Scaler`, der gezeichnet hat. 324 Checks, inklusive Zeigerkoordinaten bei 100/150/200/250 %
+   denselben `Scaler`, der gezeichnet hat. 441 Checks, inklusive Zeigerkoordinaten bei 100/150/200/250 %
    und negativ („-101 px / 1,5 = -67").
+   *Vorhanden (neu):* **die Schlange und die Geste dahinter.** `sculper/shell/input/event_queue.{h,cc}`
+   ist das Stück zwischen Plattform und Ereignisschleife, und es trifft drei Entscheidungen, die sonst
+   implizit wären: **Bewegung ist Zustand, nicht Geschichte** (eine Bewegung, die auf eine Bewegung
+   trifft, ersetzt sie — was ein Zug braucht, ist die letzte Position, nicht der Weg; `merged()` zählt
+   das), **eine volle Schlange verwirft den Neuling und zählt ihn** (den ältesten zu verwerfen macht aus
+   einer Presse ein Lösen ohne Presse), und **Fokusverlust ist ein Abbruch, kein Ereignis**
+   (`cancel_pending()` entwertet die Schlange und sagt, wie viel — der Aufrufer bricht seine Geste ab,
+   statt auf ein Lösen zu warten, das an ein anderes Fenster ging). Dazu `Application::handle` /
+   `drain` / `focus_lost` / `escape`: Ereignisse werden zur selben Geste, die ein Skript über
+   `pointer.*` erzeugt — ein Klick ist ein Klick, eine Strecke von drei Pixeln ein Band, Shift und Alt
+   kommen aus der Modifikatormaske **des Ereignisses** (deshalb gilt der Zustand bei der Presse), und
+   alles, was diese Schicht nicht besitzt (Tasten außer Escape, das Rad, die rechte Taste), wird
+   **gezählt statt geschluckt** (`unhandled`), weil „die Taste tat nichts" sonst unfalsifizierbar wäre.
+   Und die Plattformnaht liefert jetzt wirklich: `PlatformWindow::take_input` sammelt die
+   Eingabenachrichten in einem Ring von 64 (eine Fensterprozedur darf nicht allokieren und nicht
+   blockieren), entpackt die `lparam`-Bitfelder (Rad-Nachrichten tragen **Bildschirm**koordinaten,
+   alle anderen Client-Pixel — `ScreenToClient`), holt die Modifikatoren aus `GetKeyState` und meldet
+   per `has_focus()`, ob noch jemand zuhört. `main.cc` schließt den Kreis: Nachricht → `translate` →
+   Schlange → `drain` → Frame. Die Geste ist damit nicht mehr nur beweisbar, sondern bedienbar — auf
+   der einen Plattform, die ein Fenster hat.
    Dazu `sculper/shell/input/ime.{h,cc}` für die Eingabemethoden. Die Regel, die zählt: **eine
    offene Komposition schluckt die Tastatur.** Enter schließt ab, Escape verwirft, alles andere
    gehört dem IME — sonst feuert das Tippen von „ni" in einer japanischen Komposition die Tasten N

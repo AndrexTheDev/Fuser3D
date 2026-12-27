@@ -12,7 +12,7 @@
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
 > SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files, Blenders eigene
 > Python-Testsuite und der Keymap-Abgleich — zusammen ein Performance-Vertrag mit 880
-> Python-Tests, 45.392 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
+> Python-Tests, 45.601 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
 > ASan+UBSan+LSan, ein zweiter Compiler (clang), die Pyflakes-Regeln für Python, mypy über alle
 > Werkzeuge (Produktionscode bei null Fehlern), die
 > SDNA-Parität gegen die Referenz und ein Gate, das die **hier genannten Zahlen** mit dem
@@ -327,11 +327,11 @@ printf '%s\n' '{"op":"window","width":900,"height":600}' \
 ```
 
 Vier Befehle sind dazugekommen (`pointer.down`, `pointer.move`, `pointer.up`, `pointer.cancel`), und
-damit hat die Headless-Sprache **30** Befehle. Eine Sache fehlt noch und wird nicht verschwiegen: das
-Plattformfenster hat keine Eingabeschlange — es pumpt Nachrichten, um zu schließen und zu skalieren,
-und reicht weder Maus noch Tastatur weiter. Die Geste endet deshalb dort, wo sie prüfbar ist: an der
-Anwendung. Ein Fenster, das Klicks annimmt, ist der nächste Schritt, und er braucht zuerst eine
-Schlange, nicht einen weiteren Zustandsautomaten.
+damit hatte die Headless-Sprache 30 Befehle. Eine Sache fehlte damals noch, und sie wurde nicht
+verschwiegen: das Plattformfenster hatte keine Eingabeschlange — es pumpte Nachrichten, um zu schließen
+und zu skalieren, und reichte weder Maus noch Tastatur weiter. Die Geste endete deshalb dort, wo sie
+prüfbar war: an der Anwendung. Der nächste Schritt war damit die Schlange und nicht ein weiterer
+Zustandsautomat — er steht im Abschnitt [Die Maus kommt an](#die-maus-kommt-an).
 
 ### Ein PNG, das man weitergeben kann
 
@@ -350,6 +350,53 @@ Und der Beweis kommt von außerhalb: `tools/image/png_verify.py` liest das PNG m
 rechnet jeden CRC nach, macht die Zeilenfilter rückgängig und vergleicht die Pixel mit dem PPM
 derselben Szene. Ein Test, der mit demselben Kompressor dekomprimiert, prüft die Rundreise; dieser
 prüft das Format.
+
+### Die Maus kommt an
+
+Die Geste aus dem fünfundvierzigsten Schritt war an der Anwendung zu Ende, weil das Fenster nichts
+einsammelte. Das ist jetzt geschlossen, und zwar in der Reihenfolge, in der es prüfbar bleibt:
+**Nachricht → Übersetzung → Schlange → Geste → Frame**.
+
+Eine Fensterprozedur läuft *innerhalb* der Nachrichtenauslieferung des Systems. Wer dort zeichnet,
+alloziert oder in die Anwendung ruft, baut sich den Klassiker: ein Fenster, das beim Ziehen einfriert,
+weil der Rückruf auf etwas wartet, das nur der Rückruf hätte freigeben können. Also sammelt die
+Prozedur nur ein — ein Ring von 64 Nachrichten, entpackt in die Felder, die die Übersetzung liest, und
+das ohne eine einzige Allokation.
+
+Die Schlange dazwischen trifft drei Entscheidungen, die sonst implizit wären. **Bewegung ist Zustand,
+nicht Geschichte:** eine Bewegung, die auf eine Bewegung trifft, ersetzt sie — was ein Zug braucht, ist
+die letzte Position, nicht der Weg; wie oft das passierte, sagt `merged`. **Eine volle Schlange
+verwirft den Neuling und zählt ihn:** den ältesten zu verwerfen macht aus einer Presse ein Lösen ohne
+Presse, und die Anwendung hätte einen Klick, den niemand begonnen hat. **Fokusverlust ist ein Abbruch,
+kein Ereignis:** wenn das Fenster den Fokus verliert, geht das Lösen an ein anderes Fenster, also
+entwertet `cancel_pending()` die Schlange und die Geste wird abgebrochen — statt auf ein Ereignis zu
+warten, das nicht mehr kommt.
+
+Dazu zwei Details, die nur auffallen, wenn man sie falsch macht: Rad-Nachrichten tragen
+**Bildschirm**koordinaten, alle anderen Maus-Nachrichten Client-Pixel (`ScreenToClient`), und die
+Modifikatoren kommen aus `GetKeyState`, nicht aus dem `wparam` der Nachricht.
+
+```bash
+printf '%s\n' '{"op":"window","width":900,"height":600}' \
+               '{"op":"scene.add","primitive":"cube","size":2}' \
+               '{"op":"frame.render"}' \
+               '{"op":"input.event","kind":"press","x":440,"y":320}' \
+               '{"op":"input.event","kind":"move","x":450,"y":330}' \
+               '{"op":"input.event","kind":"move","x":460,"y":340}' \
+               '{"op":"input.event","kind":"release","x":460,"y":340}' \
+               '{"op":"input.drain"}' | sculper --headless
+# … "pending":1,"merged":0 …        (die Presse)
+# … "pending":2,"merged":0 …        (die erste Bewegung)
+# … "pending":2,"merged":1 …        (die zweite faltet sich hinein)
+# … "events":3,"bands":1,"found":1 … "selection_names":["cube 2"]
+```
+
+Vier Bewegungen sind eine, und der Drain berichtet beide Zahlen: `events` ist, was die Anwendung
+bearbeitet hat, `merged` was die Schlange vorher zusammengelegt hat. Zweiunddreißig Befehle hat die
+Headless-Sprache damit (`input.event`, `input.drain`). Was diese Schicht **nicht** besitzt, zählt sie:
+Tasten außer Escape, das Rad und die rechte Taste landen als `unhandled` im Bericht, weil „die Taste
+tat nichts" sonst nicht nachprüfbar wäre — der Keymap-Dispatcher ist der nächste Schritt, und er wird
+die Zahl auf null bringen.
 
 ### Ein Bild, das ein Agent lesen kann
 

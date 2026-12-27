@@ -908,6 +908,74 @@ GestureAnswer Application::pointer_release(std::int32_t x, std::int32_t y) {
 
 bool Application::pointer_cancel() { return marquee_.cancel(); }
 
+bool Application::focus_lost() { return pointer_cancel(); }
+
+bool Application::escape() { return pointer_cancel(); }
+
+InputOutcome Application::handle(const shell::input::Event& event) {
+  using shell::input::EventKind;
+  using shell::input::Key;
+  using shell::input::kAlt;
+  using shell::input::kShift;
+
+  InputOutcome outcome;
+  ++outcome.received;
+  // The modifiers travel with the event, not with the gesture: `PointerPress` carries the state of the
+  // keyboard at the instant the button went down, which is exactly the value `pointer_press` wants.
+  PointerModifiers modifiers;
+  modifiers.shift = (event.mods & kShift) != 0;
+  modifiers.alt = (event.mods & kAlt) != 0;
+
+  switch (event.kind) {
+    case EventKind::PointerPress:
+      // Only the left button selects. The right button is a context menu and the middle one pans -
+      // neither exists in this viewport yet, and pretending a band started would be a lie the user
+      // could see (a band that appears when they meant to pan).
+      if (event.key != Key::MouseLeft) break;
+      pointer_press(event.x, event.y, modifiers);
+      // Counted as handled even when the press was outside the picture: the event *was* understood,
+      // it just had no picture to start in. `unhandled` is for kinds this handler does not know.
+      return outcome;
+    case EventKind::PointerMove:
+      pointer_move(event.x, event.y);
+      return outcome;
+    case EventKind::PointerRelease: {
+      if (event.key != Key::MouseLeft) break;
+      const GestureAnswer answer = pointer_release(event.x, event.y);
+      if (answer.kind == GestureKind::kClick) ++outcome.clicks;
+      if (answer.kind == GestureKind::kBand) ++outcome.bands;
+      outcome.found += answer.found;
+      return outcome;
+    }
+    case EventKind::KeyPress:
+      // Escape is the one key this layer owns: it drops a gesture. Everything else belongs to the
+      // keymap dispatcher, which does not exist yet - so it is counted as unhandled rather than
+      // swallowed, and the number says how much of the keyboard is still unanswered.
+      if (event.key == Key::Escape && pointer_cancel()) {
+        ++outcome.cancelled;
+        return outcome;
+      }
+      break;
+    case EventKind::KeyRelease:
+    case EventKind::KeyRepeat:
+    case EventKind::Text:
+    case EventKind::Wheel:
+      break;
+  }
+  ++outcome.unhandled;
+  return outcome;
+}
+
+InputOutcome Application::drain(shell::input::EventQueue& queue) {
+  InputOutcome total;
+  shell::input::Event event;
+  // A queue that keeps growing while it is drained is a producer that outruns the frame; `pop`
+  // returning false is the only exit, because "drain up to N events" is a number a caller can get
+  // wrong and an empty queue is not.
+  while (queue.pop(&event)) total += handle(event);
+  return total;
+}
+
 bool Application::select(std::int32_t object, bool add, std::string* error) {
   if (scene_ == nullptr) {
     if (error != nullptr) *error = "there is no scene to select from";

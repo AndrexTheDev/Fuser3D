@@ -36,6 +36,7 @@
 #include "../shell/editors/outliner_draw.h"
 #include "../shell/editors/properties_draw.h"
 #include "../render/scene.h"
+#include "../shell/input/event_queue.h"
 #include "../shell/editors/viewport_draw.h"
 #include "../shell/text/ttf_font.h"
 #include "../shell/editors/reflow_draw.h"
@@ -72,6 +73,28 @@ struct FrameReport {
   std::uint32_t selection_count = 0;     ///< how many objects are selected
   bool marquee = false;                  ///< a drag was open while this frame was built
   std::uint32_t marquee_edges = 0;       ///< edges the rubber band listed in the overlay
+};
+
+/// What one batch of events did. Every field is a count, so "the click worked" is a number a test can
+/// compare instead of a claim.
+struct InputOutcome {
+  std::uint32_t received = 0;   ///< events the handler saw
+  std::uint32_t clicks = 0;     ///< gestures that ended as a click
+  std::uint32_t bands = 0;      ///< gestures that ended as a band
+  std::uint32_t cancelled = 0;  ///< Escape or focus loss that dropped a gesture in flight
+  std::uint32_t unhandled = 0;  ///< events this handler does not act on (keys, wheel, other buttons)
+  /// Objects the applied gestures found - a click's hit is 1, a band's count is what `box_pick` said.
+  std::uint32_t found = 0;
+
+  InputOutcome& operator+=(const InputOutcome& other) {
+    received += other.received;
+    clicks += other.clicks;
+    bands += other.bands;
+    cancelled += other.cancelled;
+    unhandled += other.unhandled;
+    found += other.found;
+    return *this;
+  }
 };
 
 struct ApplicationSettings {
@@ -143,6 +166,25 @@ class Application {
   /// two changes it by two.
   std::uint32_t box_pick(std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1,
                          BoxSelection how = BoxSelection{});
+  /// The same gesture, driven by the events the platform produces instead of by a script. An event
+  /// carries more than a coordinate: its `EventKind` says whether the button went down, moved or up,
+  /// and its modifier mask says which keys were held *for that event* - the reason a band's verb can
+  /// be read at the press and not at the release.
+  ///
+  /// Everything this does not handle is counted and left alone: the keymap dispatcher (later) is the
+  /// thing that turns a key press into an operator, and a mouse wheel has no meaning in the viewport
+  /// yet. A handler that silently swallowed them would make "the key did nothing" unfalsifiable.
+  InputOutcome handle(const shell::input::Event& event);
+  /// Drains a queue through `handle`. The drain is what the window loop does once per frame, and
+  /// doing it here - instead of in the loop - is what makes "the queue was full / the drag was
+  /// cancelled" testable without a window.
+  InputOutcome drain(shell::input::EventQueue& queue);
+  /// The window lost focus: a drag in flight is cancelled, because the release that would have ended
+  /// it went to another window. True when there was one.
+  bool focus_lost();
+  /// Escape during a drag. Same thing, different reason - and false when nothing was in flight.
+  bool escape();
+
   /// A press in the picture begins a gesture; a press anywhere else does not, and returns false. The
   /// gesture is the only path that can tell a click from a band, because only it has seen the motion in
   /// between: `pick` below stays the verb a script calls, `pointer_*` is the verb a hand produces.

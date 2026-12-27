@@ -22,6 +22,7 @@
 
 #include "../render/scene.h"
 
+#include "../shell/input/event_queue.h"
 #include "../shell/platform_window.h"
 
 #include <chrono>
@@ -418,11 +419,44 @@ int main(int argc, char** argv) {
         std::printf("sculper: %s\n", why.c_str());
         return 1;
       }
+      // The two halves of the input path, owned by the loop: the translation keeps what no single
+      // message can answer (the unwrapped clock, the wheel remainder, half a surrogate pair), and the
+      // queue holds events until the end of the frame. The window only says what the platform said.
+      sculper::shell::input::PlatformState input_state;
+      sculper::shell::input::EventQueue input_queue;
+      const sculper::shell::Scaler input_scaler(settings.scale);
       // With no `--frames`, the window stays until somebody closes it; with a count, the loop ends on
       // its own - which is how CI renders a real window without a person sitting in front of it.
       bool running = true;
       while (running && (frames <= 0 || rendered < frames)) {
         running = window.pump();
+        // Collect first, act later: a window procedure must not call into the application, and the
+        // application wants a whole frame's worth of input at one moment.
+        sculper::shell::input::Win32Message message;
+        while (window.take_input(&message)) {
+          const sculper::shell::input::Translation translated =
+              sculper::shell::input::translate(message, input_scaler, input_state);
+          switch (translated.status) {
+            case sculper::shell::input::TranslateStatus::Pointer:
+            case sculper::shell::input::TranslateStatus::Key:
+            case sculper::shell::input::TranslateStatus::Text:
+              input_queue.push(translated.event);
+              break;
+            case sculper::shell::input::TranslateStatus::Wheel:
+              // A wheel message that did not add up to a whole detent is not an event: pushing it
+              // would turn one notch of a precision wheel into four zoom steps.
+              if (translated.notches != 0) input_queue.push(translated.event);
+              break;
+            case sculper::shell::input::TranslateStatus::Ignored:
+              break;
+          }
+        }
+        // A window that lost focus will never deliver the release that ends a drag: the queue is
+        // voided and the gesture with it.
+        if (!window.has_focus()) {
+          if (input_queue.cancel_pending() > 0) application.focus_lost();
+        }
+        application.drain(input_queue);
         std::int32_t asked_width = 0;
         std::int32_t asked_height = 0;
         if (window.take_resize(&asked_width, &asked_height) &&

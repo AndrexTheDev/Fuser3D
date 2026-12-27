@@ -365,6 +365,10 @@ constexpr OpInfo kOps[] = {
     {"pointer.up", "x, y (integer, window pixels)",
      "kind, objects, object, name, op, band, x0, y0, x1, y1, selection, selection_count, selection_names"},
     {"pointer.cancel", "", "cancelled"},
+    {"input.event", "kind (press|move|release|key), x, y (integer, window pixels), button (left|right|middle), key (name), shift, alt (flags)",
+     "queued, kind, pending, merged, dropped, cancelled"},
+    {"input.drain", "",
+     "events, clicks, bands, cancelled, unhandled, found, selection, selection_count, selection_names, pending"},
     {"frame.box", "x0, y0, x1, y1 (integer, window pixels), add, subtract, enclose (flags)", "objects, op, band, add, subtract, enclose, selection, selection_count, selection_names"},
     {"scene.box", "x0, y0, x1, y1 (number), width, height (integer, default 320x240), enclose (flag)", "objects, band, indices, names, x0, y0, x1, y1, width, height"},
     {"view.inspect", "columns (8..160), rows (0..120), colours (0..8)", "region, rect, columns, rows, pixels, mean_luma, distinct_colours, distinct_capped, colours[{rgba,permille}], ramp, hash, dhash, ahash, ascii"},
@@ -405,6 +409,71 @@ const char* box_op_name(const sculper::app::BoxSelection& how) {
       break;
   }
   return "replace";
+}
+
+/// A pointer button by the name a script writes. Only the three real buttons and two extras: a
+/// viewport has no meaning for a wheel as a *button*, which has its own event kind.
+bool pointer_button(const std::string& name, sculper::shell::input::Key* key) {
+  using sculper::shell::input::Key;
+  if (name == "left" || name.empty()) {
+    *key = Key::MouseLeft;
+    return true;
+  }
+  if (name == "right") {
+    *key = Key::MouseRight;
+    return true;
+  }
+  if (name == "middle") {
+    *key = Key::MouseMiddle;
+    return true;
+  }
+  if (name == "button4") {
+    *key = Key::Button4;
+    return true;
+  }
+  if (name == "button5") {
+    *key = Key::Button5;
+    return true;
+  }
+  return false;
+}
+
+/// A key by name, and only the names this layer can act on: the letters (one character, lower case,
+/// laid out in the enum in alphabetical order) and the five keys a text field would need. `input.event`
+/// says which name it did not know - a key table that silently dropped the rest would make a typo look
+/// like a dead key.
+bool named_key(const std::string& name, sculper::shell::input::Key* key) {
+  using sculper::shell::input::Key;
+  static constexpr const char* kLetters = "abcdefghijklmnopqrstuvwxyz";
+  if (name.size() == 1) {
+    for (std::size_t index = 0; kLetters[index] != '\0'; ++index) {
+      if (kLetters[index] != name[0]) continue;
+      *key = static_cast<Key>(static_cast<std::uint16_t>(Key::A) + static_cast<std::uint16_t>(index));
+      return true;
+    }
+    return false;
+  }
+  if (name == "escape") {
+    *key = Key::Escape;
+    return true;
+  }
+  if (name == "space") {
+    *key = Key::Space;
+    return true;
+  }
+  if (name == "enter") {
+    *key = Key::Enter;
+    return true;
+  }
+  if (name == "tab") {
+    *key = Key::Tab;
+    return true;
+  }
+  if (name == "backspace") {
+    *key = Key::Backspace;
+    return true;
+  }
+  return false;
 }
 
 std::string vec_json(const sculper::geometry::Vec3& value) {
@@ -1039,6 +1108,90 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
       ok = false;
     } else {
       fields = "\"cancelled\":" + flag_text(application_->pointer_cancel());
+    }
+  } else if (ok && command.op == "input.event") {
+    // One event into the queue, exactly as a window procedure would: the kind says what happened, the
+    // modifiers say which keys were held *then*, and nothing is acted on until `input.drain`.
+    std::string kind;
+    bool kind_present = false;
+    std::int64_t x = 0;
+    std::int64_t y = 0;
+    std::string button;
+    bool button_present = false;
+    std::string key_name;
+    bool key_present = false;
+    bool shift = false;
+    bool alt = false;
+    if (!require_open(&failure)) {
+      ok = false;
+    } else if (!optional_string("kind", &kind, &kind_present) || !kind_present) {
+      if (ok) failure = "the parameter \"kind\" is required";
+      ok = false;
+    } else if (!optional_string("button", &button, &button_present) ||
+               !optional_string("key", &key_name, &key_present) ||
+               !need_flag("shift", &shift, false) || !need_flag("alt", &alt, false)) {
+      ok = false;
+    } else {
+      sculper::shell::input::Event event;
+      event.mods = static_cast<sculper::shell::input::ModifierMask>(0u);
+      if (shift) event.mods = static_cast<sculper::shell::input::ModifierMask>(
+                          event.mods | sculper::shell::input::kShift);
+      if (alt) event.mods = static_cast<sculper::shell::input::ModifierMask>(
+                        event.mods | sculper::shell::input::kAlt);
+      if (kind == "press" || kind == "move" || kind == "release") {
+        if (!need_integer("x", &x, true) || !need_integer("y", &y, true)) {
+          ok = false;
+        } else if (!pointer_button(button, &event.key)) {
+          failure = "\"button\" is one of left, right, middle, button4, button5";
+          ok = false;
+        } else {
+          event.kind = kind == "press"   ? sculper::shell::input::EventKind::PointerPress
+                       : kind == "move"  ? sculper::shell::input::EventKind::PointerMove
+                                         : sculper::shell::input::EventKind::PointerRelease;
+          event.x = static_cast<std::int32_t>(x);
+          event.y = static_cast<std::int32_t>(y);
+        }
+      } else if (kind == "key") {
+        if (!key_present) {
+          failure = "the parameter \"key\" is required for a key event";
+          ok = false;
+        } else if (!named_key(key_name, &event.key)) {
+          failure = "\"key\" is not a name this layer knows: letters a-z, escape, space, enter, tab, "
+                    "backspace";
+          ok = false;
+        } else {
+          event.kind = sculper::shell::input::EventKind::KeyPress;
+        }
+      } else {
+        failure = "\"kind\" is one of press, move, release, key";
+        ok = false;
+      }
+      if (ok) {
+        const bool queued = queue_.push(event);
+        fields = "\"queued\":" + flag_text(queued) + ",\"kind\":" + quote(kind) +
+                 ",\"pending\":" + integer_text(queue_.size()) +
+                 ",\"merged\":" + integer_text(queue_.merged()) +
+                 ",\"dropped\":" + integer_text(queue_.dropped()) +
+                 ",\"cancelled\":" + integer_text(queue_.cancelled());
+      }
+    }
+  } else if (ok && command.op == "input.drain") {
+    // The window loop's job, one line at a time: everything queued through the application, then the
+    // counters that say what it became.
+    if (!require_open(&failure)) {
+      ok = false;
+    } else {
+      const app::InputOutcome outcome = application_->drain(queue_);
+      fields = "\"events\":" + integer_text(outcome.received) +
+               ",\"clicks\":" + integer_text(outcome.clicks) +
+               ",\"bands\":" + integer_text(outcome.bands) +
+               ",\"cancelled\":" + integer_text(outcome.cancelled) +
+               ",\"unhandled\":" + integer_text(outcome.unhandled) +
+               ",\"found\":" + integer_text(outcome.found) +
+               ",\"pending\":" + integer_text(queue_.size()) +
+               ",\"selection\":" + integer_text(application_->selection()) +
+               ",\"selection_count\":" + integer_text(application_->selection_count()) +
+               ",\"selection_names\":" + selection_names_json();
     }
   } else if (ok && command.op == "frame.pick") {
     // The same click, in window pixels: the application maps it into the picture it blitted and keeps

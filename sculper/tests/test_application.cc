@@ -799,6 +799,112 @@ void test_the_pointer_turns_a_press_into_a_click_or_a_band() {
   CHECK(after.marquee_edges == 0);
 }
 
+void test_events_become_the_same_gesture_a_script_can_make() {
+  using sculper::shell::input::Event;
+  using sculper::shell::input::EventKind;
+  using sculper::shell::input::EventQueue;
+  using sculper::shell::input::Key;
+  using sculper::shell::input::kAlt;
+  using sculper::shell::input::kShift;
+
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1200, 700), &reason));
+  sculper::render::Scene scene;
+  CHECK(add_cube(scene, &reason));
+  CHECK(scene.add_primitive(sculper::render::Primitive::kSphere, 1.0f,
+                            sculper::render::Vec3{2.5f, 0.0f, 0.0f}, Rgba{190, 120, 90, 255}, &reason));
+  app.set_scene(&scene);
+  app.render();
+  const sculper::shell::Rect picture = app.viewport_rect();
+  CHECK(!picture.empty());
+  const std::int32_t centre_x = picture.x + picture.w / 2;
+  const std::int32_t centre_y = picture.y + picture.h / 2;
+
+  const auto make = [](EventKind kind, Key key, std::int32_t x, std::int32_t y,
+                       sculper::shell::input::ModifierMask mods) {
+    Event event;
+    event.kind = kind;
+    event.key = key;
+    event.x = x;
+    event.y = y;
+    event.mods = mods;
+    return event;
+  };
+
+  // A click, as events: press then release on the same pixel. The handler reports one click and one
+  // object found - the same answer `pointer_release` gives, through the path the window will use.
+  const sculper::app::InputOutcome click =
+      app.handle(make(EventKind::PointerPress, Key::MouseLeft, centre_x, centre_y, 0u));
+  CHECK(click.received == 1);
+  CHECK(click.unhandled == 0);  // a press in the picture was understood
+  const sculper::app::InputOutcome release =
+      app.handle(make(EventKind::PointerRelease, Key::MouseLeft, centre_x, centre_y, 0u));
+  CHECK(release.clicks == 1);
+  CHECK(release.bands == 0);
+  CHECK(release.found == 1);
+  CHECK(app.selection_count() == 1);
+
+  // A band, as events: the modifier mask on the *press* is the one that counts, which is why Shift is
+  // set there and not on the release that follows.
+  app.clear_selection();
+  app.handle(make(EventKind::PointerPress, Key::MouseLeft, picture.x, picture.y, kShift));
+  app.handle(make(EventKind::PointerMove, Key::None, picture.x + 20, picture.y + 10, kShift));
+  CHECK(app.marquee_dragging());
+  const sculper::app::InputOutcome band =
+      app.handle(make(EventKind::PointerRelease, Key::MouseLeft, picture.right() - 1,
+                      picture.bottom() - 1, 0u));
+  CHECK(band.bands == 1);
+  CHECK(band.found == 2);
+  CHECK(app.selection_count() == 2);
+
+  // Escape during a drag: cancelled, nothing applied, and the count says it happened.
+  app.handle(make(EventKind::PointerPress, Key::MouseLeft, picture.x, picture.y, 0u));
+  app.handle(make(EventKind::PointerMove, Key::None, picture.x + 40, picture.y + 40, 0u));
+  const sculper::app::InputOutcome escaped =
+      app.handle(make(EventKind::KeyPress, Key::Escape, 0, 0, 0u));
+  CHECK(escaped.cancelled == 1);
+  CHECK(!app.marquee_active());
+  CHECK(app.selection_count() == 2);  // the drag that would have replaced it never applied
+  // Escape with nothing in flight is not an event the layer acts on - it is counted, not swallowed.
+  const sculper::app::InputOutcome idle_escape =
+      app.handle(make(EventKind::KeyPress, Key::Escape, 0, 0, 0u));
+  CHECK(idle_escape.cancelled == 0);
+  CHECK(idle_escape.unhandled == 1);
+
+  // A key this layer does not own, the wheel, and the right button are all counted as unhandled: the
+  // keymap dispatcher and the viewport's own navigation do not exist yet, and a handler that silently
+  // ate them would make "the key did nothing" unfalsifiable.
+  CHECK(app.handle(make(EventKind::KeyPress, Key::B, 0, 0, 0u)).unhandled == 1);
+  CHECK(app.handle(make(EventKind::Wheel, Key::WheelUp, 0, 0, 0u)).unhandled == 1);
+  CHECK(app.handle(make(EventKind::PointerPress, Key::MouseRight, centre_x, centre_y, 0u)).unhandled ==
+        1);
+  CHECK(app.selection_count() == 2);  // the right button started nothing and selected nothing
+
+  // Focus loss cancels like Escape, because the release that ends the drag went to another window.
+  app.handle(make(EventKind::PointerPress, Key::MouseLeft, picture.x, picture.y, 0u));
+  app.handle(make(EventKind::PointerMove, Key::None, picture.x + 30, picture.y + 30, 0u));
+  CHECK(app.focus_lost());
+  CHECK(!app.marquee_active());
+  CHECK(!app.focus_lost());  // nothing left to cancel
+
+  // The queue path: four moves become one, so a drain reports the events it acted on and not the
+  // number of messages the platform sent. Two presses replace each other's gesture, and the last one
+  // is the one the release ends - a lost release cannot leave the machine stuck.
+  EventQueue queue;
+  CHECK(queue.push(make(EventKind::PointerPress, Key::MouseLeft, centre_x, centre_y, 0u)));
+  CHECK(queue.push(make(EventKind::PointerMove, Key::None, centre_x + 1, centre_y + 1, 0u)));
+  CHECK(queue.push(make(EventKind::PointerMove, Key::None, centre_x + 2, centre_y + 2, 0u)));
+  CHECK(queue.push(make(EventKind::PointerMove, Key::None, centre_x + 3, centre_y + 3, 0u)));
+  CHECK(queue.push(make(EventKind::PointerRelease, Key::MouseLeft, centre_x + 3, centre_y + 3, 0u)));
+  CHECK(queue.merged() == 2);
+  const sculper::app::InputOutcome drained = app.drain(queue);
+  CHECK(drained.received == 3);  // press, one folded move, release
+  CHECK(drained.bands == 1);     // three pixels is a band, not a click
+  CHECK(queue.empty());
+  CHECK(drained.bands + drained.clicks == 1);
+}
+
 void test_a_scene_too_expensive_for_the_viewport_is_not_a_frame_failure() {
   // The viewport renders a preview. A scene the rasteriser refuses must leave the flat ground, not a
   // frame that fails: the interface is still the interface.
@@ -872,6 +978,7 @@ void run_all() {
   test_a_band_can_take_away_and_can_enclose();
   test_a_gesture_decides_its_verb_at_the_press();
   test_the_pointer_turns_a_press_into_a_click_or_a_band();
+  test_events_become_the_same_gesture_a_script_can_make();
   test_a_scene_too_expensive_for_the_viewport_is_not_a_frame_failure();
   test_a_frame_can_be_written_for_a_human();
   test_closed_is_closed();
