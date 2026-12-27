@@ -365,10 +365,12 @@ constexpr OpInfo kOps[] = {
     {"pointer.up", "x, y (integer, window pixels)",
      "kind, objects, object, name, op, band, x0, y0, x1, y1, selection, selection_count, selection_names"},
     {"pointer.cancel", "", "cancelled"},
+    {"edit.undo", "", "undone, undo, redo, label"},
+    {"edit.redo", "", "redone, undo, redo, label"},
     {"input.event", "kind (press|move|release|key|wheel), x, y (integer, window pixels), button (left|right|middle), key (name), wheel (integer notches), axis (vertical|horizontal), shift, alt, ctrl (flags)",
      "queued, kind, pending, merged, dropped, cancelled"},
     {"input.drain", "",
-     "events, clicks, bands, cancelled, unhandled, keys, operators, refused, swallowed, operator, keymap, tool, box_armed, toolbar, modal, modal_name, offset{x,y,z}, nav, view_moved, view_yaw, view_pitch, view_distance, found, selection, selection_count, selection_names, pending"},
+     "events, clicks, bands, cancelled, unhandled, keys, operators, refused, swallowed, operator, keymap, tool, box_armed, toolbar, modal, modal_name, undo, redo, undo_label, offset{x,y,z}, nav, view_moved, view_yaw, view_pitch, view_distance, found, selection, selection_count, selection_names, pending"},
     {"frame.box", "x0, y0, x1, y1 (integer, window pixels), add, subtract, enclose (flags)", "objects, op, band, add, subtract, enclose, selection, selection_count, selection_names"},
     {"scene.box", "x0, y0, x1, y1 (number), width, height (integer, default 320x240), enclose (flag)", "objects, band, indices, names, x0, y0, x1, y1, width, height"},
     {"view.inspect", "columns (8..160), rows (0..120), colours (0..8)", "region, rect, columns, rows, pixels, mean_luma, distinct_colours, distinct_capped, colours[{rgba,permille}], ramp, hash, dhash, ahash, ascii"},
@@ -1141,6 +1143,21 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
     } else {
       fields = "\"cancelled\":" + flag_text(application_->pointer_cancel());
     }
+  } else if (ok && (command.op == "edit.undo" || command.op == "edit.redo")) {
+    // The two verbs behind `Ctrl+Z` and `Ctrl+Shift+Z`, callable without inventing a keystroke - a
+    // script that wants a step back says so. `undone` is false when the stack was empty, which is an
+    // answer and not an error: the report then says the depths are zero rather than pretending the
+    // command failed to parse.
+    if (!require_open(&failure)) {
+      ok = false;
+    } else {
+      const bool did = command.op == "edit.undo" ? application_->undo() : application_->redo();
+      fields = std::string("\"") + (command.op == "edit.undo" ? "undone" : "redone") +
+               "\":" + flag_text(did) +
+               ",\"undo\":" + integer_text(static_cast<std::int64_t>(application_->undo_depth())) +
+               ",\"redo\":" + integer_text(static_cast<std::int64_t>(application_->redo_depth())) +
+               ",\"label\":" + quote(application_->undo_label());
+    }
   } else if (ok && command.op == "input.event") {
     // One event into the queue, exactly as a window procedure would: the kind says what happened, the
     // modifiers say which keys were held *then*, and nothing is acted on until `input.drain`.
@@ -1258,6 +1275,9 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
                ",\"keymap\":" + quote(application_->last_keymap()) +
                ",\"modal\":" + flag_text(application_->modal_active()) +
                ",\"modal_name\":" + quote(application_->modal_name()) +
+               ",\"undo\":" + integer_text(static_cast<std::int64_t>(application_->undo_depth())) +
+               ",\"redo\":" + integer_text(static_cast<std::int64_t>(application_->redo_depth())) +
+               ",\"undo_label\":" + quote(application_->undo_label()) +
                ",\"offset\":{\"x\":" + real_text(application_->move_offset().x) +
                ",\"y\":" + real_text(application_->move_offset().y) +
                ",\"z\":" + real_text(application_->move_offset().z) + "}" +

@@ -773,14 +773,25 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    der Referenz' `Transform Modal Map` (2× `CANCEL`, 4× `CONFIRM`), die anderen fünfzig — Snapping,
    Proportional Editing, Achsen-Constraints, der Wechsel `G`/`R`/`S` mitten im Zug — werden gezählt
    statt nachgebaut, weil eine Zeile ohne Operator jeden `Strg`-Druck zu einem `refused` machen würde.
-   Drei Entscheidungen: **Kopie statt Leihe** (der Move editiert eine Kopie der geborgten Szene; die
-   Sitzung sieht ihre Zahlen unverändert, und ein speicherbarer Move braucht das Dokumentmodell mit
-   Undo — das ist der nächste Schritt); **absolute Offsets** (jedes Vertex aus `Original + Offset`,
+   Drei Entscheidungen: **die Szene selbst** (der Move schreibt die Vertices des Dokuments, das die
+   Sitzung geliehen hat — ein Edit in einer privaten Kopie ist einer, den niemand speichern kann);
+   **absolute Offsets** (jedes Vertex aus `Original + Offset`,
    damit zwanzig Züge plus `Esc` exakt beim Start landen); und **`Scene::revision()` im Bildschlüssel**
    (vorher veraltete nur die Kamera den Viewport-Cache, ein Move hätte das alte Bild stehen lassen).
    `move_offset()` ist null, sobald der Move vorbei ist — ein bestätigter Move wird aus der Szene
    gelesen, nicht aus dem nächsten Bericht. Sechzehn Operatoren, 761 Checks in `test_application`,
    921 in `test_headless`.
+   *Vorhanden (neu):* **der Undo-Stapel** — `Ctrl+Z`/`Ctrl+Shift+Z` sind `ed.undo`/`ed.redo` aus der
+   Referenz-Keymap `Screen`, die als gefilterte Kopie `Sculper Screen` hinter `Window` liegt (2 von 26
+   Zeilen übernommen, 24 gezählt — die Referenz bindet `Ctrl+Z` zweimal, einmal für das Asset-System).
+   `History` hält **Schnappschüsse** ganzer Szenen statt Befehlsketten: das Rückwärts eines Moves muss
+   sonst genau dort richtig sein, wo das Vorwärts richtig ist — eine zweite Implementierung jedes
+   Operators. Die Tiefe ist auf 32 Stufen begrenzt und steht im Bericht (`"undo"`, `"redo"`,
+   `"undo_label"`); ein Schnappschuss wird beim Beginn des Moves genommen und erst beim Bestätigen zur
+   Stufe, ein abgebrochener oder ein leerer Move hinterlässt keine. `Ctrl+Z` während eines offenen
+   Moves verwirft zuerst den Move; `set_scene` ist ein neues Dokument und löscht die Historie. Zwei
+   neue Operatoren (`ed.undo`, `ed.redo`) und zwei neue Befehle im Textkanal (`edit.undo`,
+   `edit.redo`) — achtzehn Operatoren, 923 Checks in `test_application`, 972 in `test_headless`.
    Dazu `sculper/shell/input/ime.{h,cc}` für die Eingabemethoden. Die Regel, die zählt: **eine
    offene Komposition schluckt die Tastatur.** Enter schließt ab, Escape verwirft, alles andere
    gehört dem IME — sonst feuert das Tippen von „ni" in einer japanischen Komposition die Tasten N

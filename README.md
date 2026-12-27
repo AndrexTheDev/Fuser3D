@@ -12,7 +12,7 @@
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
 > SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files, Blenders eigene
 > Python-Testsuite und der Keymap-Abgleich — zusammen ein Performance-Vertrag mit 880
-> Python-Tests, 46.314 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
+> Python-Tests, 46.527 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
 > ASan+UBSan+LSan, ein zweiter Compiler (clang), die Pyflakes-Regeln für Python, mypy über alle
 > Werkzeuge (Produktionscode bei null Fehlern), die
 > SDNA-Parität gegen die Referenz und ein Gate, das die **hier genannten Zahlen** mit dem
@@ -402,7 +402,7 @@ wäre. Die Tasten sind inzwischen Daten — der Abschnitt darunter.
 Im Shell-Code steht kein `if (ctrl && key == 'S')`. Eine Taste ist ein Ereignis, das Ereignis geht
 durch einen **Stapel von Keymaps**, und was herauskommt, ist ein Operatorname. Die Keymaps sind
 Blenders eigene, aus `sdna/keymap-5.2.json` generiert: 280 Keymaps, 3.095 Bindings. Die Anwendung hatte
-damit drei Operatoren (heute sechzehn, siehe die nächsten Abschnitte). Der Abstand zwischen 3.095 und drei
+damit drei Operatoren (heute achtzehn, siehe die nächsten Abschnitte). Der Abstand zwischen 3.095 und drei
 ist der Punkt dieses Schritts — er wird **gezählt**, nicht überspielt.
 
 ```
@@ -613,7 +613,7 @@ Vier Details:
   Modus, den man nicht sieht.
 * **`Toolbar Popup` liegt zwischen der eigenen Zeile und dem Werkzeug** in der Keymap-Kette: `Space`
   öffnet (`Window`), `W` wählt (`Toolbar Popup`), und danach ist die linke Taste die des neuen
-  Werkzeugs (`3D View Tool: Tweak` → `view3d.select`). Die Kette hat dann sieben Ebenen statt sechs,
+  Werkzeugs (`3D View Tool: Tweak` → `view3d.select`). Die Kette hat dann acht Ebenen statt sieben,
   und keine davon ist eine Sonderregel im Code.
 
 ### Der Zug gehört sich selbst: das Modal-Keymap
@@ -656,7 +656,7 @@ Drei Details:
   bewegt hat, und danach noch einmal beim Loslassen.
 * **Die Ebene kommt und geht mit der Geste.** Sie wird beim Beginn eines Bands (oder Klicks) angelegt
   und beim Anwenden, Verwerfen oder Fokusverlust wieder entfernt; `modal` im Bericht sagt, ob sie
-  gerade liegt, und die Kette hat dann sieben Ebenen statt sechs — ganz vorn, vor der eigenen Zeile.
+  gerade liegt, und die Kette hat dann acht Ebenen statt sieben — ganz vorn, vor der eigenen Zeile.
 
 ### Der erste Operator, der auf eine Taste wartet
 
@@ -699,11 +699,10 @@ Vier Entscheidungen:
   hat. Das ist der Unterschied zwischen „die Taste funktioniert" und „die Taste funktioniert, weil ich
   sie irgendwo eingetragen habe": die Startbedingung ist eine Zeile der Referenz, die Maus führt in
   der Transform-Karte, und beide Namen stehen im Textkanal.
-* **Kopie statt Leihe.** Die Szene gehört der Sitzung, die sie hereingegeben hat; `begin_move` kopiert
-  sie, und das Bild zeigt von da an die Kopie. Was die Sitzung danach mit `scene.info` liest, sind
-  weiterhin die Zahlen ihrer Datei. Das ist die ehrliche Grenze dieses Schritts: ein Move, den man
-  **speichern** kann, braucht das Dokumentmodell mit Undo — hier ist er ein Bild mit einer Zahl
-  dahinter, und ein `scene.add` verwirft ihn folgerichtig, weil eine neue Szene ein neues Dokument ist.
+* **Die Szene selbst, nicht ihr Abbild.** Ein Move schreibt die Vertices der Szene, die die Sitzung
+  hereingegeben hat — was danach `scene.info` liest, sind die verschobenen Zahlen, also etwas, das man
+  speichern kann. Was das gefahrlos macht, steht im nächsten Abschnitt: eine Kopie der Szene von vor
+  dem ersten Zug, aus der jeder Schritt gerechnet wird und die der Undo-Schritt wird.
 * **Absolute Offsets.** Jedes Vertex wird aus `Original + Offset` gerechnet, nie aus dem letzten
   Stand. Zwanzig Züge und ein `Esc` landen **exakt** dort, wo der Move angefangen hat, und der
   bestätigte Move bleibt dabei stehen — mit aufsummierenden Deltas wäre nach ein paar hundert
@@ -714,6 +713,70 @@ Vier Entscheidungen:
   Hand weggeworfen wird. Ein Move ohne Auswahl ist ein `refused` mit Namen — und ein `LMB`, das den
   Move bestätigt, hinterlässt kein Band und keine offene Ebene, denn ein Klick, der etwas beendet,
   fängt nichts Neues an.
+
+### Ein Schritt zurück, mit den Zahlen von vorher
+
+Ein Editor, in dem man etwas verschieben und nicht zurücknehmen kann, ist eine Demo. `Ctrl+Z` ist in
+der Referenz `ed.undo`, `Ctrl+Shift+Z` ist `ed.redo` — und beide stehen nicht in `Window`, sondern in
+der Keymap `Screen`, die die Referenz hinter `Window` führt: die `KM_HIERARCHY`-Liste in Blenders
+`keyconfig_utils`-Modul (Teil von `bpy_extras`) listet `Window` über `Screen`. Der Stapel hat damit
+**sieben Ebenen**, und die hinterste ist die Referenz' eigene.
+
+| Ebene | Zeilen | wovon übernommen |
+| --- | --- | --- |
+| `Screen` (unsere Kopie `Sculper Screen`) | 26 | **2**: `Ctrl+Z → ed.undo`, `Ctrl+Shift+Z → ed.redo` |
+
+Vierundzwanzig Zeilen werden **gezählt**, nicht gepusht — und aus einem Grund, der erst beim Lesen der
+Tabelle auffällt: die Referenz bindet `Ctrl+Z` **zweimal** (`asset.catalog_undo` für das Asset-System,
+danach `ed.undo`). Eine ungefilterte Kopie würde die erste Zeile antworten lassen und „nicht gebaut" auf
+eine Taste sagen, die gebaut ist.
+
+```
+$ printf '%s\n' '{"op":"window","width":900,"height":600}' \
+               '{"op":"scene.add","primitive":"cube","size":1}' \
+               '{"op":"frame.render"}' \
+               '{"op":"frame.select","index":0}' \
+               '{"op":"input.event","kind":"key","key":"g"}' \
+               '{"op":"input.drain"}' \
+               '{"op":"input.event","kind":"move","x":600,"y":300}' \
+               '{"op":"input.drain"}' \
+               '{"op":"input.event","kind":"key","key":"enter"}' \
+               '{"op":"input.drain"}' \
+               '{"op":"scene.info"}' \
+               '{"op":"input.event","kind":"key","key":"z","ctrl":true}' \
+               '{"op":"input.drain"}' \
+               '{"op":"edit.redo"}' | sculper --headless
+# … "operator":"sculper.gesture_confirm","keymap":"Sculper Transform","undo":1,"redo":0,"undo_label":"Move"
+# … "min":{"x":0.455,"y":0.628,"z":-0.269}            <- die Szene der Sitzung ist die verschobene
+# … "operator":"ed.undo","keymap":"Sculper Screen","undo":0,"redo":1,"undo_label":""
+# … "redone":true,"undo":1,"redo":0,"label":"Move"
+```
+
+Vier Entscheidungen:
+
+* **Schnappschüsse, keine Befehle.** Ein Undo als Liste von Kommandos („verschiebe um v") ist kleiner
+  und ist zugleich eine zweite Implementierung jedes Operators: das Rückwärts eines Moves muss genau
+  dort richtig sein, wo das Vorwärts richtig ist. Ein Schnappschuss der Szene ist im schlimmsten Fall,
+  den dieser Bau zulässt (400 000 Dreiecke), ein Megabyte und exakt richtig für jede Operation, die
+  jemand später schreibt — auch für die, die ein Mesh verändert statt es zu verschieben. Wenn die
+  Szenen groß genug sind, dass das der falsche Handel ist, ist es ein Handel mit einer Zahl dahinter;
+  `history.h` ist der Kommentar, mit dem ein späterer Schritt streiten darf.
+* **Begrenzt, und die Grenze steht im Bericht.** `History::kDepth` = 32 Schritte, der älteste fällt
+  unten heraus. Ein Undo-Stapel ohne Grenze ist ein Speicherleck, das der Nutzer mit einem Absturz im
+  falschen Moment bezahlt; einer, der still aufhört zu schreiben, ist schlimmer. Die Tiefe steht in
+  jedem `input.drain` (`"undo":1,"redo":0`), also muss niemand raten, wie weit `Ctrl+Z` reicht.
+* **Ein Schritt pro Operation, nicht pro Pixel.** Der Schnappschuss wird beim Beginn des Moves
+  genommen, aber erst beim Bestätigen zur Stufe; ein abgebrochener Move hinterlässt **keine**, und ein
+  Move, der bestätigt wird ohne sich zu bewegen, auch nicht — sonst müsste man zweimal `Ctrl+Z` drücken,
+  bevor irgendetwas passiert. Und `Ctrl+Z` *während* eines offenen Moves verwirft zuerst den Move (er
+  war nie im Dokument) und nimmt dann die Stufe davor: sonst würde der offene Move seinen Offset auf
+  eine Szene anwenden, die ihm gerade unter den Händen ersetzt wurde.
+* **Undo fasst die Auswahl nicht an.** Blender legt Auswahl, Kamera und Werkzeug mit in die Stufen; hier
+  sind es reine Geometrie-Stufen. Ein Undo, das den Blick zurückspringen lässt, ist das, worüber Leute
+  sich beschweren, und eine Auswahl, die sich unter `Ctrl+Z` ändert, lässt „rückgängig" zwei Dinge
+  gleichzeitig bedeuten. Was `set_scene` ankommt, ist ein **neues Dokument** — und mit ihm geht die
+  Historie, weil eine Historie, die ihr Dokument überlebt, die Änderungen von jemand anderem
+  rückgängig macht.
 
 ### Ein Bild, das ein Agent lesen kann
 

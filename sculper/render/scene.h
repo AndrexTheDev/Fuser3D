@@ -137,6 +137,14 @@ class Scene {
   /// range or the count differs from the mesh's: a translation must not change the topology, and a door
   /// that silently resized a mesh would be a modelling operator wearing a transform's name.
   bool set_positions(std::size_t object, const std::vector<Vec3>& positions);
+
+  /// Puts another scene's contents into this one - the door an undo step walks through.
+  ///
+  /// It is not `operator=`: the limits belong to *this* scene (a document may not be swapped for one
+  /// that breaks the session's budget), and the revision has to move, because a reader that keyed its
+  /// cache on the revision would otherwise keep the picture from before the undo. A snapshot that does
+  /// not fit the limits is refused rather than truncated.
+  bool copy_from(const Scene& other);
   std::uint32_t triangles() const;
   std::uint32_t vertices() const;
   geometry::Box bounds() const;

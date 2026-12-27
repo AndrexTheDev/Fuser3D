@@ -51,6 +51,10 @@ void check(bool condition, const std::string& what, int line) {
 bool closes(float a, float b) { return std::fabs(a - b) <= 1e-3f; }
 
 using sculper::app::Application;
+using sculper::render::Vec3;
+using sculper::shell::input::Event;
+using sculper::shell::input::EventKind;
+using sculper::shell::input::Key;
 using sculper::app::ApplicationSettings;
 using sculper::shell::Rgba;
 
@@ -1338,7 +1342,7 @@ void test_the_keyboard_is_data_not_a_switch() {
   // The stack is the shell's keymap in front, then the active tool's, then the reference's own order:
   // the editor's, the mode's, the global `Window` last. The tool layer is why the left button is a row:
   // `3D View Tool: Select Box` sits in front of `3D View` and names it.
-  CHECK(app.keymaps().size() == 6);
+  CHECK(app.keymaps().size() == 7);
   CHECK(app.keymaps().at(0).name() == "Sculper");
   CHECK(app.keymaps().at(1).name() == "3D View Tool: Select Box");
   CHECK(app.keymaps().at(2).name() == "3D View");
@@ -1451,7 +1455,7 @@ void test_the_keyboard_is_data_not_a_switch() {
 
   // The operator table itself: sixteen names, and the ones that are ours are namespaced so they cannot
   // be mistaken for Blender operators.
-  CHECK(sculper::app::operator_count() == 16);
+  CHECK(sculper::app::operator_count() == 18);
   CHECK(sculper::app::find_operator("transform.translate") == sculper::app::Operator::kTranslate);
   CHECK(sculper::app::find_operator("sculper.gesture_confirm") ==
         sculper::app::Operator::kGestureConfirm);
@@ -1599,7 +1603,7 @@ void test_the_left_button_is_a_row_in_the_tool_keymap() {
   // own rows stay in front of it, and the editor's keymap stays behind it.
   CHECK(app.set_tool(Tool::kTweak));
   CHECK(app.tool() == Tool::kTweak);
-  CHECK(app.keymaps().size() == 6);
+  CHECK(app.keymaps().size() == 7);
   CHECK(app.keymaps().at(0).name() == "Sculper");
   CHECK(app.keymaps().at(1).name() == "3D View Tool: Tweak");
   CHECK(app.keymaps().at(2).name() == "3D View");
@@ -1625,7 +1629,7 @@ void test_the_left_button_is_a_row_in_the_tool_keymap() {
 
   // Back to the box: the old layer is gone, not hidden behind the new one.
   CHECK(app.set_tool(Tool::kSelectBox));
-  CHECK(app.keymaps().size() == 6);
+  CHECK(app.keymaps().size() == 7);
   CHECK(app.keymaps().at(1).name() == "3D View Tool: Select Box");
   CHECK(app.keymaps().at(2).name() == "3D View");
 }
@@ -1665,7 +1669,7 @@ void test_space_opens_the_tools_as_a_keymap() {
   CHECK(opened.unhandled == 0);
   CHECK(app.last_operator() == "wm.toolbar");
   CHECK(app.toolbar_open());
-  CHECK(app.keymaps().size() == 7);
+  CHECK(app.keymaps().size() == 8);   // seven when nothing is open, eight with the modal
   CHECK(app.keymaps().at(0).name() == "Sculper");
   CHECK(app.keymaps().at(1).name() == "Toolbar Popup");
   CHECK(app.keymaps().at(2).name() == "3D View Tool: Select Box");
@@ -1703,7 +1707,7 @@ void test_space_opens_the_tools_as_a_keymap() {
   CHECK(app.last_operator() == "wm.tool_set_by_id");
   CHECK(app.tool() == Tool::kTweak);
   CHECK(!app.toolbar_open());
-  CHECK(app.keymaps().size() == 6);
+  CHECK(app.keymaps().size() == 7);
   CHECK(app.keymaps().at(1).name() == "3D View Tool: Tweak");
   CHECK(!app.render().toolbar);
 
@@ -1740,7 +1744,7 @@ void test_space_opens_the_tools_as_a_keymap() {
   const sculper::app::InputOutcome escape = app.handle(press(Key::Escape));
   CHECK(escape.cancelled == 1);
   CHECK(!app.toolbar_open());
-  CHECK(app.keymaps().size() == 6);
+  CHECK(app.keymaps().size() == 7);
 
   // Focus loss closes it as well: a list in a window that is not in front is a list nobody can press.
   CHECK(app.handle(press(Key::Space)).operators == 1);
@@ -1793,7 +1797,7 @@ void test_a_drag_owns_the_keys_while_it_is_open() {
   CHECK(std::string_view(modal->at(0).op) == "sculper.gesture_cancel");
   CHECK(modal->at(0).any_modifiers);  // `Any+Esc`: a modifier must not hide the way out
   CHECK(!app.modal_active());
-  CHECK(app.keymaps().size() == 6);
+  CHECK(app.keymaps().size() == 7);
 
   const auto pointer = [](EventKind kind, Key key, std::int32_t x, std::int32_t y) {
     Event event;
@@ -1813,7 +1817,7 @@ void test_a_drag_owns_the_keys_while_it_is_open() {
   // A drag opens the layer, in front of everything - even the shell's own row.
   CHECK(app.handle(pointer(EventKind::PointerPress, Key::MouseLeft, picture.x, picture.y)).operators == 1);
   CHECK(app.modal_active());
-  CHECK(app.keymaps().size() == 7);
+  CHECK(app.keymaps().size() == 8);   // seven when nothing is open, eight with the modal
   CHECK(app.keymaps().at(0).name() == "Sculper Modal");
   CHECK(app.keymaps().at(1).name() == "Sculper");
   CHECK(app.keymaps().at(2).name() == "3D View Tool: Select Box");
@@ -1829,7 +1833,7 @@ void test_a_drag_owns_the_keys_while_it_is_open() {
   CHECK(app.selection_count() == 2);
   CHECK(!app.marquee_active());
   CHECK(!app.modal_active());
-  CHECK(app.keymaps().size() == 6);
+  CHECK(app.keymaps().size() == 7);
 
   // `NumpadEnter` is the same verb - the reference has both rows, so this build has both keys.
   app.clear_selection();
@@ -1852,7 +1856,7 @@ void test_a_drag_owns_the_keys_while_it_is_open() {
   CHECK(app.last_operator() == "sculper.gesture_cancel");
   CHECK(!app.marquee_active());
   CHECK(!app.modal_active());
-  CHECK(app.keymaps().size() == 6);
+  CHECK(app.keymaps().size() == 7);
   CHECK(app.keymaps().at(0).name() == "Sculper");  // the shell's row is back in front
 
   const sculper::app::InputOutcome idle = app.handle(press(Key::Escape));
@@ -1868,13 +1872,13 @@ void test_a_drag_owns_the_keys_while_it_is_open() {
       app.handle(pointer(EventKind::PointerRelease, Key::MouseLeft, centre_x, centre_y));
   CHECK(click.clicks == 1);
   CHECK(!app.modal_active());
-  CHECK(app.keymaps().size() == 6);
+  CHECK(app.keymaps().size() == 7);
 
   // And a cancelled drag takes it with it, including the one that a lost release would have left.
   CHECK(app.handle(pointer(EventKind::PointerPress, Key::MouseLeft, centre_x, centre_y)).operators == 1);
   CHECK(app.focus_lost());
   CHECK(!app.modal_active());
-  CHECK(app.keymaps().size() == 6);
+  CHECK(app.keymaps().size() == 7);
 }
 
 void test_the_first_modal_waits_for_a_key_of_its_own() {
@@ -1942,9 +1946,9 @@ void test_the_first_modal_waits_for_a_key_of_its_own() {
   CHECK(app.last_keymap() == "Object Mode");  // the reference binds G there, not in `3D View`
   CHECK(app.modal_name() == std::string_view("translate"));
   CHECK(app.keymaps().at(0).name() == "Sculper Transform");
-  CHECK(app.keymaps().size() == 7);
+  CHECK(app.keymaps().size() == 8);   // seven when nothing is open, eight with the modal
   CHECK(app.move_offset() == Vec3{});
-  CHECK(app.editable_scene() != &scene);  // a copy: the borrowed scene is not this app's to edit
+  CHECK(app.editable_scene() == &scene);  // the document itself: an edit here is an edit the session sees
   CHECK(app.editable_scene()->revision() > 0);
 
   // The pointer carries the selection. The offset is arithmetic: the camera's right and up, scaled by
@@ -1978,11 +1982,12 @@ void test_the_first_modal_waits_for_a_key_of_its_own() {
   // The picture follows: the revision is part of its key, so the next frame is rasterised again.
   const sculper::app::FrameReport dragging = app.render();
   CHECK(dragging.viewport_hash != before.viewport_hash);
-  // ... and the borrowed scene never moved.
+  // ... and it is the *borrowed* scene that moved: the session that lent it can save the result, which
+  // is the whole difference between an edit and a picture of one.
   sculper::geometry::Box original;
   for (const Vec3& position : scene.objects()[0].mesh.positions) original.grow(position);
   const Vec3 still_there = (original.min + original.max) * 0.5f;
-  CHECK(still_there == cube_centre_before);
+  CHECK(still_there == moved);
 
   // `Enter` confirms: the picture stays where the drag put it, the layer goes, the tool stays.
   const sculper::app::InputOutcome confirmed = app.handle(press(Key::Enter));
@@ -1990,7 +1995,7 @@ void test_the_first_modal_waits_for_a_key_of_its_own() {
   CHECK(app.last_operator() == "sculper.gesture_confirm");
   CHECK(app.last_keymap() == "Sculper Transform");
   CHECK(!app.modal_active());
-  CHECK(app.keymaps().size() == 6);
+  CHECK(app.keymaps().size() == 7);
   const Vec3 after_confirm = [&app]() {
     sculper::geometry::Box box;
     for (const Vec3& position : app.editable_scene()->objects()[0].mesh.positions) box.grow(position);
@@ -2032,10 +2037,311 @@ void test_the_first_modal_waits_for_a_key_of_its_own() {
       app.handle(pointer(EventKind::PointerRelease, Key::MouseLeft, centre_x + 30, centre_y + 20));
   CHECK(release.unhandled == 0);
 
-  // A scene that arrives from outside is a new document: the copy, and with it the edit, is gone.
+  // A scene that arrives from outside is a new document: the history and the move are gone with it.
   app.set_scene(&scene);
   CHECK(app.editable_scene() == &scene);
   CHECK(!app.modal_active());
+}
+
+/// The vertices of every object, flattened: an undo that "restored the scene" and left one coordinate a
+/// thousandth off is a picture of an undo, and this is the comparison that tells the two apart.
+std::vector<float> all_positions(const sculper::render::Scene& scene) {
+  std::vector<float> flat;
+  for (const sculper::render::SceneObject& object : scene.objects()) {
+    for (const Vec3& position : object.mesh.positions) {
+      flat.push_back(position.x);
+      flat.push_back(position.y);
+      flat.push_back(position.z);
+    }
+  }
+  return flat;
+}
+
+void test_an_edit_can_be_taken_back() {
+  // The first operator whose effect outlives the frame it happened in: `Ctrl+Z` is `ed.undo` in the
+  // reference's `Screen` keymap, and `Ctrl+Shift+Z` is `ed.redo`. What makes that a real undo and not a
+  // picture of one is that the *document* moved - the scene the session lent, not a private copy - and
+  // that the step holds the vertices as they were rather than a delta.
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1200, 700), &reason));
+
+  sculper::render::Scene scene;
+  CHECK(add_cube(scene, &reason));
+  app.set_scene(&scene);
+  app.render();
+  CHECK(app.undo_depth() == 0);  // a fresh document has no history
+  CHECK(app.redo_depth() == 0);
+  CHECK(app.undo_label().empty());
+
+  const sculper::shell::Rect picture = app.layout().at(1).main.rect;
+  const std::int32_t centre_x = picture.x + picture.w / 2;
+  const std::int32_t centre_y = picture.y + picture.h / 2;
+  const auto pointer = [](EventKind kind, std::int32_t x, std::int32_t y) {
+    Event event;
+    event.kind = kind;
+    event.key = EventKind::PointerMove == kind ? Key::None : Key::MouseLeft;
+    event.x = x;
+    event.y = y;
+    return event;
+  };
+  const auto press = [](Key key, sculper::shell::input::ModifierMask mods) {
+    Event event;
+    event.kind = EventKind::KeyPress;
+    event.key = key;
+    event.mods = mods;
+    return event;
+  };
+
+  // The reference's own layer: `Screen` has twenty-six rows, this build answers two of them, and the
+  // two are the reference's rows, not ours - `Ctrl+Z` and `Ctrl+Shift+Z`.
+  const sculper::shell::input::Keymap* screen = app.screen_keymap();
+  CHECK(screen != nullptr);
+  CHECK(screen->size() == sculper::app::kPushedScreenRows);
+  CHECK(app.screen_rows_skipped() == sculper::app::kScreenRows - sculper::app::kPushedScreenRows);
+  CHECK(std::string_view(screen->name()) == "Sculper Screen");
+  CHECK(std::string_view(screen->at(0).op) == "ed.undo");
+  CHECK(screen->at(0).key == Key::Z);
+  CHECK(screen->at(0).mods == sculper::shell::input::kCtrl);
+  CHECK(std::string_view(screen->at(1).op) == "ed.redo");
+  CHECK(screen->at(1).mods == (sculper::shell::input::kCtrl | sculper::shell::input::kShift));
+
+  // One move, confirmed.
+  CHECK(app.pick(centre_x, centre_y));
+  const std::vector<float> before_move = all_positions(scene);
+  CHECK(app.handle(press(Key::G, 0u)).operators == 1);
+  app.handle(pointer(EventKind::PointerMove, centre_x + 60, centre_y + 20));
+  CHECK(app.handle(press(Key::Enter, 0u)).operators == 1);
+  CHECK(app.undo_depth() == 1);
+  CHECK(app.undo_label() == "Move");
+  const std::vector<float> after_move = all_positions(scene);
+  CHECK(after_move != before_move);
+  CHECK(after_move.size() == before_move.size());
+
+  // `Ctrl+Z`: the vertices go back to the exact numbers they had, and the keymap that answered is the
+  // reference's `Screen` layer behind everything else.
+  const sculper::app::InputOutcome undone = app.handle(press(Key::Z, sculper::shell::input::kCtrl));
+  CHECK(undone.operators == 1);
+  CHECK(undone.refused == 0);
+  CHECK(app.last_operator() == "ed.undo");
+  CHECK(app.last_keymap() == "Sculper Screen");
+  CHECK(app.undo_depth() == 0);
+  CHECK(app.redo_depth() == 1);
+  CHECK(app.undo_label().empty());
+  CHECK(all_positions(scene) == before_move);  // byte for byte, not "close enough"
+
+  // ... and `Ctrl+Shift+Z` puts it back.
+  const sculper::app::InputOutcome redone =
+      app.handle(press(Key::Z, sculper::shell::input::kCtrl | sculper::shell::input::kShift));
+  CHECK(redone.operators == 1);
+  CHECK(app.last_operator() == "ed.redo");
+  CHECK(app.undo_depth() == 1);
+  CHECK(app.redo_depth() == 0);
+  CHECK(all_positions(scene) == after_move);
+
+  // An empty stack is not a refusal: the operator exists, it ran, and there was nothing to take. The
+  // report carries the depths, so "nothing happened" and "the key is not built" stay apart.
+  app.handle(press(Key::Z, sculper::shell::input::kCtrl));
+  CHECK(app.undo_depth() == 0);
+  const sculper::app::InputOutcome empty = app.handle(press(Key::Z, sculper::shell::input::kCtrl));
+  CHECK(empty.operators == 1);
+  CHECK(empty.refused == 0);
+  CHECK(app.undo_depth() == 0);
+  CHECK(app.redo_depth() == 1);  // the step that was undone is still redoable
+  app.handle(press(Key::Z, sculper::shell::input::kCtrl | sculper::shell::input::kShift));
+  CHECK(all_positions(scene) == after_move);
+}
+
+void test_a_cancelled_move_leaves_no_step() {
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1200, 700), &reason));
+  sculper::render::Scene scene;
+  CHECK(add_cube(scene, &reason));
+  app.set_scene(&scene);
+  app.render();
+  const sculper::shell::Rect picture = app.layout().at(1).main.rect;
+  const std::int32_t centre_x = picture.x + picture.w / 2;
+  const std::int32_t centre_y = picture.y + picture.h / 2;
+  const auto pointer = [](EventKind kind, std::int32_t x, std::int32_t y) {
+    Event event;
+    event.kind = kind;
+    event.key = Key::None;
+    event.x = x;
+    event.y = y;
+    return event;
+  };
+  const auto press = [](Key key) {
+    Event event;
+    event.kind = EventKind::KeyPress;
+    event.key = key;
+    return event;
+  };
+
+  CHECK(app.pick(centre_x, centre_y));
+  const std::vector<float> original = all_positions(scene);
+
+  // A move that is cancelled never happened, so there is nothing to take back.
+  CHECK(app.handle(press(Key::G)).operators == 1);
+  app.handle(pointer(EventKind::PointerMove, centre_x + 80, centre_y - 30));
+  CHECK(app.handle(press(Key::Escape)).cancelled == 1);
+  CHECK(all_positions(scene) == original);
+  CHECK(app.undo_depth() == 0);
+
+  // A move that confirms without moving is the same answer: an undo step that undoes nothing makes the
+  // user press `Ctrl+Z` twice before anything happens.
+  CHECK(app.handle(press(Key::G)).operators == 1);
+  CHECK(app.handle(press(Key::Enter)).operators == 1);
+  CHECK(app.undo_depth() == 0);
+  CHECK(all_positions(scene) == original);
+
+  // `G` pressed again while a move is open re-anchors it at the pointer and does not take a second
+  // snapshot: one move is one step, wherever its anchor ends up.
+  CHECK(app.handle(press(Key::G)).operators == 1);
+  app.handle(pointer(EventKind::PointerMove, centre_x + 50, centre_y));
+  const Vec3 anchored = app.move_offset();
+  CHECK(sculper::geometry::length(anchored) > 0.0f);
+  CHECK(app.handle(press(Key::G)).operators == 1);
+  CHECK(app.move_offset() == Vec3{});            // the new anchor is where the pointer stands
+  app.handle(pointer(EventKind::PointerMove, centre_x + 50, centre_y + 30));
+  CHECK(app.handle(press(Key::Enter)).operators == 1);
+  CHECK(app.undo_depth() == 1);                  // still one step for one move
+  CHECK(all_positions(scene) != original);
+  Event plain_z;
+  plain_z.kind = EventKind::KeyPress;
+  plain_z.key = Key::Z;
+  CHECK(app.handle(plain_z).operators == 0);  // a Ctrl-free `z` is not bound anywhere ...
+  CHECK(app.undo_depth() == 1);               // ... so nothing was undone
+  Event undo_twice;
+  undo_twice.kind = EventKind::KeyPress;
+  undo_twice.key = Key::Z;
+  undo_twice.mods = sculper::shell::input::kCtrl;
+  CHECK(app.handle(undo_twice).operators == 1);
+  CHECK(app.undo_depth() == 0);
+  CHECK(all_positions(scene) == original);       // back to before the first `G`, not the second
+
+  // Undo *during* an open move: the move is dropped first (it was never in the document), then the
+  // step before it. Without that, the open move would keep re-applying its offset to a scene that had
+  // been replaced underneath it.
+  CHECK(app.handle(press(Key::G)).operators == 1);
+  app.handle(pointer(EventKind::PointerMove, centre_x + 40, centre_y));
+  CHECK(app.handle(press(Key::Enter)).operators == 1);
+  CHECK(app.undo_depth() == 1);
+  const std::vector<float> moved = all_positions(scene);
+  CHECK(moved != original);
+  CHECK(app.handle(press(Key::G)).operators == 1);
+  app.handle(pointer(EventKind::PointerMove, centre_x - 70, centre_y + 10));
+  Event undo;
+  undo.kind = EventKind::KeyPress;
+  undo.key = Key::Z;
+  undo.mods = sculper::shell::input::kCtrl;
+  CHECK(app.handle(undo).operators == 1);
+  CHECK(!app.modal_active());  // the move in flight is gone
+  CHECK(app.move_offset() == Vec3{});
+  CHECK(app.undo_depth() == 0);
+  CHECK(all_positions(scene) == original);  // and the confirmed move was taken back
+}
+
+void test_the_history_is_bounded_and_a_new_edit_forgets_the_future() {
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1200, 700), &reason));
+  sculper::render::Scene scene;
+  CHECK(add_cube(scene, &reason));
+  app.set_scene(&scene);
+  app.render();
+  const sculper::shell::Rect picture = app.layout().at(1).main.rect;
+  const std::int32_t centre_x = picture.x + picture.w / 2;
+  const std::int32_t centre_y = picture.y + picture.h / 2;
+  const auto pointer = [](EventKind kind, std::int32_t x, std::int32_t y) {
+    Event event;
+    event.kind = kind;
+    event.key = Key::None;
+    event.x = x;
+    event.y = y;
+    return event;
+  };
+  const auto press = [](Key key) {
+    Event event;
+    event.kind = EventKind::KeyPress;
+    event.key = key;
+    return event;
+  };
+  CHECK(app.pick(centre_x, centre_y));
+
+  // A step per move, and the depth is capped: `Ctrl+Z` reaches `History::kDepth` moves and no further.
+  // The oldest step falls off the bottom, which is a number in the report and not a silent growth the
+  // process pays for later.
+  for (std::uint32_t step = 0; step < sculper::app::History::kDepth + 1; ++step) {
+    CHECK(app.handle(press(Key::G)).operators == 1);
+    app.handle(pointer(EventKind::PointerMove, centre_x + static_cast<std::int32_t>(step) + 5,
+                       centre_y));
+    CHECK(app.handle(press(Key::Enter)).operators == 1);
+  }
+  CHECK(app.undo_depth() == sculper::app::History::kDepth);
+
+  // Undo one step, then edit: the undone future is gone, because it no longer follows from this
+  // present. A redo onto a different document would put back a state that never had this predecessor.
+  Event undo;
+  undo.kind = EventKind::KeyPress;
+  undo.key = Key::Z;
+  undo.mods = sculper::shell::input::kCtrl;
+  CHECK(app.handle(undo).operators == 1);
+  CHECK(app.redo_depth() == 1);
+  CHECK(app.handle(press(Key::G)).operators == 1);
+  app.handle(pointer(EventKind::PointerMove, centre_x - 50, centre_y));
+  CHECK(app.handle(press(Key::Enter)).operators == 1);
+  CHECK(app.redo_depth() == 0);
+  CHECK(app.undo_depth() == sculper::app::History::kDepth);
+}
+
+void test_a_new_document_forgets_the_history() {
+  // `set_scene` is a new document, and history that outlived its document would undo somebody else's
+  // edits into it - the closest thing to a crash that an undo stack can do.
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1200, 700), &reason));
+  sculper::render::Scene scene;
+  CHECK(add_cube(scene, &reason));
+  app.set_scene(&scene);
+  app.render();
+  const sculper::shell::Rect picture = app.layout().at(1).main.rect;
+  const std::int32_t centre_x = picture.x + picture.w / 2;
+  const std::int32_t centre_y = picture.y + picture.h / 2;
+  const auto pointer = [](EventKind kind, std::int32_t x, std::int32_t y) {
+    Event event;
+    event.kind = kind;
+    event.key = Key::None;
+    event.x = x;
+    event.y = y;
+    return event;
+  };
+  const auto press = [](Key key) {
+    Event event;
+    event.kind = EventKind::KeyPress;
+    event.key = key;
+    return event;
+  };
+  CHECK(app.pick(centre_x, centre_y));
+  CHECK(app.handle(press(Key::G)).operators == 1);
+  app.handle(pointer(EventKind::PointerMove, centre_x + 60, centre_y));
+  CHECK(app.handle(press(Key::Enter)).operators == 1);
+  CHECK(app.undo_depth() == 1);
+
+  sculper::render::Scene other;
+  CHECK(add_cube(other, &reason));
+  app.set_scene(&other);
+  CHECK(app.undo_depth() == 0);
+  CHECK(app.redo_depth() == 0);
+  CHECK(app.undo_label().empty());
+  // The undo verb still exists and still says so: it runs, and there is nothing to take.
+  Event undo;
+  undo.kind = EventKind::KeyPress;
+  undo.key = Key::Z;
+  undo.mods = sculper::shell::input::kCtrl;
+  CHECK(app.handle(undo).operators == 1);
+  CHECK(app.handle(undo).refused == 0);
+  CHECK(app.undo_depth() == 0);
 }
 
 void run_all() {
@@ -2061,6 +2367,10 @@ void run_all() {
   test_space_opens_the_tools_as_a_keymap();
   test_a_drag_owns_the_keys_while_it_is_open();
   test_the_first_modal_waits_for_a_key_of_its_own();
+  test_an_edit_can_be_taken_back();
+  test_a_cancelled_move_leaves_no_step();
+  test_the_history_is_bounded_and_a_new_edit_forgets_the_future();
+  test_a_new_document_forgets_the_history();
   test_a_scene_too_expensive_for_the_viewport_is_not_a_frame_failure();
   test_a_frame_can_be_written_for_a_human();
   test_closed_is_closed();

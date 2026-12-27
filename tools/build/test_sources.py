@@ -51,6 +51,7 @@ class CmakeListTest(unittest.TestCase):
         for known in (
             "sculper/app/application.cc",
             "sculper/app/modal.cc",
+            "sculper/app/history.cc",
             "sculper/app/tools.cc",
             "sculper/app/view_nav.cc",
             "sculper/shell/input/keymap.cc",

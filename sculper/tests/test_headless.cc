@@ -1530,6 +1530,82 @@ void test_a_move_runs_under_its_own_keymap() {
   CHECK(string_field(result, "viewport_hash") == moved);
 }
 
+void test_a_move_reaches_the_scene_and_can_be_taken_back() {
+  // The claim this whole step is about: after a confirmed move, the scene the *session* owns has the
+  // moved vertices - `scene.info` is the same document the picture is taken from, so the result can be
+  // saved. And `Ctrl+Z` puts the numbers back, because `ed.undo` is a row of the reference's `Screen`
+  // keymap and the step holds the vertices as they were.
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"window\",\"width\":900,\"height\":600}", &result, &error));
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":1}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"scene.info\"}", &result, &error));
+  CHECK(contains(result, "\"count\":1"));
+  // A cube of size 1 at the origin: the bounds are the same six numbers before and after an undo.
+  CHECK(contains(result, "\"min\":{\"x\":-0.500,\"y\":-0.500,\"z\":-0.500}"));
+  CHECK(contains(result, "\"max\":{\"x\":0.500,\"y\":0.500,\"z\":0.500}"));
+  CHECK(!contains(result, "\"undo\""));  // `scene.info` is the document, not the history
+
+  CHECK(run(session, "{\"op\":\"frame.select\",\"index\":0}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"g\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"undo\":0"));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"move\",\"x\":600,\"y\":300}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"enter\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  // One step, and it has a name: the operation, not "something changed".
+  CHECK(contains(result, "\"undo\":1"));
+  CHECK(contains(result, "\"redo\":0"));
+  CHECK(contains(result, "\"undo_label\":\"Move\""));
+
+  // The document moved. Not a copy, not the picture alone: the numbers `scene.info` reads.
+  CHECK(run(session, "{\"op\":\"scene.info\"}", &result, &error));
+  CHECK(!contains(result, "\"min\":{\"x\":-0.500,\"y\":-0.500,\"z\":-0.500}"));
+  CHECK(contains(result, "\"min\":{\"x\":0.455,\"y\":0.628,\"z\":-0.269}"));
+  CHECK(contains(result, "\"count\":1"));  // the topology is untouched
+  CHECK(contains(result, "\"triangles\":12"));
+
+  // `Ctrl+Z` is the reference's row in the layer behind `Window`, and `undo`/`redo` are the depths a
+  // script reads instead of guessing whether the key did anything.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"z\",\"ctrl\":true}",
+             &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operator\":\"ed.undo\""));
+  CHECK(contains(result, "\"keymap\":\"Sculper Screen\""));
+  CHECK(contains(result, "\"undo\":0"));
+  CHECK(contains(result, "\"redo\":1"));
+  CHECK(contains(result, "\"undo_label\":\"\""));
+  CHECK(run(session, "{\"op\":\"scene.info\"}", &result, &error));
+  CHECK(contains(result, "\"min\":{\"x\":-0.500,\"y\":-0.500,\"z\":-0.500}"));
+
+  // The verb without a keystroke: `edit.redo` puts the step back, `edit.undo` takes it again, and the
+  // third one is an answer with a false in it rather than an error.
+  CHECK(run(session, "{\"op\":\"edit.redo\"}", &result, &error));
+  CHECK(contains(result, "\"redone\":true"));
+  CHECK(contains(result, "\"undo\":1"));
+  CHECK(contains(result, "\"redo\":0"));
+  CHECK(contains(result, "\"label\":\"Move\""));
+  CHECK(run(session, "{\"op\":\"scene.info\"}", &result, &error));
+  CHECK(contains(result, "\"min\":{\"x\":0.455,\"y\":0.628,\"z\":-0.269}"));
+  CHECK(run(session, "{\"op\":\"edit.undo\"}", &result, &error));
+  CHECK(contains(result, "\"undone\":true"));
+  CHECK(contains(result, "\"undo\":0"));
+  CHECK(run(session, "{\"op\":\"edit.undo\"}", &result, &error));
+  CHECK(contains(result, "\"undone\":false"));
+  CHECK(contains(result, "\"undo\":0"));
+  CHECK(contains(result, "\"redo\":1"));  // the step is still there to be redone
+
+  // A scene added after all this is a *different* document with no history - and the move it replaces
+  // does not come back through the undo stack.
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"sphere\",\"size\":1}", &result, &error));
+  CHECK(run(session, "{\"op\":\"scene.info\"}", &result, &error));
+  CHECK(contains(result, "\"count\":2"));
+  CHECK(contains(result, "\"name\":\"sphere 1\""));
+}
+
 void test_the_viewport_navigates_through_the_keymap() {
   // Middle-button orbit, Shift+MMB pan, Ctrl+MMB zoom and the horizontal wheel: four rows out of
   // Blender's `3D View` keymap, none of them ours, and every one of them a different operator name.
@@ -1861,6 +1937,7 @@ int main() {
   test_the_toolbar_popup_is_a_keymap_over_the_picture();
   test_a_drag_owns_escape_while_it_is_open();
   test_a_move_runs_under_its_own_keymap();
+  test_a_move_reaches_the_scene_and_can_be_taken_back();
   test_the_viewport_navigates_through_the_keymap();
   test_the_standard_views_are_keys_like_any_other();
   test_a_pick_without_a_window_is_a_sentence();
