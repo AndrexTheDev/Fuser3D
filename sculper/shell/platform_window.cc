@@ -118,16 +118,20 @@ struct PlatformWindow::Impl {
     input::Win32Message unpacked;
     unpacked.id = message;
     unpacked.virtual_key = static_cast<std::uint16_t>(wparam);
-    const std::uintptr_t bits = static_cast<std::uintptr_t>(lparam);
-    unpacked.scan = static_cast<std::uint16_t>((bits >> 16) & 0xFFu);
-    unpacked.extended = (bits & (std::uintptr_t{1} << 24)) != 0;
-    unpacked.repeat = (bits & (std::uintptr_t{1} << 30)) != 0;
+    // `lparam_bits`, not `bits`: `Impl::bits` is the device bitmap's memory, and a local that hides it
+    // is C4458 under MSVC's `/W4` — found by CI, because this half of the file is not compiled on the
+    // platforms that build the rest of the suite.
+    const std::uintptr_t lparam_bits = static_cast<std::uintptr_t>(lparam);
+    unpacked.scan = static_cast<std::uint16_t>((lparam_bits >> 16) & 0xFFu);
+    unpacked.extended = (lparam_bits & (std::uintptr_t{1} << 24)) != 0;
+    unpacked.repeat = (lparam_bits & (std::uintptr_t{1} << 30)) != 0;
     unpacked.character = message == WM_CHAR ? static_cast<std::uint16_t>(wparam) : 0;
     unpacked.button = (message == WM_XBUTTONDOWN || message == WM_XBUTTONUP)
                           ? static_cast<std::uint16_t>(HIWORD(wparam))
                           : 0;
-    std::int32_t x = static_cast<std::int32_t>(static_cast<std::int16_t>(bits & 0xFFFFu));
-    std::int32_t y = static_cast<std::int32_t>(static_cast<std::int16_t>((bits >> 16) & 0xFFFFu));
+    std::int32_t x = static_cast<std::int32_t>(static_cast<std::int16_t>(lparam_bits & 0xFFFFu));
+    std::int32_t y =
+        static_cast<std::int32_t>(static_cast<std::int16_t>((lparam_bits >> 16) & 0xFFFFu));
     const bool wheel = message == WM_MOUSEWHEEL || message == WM_MOUSEHWHEEL;
     if (wheel) {
       // A wheel message carries *screen* coordinates, every other mouse message client ones. Taking
