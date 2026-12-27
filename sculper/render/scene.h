@@ -172,6 +172,13 @@ class Scene {
   bool render(std::int32_t width, std::int32_t height, std::uint32_t samples, shell::Surface* out,
               RasterStats* stats, std::string* error, const Highlight& highlight) const;
 
+  /// The same picture from a camera the scene does not own. A viewport that can be orbited needs this:
+  /// the scene's camera is what a *file* says, and the view is what a *hand* did, and the two must not
+  /// be the same object - saving the file after a look around would otherwise move the shot.
+  bool render(std::int32_t width, std::int32_t height, std::uint32_t samples, shell::Surface* out,
+              RasterStats* stats, std::string* error, const Highlight& highlight,
+              const Camera& camera) const;
+
  private:
   std::vector<SceneObject> objects_;
   Camera camera_;

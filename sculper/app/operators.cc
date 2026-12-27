@@ -16,7 +16,12 @@ namespace {
 constexpr OperatorEntry kOperators[] = {
     {"object.select_all", Operator::kSelectAll},
     {"sculper.gesture_cancel", Operator::kGestureCancel},
+    {"sculper.view_reset", Operator::kViewReset},
+    {"view3d.move", Operator::kViewMove},
+    {"view3d.rotate", Operator::kViewRotate},
     {"view3d.select_box", Operator::kSelectBox},
+    {"view3d.view_pan", Operator::kViewPan},
+    {"view3d.zoom", Operator::kViewZoom},
 };
 
 constexpr std::uint32_t kOperatorCount = sizeof(kOperators) / sizeof(kOperators[0]);

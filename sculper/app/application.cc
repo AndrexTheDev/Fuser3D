@@ -143,8 +143,15 @@ bool Application::setup_keymaps(std::string* reason) {
   cancel.key = Key::Escape;
   cancel.value = KeyValue::Press;
   cancel.op = operator_name(Operator::kGestureCancel);
-  if (!user_keymap_->add(cancel)) {
-    if (reason != nullptr) *reason = "the shell's own keymap refused its one row";
+  // The second row, and the last one that will ever be ours for a while: a view you cannot get back to
+  // is a trap. Blender's way back is `Home -> view3d.view_center_camera`, which centres on a camera
+  // *object*; this build has none, so the row says `sculper.view_reset` and means the scene's camera.
+  Binding home;
+  home.key = Key::Home;
+  home.value = KeyValue::Press;
+  home.op = operator_name(Operator::kViewReset);
+  if (!user_keymap_->add(cancel) || !user_keymap_->add(home)) {
+    if (reason != nullptr) *reason = "the shell's own keymap refused one of its rows";
     return false;
   }
   if (!keymaps_.push(*user_keymap_)) {
@@ -296,6 +303,9 @@ void Application::close() {
   user_keymap_.reset();
   user_bindings_ = {};
   tool_ = Tool::kSelect;
+  camera_.reset();
+  view_moved_ = false;
+  view_nav_ = ViewNav{};
   last_operator_.clear();
   frame_index_ = 0;
   last_ = FrameReport{};
@@ -483,6 +493,9 @@ void Application::draw_editor_content() {
     viewport_handles_ = 0;
     viewport_handles_selected_ = 0;
     if (has_image && scene_ != nullptr) {
+      // The view the handles are projected with: the same one the picture was taken with, or a handle
+      // would sit next to the object it names after a single orbit.
+      const render::Camera view = view_camera();
       const auto& objects = scene_->objects();
       handles.reserve(objects.size());
       for (std::size_t index = 0; index < objects.size(); ++index) {
@@ -492,7 +505,7 @@ void Application::draw_editor_content() {
         const geometry::Vec3 centre = (box.min + box.max) * 0.5f;
         float px = 0.0f;
         float py = 0.0f;
-        if (!render::project_point(scene_->camera(), viewport_image_.width(),
+        if (!render::project_point(view, viewport_image_.width(),
                                    viewport_image_.height(), centre, &px, &py)) {
           continue;
         }
@@ -545,7 +558,7 @@ std::uint64_t Application::picture_key(const shell::Rect& rect) const {
   feed(static_cast<std::uint64_t>(static_cast<std::uint32_t>(rect.h)));
   if (scene_ == nullptr) return key + 1;  // a key no scene can produce: "there is nothing to draw"
 
-  const render::Camera& camera = scene_->camera();
+  const render::Camera camera = view_camera();
   for (const render::Vec3 v : {camera.eye, camera.target, camera.up}) {
     feed_real(v.x);
     feed_real(v.y);
@@ -634,12 +647,16 @@ bool Application::render_viewport_image() {
   }
 
   std::string reason;
-  if (!scene_->render(width, height, 1, &viewport_image_, &viewport_stats_, &reason, highlight)) {
+  // The view, not the scene's camera: an orbit the user made must reach the picture, and the scene's
+  // camera must not learn about it.
+  const render::Camera view = view_camera();
+  if (!scene_->render(width, height, 1, &viewport_image_, &viewport_stats_, &reason, highlight,
+                      view)) {
     // A highlight that names an object the scene does not have is a stale selection, not a broken
     // picture: drop the mark, keep the picture.
     highlight.objects.clear();
-    if (!scene_->render(width, height, 1, &viewport_image_, &viewport_stats_, &reason,
-                        highlight)) {
+    if (!scene_->render(width, height, 1, &viewport_image_, &viewport_stats_, &reason, highlight,
+                        view)) {
       drop();
       return false;
     }
@@ -816,8 +833,8 @@ std::int32_t Application::object_at(std::int32_t x, std::int32_t y) const {
   const float py = (static_cast<float>(y - viewport_rect_.y) + 0.5f) *
                        static_cast<float>(viewport_image_.height()) /
                        static_cast<float>(viewport_rect_.h) - 0.5f;
-  const render::PickHit hit = scene_->pick(
-      scene_->camera(), viewport_image_.width(), viewport_image_.height(), px, py);
+  const render::PickHit hit =
+      scene_->pick(view_camera(), viewport_image_.width(), viewport_image_.height(), px, py);
   return hit.valid() ? hit.object : -1;
 }
 
@@ -901,7 +918,7 @@ std::uint32_t Application::box_pick(std::int32_t x0, std::int32_t y0, std::int32
     return 0;
   }
   const std::vector<std::int32_t> found = scene_->objects_in_rect(
-      scene_->camera(), viewport_image_.width(), viewport_image_.height(), band, how.band);
+      view_camera(), viewport_image_.width(), viewport_image_.height(), band, how.band);
   if (how.op == BoxOp::kReplace) clear_selection();
   if (how.op == BoxOp::kSubtract) {
     // The band takes away what it covers, in click order preserved: the active object stays the last
@@ -984,9 +1001,41 @@ bool Application::pointer_cancel() {
   return dropped;
 }
 
-bool Application::focus_lost() { return pointer_cancel(); }
+bool Application::focus_lost() {
+  const bool had_band = pointer_cancel();
+  const bool had_drag = camera_.has_value() && view_nav_.cancel(*camera_);
+  if (had_drag) {
+    view_moved_ = false;
+    camera_.reset();
+    viewport_key_ = 0;
+  }
+  return had_band || had_drag;
+}
 
 bool Application::escape() { return pointer_cancel(); }
+
+render::Camera Application::view_camera() const {
+  if (camera_.has_value()) return *camera_;
+  if (scene_ != nullptr) return scene_->camera();
+  return render::Camera{};
+}
+
+void Application::view_reset() {
+  camera_.reset();
+  view_moved_ = false;
+  // The picture is keyed on the camera, so the next frame re-renders even when the angles happen to be
+  // the same numbers again - and the same numbers is exactly what a reset produces.
+  viewport_key_ = 0;
+}
+
+bool Application::begin_navigation(ViewMode mode, const shell::input::Event& event) {
+  if (scene_ == nullptr || viewport_rect_.empty()) return false;
+  const std::int32_t height = viewport_image_.valid() ? viewport_image_.height() : viewport_rect_.h;
+  render::Camera start = view_camera();
+  if (!view_nav_.begin(mode, start, event.x, event.y, height)) return false;
+  camera_ = start;
+  return true;
+}
 
 void Application::apply_select_all(SelectAction action) {
   const std::size_t count = scene_ == nullptr ? 0 : scene_->objects().size();
@@ -1025,7 +1074,8 @@ void Application::apply_select_all(SelectAction action) {
   }
 }
 
-OperatorResult Application::run_operator(std::string_view name, std::string_view args) {
+OperatorResult Application::run_operator(std::string_view name, std::string_view args,
+                                          const shell::input::Event* event) {
   // The name is remembered whether the build has it or not: "a key resolved to `view3d.view_camera`
   // and there is no such thing here" is a sentence a user can act on, and it is the difference between
   // an unimplemented operator and an unbound key.
@@ -1040,8 +1090,46 @@ OperatorResult Application::run_operator(std::string_view name, std::string_view
     case Operator::kSelectBox:
       tool_ = Tool::kBox;
       return OperatorResult::kDone;
-    case Operator::kGestureCancel:
-      return pointer_cancel() ? OperatorResult::kCancelled : OperatorResult::kDone;
+    case Operator::kViewRotate:
+    case Operator::kViewMove:
+    case Operator::kViewZoom: {
+      // A drag without an event is a script calling a modal operator: there is nothing to drag from, so
+      // it refuses instead of guessing a pixel.
+      if (event == nullptr) return OperatorResult::kUnknown;
+      const ViewMode mode = find_operator(name) == Operator::kViewRotate ? ViewMode::kOrbit
+                             : find_operator(name) == Operator::kViewMove ? ViewMode::kPan
+                                                                          : ViewMode::kZoom;
+      return begin_navigation(mode, *event) ? OperatorResult::kDone : OperatorResult::kUnknown;
+    }
+    case Operator::kViewPan: {
+      // `WheelLeft`/`WheelRight` -> `view_pan(type="PANLEFT"/"PANRIGHT")`. The row already says which
+      // way; the event's key says the same thing without a parser for it.
+      if (event == nullptr || scene_ == nullptr) return OperatorResult::kUnknown;
+      const std::int32_t notches = event->key == shell::input::Key::WheelLeft   ? -1
+                                   : event->key == shell::input::Key::WheelRight ? 1
+                                                                                : 0;
+      if (notches == 0) return OperatorResult::kUnknown;
+      const std::int32_t height =
+          viewport_image_.valid() ? viewport_image_.height() : viewport_rect_.h;
+      render::Camera panned = view_camera();
+      ViewNav::pan_notches(panned, notches, height, panned);
+      camera_ = panned;
+      view_moved_ = true;
+      return OperatorResult::kDone;
+    }
+    case Operator::kViewReset:
+      view_reset();
+      return OperatorResult::kDone;
+    case Operator::kGestureCancel: {
+      const bool had_band = pointer_cancel();
+      const bool had_drag = camera_.has_value() && view_nav_.cancel(*camera_);
+      if (had_drag) {
+        view_moved_ = false;
+        camera_.reset();
+        viewport_key_ = 0;
+      }
+      return (had_band || had_drag) ? OperatorResult::kCancelled : OperatorResult::kDone;
+    }
     case Operator::kNone:
     case Operator::kCount:
       break;
@@ -1056,7 +1144,7 @@ void Application::key_event(const shell::input::Event& event, InputOutcome* outc
   const shell::input::Match match = keymaps_.resolve(event);
   switch (match.kind) {
     case MatchKind::Invoked: {
-      const OperatorResult result = run_operator(match.op, match.args);
+      const OperatorResult result = run_operator(match.op, match.args, &event);
       if (result == OperatorResult::kUnknown) {
         ++outcome->refused;
         return;
@@ -1090,18 +1178,36 @@ InputOutcome Application::handle(const shell::input::Event& event) {
 
   switch (event.kind) {
     case EventKind::PointerPress:
-      // Only the left button selects. The right button is a context menu and the middle one pans -
-      // neither exists in this viewport yet, and pretending a band started would be a lie the user
-      // could see (a band that appears when they meant to pan).
-      if (event.key != Key::MouseLeft) break;
+      // **The left button is the selection's, the others are the keymap's.** That split is a decision
+      // and it has a reason: selection is bound by Blender's *tool* keymaps (`3D View Tool: Tweak`,
+      // `... Select Box`) and this build has no tool system yet, so the gesture that selects is a modal
+      // the application owns. The middle button is bound by the *editor* keymap (`MMB -> view3d.rotate`),
+      // which is in the stack, so it is data like a key. When the tool system exists, the left button
+      // moves into the same path and this comment goes away.
+      if (event.key != Key::MouseLeft) {
+        key_event(event, &outcome);
+        if (outcome.operators != 0 || outcome.refused != 0 || outcome.swallowed != 0) return outcome;
+        break;
+      }
       pointer_press(event.x, event.y, modifiers);
       // Counted as handled even when the press was outside the picture: the event *was* understood,
       // it just had no picture to start in. `unhandled` is for kinds this handler does not know.
       return outcome;
     case EventKind::PointerMove:
+      if (view_nav_.active()) {
+        view_nav_.move(event.x, event.y, *camera_);
+        view_moved_ = view_moved_ || view_nav_.moved();
+        return outcome;
+      }
       pointer_move(event.x, event.y);
       return outcome;
     case EventKind::PointerRelease: {
+      if (view_nav_.active()) {
+        // The release ends the drag whoever it belongs to: a grab that waits for its own button while
+        // the user has already let go is a view that keeps turning.
+        view_nav_.end();
+        return outcome;
+      }
       if (event.key != Key::MouseLeft) break;
       const GestureAnswer answer = pointer_release(event.x, event.y);
       if (answer.kind == GestureKind::kClick) ++outcome.clicks;
@@ -1122,8 +1228,14 @@ InputOutcome Application::handle(const shell::input::Event& event) {
         return outcome;
       }
       break;
-    case EventKind::Text:
     case EventKind::Wheel:
+      // The wheel is data too. Blender's factory keymaps bind only the *horizontal* wheel in the 3D view
+      // (`WheelLeft/Right -> view3d.view_pan`); WheelUp/Down are unbound there, which is why this build
+      // does not zoom with the wheel - it would be a row we invented, next to three we did not.
+      key_event(event, &outcome);
+      if (outcome.operators != 0 || outcome.refused != 0 || outcome.swallowed != 0) return outcome;
+      break;
+    case EventKind::Text:
       break;
   }
   ++outcome.unhandled;

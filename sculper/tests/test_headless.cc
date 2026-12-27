@@ -830,8 +830,9 @@ void test_events_go_through_a_queue_like_a_window_would() {
   CHECK(contains(result, "\"cancelled\":1"));
   CHECK(contains(result, "\"bands\":0"));
 
-  // The right button is still `unhandled` - no keymap names it and pointer events do not go through the
-  // stack - but `b` is not: it is the reference's own `view3d.select_box`, and it arms the band tool.
+  // The right button is the reference's `view3d.select` (with `deselect_all`) and this build does not have
+  // that operator, so it is refused *by name* - while `b` is the reference's own `view3d.select_box` and
+  // arms the band tool.
   CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
   CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"press\",\"x\":440,\"y\":320,"
                      "\"button\":\"right\"}",
@@ -839,7 +840,8 @@ void test_events_go_through_a_queue_like_a_window_would() {
   CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"b\"}", &result,
             &error));
   CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
-  CHECK(contains(result, "\"unhandled\":1"));
+  CHECK(contains(result, "\"unhandled\":0"));
+  CHECK(contains(result, "\"refused\":1"));
   CHECK(contains(result, "\"operators\":1"));
   CHECK(contains(result, "\"operator\":\"view3d.select_box\""));
   CHECK(contains(result, "\"tool\":\"box\""));
@@ -1260,6 +1262,81 @@ void test_keys_are_operators_and_a_missing_one_is_counted() {
   CHECK(contains(result, "\"operator\":\"sculper.gesture_cancel\""));
 }
 
+void test_the_viewport_navigates_through_the_keymap() {
+  // Middle-button orbit, Shift+MMB pan, Ctrl+MMB zoom and the horizontal wheel: four rows out of
+  // Blender's `3D View` keymap, none of them ours, and every one of them a different operator name.
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"window\",\"width\":900,\"height\":600}", &result, &error));
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":1}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+
+  // MMB press, one move, release: the drag is the operator's, and `nav` says which one is in flight.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"press\",\"x\":440,\"y\":320,"
+                     "\"button\":\"middle\"}",
+            &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operators\":1"));
+  CHECK(contains(result, "\"operator\":\"view3d.rotate\""));
+  CHECK(contains(result, "\"nav\":\"orbit\""));
+  CHECK(contains(result, "\"view_moved\":false"));  // a press is not a change
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"move\",\"x\":485,\"y\":320}",
+            &result, &error));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"release\",\"x\":485,\"y\":320,"
+                     "\"button\":\"middle\"}",
+            &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"nav\":\"none\""));
+  CHECK(contains(result, "\"view_moved\":true"));
+  CHECK(contains(result, "\"view_yaw\":-63.000"));  // -45 at the start, 45 px at 0.4 degrees each
+  CHECK(contains(result, "\"view_pitch\":27.938"));
+
+  // Ctrl+MMB is zoom and leaves the angles alone; the distance shrinks.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"press\",\"x\":440,\"y\":320,"
+                     "\"button\":\"middle\",\"ctrl\":true}",
+            &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operator\":\"view3d.zoom\""));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"move\",\"x\":440,\"y\":260}",
+            &result, &error));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"release\",\"x\":440,\"y\":260,"
+                     "\"button\":\"middle\"}",
+            &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"view_distance\":3.514"));  // 6.403 * exp(-60 * 0.01)
+  CHECK(contains(result, "\"view_yaw\":-63.000"));
+
+  // The horizontal wheel pans; the vertical one is bound by nobody in the factory keymaps, and the
+  // report says so instead of pretending the notch was understood.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"wheel\",\"wheel\":-1,"
+                     "\"axis\":\"horizontal\"}",
+            &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operator\":\"view3d.view_pan\""));
+  CHECK(contains(result, "\"operators\":1"));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"wheel\",\"wheel\":1}", &result,
+            &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"unhandled\":1"));
+  CHECK(contains(result, "\"operators\":0"));
+
+  // Home is the shell's own row: back to the scene's camera, and the frame is the one from before.
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"home\"}", &result,
+            &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operator\":\"sculper.view_reset\""));
+  CHECK(contains(result, "\"view_moved\":false"));
+  CHECK(contains(result, "\"view_yaw\":-45.000"));
+
+  // A wheel with a nonsense axis is a sentence, not a default.
+  CHECK(!run(session, "{\"op\":\"input.event\",\"kind\":\"wheel\",\"wheel\":1,"
+                      "\"axis\":\"diagonal\"}",
+             &result, &error));
+  CHECK(contains(error, "vertical, horizontal"));
+}
+
 void test_quit_ends_the_stream_without_failing_it() {
   ApplicationSettings settings;
   HeadlessSession session(settings, HeadlessLimits{});
@@ -1462,6 +1539,7 @@ int main() {
   test_a_pointer_stream_is_a_gesture();
   test_events_go_through_a_queue_like_a_window_would();
   test_keys_are_operators_and_a_missing_one_is_counted();
+  test_the_viewport_navigates_through_the_keymap();
   test_a_pick_without_a_window_is_a_sentence();
   test_a_scene_can_be_asked_what_is_under_a_pixel();
   test_a_rendered_view_can_be_read_as_text_too();

@@ -46,6 +46,10 @@ void check(bool condition, const std::string& what, int line) {
 
 #define CHECK(cond) check((cond), #cond, __LINE__)
 
+/// Two floats are the same number when they differ by less than a thousandth: the angles here are
+/// single-precision trigonometry, and a test that demanded bit equality would be testing `sinf`.
+bool closes(float a, float b) { return std::fabs(a - b) <= 1e-3f; }
+
 using sculper::app::Application;
 using sculper::app::ApplicationSettings;
 using sculper::shell::Rgba;
@@ -883,12 +887,16 @@ void test_events_become_the_same_gesture_a_script_can_make() {
   app.pointer_cancel();  // the tool is not a gesture, so nothing was dropped - but the tool ends
   CHECK(app.tool() == sculper::app::Tool::kSelect);
 
-  // The wheel and the right button are still `unhandled`: no keymap names a wheel notch, and pointer
-  // events do not go through the stack at all - the gesture path owns them.
+  // The vertical wheel is still `unhandled`: Blender's factory keymaps bind only the *horizontal* one in
+  // the 3D view, and inventing a zoom row would be a binding next to three we did not invent.
   CHECK(app.handle(make(EventKind::Wheel, Key::WheelUp, 0, 0, 0u)).unhandled == 1);
-  CHECK(app.handle(make(EventKind::PointerPress, Key::MouseRight, centre_x, centre_y, 0u)).unhandled ==
-        1);
-  CHECK(app.selection_count() == 2);  // the right button started nothing and selected nothing
+  // The right button is `view3d.select` in the reference (with `deselect_all`), and this build does not
+  // have that operator: refused *by name*, and it started nothing.
+  const sculper::app::InputOutcome right =
+      app.handle(make(EventKind::PointerPress, Key::MouseRight, centre_x, centre_y, 0u));
+  CHECK(right.refused == 1);
+  CHECK(app.last_operator() == "view3d.select");
+  CHECK(app.selection_count() == 2);
 
   // Focus loss cancels like Escape, because the release that ends the drag went to another window.
   app.handle(make(EventKind::PointerPress, Key::MouseLeft, picture.x, picture.y, 0u));
@@ -912,6 +920,180 @@ void test_events_become_the_same_gesture_a_script_can_make() {
   CHECK(drained.bands == 1);     // three pixels is a band, not a click
   CHECK(queue.empty());
   CHECK(drained.bands + drained.clicks == 1);
+}
+
+void test_the_viewport_can_be_orbited_panned_and_zoomed() {
+  using sculper::app::ViewMode;
+  using sculper::app::ViewNav;
+  using sculper::app::view_angles;
+  using sculper::render::Camera;
+  using sculper::shell::input::Event;
+  using sculper::shell::input::EventKind;
+  using sculper::shell::input::Key;
+  using sculper::shell::input::kCtrl;
+  using sculper::shell::input::kShift;
+
+  // The arithmetic first, without a window: an orbit of ninety pixels is exactly 36 degrees, and the
+  // number is the point - a rate that is "about right" is a rate nobody can test.
+  ViewNav nav;
+  Camera start = Camera::orbit(0.0f, 20.0f, 10.0f, sculper::render::Vec3{0.0f, 0.0f, 0.0f});
+  CHECK(nav.begin(ViewMode::kOrbit, start, 100, 100, 600));
+  CHECK(nav.active());
+  Camera moved = start;
+  nav.move(190, 100, moved);
+  CHECK(nav.moved());
+  CHECK(closes(view_angles(moved).yaw_degrees, -36.0f));
+  CHECK(closes(view_angles(moved).pitch_degrees, 20.0f));
+  CHECK(closes(view_angles(moved).distance, 10.0f));
+  // Moving back to where the drag started returns the camera *exactly*: the drag is applied from the
+  // start camera, not accumulated.
+  nav.move(100, 100, moved);
+  CHECK(moved.eye == start.eye);
+  CHECK(moved.target == start.target);
+  // Cancelling is free for the same reason.
+  nav.move(190, 100, moved);
+  CHECK(nav.cancel(moved));
+  CHECK(moved.eye == start.eye);
+  CHECK(!nav.active());
+  CHECK(!nav.cancel(moved));  // nothing left to cancel
+
+  // The pitch cannot reach the pole: at exactly 90 degrees the up vector is parallel to the view and
+  // the picture is undefined.
+  CHECK(nav.begin(ViewMode::kOrbit, start, 0, 0, 600));
+  nav.move(0, 100000, moved);
+  CHECK(view_angles(moved).pitch_degrees <= 89.0f + 1e-3f);
+  nav.end();
+
+  // Zoom is exponential on purpose: in and out again lands on the same distance.
+  CHECK(nav.begin(ViewMode::kZoom, start, 0, 0, 600));
+  nav.move(0, -40, moved);
+  const float closer = view_angles(moved).distance;
+  CHECK(closer < 10.0f);
+  nav.move(0, 0, moved);
+  CHECK(closes(view_angles(moved).distance, 10.0f));
+  nav.end();
+
+  // Pan: a hundred pixels at a 40-degree field of view and 600 pixels of picture move the target by
+  // 2 * 10 * tan(20 degrees) * 100 / 600 world units, and the distance between eye and target does not
+  // change - a pan that changed it would be a dolly.
+  CHECK(nav.begin(ViewMode::kPan, start, 0, 0, 600));
+  nav.move(100, 0, moved);
+  const float per_pixel = 2.0f * 10.0f * std::tan(20.0f * 3.14159265358979f / 180.0f) / 600.0f;
+  CHECK(closes(sculper::geometry::length(moved.target - start.target), 100.0f * per_pixel));
+  CHECK(closes(view_angles(moved).distance, 10.0f));
+  nav.end();
+
+  // Now through the application: MMB is `view3d.rotate` in Blender's 3D View keymap, and the picture
+  // follows.
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1200, 700), &reason));
+  sculper::render::Scene scene;
+  CHECK(add_cube(scene, &reason));
+  app.set_scene(&scene);
+  const sculper::app::FrameReport plain = app.render();
+  CHECK(plain.viewport_rendered);
+  CHECK(!app.view_moved());
+  CHECK(app.view_camera().eye == scene.camera().eye);
+  const sculper::shell::Rect picture = app.viewport_rect();
+  const std::int32_t centre_x = picture.x + picture.w / 2;
+  const std::int32_t centre_y = picture.y + picture.h / 2;
+  const float yaw_before = view_angles(app.view_camera()).yaw_degrees;
+
+  const auto press = [](Key key, std::int32_t x, std::int32_t y,
+                        sculper::shell::input::ModifierMask mods) {
+    Event event;
+    event.kind = EventKind::PointerPress;
+    event.key = key;
+    event.x = x;
+    event.y = y;
+    event.mods = mods;
+    return event;
+  };
+  const auto move = [](std::int32_t x, std::int32_t y) {
+    Event event;
+    event.kind = EventKind::PointerMove;
+    event.key = Key::None;
+    event.x = x;
+    event.y = y;
+    return event;
+  };
+  const auto release = [](Key key) {
+    Event event;
+    event.kind = EventKind::PointerRelease;
+    event.key = key;
+    return event;
+  };
+
+  const sculper::app::InputOutcome grabbed = app.handle(press(Key::MouseMiddle, centre_x, centre_y, 0u));
+  CHECK(grabbed.operators == 1);
+  CHECK(app.last_operator() == "view3d.rotate");
+  CHECK(std::string(app.view_drag()) == "orbit");
+  app.handle(move(centre_x + 45, centre_y));
+  CHECK(app.view_moved());
+  CHECK(std::string(app.view_drag()) == "orbit");  // the drag ends with the release, not before
+  app.handle(release(Key::MouseMiddle));
+  CHECK(std::string(app.view_drag()) == "none");
+  CHECK(closes(view_angles(app.view_camera()).yaw_degrees, yaw_before - 18.0f));
+
+  const sculper::app::FrameReport orbited = app.render();
+  CHECK(orbited.viewport_hash != plain.hash);
+  CHECK(orbited.viewport_hash != plain.viewport_hash);  // the picture, not the frame
+  CHECK(scene.camera().eye == sculper::render::Camera{}.eye);  // the scene's own camera never moved
+
+  // Shift+MMB pans, Ctrl+MMB zooms: the same key with the modifiers the reference binds, and every one
+  // of them a separate operator name.
+  const float distance_before = view_angles(app.view_camera()).distance;
+  CHECK(app.handle(press(Key::MouseMiddle, centre_x, centre_y, kShift)).operators == 1);
+  CHECK(app.last_operator() == "view3d.move");
+  app.handle(move(centre_x, centre_y + 30));
+  app.handle(release(Key::MouseMiddle));
+  CHECK(closes(view_angles(app.view_camera()).distance, distance_before));
+  CHECK(!(app.view_camera().target == sculper::render::Vec3{0.0f, 0.0f, 0.0f}));
+
+  CHECK(app.handle(press(Key::MouseMiddle, centre_x, centre_y, kCtrl)).operators == 1);
+  CHECK(app.last_operator() == "view3d.zoom");
+  app.handle(move(centre_x, centre_y - 40));
+  app.handle(release(Key::MouseMiddle));
+  CHECK(view_angles(app.view_camera()).distance < distance_before);
+
+  // Home is the shell's own row and it goes back to the scene's camera - the picture is the one before
+  // the first orbit, byte for byte.
+  Event home;
+  home.kind = EventKind::KeyPress;
+  home.key = Key::Home;
+  CHECK(app.handle(home).operators == 1);
+  CHECK(app.last_operator() == "sculper.view_reset");
+  CHECK(!app.view_moved());
+  const sculper::app::FrameReport reset = app.render();
+  CHECK(reset.viewport_hash == plain.viewport_hash);
+  CHECK(reset.hash == plain.hash);
+
+  // Escape during an orbit puts the camera back where the drag found it.
+  CHECK(app.handle(press(Key::MouseMiddle, centre_x, centre_y, 0u)).operators == 1);
+  app.handle(move(centre_x + 60, centre_y + 20));
+  CHECK(app.view_moved());
+  Event escape_key;
+  escape_key.kind = EventKind::KeyPress;
+  escape_key.key = Key::Escape;
+  const sculper::app::InputOutcome cancelled = app.handle(escape_key);
+  CHECK(cancelled.cancelled == 1);
+  CHECK(!app.view_moved());
+  CHECK(app.render().hash == plain.hash);
+
+  // The horizontal wheel is `view3d.view_pan`; the vertical one is bound by nobody in the factory data.
+  Event wheel;
+  wheel.kind = EventKind::Wheel;
+  wheel.key = Key::WheelLeft;
+  wheel.wheel = -1;
+  const sculper::app::InputOutcome panned = app.handle(wheel);
+  CHECK(panned.operators == 1);
+  CHECK(app.last_operator() == "view3d.view_pan");
+  CHECK(app.view_moved());
+  wheel.key = Key::WheelUp;
+  CHECK(app.handle(wheel).unhandled == 1);
+  // ... and a right-button press during a view drag does not start a band.
+  CHECK(app.handle(press(Key::MouseRight, centre_x, centre_y, 0u)).refused == 1);
 }
 
 void test_a_scene_too_expensive_for_the_viewport_is_not_a_frame_failure() {
@@ -1013,7 +1195,7 @@ void test_the_keyboard_is_data_not_a_switch() {
   CHECK(app.keymaps().at(3).name() == "Object Non-modal");
   CHECK(app.keymaps().at(4).name() == "Window");
   CHECK(app.user_keymap() != nullptr);
-  CHECK(app.user_keymap()->size() == 1);
+  CHECK(app.user_keymap()->size() == 2);  // Escape and Home, and they are the only ones
 
   // A: `object.select_all` with `action="SELECT"`, resolved out of Blender's own data. The operator is
   // ours; the binding is not.
@@ -1117,7 +1299,7 @@ void test_the_keyboard_is_data_not_a_switch() {
 
   // The operator table itself: three names, and the one that is ours is namespaced so it cannot be
   // mistaken for a Blender operator.
-  CHECK(sculper::app::operator_count() == 3);
+  CHECK(sculper::app::operator_count() == 8);
   CHECK(sculper::app::find_operator("sculper.gesture_cancel") ==
         sculper::app::Operator::kGestureCancel);
   CHECK(sculper::app::find_operator("view3d.view_camera") == sculper::app::Operator::kNone);
@@ -1151,6 +1333,7 @@ void run_all() {
   test_the_pointer_turns_a_press_into_a_click_or_a_band();
   test_events_become_the_same_gesture_a_script_can_make();
   test_the_keyboard_is_data_not_a_switch();
+  test_the_viewport_can_be_orbited_panned_and_zoomed();
   test_a_scene_too_expensive_for_the_viewport_is_not_a_frame_failure();
   test_a_frame_can_be_written_for_a_human();
   test_closed_is_closed();

@@ -41,6 +41,7 @@
 #include "../shell/input/event_queue.h"
 #include "../shell/input/keymap.h"
 #include "operators.h"
+#include "view_nav.h"
 #include "../shell/editors/viewport_draw.h"
 #include "../shell/text/ttf_font.h"
 #include "../shell/editors/reflow_draw.h"
@@ -205,9 +206,23 @@ class Application {
   /// next event, which is the door a preferences editor would use - and the reason `handle` reads the
   /// stack instead of comparing keys.
   shell::input::Keymap* user_keymap() { return user_keymap_.has_value() ? &*user_keymap_ : nullptr; }
-  /// Runs an operator by name - the path a key takes *after* the stack resolved it, exposed so that a
-  /// test and a key cannot disagree about what an operator does.
-  OperatorResult run_operator(std::string_view name, std::string_view args = {});
+  /// Runs an operator by name - the path an event takes *after* the stack resolved it, exposed so that
+  /// a test and a key cannot disagree about what an operator does. `event` is what the operator acts
+  /// on: `view3d.select` needs the pixel and the modifiers, `view3d.rotate` needs the pixel to start
+  /// from. A nullptr is a script call, which is why operators that need one refuse without it.
+  OperatorResult run_operator(std::string_view name, std::string_view args = {},
+                              const shell::input::Event* event = nullptr);
+
+  /// The camera the picture is taken with: the view the pointer and the wheel have moved, or the
+  /// scene's own one until somebody moves it. Never the same object, because a look around must not
+  /// edit what a file says.
+  render::Camera view_camera() const;
+  /// True once the view differs from the scene's camera.
+  bool view_moved() const { return view_moved_; }
+  /// Back to the scene's camera. The next frame is byte-identical to the one before the first orbit.
+  void view_reset();
+  /// The drag in flight, for a report - "orbit", "pan", "zoom" or "none".
+  const char* view_drag() const { return view_mode_name(view_nav_.mode()); }
   /// The name of the last operator a key resolved to, whether this build has it or not. Empty until
   /// the first key that matched something.
   const std::string& last_operator() const { return last_operator_; }
@@ -302,6 +317,8 @@ class Application {
   void key_event(const shell::input::Event& event, InputOutcome* outcome);
   /// `object.select_all`, in one of its four flavours.
   void apply_select_all(SelectAction action);
+  /// Starts one of the three view drags from the event's pixel. False when there is no picture to turn.
+  bool begin_navigation(ViewMode mode, const shell::input::Event& event);
 
   /// One atlas page, in pixels: 512 by 512 is 40 lines of a 13 px UI font with room to spare, and a
   /// quarter of a megabyte - the size at which a second page would be a draw-call problem, not a
@@ -340,6 +357,11 @@ class Application {
   Marquee marquee_;
   /// The tool the pointer is in - `kBox` while `B`'s one-shot band tool is armed.
   Tool tool_ = Tool::kSelect;
+  /// The view, once a hand has moved it. `optional` and not a camera: "unchanged" and "changed back to
+  /// where it started" are different answers, and only the first one may claim the scene's camera.
+  std::optional<render::Camera> camera_{};
+  bool view_moved_ = false;
+  ViewNav view_nav_{};
   /// The keymaps: the stack, our own layer in it, and the storage that layer points at. `optional`
   /// because a `Keymap` is bound to its storage when it is constructed and is not copyable.
   shell::input::KeymapStack keymaps_{};

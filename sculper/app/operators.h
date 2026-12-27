@@ -43,6 +43,16 @@ enum class Operator : std::uint8_t {
   kSelectBox,
   /// `sculper.gesture_cancel`: drop whatever gesture is in flight.
   kGestureCancel,
+  /// The view drags. All four rows are the reference's own, in `3D View`:
+  /// `MMB`, `Shift+MMB`, `Ctrl+MMB` and the horizontal wheel.
+  kViewRotate,
+  kViewMove,
+  kViewZoom,
+  kViewPan,
+  /// `sculper.view_reset`: back to the scene's camera. Ours, because a view you cannot get back to is a
+  /// trap, and Blender's way back (`Home` -> `view3d.view_center_camera`) centres on a camera *object*
+  /// this build does not have.
+  kViewReset,
   kCount
 };
 

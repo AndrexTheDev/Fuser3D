@@ -286,6 +286,12 @@ bool Scene::render(std::int32_t width, std::int32_t height, std::uint32_t sample
 bool Scene::render(std::int32_t width, std::int32_t height, std::uint32_t samples,
                    shell::Surface* out, RasterStats* stats, std::string* error,
                    const Highlight& highlight) const {
+  return render(width, height, samples, out, stats, error, highlight, camera_);
+}
+
+bool Scene::render(std::int32_t width, std::int32_t height, std::uint32_t samples,
+                   shell::Surface* out, RasterStats* stats, std::string* error,
+                   const Highlight& highlight, const Camera& camera) const {
   if (out == nullptr) {
     if (error != nullptr) *error = "no output surface";
     return false;
@@ -309,7 +315,7 @@ bool Scene::render(std::int32_t width, std::int32_t height, std::uint32_t sample
   std::int32_t index = 0;
   for (const SceneObject& object : objects_) {
     RasterStats one;
-    if (!renderer.draw_mesh(camera_, light_, object.base, object.mesh, index, &one)) {
+    if (!renderer.draw_mesh(camera, light_, object.base, object.mesh, index, &one)) {
       if (error != nullptr) {
         *error = "object \"" + object.name + "\": " + renderer.last_error();
       }

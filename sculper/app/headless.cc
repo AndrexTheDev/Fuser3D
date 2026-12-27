@@ -365,10 +365,10 @@ constexpr OpInfo kOps[] = {
     {"pointer.up", "x, y (integer, window pixels)",
      "kind, objects, object, name, op, band, x0, y0, x1, y1, selection, selection_count, selection_names"},
     {"pointer.cancel", "", "cancelled"},
-    {"input.event", "kind (press|move|release|key), x, y (integer, window pixels), button (left|right|middle), key (name), shift, alt (flags)",
+    {"input.event", "kind (press|move|release|key|wheel), x, y (integer, window pixels), button (left|right|middle), key (name), wheel (integer notches), axis (vertical|horizontal), shift, alt, ctrl (flags)",
      "queued, kind, pending, merged, dropped, cancelled"},
     {"input.drain", "",
-     "events, clicks, bands, cancelled, unhandled, keys, operators, refused, swallowed, operator, tool, found, selection, selection_count, selection_names, pending"},
+     "events, clicks, bands, cancelled, unhandled, keys, operators, refused, swallowed, operator, tool, nav, view_moved, view_yaw, view_pitch, view_distance, found, selection, selection_count, selection_names, pending"},
     {"frame.box", "x0, y0, x1, y1 (integer, window pixels), add, subtract, enclose (flags)", "objects, op, band, add, subtract, enclose, selection, selection_count, selection_names"},
     {"scene.box", "x0, y0, x1, y1 (number), width, height (integer, default 320x240), enclose (flag)", "objects, band, indices, names, x0, y0, x1, y1, width, height"},
     {"view.inspect", "columns (8..160), rows (0..120), colours (0..8)", "region, rect, columns, rows, pixels, mean_luma, distinct_colours, distinct_capped, colours[{rgba,permille}], ramp, hash, dhash, ahash, ascii"},
@@ -463,6 +463,10 @@ bool named_key(const std::string& name, sculper::shell::input::Key* key) {
   }
   if (name == "enter") {
     *key = Key::Enter;
+    return true;
+  }
+  if (name == "home") {
+    *key = Key::Home;
     return true;
   }
   if (name == "tab") {
@@ -1122,6 +1126,7 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
     bool key_present = false;
     bool shift = false;
     bool alt = false;
+    bool ctrl = false;
     if (!require_open(&failure)) {
       ok = false;
     } else if (!optional_string("kind", &kind, &kind_present) || !kind_present) {
@@ -1129,7 +1134,8 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
       ok = false;
     } else if (!optional_string("button", &button, &button_present) ||
                !optional_string("key", &key_name, &key_present) ||
-               !need_flag("shift", &shift, false) || !need_flag("alt", &alt, false)) {
+               !need_flag("shift", &shift, false) || !need_flag("alt", &alt, false) ||
+               !need_flag("ctrl", &ctrl, false)) {
       ok = false;
     } else {
       sculper::shell::input::Event event;
@@ -1138,6 +1144,8 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
                           event.mods | sculper::shell::input::kShift);
       if (alt) event.mods = static_cast<sculper::shell::input::ModifierMask>(
                         event.mods | sculper::shell::input::kAlt);
+      if (ctrl) event.mods = static_cast<sculper::shell::input::ModifierMask>(
+                         event.mods | sculper::shell::input::kCtrl);
       if (kind == "press" || kind == "move" || kind == "release") {
         if (!need_integer("x", &x, true) || !need_integer("y", &y, true)) {
           ok = false;
@@ -1150,6 +1158,30 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
                                          : sculper::shell::input::EventKind::PointerRelease;
           event.x = static_cast<std::int32_t>(x);
           event.y = static_cast<std::int32_t>(y);
+        }
+      } else if (kind == "wheel") {
+        // The wheel is its own event kind, because that is what the platform sends and what the keymap
+        // matches on: `WheelLeft/Right` are *keys* with a wheel kind, and the reference binds them to
+        // `view3d.view_pan`. `axis` says which wheel - a horizontal one is a different device, not a
+        // negative vertical one.
+        std::int64_t notches = 0;
+        std::string axis = "vertical";
+        bool axis_present = false;
+        if (!need_integer("wheel", &notches, false) || !optional_string("axis", &axis, &axis_present)) {
+          ok = false;
+        } else if (axis != "vertical" && axis != "horizontal") {
+          failure = "\"axis\" is one of vertical, horizontal";
+          ok = false;
+        } else {
+          const std::int32_t sign = notches > 0 ? 1 : (notches < 0 ? -1 : 0);
+          event.kind = sculper::shell::input::EventKind::Wheel;
+          const std::int64_t bounded = notches > 32767 ? 32767 : (notches < -32768 ? -32768 : notches);
+          event.wheel = static_cast<std::int16_t>(bounded);
+          event.key = axis == "horizontal"
+                          ? (sign > 0 ? sculper::shell::input::Key::WheelRight
+                                      : sculper::shell::input::Key::WheelLeft)
+                          : (sign > 0 ? sculper::shell::input::Key::WheelUp
+                                      : sculper::shell::input::Key::WheelDown);
         }
       } else if (kind == "key") {
         if (!key_present) {
@@ -1193,6 +1225,13 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
                ",\"swallowed\":" + integer_text(outcome.swallowed) +
                ",\"operator\":" + quote(application_->last_operator()) +
                ",\"tool\":" + quote(application_->tool() == app::Tool::kBox ? "box" : "select") +
+               ",\"nav\":" + quote(application_->view_drag()) +
+               ",\"view_moved\":" + flag_text(application_->view_moved()) +
+               ",\"view_yaw\":" + real_text(app::view_angles(application_->view_camera()).yaw_degrees) +
+               ",\"view_pitch\":" +
+               real_text(app::view_angles(application_->view_camera()).pitch_degrees) +
+               ",\"view_distance\":" +
+               real_text(app::view_angles(application_->view_camera()).distance) +
                ",\"found\":" + integer_text(outcome.found) +
                ",\"pending\":" + integer_text(queue_.size()) +
                ",\"selection\":" + integer_text(application_->selection()) +

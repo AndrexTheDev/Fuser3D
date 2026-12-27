@@ -12,7 +12,7 @@
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
 > SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files, Blenders eigene
 > Python-Testsuite und der Keymap-Abgleich — zusammen ein Performance-Vertrag mit 880
-> Python-Tests, 45.720 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
+> Python-Tests, 45.819 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
 > ASan+UBSan+LSan, ein zweiter Compiler (clang), die Pyflakes-Regeln für Python, mypy über alle
 > Werkzeuge (Produktionscode bei null Fehlern), die
 > SDNA-Parität gegen die Referenz und ein Gate, das die **hier genannten Zahlen** mit dem
@@ -401,9 +401,9 @@ wäre. Die Tasten sind inzwischen Daten — der Abschnitt darunter.
 
 Im Shell-Code steht kein `if (ctrl && key == 'S')`. Eine Taste ist ein Ereignis, das Ereignis geht
 durch einen **Stapel von Keymaps**, und was herauskommt, ist ein Operatorname. Die Keymaps sind
-Blenders eigene, aus `sdna/keymap-5.2.json` generiert: 280 Keymaps, 3.095 Bindings. Die Anwendung hat
-drei Operatoren. Der Abstand zwischen 3.095 und drei ist der Punkt dieses Schritts — er wird
-**gezählt**, nicht überspielt.
+Blenders eigene, aus `sdna/keymap-5.2.json` generiert: 280 Keymaps, 3.095 Bindings. Die Anwendung hatte
+damit drei Operatoren (heute acht, siehe den nächsten Abschnitt). Der Abstand zwischen 3.095 und drei
+ist der Punkt dieses Schritts — er wird **gezählt**, nicht überspielt.
 
 ```
 $ printf '%s\n' '{"op":"window","width":900,"height":600}' \
@@ -444,6 +444,50 @@ Vier Entscheidungen, die den Stapel ausmachen:
   und der Release beendet es. Einmalig, denn ein Modal, das einen Blick zur Seite überlebt, ist ein
   Modus, den man nicht sieht. Nach dem Release steht `"tool":"select"` im Bericht; solange es
   bewaffnet ist, `"tool":"box"`.
+
+### Der Viewport lässt sich drehen
+
+Ein 3D-Fenster, in dem man das Modell nicht von hinten ansehen kann, ist ein Bild. Die drei Züge, die
+jedes 3D-Programm zuerst lernt, stehen in Blenders eigener `3D View`-Keymap — es braucht also keine
+einzige neue Bindung, nur den Operator dahinter:
+
+| Zug | Zeile in der Referenz | Wirkung |
+| --- | --- | --- |
+| Mittlere Maustaste ziehen | `MMB → view3d.rotate` | zwei Winkel um den Zielpunkt, Abstand bleibt |
+| Shift + MMB ziehen | `Shift+MMB → view3d.move` | Ziel und Auge gemeinsam, in Weltunits pro Pixel |
+| Strg + MMB ziehen | `Ctrl+MMB → view3d.zoom` | Abstand, exponentiell — rein und raus landet wieder da |
+| Rad horizontal | `WheelLeft/Right → view3d.view_pan` | ein Schub, kein Zug |
+
+```
+$ printf '%s\n' '{"op":"window","width":900,"height":600}' \
+               '{"op":"scene.add","primitive":"cube","size":1}' \
+               '{"op":"frame.render"}' \
+               '{"op":"input.event","kind":"press","x":440,"y":320,"button":"middle"}' \
+               '{"op":"input.event","kind":"move","x":485,"y":340}' \
+               '{"op":"input.event","kind":"release","x":485,"y":340,"button":"middle"}' \
+               '{"op":"input.drain"}' | sculper --headless
+# … "operator":"view3d.rotate","nav":"none","view_moved":true,
+#    "view_yaw":-63.000,"view_pitch":35.938,"view_distance":6.403
+```
+
+45 Pixel nach rechts und 20 nach unten sind bei 0,4° pro Pixel −18° und +8° — die Zahlen stehen im
+Bericht, weil „es hat sich gedreht" keine Prüfung ist. Vier Entscheidungen:
+
+* **Der Zug wird von der Kamera aus gerechnet, mit der er begann** — nicht von der des letzten
+  Ereignisses. Sonst driften hundert kleine Bewegungen woandershin als eine große, und wer zittert,
+  landet woanders. Aus demselben Grund ist `Escape` gratis: die Startkamera liegt noch da.
+* **Die Szene behält ihre Kamera.** Der Viewport rendert mit einer Kopie in der Anwendung; ein Blick
+  nach hinten darf nicht die Einstellung ändern, die in einer Datei steht.
+* **Pan rechnet in Weltunits pro Pixel**, aus Blickfeld und Bildhöhe — eine Pan-Rate, die den
+  Zoomstand ignoriert, ist entweder nutzlos (nah dran) oder brachial (weit weg).
+* **Das vertikale Rad zoomt nicht.** Blenders Factory-Keymaps binden im 3D-Fenster nur das
+  *horizontale* Rad (`view3d.view_pan`); `WheelUp/Down` sind dort ungebunden. Eine Zoom-Zeile zu
+  erfinden wäre die eine Bindung neben vier, die wir nicht erfunden haben — also steht `unhandled` im
+  Bericht, und der Zoom liegt auf Strg+MMB, wo die Referenz ihn hat.
+
+`Home` ist die zweite eigene Zeile der Shell (`sculper.view_reset`): zurück auf die Kamera der Szene.
+Ein Blick, aus dem man nicht zurückkommt, ist eine Falle — und Blenders Weg zurück (`Home →
+view3d.view_center_camera`) zentriert auf ein Kamera-*Objekt*, das dieser Build nicht hat.
 
 ### Ein Bild, das ein Agent lesen kann
 

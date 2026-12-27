@@ -708,6 +708,21 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    überall — auch aus dem Outliner — zeichnet ein auf das Bild beschnittenes Rechteck, der Release
    beendet es, und `tool` sagt im Bericht, ob es noch steht. 465 Checks in `test_keymap`, 93 in
    `test_dispatch`, 395 in `test_application`, 693 in `test_headless`.
+   *Vorhanden (neu):* **der Viewport lässt sich drehen.** Orbit, Pan und Zoom sind Blenders eigene
+   Zeilen (`MMB -> view3d.rotate`, `Shift+MMB -> view3d.move`, `Ctrl+MMB -> view3d.zoom`, dazu
+   `WheelLeft/Right -> view3d.view_pan`) — keine neue Bindung, nur der Operator dahinter
+   (`sculper/app/view_nav.{h,cc}`). Drei Entscheidungen: der Zug wird **von der Kamera aus gerechnet,
+   mit der er begann** (nicht von der des letzten Ereignisses — sonst driften viele kleine Bewegungen
+   woandershin als eine große, und `Escape` wäre nicht mehr gratis), **die Szene behält ihre Kamera**
+   (der Viewport rendert mit einer Kopie in der Anwendung; ein Blick nach hinten darf nicht die
+   Einstellung einer Datei ändern), und **Pan rechnet in Weltunits pro Pixel** aus Blickfeld und
+   Bildhöhe, weil eine Rate, die den Zoomstand ignoriert, nah nutzlos und weit brachial ist. Das
+   vertikale Rad zoomt **nicht**: die Factory-Keymaps binden im 3D-Fenster nur das horizontale, und
+   eine Zoom-Zeile zu erfinden wäre die eine Bindung neben vier, die wir nicht erfunden haben. Die
+   zweite eigene Zeile der Shell ist `Home -> sculper.view_reset` (zurück auf die Kamera der Szene:
+   ein Blick, aus dem man nicht zurückkommt, ist eine Falle). Der Operator-Vorrat wächst damit von
+   drei auf acht Namen, und der Bericht nennt die Winkel: `view_yaw`, `view_pitch`, `view_distance`,
+   `nav`, `view_moved`. 453 Checks in `test_application`, 734 in `test_headless`.
    Dazu `sculper/shell/input/ime.{h,cc}` für die Eingabemethoden. Die Regel, die zählt: **eine
    offene Komposition schluckt die Tastatur.** Enter schließt ab, Escape verwirft, alles andere
    gehört dem IME — sonst feuert das Tippen von „ni" in einer japanischen Komposition die Tasten N
