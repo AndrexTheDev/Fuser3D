@@ -54,6 +54,15 @@ bool Marquee::begin(std::int32_t x, std::int32_t y, PointerModifiers modifiers) 
   return true;
 }
 
+bool Marquee::begin(std::int32_t x, std::int32_t y, BoxSelection how) {
+  open_ = true;
+  press_x_ = x;
+  press_y_ = y;
+  how_ = how;
+  place(x, y);
+  return true;
+}
+
 void Marquee::move(std::int32_t x, std::int32_t y) {
   if (!open_) return;
   place(x, y);

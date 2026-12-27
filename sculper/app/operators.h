@@ -32,6 +32,7 @@
 #include <cstdint>
 #include <string_view>
 
+#include "gesture.h"
 #include "view_nav.h"
 
 namespace sculper::app {
@@ -41,7 +42,12 @@ enum class Operator : std::uint8_t {
   kNone = 0,
   /// `object.select_all` with an `action` argument: the A / Alt+A / Ctrl+I rows of the reference.
   kSelectAll,
-  /// `view3d.select_box`: arm the band tool, one drag, done.
+  /// `view3d.select`: the selection's own verb, and the row the left (and right) button invokes in the
+  /// reference's tool and editor keymaps. The *arguments* say which verb: `deselect_all` replaces,
+  /// `toggle` adds or removes, `mode` names one of the four band operations.
+  kSelect,
+  /// `view3d.select_box`: the box tool's button (`CLICK_DRAG`) and `B`. Armed from a key it hands the
+  /// pointer one box from anywhere on the window; invoked from a press it begins the band there.
   kSelectBox,
   /// `sculper.gesture_cancel`: drop whatever gesture is in flight.
   kGestureCancel,
@@ -96,6 +102,25 @@ bool read_select_action(std::string_view args, SelectAction* out);
 
 /// `SELECT`, `DESELECT`, `TOGGLE`, `INVERT` - the spelling `read_select_action` accepts, for a report.
 const char* select_action_name(SelectAction action);
+
+/// Reads one boolean out of an argument list of the shape our generator emits
+/// (`[["deselect_all",true],["toggle",true]]`). Returns false when the key is absent or its value is
+/// not `true`/`false` - the caller decides whether an absent key is a default or a refusal, because
+/// `select_passthrough` may be absent while `deselect_all` must not be.
+bool read_bool_arg(std::string_view args, std::string_view key, bool* out);
+
+/// True when the argument list *mentions* the key at all, whatever its value.
+bool has_arg(std::string_view args, std::string_view key);
+
+/// The verb a `view3d.select` / `view3d.select_box` argument list asks for, as the marquee wants it.
+///
+/// Two rows, one function, because they are the same question asked by two keymaps: `select` says
+/// `toggle=true` where `select_box` says `mode="ADD"`, and both mean "add to the selection". What this
+/// does *not* do is fall back to Blender's default verbs when the argument is missing: `new` is the
+/// default of a band and `replace` is the default of a select, and a typo must not land in either.
+/// Returns false for a verb this build's marquee does not have (`mode="AND"`, intersection) and for an
+/// operation name it does not know - the caller refuses with the operator's name.
+bool read_select_verb(std::string_view args, BoxSelection* out);
 
 /// Reads `type` out of a `view3d.view_axis` argument list (`[["type","TOP"]]`). Same rule as
 /// `read_select_action`: the shape our generator emits or nothing - a default here would turn "top

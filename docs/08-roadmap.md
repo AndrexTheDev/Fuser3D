@@ -737,6 +737,20 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    zurück ist — eine eigene Bindung, die die Referenz ausdrücken kann, ist eine zu viel. Der
    Operator-Vorrat: elf Namen (acht aus der Referenz, drei eigene), und die Shell-Keymap hat wieder
    genau eine Zeile. 518 Checks in `test_application`, 760 in `test_headless`.
+   *Vorhanden (neu):* **der Werkzeug-Stapel** — und damit ist die linke Maustaste keine Sonderregel
+   mehr. Ein Werkzeug ist eine Keymap (`3D View Tool: Select Box`, `… Tweak`), die vor der des Editors
+   liegt; `tools.h` kennt beide, und `tool_operator()` liest den Operator aus der Zeile der Fabrik-Tabelle
+   zurück, statt ihn ein zweites Mal zu buchstabieren. Das Verb eines Bandes kommt jetzt aus den
+   **Argumenten** der Zeile (`mode="ADD"/"SUB"`, `toggle`, `deselect_all`) statt aus einer eigenen
+   Rechnung über `Shift`/`Alt`: `Ctrl+Ziehen` nimmt weg, weil die Zeile das sagt, und `Alt+Klick` tut
+   nichts mehr, weil die Referenz es nie gebunden hat. Eine Presse, die kein `PRESS` will, wird als
+   `CLICK_DRAG` noch einmal gefragt — beide Werkzeug-Keymaps binden die linke Taste so, und erst die
+   Freigabe weiß, ob es ein Klick war. `view3d.select` ist damit da (zwölf Operatoren), also wählt auch
+   die **rechte** Taste, wie `3D View` es sagt. Was fehlt, wird abgelehnt statt umgedeutet:
+   `mode="AND"` (Schnittmenge) und, unter Tweak, `Ctrl+LMB -> view3d.select_lasso`. `B` bewaffnet
+   weiterhin genau ein Band (`box_armed`) und wechselt das Werkzeug nicht; das tut `set_tool`, und der
+   Schritt danach ist das Werkzeug-Popup, das es aufruft. 595 Checks in `test_application`,
+   805 in `test_headless`.
    Dazu `sculper/shell/input/ime.{h,cc}` für die Eingabemethoden. Die Regel, die zählt: **eine
    offene Komposition schluckt die Tastatur.** Enter schließt ab, Escape verwirft, alles andere
    gehört dem IME — sonst feuert das Tippen von „ni" in einer japanischen Komposition die Tasten N

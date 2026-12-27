@@ -161,6 +161,10 @@ bool Application::setup_keymaps(std::string* reason) {
   // `Object Mode` is where the reference keeps A / Alt+A / Ctrl+I; `Object Non-modal` is the small
   // per-mode keymap next to it. Both are `EMPTY`/`WINDOW` in the data, which is Blender's way of saying
   // "this keymap belongs to the window, gated by the mode the editor is in".
+  // ... and the tool's keymap in front of the editor's, because the left button is the tool's: `3D View
+  // Tool: Select Box` binds it as `CLICK_DRAG`, and `3D View` only claims the right button. The tool
+  // layer is rebuilt by `set_tool`, which is the only thing that moves it.
+  if (!push_tool_layer(tool_, reason)) return false;
   const std::string_view wanted[] = {"3D View", "Object Mode", "Object Non-modal", "Window"};
   std::uint32_t missing = 0;
   sculper::shell::input::DefaultKeymaps& factory = sculper::shell::input::default_keymaps();
@@ -181,6 +185,63 @@ bool Application::setup_keymaps(std::string* reason) {
     return false;
   }
   return true;
+}
+
+bool Application::push_tool_layer(Tool tool, std::string* reason) {
+  using shell::input::Keymap;
+  const ToolInfo* info = tool_info(tool);
+  Keymap* tool_map = tool_keymap(tool);
+  if (info == nullptr || tool_map == nullptr) {
+    if (reason != nullptr) *reason = "the factory keymaps have no 3D view tool to put the pointer in";
+    return false;
+  }
+  // A tool whose button names an operator this build does not have would be a button that does nothing
+  // and says nothing: that is the state the whole operator table exists to avoid, so it is a refusal
+  // here, once, with the operator's name in the sentence.
+  if (find_operator(tool_operator(tool)) == Operator::kNone) {
+    if (reason != nullptr) {
+      *reason = std::string("the ") + info->name + " tool's button is " +
+                std::string(tool_operator(tool)) + ", which this build does not have";
+    }
+    return false;
+  }
+  // Out with the old, in with the new, and the shell's own rows back in front of it. `raise` is the
+  // reason the stack removes by name: a tool layer cannot be left behind behind someone's back.
+  for (std::uint32_t index = 0; index < tool_count(); ++index) {
+    const ToolInfo& other = tool_table()[index];
+    if (other.tool != tool) keymaps_.remove(other.keymap);
+  }
+  keymaps_.remove(info->keymap);
+  if (!keymaps_.push(*tool_map) || !keymaps_.raise(info->keymap)) {
+    if (reason != nullptr) *reason = "the keymap stack refused the tool's keymap";
+    return false;
+  }
+  if (user_keymap_.has_value() && !keymaps_.raise(user_keymap_->name())) {
+    if (reason != nullptr) *reason = "the keymap stack lost the shell's own keymap";
+    return false;
+  }
+  return true;
+}
+
+bool Application::set_tool(Tool tool) {
+  std::string reason;
+  if (!push_tool_layer(tool, &reason)) return false;
+  tool_ = tool;
+  return true;
+}
+
+bool Application::begin_select_gesture(const shell::input::Event& event, const BoxSelection& how) {
+  // A gesture needs a picture to happen in, and a press on the panel belongs to the panel: this build
+  // must not invent a band that starts outside the thing it selects in. The exception is the armed box,
+  // because `B` already said what the next press means.
+  if (scene_ == nullptr || !viewport_image_.valid() || viewport_rect_.empty()) return false;
+  if (!box_armed_) {
+    if (event.x < viewport_rect_.x || event.y < viewport_rect_.y || event.x >= viewport_rect_.right() ||
+        event.y >= viewport_rect_.bottom()) {
+      return false;
+    }
+  }
+  return marquee_.begin(event.x, event.y, how);
 }
 
 bool Application::open(const ApplicationSettings& settings, std::string* reason) {
@@ -299,7 +360,8 @@ void Application::close() {
   keymaps_ = shell::input::KeymapStack();
   user_keymap_.reset();
   user_bindings_ = {};
-  tool_ = Tool::kSelect;
+  tool_ = Tool::kSelectBox;
+  box_armed_ = false;
   camera_.reset();
   view_moved_ = false;
   view_nav_ = ViewNav{};
@@ -945,10 +1007,10 @@ bool Application::pointer_press(std::int32_t x, std::int32_t y, PointerModifiers
   // A gesture needs a picture to happen in. A press on the panel, the header or the outliner belongs to
   // those editors - the application must not invent a band that starts outside the thing it selects in.
   if (scene_ == nullptr || !viewport_image_.valid() || viewport_rect_.empty()) return false;
-  // ... unless the band tool is armed. `B` is a modal: *anywhere* starts the rectangle, and the
-  // rectangle is clipped to the picture when it is applied. That is the difference between "a drag
-  // began in the viewport" and "the user asked for a rectangular selection".
-  if (tool_ == Tool::kBox) return marquee_.begin(x, y, modifiers);
+  // ... unless the box is armed. `B` is a modal: *anywhere* starts the rectangle, and the rectangle is
+  // clipped to the picture when it is applied. That is the difference between "a drag began in the
+  // viewport" and "the user asked for a rectangular selection".
+  if (box_armed_) return marquee_.begin(x, y, modifiers);
   if (x < viewport_rect_.x || y < viewport_rect_.y || x >= viewport_rect_.right() ||
       y >= viewport_rect_.bottom()) {
     return false;
@@ -960,8 +1022,8 @@ void Application::pointer_move(std::int32_t x, std::int32_t y) { marquee_.move(x
 
 GestureAnswer Application::pointer_release(std::int32_t x, std::int32_t y) {
   GestureAnswer answer = marquee_.release(x, y);
-  // The band tool is one shot: the drag it armed has been applied, so the pointer is back to selecting.
-  tool_ = Tool::kSelect;
+  // The armed box is one shot: the drag it armed has been applied, so the pointer is back to the tool.
+  box_armed_ = false;
   if (answer.kind == GestureKind::kNone) return answer;
   if (answer.kind == GestureKind::kClick) {
     const std::int32_t px = answer.band.x;
@@ -993,8 +1055,8 @@ GestureAnswer Application::pointer_release(std::int32_t x, std::int32_t y) {
 bool Application::pointer_cancel() {
   const bool dropped = marquee_.cancel();
   // A modal that survives the gesture it armed is a mode you cannot see and cannot leave: cancelling
-  // the band ends the tool as well.
-  tool_ = Tool::kSelect;
+  // the band ends the armed tool as well.
+  box_armed_ = false;
   return dropped;
 }
 
@@ -1084,9 +1146,21 @@ OperatorResult Application::run_operator(std::string_view name, std::string_view
       apply_select_all(action);
       return OperatorResult::kDone;
     }
-    case Operator::kSelectBox:
-      tool_ = Tool::kBox;
+    case Operator::kSelect:
+    case Operator::kSelectBox: {
+      BoxSelection how;
+      if (!read_select_verb(args, &how)) return OperatorResult::kUnknown;
+      // From a key (`B` -> `view3d.select_box`) the row arms the box for **one gesture**: the press
+      // that follows is the band's, wherever on the window it lands. From a press the row *is* the
+      // gesture, and it begins here with the verb its arguments named.
+      if (event == nullptr || event->kind != shell::input::EventKind::PointerPress) {
+        if (find_operator(name) != Operator::kSelectBox) return OperatorResult::kUnknown;
+        box_armed_ = true;
+        return OperatorResult::kDone;
+      }
+      begin_select_gesture(*event, how);
       return OperatorResult::kDone;
+    }
     case Operator::kViewRotate:
     case Operator::kViewMove:
     case Operator::kViewZoom: {
@@ -1185,8 +1259,14 @@ OperatorResult Application::run_operator(std::string_view name, std::string_view
 }
 
 void Application::key_event(const shell::input::Event& event, InputOutcome* outcome) {
+  using shell::input::EventKind;
   using shell::input::MatchKind;
-  ++outcome->keys;
+  // `keys` counts *keyboard* events, not everything a keymap resolved: a press that a tool's row turned
+  // into a gesture is a press, and the gesture counts are what a report says about it.
+  if (event.kind == EventKind::KeyPress || event.kind == EventKind::KeyRelease ||
+      event.kind == EventKind::KeyRepeat) {
+    ++outcome->keys;
+  }
   if (keymaps_.size() == 0) return;  // no stack (`open` never ran or it failed): nothing can match
   const shell::input::Match match = keymaps_.resolve(event);
   switch (match.kind) {
@@ -1224,22 +1304,25 @@ InputOutcome Application::handle(const shell::input::Event& event) {
   modifiers.alt = (event.mods & kAlt) != 0;
 
   switch (event.kind) {
-    case EventKind::PointerPress:
-      // **The left button is the selection's, the others are the keymap's.** That split is a decision
-      // and it has a reason: selection is bound by Blender's *tool* keymaps (`3D View Tool: Tweak`,
-      // `... Select Box`) and this build has no tool system yet, so the gesture that selects is a modal
-      // the application owns. The middle button is bound by the *editor* keymap (`MMB -> view3d.rotate`),
-      // which is in the stack, so it is data like a key. When the tool system exists, the left button
-      // moves into the same path and this comment goes away.
-      if (event.key != Key::MouseLeft) {
-        key_event(event, &outcome);
-        if (outcome.operators != 0 || outcome.refused != 0 || outcome.swallowed != 0) return outcome;
-        break;
-      }
-      pointer_press(event.x, event.y, modifiers);
-      // Counted as handled even when the press was outside the picture: the event *was* understood,
-      // it just had no picture to start in. `unhandled` is for kinds this handler does not know.
-      return outcome;
+    case EventKind::PointerPress: {
+      // **The button is a key**, all of them. The left button is the *tool's*: whichever tool is active
+      // has its keymap at the front of the stack, and that keymap's `MouseLeft` row (`view3d.select` for
+      // Tweak, `view3d.select_box` for the box) is what turns a press into a gesture. The middle button
+      // is the editor's (`MMB -> view3d.rotate`). There is no `if (key != MouseLeft)` left, and that is
+      // the point of the tool stack.
+      key_event(event, &outcome);
+      if (outcome.operators != 0 || outcome.refused != 0 || outcome.swallowed != 0) return outcome;
+      // A press that no `PRESS`/`ANY` row claims is still the instant a *drag* starts: both tool
+      // keymaps bind the left button as `CLICK_DRAG`, because only the release knows whether the press
+      // was a click. Asking again with `Gesture::Drag` is the second question a press can answer - and
+      // it is only asked when the first answer was silence, so a row that wanted the plain press still
+      // wins.
+      shell::input::Event dragged = event;
+      dragged.gesture = shell::input::Gesture::Drag;
+      key_event(dragged, &outcome);
+      if (outcome.operators != 0 || outcome.refused != 0 || outcome.swallowed != 0) return outcome;
+      break;
+    }
     case EventKind::PointerMove:
       if (view_nav_.active()) {
         view_nav_.move(event.x, event.y, *camera_);
@@ -1255,7 +1338,9 @@ InputOutcome Application::handle(const shell::input::Event& event) {
         view_nav_.end();
         return outcome;
       }
-      if (event.key != Key::MouseLeft) break;
+      // Either button: the left one is the tool's and the right one is `view3d.select` in `3D View`,
+      // and each of them can have started the gesture this release ends.
+      if (event.key != Key::MouseLeft && event.key != Key::MouseRight) break;
       const GestureAnswer answer = pointer_release(event.x, event.y);
       if (answer.kind == GestureKind::kClick) ++outcome.clicks;
       if (answer.kind == GestureKind::kBand) ++outcome.bands;

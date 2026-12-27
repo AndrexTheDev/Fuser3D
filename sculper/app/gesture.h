@@ -91,6 +91,10 @@ class Marquee {
   /// one band. Returns true, because whether this press *should* start a band is the caller's question
   /// (it knows what is under the pointer); the machine only knows how to carry one.
   bool begin(std::int32_t x, std::int32_t y, PointerModifiers modifiers);
+  /// The same press with the verb already decided - by the keymap row that started it, in the path a
+  /// hand takes: `Ctrl+LMB` is `mode="SUB"` in `3D View Tool: Select Box`, so the subtraction is a
+  /// property of the row and not of our reading of two modifier bits.
+  bool begin(std::int32_t x, std::int32_t y, BoxSelection how);
   /// Moves the open gesture. Does nothing when there is none, which is what makes a stray motion event
   /// harmless and a release that never came forgivable.
   void move(std::int32_t x, std::int32_t y);

@@ -12,7 +12,7 @@
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
 > SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files, Blenders eigene
 > Python-Testsuite und der Keymap-Abgleich — zusammen ein Performance-Vertrag mit 880
-> Python-Tests, 45.910 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
+> Python-Tests, 46.032 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
 > ASan+UBSan+LSan, ein zweiter Compiler (clang), die Pyflakes-Regeln für Python, mypy über alle
 > Werkzeuge (Produktionscode bei null Fehlern), die
 > SDNA-Parität gegen die Referenz und ein Gate, das die **hier genannten Zahlen** mit dem
@@ -524,6 +524,55 @@ Drei Details, die man sonst erst am Bild merkt:
 Die eigene `sculper.view_reset`-Zeile aus dem achtundvierzigsten Schritt ist damit wieder weg: sie war
 der Weg zurück, solange es `Numpad 0` nicht gab. Eine eigene Bindung, die die Referenz ausdrücken kann,
 ist eine eigene Bindung zu viel.
+
+### Die linke Maustaste ist eine Zeile
+
+Bis zum neunundvierzigsten Schritt galt im Handler die Sonderregel „die linke Taste gehört der
+Anwendung, alles andere der Keymap". Sie war ehrlich, aber falsch: die Referenz bindet die linke Taste
+in einer **Werkzeug**-Keymap (`3D View Tool: …`), und ein Werkzeug ist eine Keymap, die vor der des
+Editors liegt. Seit dem fünfzigsten Schritt ist sie genau das:
+
+| Zeile in der Referenz | Argumente | Wirkung |
+| --- | --- | --- |
+| `3D View Tool: Select Box` — `LMB(CLICK_DRAG)` | — | Band, das die Auswahl **ersetzt** |
+| `…` — `Shift+LMB(CLICK_DRAG)` | `mode="ADD"` | Band, das **hinzufügt** |
+| `…` — `Ctrl+LMB(CLICK_DRAG)` | `mode="SUB"` | Band, das **wegnimmt** |
+| `…` — `Ctrl+Shift+LMB(CLICK_DRAG)` | `mode="AND"` | Schnittmenge — **abgelehnt**, s.u. |
+| `3D View Tool: Tweak` — `LMB` | `deselect_all`, `select_passthrough` | Klick/Band, das ersetzt |
+| `…` — `Shift+LMB` | `deselect_all=false`, `toggle` | Klick/Band, das umschaltet |
+| `3D View` — `RMB` | `deselect_all`, `select_passthrough` | derselbe Operator, rechte Taste |
+
+```
+$ printf '%s\n' '{"op":"window","width":900,"height":600}' \
+               '{"op":"scene.add","primitive":"cube","size":1,"at_z":0}' \
+               '{"op":"scene.add","primitive":"cube","size":1,"at_z":2.2}' \
+               '{"op":"frame.render"}' \
+               '{"op":"input.event","kind":"key","key":"a"}' '{"op":"input.drain"}' \
+               '{"op":"input.event","kind":"press","x":440,"y":320,"ctrl":true}' \
+               '{"op":"input.drain"}' | sculper --headless
+# … "operator":"view3d.select_box","tool":"builtin.select_box","box_armed":false,"selection_count":2
+```
+
+Drei Dinge, die damit anders sind als vorher:
+
+* **Das Verb steht in den Argumenten, nicht in unseren Modifier-Bits.** Vorher hat der Code aus
+  `Shift`/`Alt` „hinzufügen/wegnehmen" gerechnet; jetzt liest `read_select_verb` die Zeile. `Ctrl`
+  nimmt weg, weil `mode="SUB"` dort steht — und `Alt+Klick` tut **nichts mehr**, weil die Referenz
+  diese Bindung nie hatte. Eine Regel, die wir erfunden haben, ist keine Kompatibilität.
+* **Eine Presse, die kein `PRESS` will, ist der Anfang eines Zugs.** Beide Werkzeug-Keymaps binden die
+  linke Taste als `CLICK_DRAG`, weil erst die Freigabe weiß, ob es ein Klick war. Der Handler fragt
+  darum zweimal: erst `PRESS`/`ANY`, und nur wenn das schweigt, noch einmal als `Drag`. Ein Klick
+  landet so in derselben Zeile wie ein Band, und `view3d.select_box` entscheidet beim Loslassen.
+* **`Ctrl+Shift` (Schnittmenge) und `Strg+Ziehen` unter Tweak werden abgelehnt, nicht umgedeutet.**
+  `mode="AND"` ist ein vierter Band-Verb, den dieser Marquee nicht hat, und unter Tweak fällt
+  `Ctrl+LMB` auf die Editor-Zeile `view3d.select_lasso` durch. Beides steht mit Namen im
+  `refused`-Zähler (`view3d.select_box` bzw. `view3d.select_lasso`) statt still etwas anderes zu tun.
+
+`B` schaltet das Werkzeug **nicht** um: es bewaffnet ein Band für einen Zug (`box_armed`), das auch
+außerhalb des Bildes beginnen darf und beim Anwenden auf das Bild geklippt wird. Das Werkzeug selbst
+wechselt `set_tool` — der Aufruf, den das Werkzeug-Popup im nächsten Schritt benutzt. Ein Werkzeug ist
+dort keine Flagge, sondern eine Keymap: `set_tool(Tool::kTweak)` nimmt die eine Ebene heraus und legt
+die andere an die Front, hinter die eigene Zeile der Shell.
 
 ### Ein Bild, das ein Agent lesen kann
 

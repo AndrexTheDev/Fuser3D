@@ -830,26 +830,41 @@ void test_events_go_through_a_queue_like_a_window_would() {
   CHECK(contains(result, "\"cancelled\":1"));
   CHECK(contains(result, "\"bands\":0"));
 
-  // The right button is the reference's `view3d.select` (with `deselect_all`) and this build does not have
-  // that operator, so it is refused *by name* - while `b` is the reference's own `view3d.select_box` and
-  // arms the band tool.
+  // The right button is the reference's `view3d.select` (with `deselect_all`), and since the tool stack
+  // that is an operator this build has: the press opens a gesture, the release applies it. The tool is
+  // named by its reference id, which is the word a keymap dump uses.
   CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
   CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"press\",\"x\":440,\"y\":320,"
                      "\"button\":\"right\"}",
             &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"unhandled\":0"));
+  CHECK(contains(result, "\"refused\":0"));
+  CHECK(contains(result, "\"operators\":1"));
+  CHECK(contains(result, "\"operator\":\"view3d.select\""));
+  CHECK(contains(result, "\"tool\":\"builtin.select_box\""));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"release\",\"x\":440,\"y\":320,"
+                     "\"button\":\"right\"}",
+            &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"clicks\":1"));
+  CHECK(contains(result, "\"found\":1"));
+
+  // `b` is the reference's own `view3d.select_box`, and it arms **one box** on top of the active tool -
+  // the tool itself does not move, which is why `tool` still says select_box and `box_armed` says true.
   CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"b\"}", &result,
             &error));
   CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
   CHECK(contains(result, "\"unhandled\":0"));
-  CHECK(contains(result, "\"refused\":1"));
+  CHECK(contains(result, "\"refused\":0"));
   CHECK(contains(result, "\"operators\":1"));
   CHECK(contains(result, "\"operator\":\"view3d.select_box\""));
-  CHECK(contains(result, "\"tool\":\"box\""));
-  // ... and cancelling puts the tool back without pretending a gesture was dropped.
+  CHECK(contains(result, "\"box_armed\":true"));
+  // ... and cancelling drops the armed box without pretending a gesture was dropped.
   CHECK(run(session, "{\"op\":\"pointer.cancel\"}", &result, &error));
   CHECK(contains(result, "\"cancelled\":false"));
   CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
-  CHECK(contains(result, "\"tool\":\"select\""));
+  CHECK(contains(result, "\"box_armed\":false"));
 
   // The refusals name the parameter and the accepted values.
   CHECK(!run(session, "{\"op\":\"input.event\",\"kind\":\"wiggle\",\"x\":1,\"y\":1}", &result,
@@ -1234,7 +1249,8 @@ void test_keys_are_operators_and_a_missing_one_is_counted() {
   CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
   CHECK(contains(result, "\"refused\":1"));
   CHECK(contains(result, "\"operator\":\"view3d.select_circle\""));
-  CHECK(contains(result, "\"tool\":\"select\""));
+  CHECK(contains(result, "\"tool\":\"builtin.select_box\""));
+  CHECK(contains(result, "\"box_armed\":false"));
 
   // B, then a band that starts *outside* the picture: the modal is what makes that a rectangle rather
   // than a click on the outliner. It is clipped to the picture, applied on release, and over.
@@ -1247,11 +1263,13 @@ void test_keys_are_operators_and_a_missing_one_is_counted() {
   CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"release\",\"x\":579,\"y\":577}",
             &result, &error));
   CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
-  CHECK(contains(result, "\"operators\":1"));  // the `b`, drained with the gesture it armed
+  // Two operators: the `b` that armed the box and the press that began it, which is now a row like any
+  // other. The press is the *tool* keymap's `LMB(CLICK_DRAG)`, so this is the path a hand takes.
+  CHECK(contains(result, "\"operators\":2"));
   CHECK(contains(result, "\"bands\":1"));
   CHECK(contains(result, "\"found\":2"));
   CHECK(contains(result, "\"selection_count\":2"));
-  CHECK(contains(result, "\"tool\":\"select\""));  // one shot, and the release ended it
+  CHECK(contains(result, "\"box_armed\":false"));  // one shot, and the release ended it
 
   // Escape with nothing in flight: the operator ran, nothing was cancelled.
   CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"escape\"}",
@@ -1260,6 +1278,62 @@ void test_keys_are_operators_and_a_missing_one_is_counted() {
   CHECK(contains(result, "\"operators\":1"));
   CHECK(contains(result, "\"cancelled\":0"));
   CHECK(contains(result, "\"operator\":\"sculper.gesture_cancel\""));
+}
+
+void test_the_left_button_is_a_row_with_arguments() {
+  // The tool stack over the text channel: the left button resolves through `3D View Tool: Select Box`,
+  // and the *arguments* of that row are the band's verb. Ctrl is `mode="SUB"` in the reference, so the
+  // subtraction below is data - nothing in the path reads a modifier bit to decide what to do.
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"window\",\"width\":900,\"height\":600}", &result, &error));
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":1,\"at_z\":0}", &result, &error));
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":1,\"at_z\":2.2}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  // Everything selected, so a subtraction has something to take away.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"a\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"selection_count\":2"));
+
+  // A plain press: `LMB(CLICK_DRAG)` - a press row that only fires once the press is a drag, which is
+  // the second question this handler asks when the first one is silence.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"press\",\"x\":440,\"y\":320}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operators\":1"));
+  CHECK(contains(result, "\"operator\":\"view3d.select_box\""));
+  CHECK(contains(result, "\"unhandled\":0"));
+  CHECK(run(session, "{\"op\":\"pointer.up\",\"x\":440,\"y\":320}", &result, &error));
+  CHECK(contains(result, "\"kind\":\"click\""));
+  CHECK(contains(result, "\"selection_count\":1"));
+
+  // Ctrl+press on the *same* pixel is the same operator and a different verb, because the keymap has a
+  // different row for it: `[[\"mode\",\"SUB\"]]`.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"release\",\"x\":440,\"y\":320}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"a\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"selection_count\":2"));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"press\",\"x\":440,\"y\":320,\"ctrl\":true}",
+            &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operator\":\"view3d.select_box\""));
+  CHECK(run(session, "{\"op\":\"pointer.up\",\"x\":440,\"y\":320}", &result, &error));
+  CHECK(contains(result, "\"op\":\"subtract\""));
+  CHECK(contains(result, "\"selection_count\":1"));
+
+  // Ctrl+Shift is `mode="AND"`: intersection, a verb this build's marquee does not have. The row still
+  // resolves - the name in the report is the reference's - and the operator refuses the argument.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"release\",\"x\":440,\"y\":320}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"press\",\"x\":440,\"y\":320,\"ctrl\":true,"
+                     "\"shift\":true}",
+            &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"refused\":1"));
+  CHECK(contains(result, "\"operators\":0"));
+  CHECK(contains(result, "\"operator\":\"view3d.select_box\""));
+  CHECK(contains(result, "\"selection_count\":1"));  // refused: nothing was selected, nothing was not
 }
 
 void test_the_viewport_navigates_through_the_keymap() {
@@ -1589,6 +1663,7 @@ int main() {
   test_a_pointer_stream_is_a_gesture();
   test_events_go_through_a_queue_like_a_window_would();
   test_keys_are_operators_and_a_missing_one_is_counted();
+  test_the_left_button_is_a_row_with_arguments();
   test_the_viewport_navigates_through_the_keymap();
   test_the_standard_views_are_keys_like_any_other();
   test_a_pick_without_a_window_is_a_sentence();
