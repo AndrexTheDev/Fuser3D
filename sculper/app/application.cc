@@ -4,6 +4,7 @@
 #include "application.h"
 
 #include "sculper/theme_tokens.h"
+#include "../shell/input/default_keymaps.h"
 
 #include <algorithm>
 #include <array>
@@ -125,6 +126,59 @@ sculper::shell::Point window_point_of_image_pixel(const sculper::shell::Rect& re
 
 }  // namespace
 
+bool Application::setup_keymaps(std::string* reason) {
+  using shell::input::Binding;
+  using shell::input::Key;
+  using shell::input::KeyValue;
+
+  keymaps_ = shell::input::KeymapStack();
+  user_bindings_ = {};
+  user_keymap_.emplace("Sculper", user_bindings_.data(),
+                       static_cast<std::uint32_t>(user_bindings_.size()));
+  user_keymap_->set_scope("EMPTY", "WINDOW");
+  // One row, and the reason it is ours: Blender has no global Escape binding. Escape is the `CANCEL`
+  // entry of whichever modal keymap is on top, and this build has no modals - so the honest row says
+  // `sculper.gesture_cancel`, a name that cannot be mistaken for Blender's.
+  Binding cancel;
+  cancel.key = Key::Escape;
+  cancel.value = KeyValue::Press;
+  cancel.op = operator_name(Operator::kGestureCancel);
+  if (!user_keymap_->add(cancel)) {
+    if (reason != nullptr) *reason = "the shell's own keymap refused its one row";
+    return false;
+  }
+  if (!keymaps_.push(*user_keymap_)) {
+    if (reason != nullptr) *reason = "the keymap stack is full before the factory keymaps are in it";
+    return false;
+  }
+  // The reference's own order, most specific first: the editor in front of the user, then the mode's
+  // global keymap, then `Window`, which is Blender's global one and the last to be asked. A stack that
+  // is missing one of these is a whole class of keys that stops working silently, so it is a refusal.
+  // `Object Mode` is where the reference keeps A / Alt+A / Ctrl+I; `Object Non-modal` is the small
+  // per-mode keymap next to it. Both are `EMPTY`/`WINDOW` in the data, which is Blender's way of saying
+  // "this keymap belongs to the window, gated by the mode the editor is in".
+  const std::string_view wanted[] = {"3D View", "Object Mode", "Object Non-modal", "Window"};
+  std::uint32_t missing = 0;
+  sculper::shell::input::DefaultKeymaps& factory = sculper::shell::input::default_keymaps();
+  factory.build_stack(wanted, 4, keymaps_, &missing);
+  if (missing != 0) {
+    if (reason != nullptr) {
+      *reason = "the factory keymaps are missing " + std::to_string(missing) +
+                " of the 4 that make the 3D view's stack";
+    }
+    return false;
+  }
+  const std::uint32_t dropped = factory.dropped();
+  if (dropped != 0) {
+    if (reason != nullptr) {
+      *reason = "the factory keymap table lost " + std::to_string(dropped) +
+                " bindings on the way into the keymaps";
+    }
+    return false;
+  }
+  return true;
+}
+
 bool Application::open(const ApplicationSettings& settings, std::string* reason) {
   close();
   settings_ = settings;
@@ -207,6 +261,11 @@ bool Application::open(const ApplicationSettings& settings, std::string* reason)
     return false;
   }
 
+  if (!setup_keymaps(reason)) {
+    close();
+    return false;
+  }
+
   return resize(settings_.width, settings_.height, reason);
 }
 
@@ -233,6 +292,11 @@ void Application::close() {
   overlay_items_.clear();
   overlay_ids_.clear();
   overlay_ = sculper::shell::DisplayList(nullptr, nullptr, 0);
+  keymaps_ = shell::input::KeymapStack();
+  user_keymap_.reset();
+  user_bindings_ = {};
+  tool_ = Tool::kSelect;
+  last_operator_.clear();
   frame_index_ = 0;
   last_ = FrameReport{};
 }
@@ -867,6 +931,10 @@ bool Application::pointer_press(std::int32_t x, std::int32_t y, PointerModifiers
   // A gesture needs a picture to happen in. A press on the panel, the header or the outliner belongs to
   // those editors - the application must not invent a band that starts outside the thing it selects in.
   if (scene_ == nullptr || !viewport_image_.valid() || viewport_rect_.empty()) return false;
+  // ... unless the band tool is armed. `B` is a modal: *anywhere* starts the rectangle, and the
+  // rectangle is clipped to the picture when it is applied. That is the difference between "a drag
+  // began in the viewport" and "the user asked for a rectangular selection".
+  if (tool_ == Tool::kBox) return marquee_.begin(x, y, modifiers);
   if (x < viewport_rect_.x || y < viewport_rect_.y || x >= viewport_rect_.right() ||
       y >= viewport_rect_.bottom()) {
     return false;
@@ -878,6 +946,8 @@ void Application::pointer_move(std::int32_t x, std::int32_t y) { marquee_.move(x
 
 GestureAnswer Application::pointer_release(std::int32_t x, std::int32_t y) {
   GestureAnswer answer = marquee_.release(x, y);
+  // The band tool is one shot: the drag it armed has been applied, so the pointer is back to selecting.
+  tool_ = Tool::kSelect;
   if (answer.kind == GestureKind::kNone) return answer;
   if (answer.kind == GestureKind::kClick) {
     const std::int32_t px = answer.band.x;
@@ -906,11 +976,103 @@ GestureAnswer Application::pointer_release(std::int32_t x, std::int32_t y) {
   return answer;
 }
 
-bool Application::pointer_cancel() { return marquee_.cancel(); }
+bool Application::pointer_cancel() {
+  const bool dropped = marquee_.cancel();
+  // A modal that survives the gesture it armed is a mode you cannot see and cannot leave: cancelling
+  // the band ends the tool as well.
+  tool_ = Tool::kSelect;
+  return dropped;
+}
 
 bool Application::focus_lost() { return pointer_cancel(); }
 
 bool Application::escape() { return pointer_cancel(); }
+
+void Application::apply_select_all(SelectAction action) {
+  const std::size_t count = scene_ == nullptr ? 0 : scene_->objects().size();
+  const bool everything = count != 0 && selection_.size() == count;
+  switch (action) {
+    case SelectAction::kDeselect:
+      clear_selection();
+      return;
+    case SelectAction::kSelect:
+      selection_.clear();
+      for (std::size_t index = 0; index < count; ++index) {
+        selection_.push_back(static_cast<std::int32_t>(index));
+      }
+      return;
+    case SelectAction::kToggle:
+      // Blender's TOGGLE: the whole set flips as one, so a selection that is not complete becomes a
+      // complete one. Removing object by object would need a rule for "half selected" that Blender
+      // does not have.
+      if (everything) {
+        clear_selection();
+        return;
+      }
+      apply_select_all(SelectAction::kSelect);
+      return;
+    case SelectAction::kInvert:
+      for (std::size_t index = 0; index < count; ++index) {
+        const auto object = static_cast<std::int32_t>(index);
+        if (is_selected(object)) {
+          selection_.erase(std::remove(selection_.begin(), selection_.end(), object),
+                           selection_.end());
+        } else {
+          selection_.push_back(object);
+        }
+      }
+      return;
+  }
+}
+
+OperatorResult Application::run_operator(std::string_view name, std::string_view args) {
+  // The name is remembered whether the build has it or not: "a key resolved to `view3d.view_camera`
+  // and there is no such thing here" is a sentence a user can act on, and it is the difference between
+  // an unimplemented operator and an unbound key.
+  last_operator_.assign(name);
+  switch (find_operator(name)) {
+    case Operator::kSelectAll: {
+      SelectAction action = SelectAction::kSelect;
+      if (!read_select_action(args, &action)) return OperatorResult::kUnknown;
+      apply_select_all(action);
+      return OperatorResult::kDone;
+    }
+    case Operator::kSelectBox:
+      tool_ = Tool::kBox;
+      return OperatorResult::kDone;
+    case Operator::kGestureCancel:
+      return pointer_cancel() ? OperatorResult::kCancelled : OperatorResult::kDone;
+    case Operator::kNone:
+    case Operator::kCount:
+      break;
+  }
+  return OperatorResult::kUnknown;
+}
+
+void Application::key_event(const shell::input::Event& event, InputOutcome* outcome) {
+  using shell::input::MatchKind;
+  ++outcome->keys;
+  if (keymaps_.size() == 0) return;  // no stack (`open` never ran or it failed): nothing can match
+  const shell::input::Match match = keymaps_.resolve(event);
+  switch (match.kind) {
+    case MatchKind::Invoked: {
+      const OperatorResult result = run_operator(match.op, match.args);
+      if (result == OperatorResult::kUnknown) {
+        ++outcome->refused;
+        return;
+      }
+      ++outcome->operators;
+      if (result == OperatorResult::kCancelled) ++outcome->cancelled;
+      return;
+    }
+    case MatchKind::Swallowed:
+      ++outcome->swallowed;
+      return;
+    case MatchKind::None:
+    case MatchKind::Text:
+      return;
+  }
+}
 
 InputOutcome Application::handle(const shell::input::Event& event) {
   using shell::input::EventKind;
@@ -948,16 +1110,18 @@ InputOutcome Application::handle(const shell::input::Event& event) {
       return outcome;
     }
     case EventKind::KeyPress:
-      // Escape is the one key this layer owns: it drops a gesture. Everything else belongs to the
-      // keymap dispatcher, which does not exist yet - so it is counted as unhandled rather than
-      // swallowed, and the number says how much of the keyboard is still unanswered.
-      if (event.key == Key::Escape && pointer_cancel()) {
-        ++outcome.cancelled;
+    case EventKind::KeyRelease:
+    case EventKind::KeyRepeat:
+      // A key is **data**. This switch used to special-case Escape and count everything else; now the
+      // keymap stack answers which operator a key means - our own layer first, then the reference's -
+      // and `run_operator` answers whether this build has it. What no keymap names stays `unhandled`,
+      // which is now a much smaller number and a much more interesting one.
+      key_event(event, &outcome);
+      if (outcome.keys != 0 && (outcome.operators != 0 || outcome.refused != 0 ||
+                                outcome.swallowed != 0)) {
         return outcome;
       }
       break;
-    case EventKind::KeyRelease:
-    case EventKind::KeyRepeat:
     case EventKind::Text:
     case EventKind::Wheel:
       break;

@@ -687,6 +687,27 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    per `has_focus()`, ob noch jemand zuhört. `main.cc` schließt den Kreis: Nachricht → `translate` →
    Schlange → `drain` → Frame. Die Geste ist damit nicht mehr nur beweisbar, sondern bedienbar — auf
    der einen Plattform, die ein Fenster hat.
+   *Vorhanden (neu):* **die Tasten sind Daten, und was fehlt, ist eine Zahl.** `sculper/app/operators.{h,cc}`
+   ist die Tabelle der Operatoren, die dieser Build wirklich hat — `object.select_all`,
+   `view3d.select_box` und unser eigenes `sculper.gesture_cancel` —, und sie ist bewusst kurz: die
+   Referenz nennt 1.160 Operatornamen, der Rest wird **gezählt statt geschluckt**. `Application` baut
+   beim `open` einen Keymap-Stapel (`Sculper` → `3D View` → `Object Mode` → `Object Non-modal` →
+   `Window`, das spezifischere zuerst, Blenders globale Keymap zuletzt) und schickt jede Taste
+   hindurch; das Ergebnis ist ein Name, und `run_operator` sagt, ob es ihn gibt. `A` ist deshalb keine
+   Zeile in unserem Code, sondern die Zeile `A → object.select_all` aus Blenders `Object Mode`-Keymap
+   mit `action="SELECT"` — die Argumente werden gelesen (`[["action","DESELECT"]]`, ein Scanner für
+   genau diese Form, kein JSON-Parser im Eingabepfad) und nicht aus der Taste geraten, sonst wären
+   `A` und `Alt+A` derselbe Operator mit derselben Wirkung. Was die Referenz kennt und dieser Build
+   nicht, steht als `refused` samt Namen im Bericht (`view3d.select_circle`, `wm.call_menu`) — „nichts
+   passiert" und „das Gebundene ist nicht gebaut" sind zwei verschiedene Tatsachen. Unsere eine eigene
+   Zeile heißt `sculper.gesture_cancel` und nicht `wm.cancel`, weil Blender gar keine globale
+   Escape-Bindung hat (Escape ist die `CANCEL`-Zeile der obersten *modalen* Keymap) — ein Name, der
+   in einem Dump-Vergleich als Zugabe erscheint statt als Abweichung. Eine deaktivierte Bindung ist
+   ein absichtlicher Block und meldet `swallowed`, exakt verglichene Modifikatoren machen `Shift+A`
+   zu `wm.call_menu` statt zu `A`, und `B` bewaffnet ein **Modal, das man sieht**: ein Zug von
+   überall — auch aus dem Outliner — zeichnet ein auf das Bild beschnittenes Rechteck, der Release
+   beendet es, und `tool` sagt im Bericht, ob es noch steht. 465 Checks in `test_keymap`, 93 in
+   `test_dispatch`, 395 in `test_application`, 693 in `test_headless`.
    Dazu `sculper/shell/input/ime.{h,cc}` für die Eingabemethoden. Die Regel, die zählt: **eine
    offene Komposition schluckt die Tastatur.** Enter schließt ab, Escape verwirft, alles andere
    gehört dem IME — sonst feuert das Tippen von „ni" in einer japanischen Komposition die Tasten N

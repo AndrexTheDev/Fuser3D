@@ -30,13 +30,17 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "../shell/editors/outliner_draw.h"
 #include "../shell/editors/properties_draw.h"
 #include "../render/scene.h"
 #include "../shell/input/event_queue.h"
+#include "../shell/input/keymap.h"
+#include "operators.h"
 #include "../shell/editors/viewport_draw.h"
 #include "../shell/text/ttf_font.h"
 #include "../shell/editors/reflow_draw.h"
@@ -75,6 +79,11 @@ struct FrameReport {
   std::uint32_t marquee_edges = 0;       ///< edges the rubber band listed in the overlay
 };
 
+/// The tool the pointer is in. `kBox` is what `B` (`view3d.select_box`) arms: a drag from anywhere -
+/// the outliner included - draws a band that is clipped to the picture, and ends when it is released.
+/// One shot, because a modal that survives you looking away is a mode you cannot see.
+enum class Tool : std::uint8_t { kSelect, kBox };
+
 /// What one batch of events did. Every field is a count, so "the click worked" is a number a test can
 /// compare instead of a claim.
 struct InputOutcome {
@@ -82,7 +91,12 @@ struct InputOutcome {
   std::uint32_t clicks = 0;     ///< gestures that ended as a click
   std::uint32_t bands = 0;      ///< gestures that ended as a band
   std::uint32_t cancelled = 0;  ///< Escape or focus loss that dropped a gesture in flight
-  std::uint32_t unhandled = 0;  ///< events this handler does not act on (keys, wheel, other buttons)
+  std::uint32_t unhandled = 0;  ///< events this handler does not act on (wheel, other buttons, keys
+                                ///< that no keymap names)
+  std::uint32_t keys = 0;       ///< key events that reached the keymap stack
+  std::uint32_t operators = 0;  ///< keys that invoked an operator this build has
+  std::uint32_t refused = 0;    ///< keys that resolved to an operator this build does **not** have
+  std::uint32_t swallowed = 0;  ///< keys a disabled binding blocked on purpose
   /// Objects the applied gestures found - a click's hit is 1, a band's count is what `box_pick` said.
   std::uint32_t found = 0;
 
@@ -92,6 +106,10 @@ struct InputOutcome {
     bands += other.bands;
     cancelled += other.cancelled;
     unhandled += other.unhandled;
+    keys += other.keys;
+    operators += other.operators;
+    refused += other.refused;
+    swallowed += other.swallowed;
     found += other.found;
     return *this;
   }
@@ -179,6 +197,22 @@ class Application {
   /// doing it here - instead of in the loop - is what makes "the queue was full / the drag was
   /// cancelled" testable without a window.
   InputOutcome drain(shell::input::EventQueue& queue);
+  /// The keymap stack: the shell's own keymap in front (one row today: Escape), then the reference's
+  /// in the order its scopes say - the editor's, the mode's, the global `Window` last. Built by `open`,
+  /// empty before it.
+  const shell::input::KeymapStack& keymaps() const { return keymaps_; }
+  /// Where the shell's own rows live. A test rebinds through this pointer and sees the effect on the
+  /// next event, which is the door a preferences editor would use - and the reason `handle` reads the
+  /// stack instead of comparing keys.
+  shell::input::Keymap* user_keymap() { return user_keymap_.has_value() ? &*user_keymap_ : nullptr; }
+  /// Runs an operator by name - the path a key takes *after* the stack resolved it, exposed so that a
+  /// test and a key cannot disagree about what an operator does.
+  OperatorResult run_operator(std::string_view name, std::string_view args = {});
+  /// The name of the last operator a key resolved to, whether this build has it or not. Empty until
+  /// the first key that matched something.
+  const std::string& last_operator() const { return last_operator_; }
+  Tool tool() const { return tool_; }
+
   /// The window lost focus: a drag in flight is cancelled, because the release that would have ended
   /// it went to another window. True when there was one.
   bool focus_lost();
@@ -261,6 +295,14 @@ class Application {
   /// labels disappear, the frame does not.
   bool load_font(std::uint32_t pixel_size);
 
+  /// Builds the keymap stack, or says why it cannot: a stack that is missing a keymap is a whole class
+  /// of keys that silently stop working, so it is a refusal from `open` and not a warning.
+  bool setup_keymaps(std::string* reason);
+  /// One key event through the stack. Fills in `outcome`'s key fields.
+  void key_event(const shell::input::Event& event, InputOutcome* outcome);
+  /// `object.select_all`, in one of its four flavours.
+  void apply_select_all(SelectAction action);
+
   /// One atlas page, in pixels: 512 by 512 is 40 lines of a 13 px UI font with room to spare, and a
   /// quarter of a megabyte - the size at which a second page would be a draw-call problem, not a
   /// memory one.
@@ -296,6 +338,14 @@ class Application {
   std::vector<std::int32_t> selection_;
   /// The gesture in flight, or one that is not: a press, some motion and a release.
   Marquee marquee_;
+  /// The tool the pointer is in - `kBox` while `B`'s one-shot band tool is armed.
+  Tool tool_ = Tool::kSelect;
+  /// The keymaps: the stack, our own layer in it, and the storage that layer points at. `optional`
+  /// because a `Keymap` is bound to its storage when it is constructed and is not copyable.
+  shell::input::KeymapStack keymaps_{};
+  std::optional<shell::input::Keymap> user_keymap_{};
+  std::array<shell::input::Binding, 4> user_bindings_{};
+  std::string last_operator_;
   /// Edges the band listed in the last frame's overlay. Reset at the start of every frame, so a report
   /// can never quote a band that was drawn two frames ago.
   std::uint32_t marquee_edges_ = 0;

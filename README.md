@@ -12,7 +12,7 @@
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
 > SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files, Blenders eigene
 > Python-Testsuite und der Keymap-Abgleich — zusammen ein Performance-Vertrag mit 880
-> Python-Tests, 45.601 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
+> Python-Tests, 45.720 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
 > ASan+UBSan+LSan, ein zweiter Compiler (clang), die Pyflakes-Regeln für Python, mypy über alle
 > Werkzeuge (Produktionscode bei null Fehlern), die
 > SDNA-Parität gegen die Referenz und ein Gate, das die **hier genannten Zahlen** mit dem
@@ -394,9 +394,56 @@ printf '%s\n' '{"op":"window","width":900,"height":600}' \
 Vier Bewegungen sind eine, und der Drain berichtet beide Zahlen: `events` ist, was die Anwendung
 bearbeitet hat, `merged` was die Schlange vorher zusammengelegt hat. Zweiunddreißig Befehle hat die
 Headless-Sprache damit (`input.event`, `input.drain`). Was diese Schicht **nicht** besitzt, zählt sie:
-Tasten außer Escape, das Rad und die rechte Taste landen als `unhandled` im Bericht, weil „die Taste
-tat nichts" sonst nicht nachprüfbar wäre — der Keymap-Dispatcher ist der nächste Schritt, und er wird
-die Zahl auf null bringen.
+Rad und rechte Taste landen als `unhandled` im Bericht, weil „das tat nichts" sonst nicht nachprüfbar
+wäre. Die Tasten sind inzwischen Daten — der Abschnitt darunter.
+
+### Die Tasten sind Daten
+
+Im Shell-Code steht kein `if (ctrl && key == 'S')`. Eine Taste ist ein Ereignis, das Ereignis geht
+durch einen **Stapel von Keymaps**, und was herauskommt, ist ein Operatorname. Die Keymaps sind
+Blenders eigene, aus `sdna/keymap-5.2.json` generiert: 280 Keymaps, 3.095 Bindings. Die Anwendung hat
+drei Operatoren. Der Abstand zwischen 3.095 und drei ist der Punkt dieses Schritts — er wird
+**gezählt**, nicht überspielt.
+
+```
+$ printf '%s\n' '{"op":"window","width":900,"height":600}' \
+               '{"op":"scene.add","primitive":"cube","size":1,"at_z":0}' \
+               '{"op":"scene.add","primitive":"sphere","size":1,"at_z":2.2}' \
+               '{"op":"frame.render"}' \
+               '{"op":"input.event","kind":"key","key":"a"}' \
+               '{"op":"input.drain"}' \
+               '{"op":"input.event","kind":"key","key":"c"}' \
+               '{"op":"input.drain"}' | sculper --headless
+# … "keys":1,"operators":1,"refused":0 … "operator":"object.select_all" … "selection_count":2
+# … "keys":1,"operators":0,"refused":1 … "operator":"view3d.select_circle"
+```
+
+`a` ist keine Zeile in unserem Code: es ist die Zeile `A → object.select_all` in Blender's
+`Object Mode`-Keymap, mit dem Argument `action="SELECT"`. Unser Operator liest das Argument und wählt
+alles aus. `c` ist `view3d.select_circle` — ein Name, den die Referenz kennt und dieser Build nicht,
+und der Bericht sagt **welchen**. „Nichts passiert" und „das Gebundene ist nicht gebaut" sind zwei
+verschiedene Tatsachen, und nur eine davon ist ein Fehler in der Keymap.
+
+Vier Entscheidungen, die den Stapel ausmachen:
+
+* **Der spezifischere Keymap zuerst.** Unser eigener Stapel ist
+  `Sculper` → `3D View` → `Object Mode` → `Object Non-modal` → `Window`. `Window` ist Blenders
+  globale Keymap und wird zuletzt gefragt; `3D View` ist der Editor vor dem Benutzer. Ein Modal wird
+  später *vor* allem anderen liegen, und eine deaktivierte Bindung ist dann ein absichtlicher Block,
+  kein Loch — der Stapel bleibt an ihr stehen und meldet `swallowed`.
+* **Escape ist unsere Zeile, und sie ist namespaced.** Blender hat keine globale
+  Escape-Bindung: Escape ist die `CANCEL`-Zeile der *modalen* Keymap, die gerade oben liegt. Diesen
+  Build gibt es ohne Modals, also trägt die Shell-Keymap eine Zeile, und sie heißt
+  `sculper.gesture_cancel` — ein Name, der nicht mit einem Blender-Operator verwechselt werden kann
+  und in einem Dump-Vergleich als Zugabe erscheint, nicht als Abweichung.
+* **Modifikatoren gelten exakt.** `A` wählt alles aus, `Shift+A` ist in der Referenz `wm.call_menu` —
+  und wird deshalb abgelehnt, mit genau diesem Namen. Ein Wildcard-Fallback würde aus jedem
+  unbekannten `Ctrl+<Taste>` einen Werkzeugwechsel machen.
+* **`B` ist ein Modal, das man sieht.** `view3d.select_box` bewaffnet das Band-Werkzeug: ein Zug
+  *von überall* — auch aus dem Outliner — zeichnet ein Rechteck, das auf das Bild beschnitten wird,
+  und der Release beendet es. Einmalig, denn ein Modal, das einen Blick zur Seite überlebt, ist ein
+  Modus, den man nicht sieht. Nach dem Release steht `"tool":"select"` im Bericht; solange es
+  bewaffnet ist, `"tool":"box"`.
 
 ### Ein Bild, das ein Agent lesen kann
 

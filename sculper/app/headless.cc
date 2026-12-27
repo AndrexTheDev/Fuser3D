@@ -368,7 +368,7 @@ constexpr OpInfo kOps[] = {
     {"input.event", "kind (press|move|release|key), x, y (integer, window pixels), button (left|right|middle), key (name), shift, alt (flags)",
      "queued, kind, pending, merged, dropped, cancelled"},
     {"input.drain", "",
-     "events, clicks, bands, cancelled, unhandled, found, selection, selection_count, selection_names, pending"},
+     "events, clicks, bands, cancelled, unhandled, keys, operators, refused, swallowed, operator, tool, found, selection, selection_count, selection_names, pending"},
     {"frame.box", "x0, y0, x1, y1 (integer, window pixels), add, subtract, enclose (flags)", "objects, op, band, add, subtract, enclose, selection, selection_count, selection_names"},
     {"scene.box", "x0, y0, x1, y1 (number), width, height (integer, default 320x240), enclose (flag)", "objects, band, indices, names, x0, y0, x1, y1, width, height"},
     {"view.inspect", "columns (8..160), rows (0..120), colours (0..8)", "region, rect, columns, rows, pixels, mean_luma, distinct_colours, distinct_capped, colours[{rgba,permille}], ramp, hash, dhash, ahash, ascii"},
@@ -1187,6 +1187,12 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
                ",\"bands\":" + integer_text(outcome.bands) +
                ",\"cancelled\":" + integer_text(outcome.cancelled) +
                ",\"unhandled\":" + integer_text(outcome.unhandled) +
+               ",\"keys\":" + integer_text(outcome.keys) +
+               ",\"operators\":" + integer_text(outcome.operators) +
+               ",\"refused\":" + integer_text(outcome.refused) +
+               ",\"swallowed\":" + integer_text(outcome.swallowed) +
+               ",\"operator\":" + quote(application_->last_operator()) +
+               ",\"tool\":" + quote(application_->tool() == app::Tool::kBox ? "box" : "select") +
                ",\"found\":" + integer_text(outcome.found) +
                ",\"pending\":" + integer_text(queue_.size()) +
                ",\"selection\":" + integer_text(application_->selection()) +

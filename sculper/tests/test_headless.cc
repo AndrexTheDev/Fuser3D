@@ -830,8 +830,8 @@ void test_events_go_through_a_queue_like_a_window_would() {
   CHECK(contains(result, "\"cancelled\":1"));
   CHECK(contains(result, "\"bands\":0"));
 
-  // The right button, a key that is not Escape, and the wheel: understood as events, unhandled by this
-  // layer, and counted instead of swallowed.
+  // The right button is still `unhandled` - no keymap names it and pointer events do not go through the
+  // stack - but `b` is not: it is the reference's own `view3d.select_box`, and it arms the band tool.
   CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
   CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"press\",\"x\":440,\"y\":320,"
                      "\"button\":\"right\"}",
@@ -839,7 +839,15 @@ void test_events_go_through_a_queue_like_a_window_would() {
   CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"b\"}", &result,
             &error));
   CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
-  CHECK(contains(result, "\"unhandled\":2"));
+  CHECK(contains(result, "\"unhandled\":1"));
+  CHECK(contains(result, "\"operators\":1"));
+  CHECK(contains(result, "\"operator\":\"view3d.select_box\""));
+  CHECK(contains(result, "\"tool\":\"box\""));
+  // ... and cancelling puts the tool back without pretending a gesture was dropped.
+  CHECK(run(session, "{\"op\":\"pointer.cancel\"}", &result, &error));
+  CHECK(contains(result, "\"cancelled\":false"));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"tool\":\"select\""));
 
   // The refusals name the parameter and the accepted values.
   CHECK(!run(session, "{\"op\":\"input.event\",\"kind\":\"wiggle\",\"x\":1,\"y\":1}", &result,
@@ -1176,6 +1184,82 @@ void test_an_unknown_op_names_the_command_that_lists_them() {
   CHECK(contains(error, "env"));
 }
 
+void test_keys_are_operators_and_a_missing_one_is_counted() {
+  // The keyboard as data: a key resolves through the keymap stack to an operator *name*, and the
+  // application either has that operator or says which one it was missing. Both are answers; neither
+  // is silence.
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"window\",\"width\":900,\"height\":600}", &result, &error));
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":1,\"at_z\":0}",
+            &result, &error));
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":1,\"at_z\":2.2}",
+            &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+
+  // A selects everything, through `object.select_all` with `action="SELECT"`.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"a\"}", &result,
+            &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"keys\":1"));
+  CHECK(contains(result, "\"operators\":1"));
+  CHECK(contains(result, "\"refused\":0"));
+  CHECK(contains(result, "\"operator\":\"object.select_all\""));
+  CHECK(contains(result, "\"selection_count\":2"));
+
+  // Alt+A is the same operator with the other argument, and the frame afterwards has no silhouette.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"a\",\"alt\":true}",
+            &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operators\":1"));
+  CHECK(contains(result, "\"selection_count\":0"));
+  CHECK(contains(result, "\"selection\":-1"));
+
+  // Shift+A is a different row of the same key - `wm.call_menu` - so it is refused *by name*: the
+  // operator exists in the reference and not in this build, which is not the same as an unbound key.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"a\",\"shift\":true}",
+            &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"refused\":1"));
+  CHECK(contains(result, "\"operators\":0"));
+  CHECK(contains(result, "\"unhandled\":0"));
+  CHECK(contains(result, "\"operator\":\"wm.call_menu\""));
+
+  // C is circle select in Blender and nothing here: refused, and it armed nothing.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"c\"}", &result,
+            &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"refused\":1"));
+  CHECK(contains(result, "\"operator\":\"view3d.select_circle\""));
+  CHECK(contains(result, "\"tool\":\"select\""));
+
+  // B, then a band that starts *outside* the picture: the modal is what makes that a rectangle rather
+  // than a click on the outliner. It is clipped to the picture, applied on release, and over.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"b\"}", &result,
+            &error));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"press\",\"x\":60,\"y\":78}",
+            &result, &error));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"move\",\"x\":400,\"y\":200}",
+            &result, &error));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"release\",\"x\":579,\"y\":577}",
+            &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operators\":1"));  // the `b`, drained with the gesture it armed
+  CHECK(contains(result, "\"bands\":1"));
+  CHECK(contains(result, "\"found\":2"));
+  CHECK(contains(result, "\"selection_count\":2"));
+  CHECK(contains(result, "\"tool\":\"select\""));  // one shot, and the release ended it
+
+  // Escape with nothing in flight: the operator ran, nothing was cancelled.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"escape\"}",
+            &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operators\":1"));
+  CHECK(contains(result, "\"cancelled\":0"));
+  CHECK(contains(result, "\"operator\":\"sculper.gesture_cancel\""));
+}
+
 void test_quit_ends_the_stream_without_failing_it() {
   ApplicationSettings settings;
   HeadlessSession session(settings, HeadlessLimits{});
@@ -1377,6 +1461,7 @@ int main() {
   test_a_band_can_add_take_away_and_enclose();
   test_a_pointer_stream_is_a_gesture();
   test_events_go_through_a_queue_like_a_window_would();
+  test_keys_are_operators_and_a_missing_one_is_counted();
   test_a_pick_without_a_window_is_a_sentence();
   test_a_scene_can_be_asked_what_is_under_a_pixel();
   test_a_rendered_view_can_be_read_as_text_too();

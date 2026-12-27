@@ -191,6 +191,10 @@ add_library(sculper_core STATIC
   # the Makefile in `sculper/tests` and this list are two places a new file must appear in, which is
   # exactly the mistake this comment is here to prevent (found in CI on MSVC, not by gcc).
   sculper/app/gesture.cc
+  # The verbs a keymap row can name, and the table of the three this build has. Separate from the
+  # keymap data on purpose: the data says what a key *means*, this says what the build can *do*, and
+  # the gap between the two is a count (`refused`) instead of a silent no-op.
+  sculper/app/operators.cc
   # The queue between the platform and the loop: motion is state (it coalesces), a full queue drops the
   # newcomer instead of the oldest, and a focus loss voids what is queued. Its storage is inside the
   # object, so draining it allocates nothing.

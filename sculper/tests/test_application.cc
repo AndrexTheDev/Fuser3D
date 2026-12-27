@@ -866,16 +866,25 @@ void test_events_become_the_same_gesture_a_script_can_make() {
   CHECK(escaped.cancelled == 1);
   CHECK(!app.marquee_active());
   CHECK(app.selection_count() == 2);  // the drag that would have replaced it never applied
-  // Escape with nothing in flight is not an event the layer acts on - it is counted, not swallowed.
+  // Escape with nothing in flight still resolves: the shell's own keymap names the operator, and the
+  // operator ran - it just had nothing to cancel. What it is not any more is `unhandled`.
   const sculper::app::InputOutcome idle_escape =
       app.handle(make(EventKind::KeyPress, Key::Escape, 0, 0, 0u));
   CHECK(idle_escape.cancelled == 0);
-  CHECK(idle_escape.unhandled == 1);
+  CHECK(idle_escape.operators == 1);
+  CHECK(idle_escape.refused == 0);
+  CHECK(idle_escape.unhandled == 0);
 
-  // A key this layer does not own, the wheel, and the right button are all counted as unhandled: the
-  // keymap dispatcher and the viewport's own navigation do not exist yet, and a handler that silently
-  // ate them would make "the key did nothing" unfalsifiable.
-  CHECK(app.handle(make(EventKind::KeyPress, Key::B, 0, 0, 0u)).unhandled == 1);
+  // B is the reference's own row (`view3d.select_box`) and it arms the one-shot band tool.
+  const sculper::app::InputOutcome box = app.handle(make(EventKind::KeyPress, Key::B, 0, 0, 0u));
+  CHECK(box.operators == 1);
+  CHECK(app.tool() == sculper::app::Tool::kBox);
+  CHECK(app.last_operator() == "view3d.select_box");
+  app.pointer_cancel();  // the tool is not a gesture, so nothing was dropped - but the tool ends
+  CHECK(app.tool() == sculper::app::Tool::kSelect);
+
+  // The wheel and the right button are still `unhandled`: no keymap names a wheel notch, and pointer
+  // events do not go through the stack at all - the gesture path owns them.
   CHECK(app.handle(make(EventKind::Wheel, Key::WheelUp, 0, 0, 0u)).unhandled == 1);
   CHECK(app.handle(make(EventKind::PointerPress, Key::MouseRight, centre_x, centre_y, 0u)).unhandled ==
         1);
@@ -963,6 +972,168 @@ void test_closed_is_closed() {
   CHECK(report.hash == 0);
 }
 
+void test_the_keyboard_is_data_not_a_switch() {
+  using sculper::app::InputOutcome;
+  using sculper::app::OperatorResult;
+  using sculper::app::Tool;
+  using sculper::shell::input::Event;
+  using sculper::shell::input::EventKind;
+  using sculper::shell::input::Key;
+  using sculper::shell::input::kAlt;
+  using sculper::shell::input::kCtrl;
+
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1200, 700), &reason));
+  sculper::render::Scene scene;
+  CHECK(add_cube(scene, &reason));
+  CHECK(scene.add_primitive(sculper::render::Primitive::kSphere, 1.0f,
+                            sculper::render::Vec3{2.5f, 0.0f, 0.0f}, Rgba{190, 120, 90, 255}, &reason));
+  app.set_scene(&scene);
+  app.render();
+  const sculper::shell::Rect picture = app.viewport_rect();
+  CHECK(!picture.empty());
+  const std::int32_t outliner_x = 4;  // left of the picture: the outliner
+  const std::int32_t outliner_y = 120;
+
+  const auto press = [](Key key, sculper::shell::input::ModifierMask mods) {
+    Event event;
+    event.kind = EventKind::KeyPress;
+    event.key = key;
+    event.mods = mods;
+    return event;
+  };
+
+  // The stack is the shell's keymap in front, then the reference's own order: the editor's, the mode's,
+  // the global `Window` last. Four layers, and the first one is the only one that is ours.
+  CHECK(app.keymaps().size() == 5);
+  CHECK(app.keymaps().at(0).name() == "Sculper");
+  CHECK(app.keymaps().at(1).name() == "3D View");
+  CHECK(app.keymaps().at(2).name() == "Object Mode");
+  CHECK(app.keymaps().at(3).name() == "Object Non-modal");
+  CHECK(app.keymaps().at(4).name() == "Window");
+  CHECK(app.user_keymap() != nullptr);
+  CHECK(app.user_keymap()->size() == 1);
+
+  // A: `object.select_all` with `action="SELECT"`, resolved out of Blender's own data. The operator is
+  // ours; the binding is not.
+  const InputOutcome select_all = app.handle(press(Key::A, 0u));
+  CHECK(select_all.keys == 1);
+  CHECK(select_all.operators == 1);
+  CHECK(select_all.refused == 0);
+  CHECK(select_all.unhandled == 0);
+  CHECK(app.last_operator() == "object.select_all");
+  CHECK(app.selection_count() == 2);
+  CHECK(app.selection() == 1);  // the active object is the last one selected
+
+  // Alt+A: the same operator, the other argument. Which is the whole argument for reading the args
+  // instead of guessing from the key.
+  CHECK(app.handle(press(Key::A, kAlt)).operators == 1);
+  CHECK(app.selection_count() == 0);
+  CHECK(app.selection() == -1);
+
+  // Ctrl+I: INVERT twice returns to where it started, and the second invert proves the first one
+  // actually selected rather than cleared.
+  CHECK(app.handle(press(Key::I, kCtrl)).operators == 1);
+  CHECK(app.selection_count() == 2);
+  CHECK(app.handle(press(Key::I, kCtrl)).operators == 1);
+  CHECK(app.selection_count() == 0);
+
+  // Shift+A is a *different* binding of the same key (the reference's `wm.call_menu`). Modifiers match
+  // exactly, so this is not "A with Shift ignored" - it is a name this build does not have, and the
+  // name survives in the report.
+  const InputOutcome shift_a = app.handle(press(Key::A, sculper::shell::input::kShift));
+  CHECK(shift_a.refused == 1);
+  CHECK(shift_a.operators == 0);
+  CHECK(shift_a.unhandled == 0);
+  CHECK(app.last_operator() == "wm.call_menu");
+
+  // A key bound to an operator we have not built: C is `view3d.select_circle` in the reference.
+  const InputOutcome circle = app.handle(press(Key::C, 0u));
+  CHECK(circle.refused == 1);
+  CHECK(app.last_operator() == "view3d.select_circle");
+  CHECK(app.tool() == Tool::kSelect);  // nothing was armed by a refusal
+
+  // A key no keymap names at all is still `unhandled`, and that number is now the interesting one.
+  CHECK(app.handle(press(Key::F7, 0u)).unhandled == 1);
+
+  // B arms the band tool, and the band can start *outside* the picture - that is what a modal is. It is
+  // clipped to the picture when it is applied, and it is one shot: after the release the pointer is
+  // back in the select tool.
+  CHECK(app.handle(press(Key::B, 0u)).operators == 1);
+  CHECK(app.tool() == Tool::kBox);
+  Event down;
+  down.kind = EventKind::PointerPress;
+  down.key = Key::MouseLeft;
+  down.x = outliner_x;
+  down.y = outliner_y;
+  CHECK(app.handle(down).unhandled == 0);
+  CHECK(app.marquee_active());  // a press in the outliner would not start a gesture in the select tool
+  Event move = down;
+  move.kind = EventKind::PointerMove;
+  move.key = Key::None;
+  move.x = picture.right() - 1;
+  move.y = picture.bottom() - 1;
+  app.handle(move);
+  CHECK(app.marquee_dragging());
+  Event up = move;
+  up.kind = EventKind::PointerRelease;
+  up.key = Key::MouseLeft;
+  const InputOutcome band = app.handle(up);
+  CHECK(band.bands == 1);
+  CHECK(band.found == 2);
+  CHECK(app.selection_count() == 2);
+  CHECK(app.tool() == Tool::kSelect);
+
+  // Escape during a band is the shell's own operator: one row, `sculper.gesture_cancel`.
+  app.clear_selection();
+  app.handle(press(Key::B, 0u));
+  app.handle(down);
+  app.handle(move);
+  const InputOutcome cancelled = app.handle(press(Key::Escape, 0u));
+  CHECK(cancelled.operators == 1);
+  CHECK(cancelled.cancelled == 1);
+  CHECK(!app.marquee_active());
+  CHECK(app.selection_count() == 0);  // the band never applied
+  CHECK(app.tool() == Tool::kSelect);  // and the modal ended with it
+
+  // A disabled binding is a deliberate block, not a gap: the stack stops there and the event is
+  // `swallowed`. This is how a modal will keep a global shortcut from firing during a drag.
+  CHECK(app.user_keymap() != nullptr);
+  app.user_keymap()->at(0).enabled = false;
+  const InputOutcome swallowed = app.handle(press(Key::Escape, 0u));
+  CHECK(swallowed.swallowed == 1);
+  CHECK(swallowed.operators == 0);
+  CHECK(swallowed.unhandled == 0);
+  app.user_keymap()->at(0).enabled = true;
+
+  // Rebind in place: the door a preferences editor would use, and the proof that `handle` reads the
+  // table instead of comparing keys. Escape now means "select all".
+  app.user_keymap()->at(0).op = "object.select_all";
+  app.user_keymap()->at(0).args = "[[\"action\",\"SELECT\"]]";
+  CHECK(app.handle(press(Key::Escape, 0u)).operators == 1);
+  CHECK(app.selection_count() == 2);
+  CHECK(app.last_operator() == "object.select_all");
+
+  // The operator table itself: three names, and the one that is ours is namespaced so it cannot be
+  // mistaken for a Blender operator.
+  CHECK(sculper::app::operator_count() == 3);
+  CHECK(sculper::app::find_operator("sculper.gesture_cancel") ==
+        sculper::app::Operator::kGestureCancel);
+  CHECK(sculper::app::find_operator("view3d.view_camera") == sculper::app::Operator::kNone);
+  CHECK(app.run_operator("view3d.view_camera") == OperatorResult::kUnknown);
+  CHECK(app.last_operator() == "view3d.view_camera");
+  // An argument list this build cannot read is a refusal, not a default: `select_all` without its
+  // `action` would otherwise have to guess between SELECT and DESELECT.
+  CHECK(app.run_operator("object.select_all", "") == OperatorResult::kUnknown);
+  CHECK(app.run_operator("object.select_all", "[[\"action\",\"TOGGLE\"]]") ==
+        OperatorResult::kDone);
+  CHECK(app.selection_count() == 0);  // everything was selected, so TOGGLE cleared it
+  CHECK(app.run_operator("object.select_all", "[[\"action\",\"TOGGLE\"]]") ==
+        OperatorResult::kDone);
+  CHECK(app.selection_count() == 2);
+}
+
 void run_all() {
   test_the_application_opens_and_draws_a_window();
   test_the_labels_reach_the_surface_when_a_font_is_there();
@@ -979,6 +1150,7 @@ void run_all() {
   test_a_gesture_decides_its_verb_at_the_press();
   test_the_pointer_turns_a_press_into_a_click_or_a_band();
   test_events_become_the_same_gesture_a_script_can_make();
+  test_the_keyboard_is_data_not_a_switch();
   test_a_scene_too_expensive_for_the_viewport_is_not_a_frame_failure();
   test_a_frame_can_be_written_for_a_human();
   test_closed_is_closed();
