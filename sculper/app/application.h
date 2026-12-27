@@ -1,0 +1,405 @@
+// SPDX-FileCopyrightText: 2026 the Sculper contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// The application: everything the shell has built, in one object that a loop can run.
+//
+// Until now every layer existed on its own - theme, tokens, layout, five draw passes, the display
+// list, damage, batches, a rasteriser - and none of them had ever been assembled into a frame that a
+// person could look at. That is what this file is: not a window (there is no platform window here),
+// but the thing a window would call. `open` reads the theme and lays the editors out, `render` builds
+// one frame of pixels, `resize` lays it out again, and `write_ppm` puts the result where a human can
+// see it.
+//
+// Three decisions worth naming:
+//
+//  * **A frame is a value, not a side effect.** `render()` returns the frame's numbers - items,
+//    batches, quads painted, pixels touched, the hash of the image - and the surface is reachable as
+//    `surface()`. So "the application runs" is asserted in a test without a window, a GPU or a clock,
+//    and the same call is what a real backend would drive.
+//
+//  * **Deterministic.** No wall clock, no randomness, no frame history: frame N is a pure function of
+//    (theme, size, scale, state). A screenshot that changes between two runs is not a screenshot.
+//
+//  * **It refuses before it draws.** A theme that does not read, a surface too small to hold the
+//    editors' minimum, a scale outside the range the shell supports - each is a sentence from `open`,
+//    not a frame with an odd colour. An application that starts with a broken theme and shows grey
+//    has told the user nothing about what went wrong.
+
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "../shell/editors/outliner_draw.h"
+#include "../shell/editors/properties_draw.h"
+#include "../render/scene.h"
+#include "../shell/input/event_queue.h"
+#include "../shell/input/keymap.h"
+#include "operators.h"
+#include "view_nav.h"
+#include "../shell/editors/viewport_draw.h"
+#include "../shell/text/ttf_font.h"
+#include "../shell/editors/reflow_draw.h"
+#include "../shell/paint.h"
+#include "../shell/renderer.h"
+#include "../shell/surface.h"
+#include "gesture.h"
+#include "sculper/btheme_reader.h"
+
+namespace sculper::app {
+
+/// The one frame number the application reports back. Every field is measured during `render`.
+struct FrameReport {
+  std::uint32_t frame = 0;         ///< the frame's index, from 0
+  std::uint32_t items = 0;         ///< items in the display list
+  std::uint32_t items_dropped = 0; ///< items the list refused (full)
+  std::uint32_t batches = 0;       ///< batches the plan asked for
+  std::uint32_t quads = 0;         ///< quads painted
+  std::uint32_t quads_refused = 0; ///< quads outside their scissor or the surface
+  std::uint64_t pixels = 0;        ///< pixel writes
+  std::uint32_t damage_permille = 0;
+  std::uint64_t hash = 0;          ///< FNV-1a over the finished surface
+  std::uint32_t areas = 0;         ///< editors laid out
+  std::uint32_t glyphs = 0;        ///< textured quads painted: the letters that made it to the surface
+  std::uint32_t viewport_triangles = 0;  ///< 3D triangles submitted for the viewport image
+  std::uint64_t viewport_pixels = 0;     ///< pixels the 3D rasteriser wrote into that image
+  std::uint64_t viewport_blit_pixels = 0; ///< pixels of the image that reached the frame
+  bool viewport_rendered = false;         ///< the picture was rasterised again on this frame
+  std::uint64_t viewport_hash = 0;       ///< identity of the picture, 0 when there was none
+  std::uint32_t viewport_handles = 0;    ///< object origins projected into the picture
+  std::uint32_t viewport_handles_selected = 0;  ///< how many of them are the selection
+  std::uint32_t viewport_outline = 0;  ///< pixels the selection's silhouette cost in the picture
+  std::int32_t selection = -1;           ///< the active object (the last one clicked), -1 for nothing
+  std::uint32_t selection_count = 0;     ///< how many objects are selected
+  bool marquee = false;                  ///< a drag was open while this frame was built
+  std::uint32_t marquee_edges = 0;       ///< edges the rubber band listed in the overlay
+};
+
+/// The tool the pointer is in. `kBox` is what `B` (`view3d.select_box`) arms: a drag from anywhere -
+/// the outliner included - draws a band that is clipped to the picture, and ends when it is released.
+/// One shot, because a modal that survives you looking away is a mode you cannot see.
+enum class Tool : std::uint8_t { kSelect, kBox };
+
+/// What one batch of events did. Every field is a count, so "the click worked" is a number a test can
+/// compare instead of a claim.
+struct InputOutcome {
+  std::uint32_t received = 0;   ///< events the handler saw
+  std::uint32_t clicks = 0;     ///< gestures that ended as a click
+  std::uint32_t bands = 0;      ///< gestures that ended as a band
+  std::uint32_t cancelled = 0;  ///< Escape or focus loss that dropped a gesture in flight
+  std::uint32_t unhandled = 0;  ///< events this handler does not act on (wheel, other buttons, keys
+                                ///< that no keymap names)
+  std::uint32_t keys = 0;       ///< key events that reached the keymap stack
+  std::uint32_t operators = 0;  ///< keys that invoked an operator this build has
+  std::uint32_t refused = 0;    ///< keys that resolved to an operator this build does **not** have
+  std::uint32_t swallowed = 0;  ///< keys a disabled binding blocked on purpose
+  /// Objects the applied gestures found - a click's hit is 1, a band's count is what `box_pick` said.
+  std::uint32_t found = 0;
+
+  InputOutcome& operator+=(const InputOutcome& other) {
+    received += other.received;
+    clicks += other.clicks;
+    bands += other.bands;
+    cancelled += other.cancelled;
+    unhandled += other.unhandled;
+    keys += other.keys;
+    operators += other.operators;
+    refused += other.refused;
+    swallowed += other.swallowed;
+    found += other.found;
+    return *this;
+  }
+};
+
+struct ApplicationSettings {
+  std::int32_t width = 1600;
+  std::int32_t height = 900;
+  float scale = 1.0f;              ///< user scale, 1.0 .. 2.5 (the shell's range)
+  std::string theme_path;          ///< the btheme image; empty means "no theme, use the defaults"
+  bool overlay = false;            ///< draw the frame-time overlay corner
+};
+
+/// The application. Not copyable: it owns a surface, a display list and the theme bytes.
+class Application {
+ public:
+  Application() = default;
+  Application(const Application&) = delete;
+  Application& operator=(const Application&) = delete;
+
+  /// Reads the theme, lays the editors out and allocates the frame storage. On failure `reason` says
+  /// what is wrong, in a sentence, and the object is left closed.
+  bool open(const ApplicationSettings& settings, std::string* reason);
+  void close();
+  bool is_open() const { return surface_.valid(); }
+
+  const ApplicationSettings& settings() const { return settings_; }
+  const sculper::shell::Surface& surface() const { return surface_; }
+  const sculper::shell::editors::Layout& layout() const { return layout_; }
+  const std::string& theme_name() const { return theme_name_; }
+  /// The font the frame is drawn with, or nullptr when this build has none (the labels are then
+  /// missing and everything else still draws - a frame without text is a state, not a failure).
+  const sculper::shell::text::Font* font() const {
+    return font_ != nullptr && font_->is_open() ? font_.get() : nullptr;
+  }
+  /// Glyph coverage page the font rasterises into. One byte per pixel; the sink samples it.
+  const std::uint8_t* glyph_page() const { return glyph_page_.data(); }
+  std::int32_t glyph_page_stride() const { return kGlyphPageSize; }
+  /// The model the viewport shows. Borrowed, not owned: the headless session keeps the scene (it works
+  /// without a window) and hands it over for the frames it asks for. A null scene is a viewport with
+  /// no picture - which is what the application had until now.
+  void set_scene(const render::Scene* scene) { scene_ = scene; }
+  const render::Scene* scene() const { return scene_; }
+  /// The last picture the viewport rendered, and what it cost. Empty until a frame with a scene ran.
+  const shell::Surface& viewport_image() const { return viewport_image_; }
+  const render::RasterStats& viewport_stats() const { return viewport_stats_; }
+  const shell::Rect& viewport_rect() const { return viewport_rect_; }
+  /// The **active** object: the last one clicked, as an index into `scene()->objects()`; -1 when
+  /// nothing is selected. The active one is what a panel would show; the others are still marked.
+  std::int32_t selection() const { return selection_.empty() ? -1 : selection_.back(); }
+  /// How many objects are selected. One click selects one; Shift-click adds and removes.
+  std::uint32_t selection_count() const { return static_cast<std::uint32_t>(selection_.size()); }
+  /// The selection in click order, the active object last. Read by the report, which names objects
+  /// instead of only counting them.
+  const std::vector<std::int32_t>& selection_objects() const { return selection_; }
+  /// True when `object` is part of the selection - what the overlay's handles and the picture's
+  /// silhouette both read, so the two cannot disagree.
+  bool is_selected(std::int32_t object) const;
+
+  /// Selects what is under a *window* pixel. False when the pixel is not over the picture (another
+  /// editor, the header, outside the window) or when there is nothing there - either way the
+  /// selection is replaced, because a click on empty space deselects.
+  bool pick(std::int32_t x, std::int32_t y);
+  /// The same click with Shift held: an object that was not selected joins the selection, one that
+  /// was leaves it. The active object follows the click either way, so a Shift-click on nothing
+  /// keeps the selection and only moves the focus to nothing.
+  bool toggle_pick(std::int32_t x, std::int32_t y);
+  /// A rubber band drawn between two window pixels: everything the band finds, applied to the
+  /// selection in one of three ways. The rectangle is clipped to the picture, so a drag that starts in
+  /// the panel still selects what it covers. Returns how many objects the band **found** - which is
+  /// not the size of the selection, and not the change: subtracting five objects from a selection of
+  /// two changes it by two.
+  std::uint32_t box_pick(std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1,
+                         BoxSelection how = BoxSelection{});
+  /// The same gesture, driven by the events the platform produces instead of by a script. An event
+  /// carries more than a coordinate: its `EventKind` says whether the button went down, moved or up,
+  /// and its modifier mask says which keys were held *for that event* - the reason a band's verb can
+  /// be read at the press and not at the release.
+  ///
+  /// Everything this does not handle is counted and left alone: the keymap dispatcher (later) is the
+  /// thing that turns a key press into an operator, and a mouse wheel has no meaning in the viewport
+  /// yet. A handler that silently swallowed them would make "the key did nothing" unfalsifiable.
+  InputOutcome handle(const shell::input::Event& event);
+  /// Drains a queue through `handle`. The drain is what the window loop does once per frame, and
+  /// doing it here - instead of in the loop - is what makes "the queue was full / the drag was
+  /// cancelled" testable without a window.
+  InputOutcome drain(shell::input::EventQueue& queue);
+  /// The keymap stack: the shell's own keymap in front (one row today: Escape), then the reference's
+  /// in the order its scopes say - the editor's, the mode's, the global `Window` last. Built by `open`,
+  /// empty before it.
+  const shell::input::KeymapStack& keymaps() const { return keymaps_; }
+  /// Where the shell's own rows live. A test rebinds through this pointer and sees the effect on the
+  /// next event, which is the door a preferences editor would use - and the reason `handle` reads the
+  /// stack instead of comparing keys.
+  shell::input::Keymap* user_keymap() { return user_keymap_.has_value() ? &*user_keymap_ : nullptr; }
+  /// Runs an operator by name - the path an event takes *after* the stack resolved it, exposed so that
+  /// a test and a key cannot disagree about what an operator does. `event` is what the operator acts
+  /// on: `view3d.select` needs the pixel and the modifiers, `view3d.rotate` needs the pixel to start
+  /// from. A nullptr is a script call, which is why operators that need one refuse without it.
+  OperatorResult run_operator(std::string_view name, std::string_view args = {},
+                              const shell::input::Event* event = nullptr);
+
+  /// The camera the picture is taken with: the view the pointer and the wheel have moved, or the
+  /// scene's own one until somebody moves it. Never the same object, because a look around must not
+  /// edit what a file says.
+  render::Camera view_camera() const;
+  /// True once the view differs from the scene's camera.
+  bool view_moved() const { return view_moved_; }
+  /// Back to the scene's camera. The next frame is byte-identical to the one before the first orbit.
+  void view_reset();
+  /// The drag in flight, for a report - "orbit", "pan", "zoom" or "none".
+  const char* view_drag() const { return view_mode_name(view_nav_.mode()); }
+  /// The name of the last operator a key resolved to, whether this build has it or not. Empty until
+  /// the first key that matched something.
+  const std::string& last_operator() const { return last_operator_; }
+  Tool tool() const { return tool_; }
+
+  /// The window lost focus: a drag in flight is cancelled, because the release that would have ended
+  /// it went to another window. True when there was one.
+  bool focus_lost();
+  /// Escape during a drag. Same thing, different reason - and false when nothing was in flight.
+  bool escape();
+
+  /// A press in the picture begins a gesture; a press anywhere else does not, and returns false. The
+  /// gesture is the only path that can tell a click from a band, because only it has seen the motion in
+  /// between: `pick` below stays the verb a script calls, `pointer_*` is the verb a hand produces.
+  bool pointer_press(std::int32_t x, std::int32_t y, PointerModifiers modifiers = {});
+  /// A motion while the button is down. Ignored when there is no gesture, so a lost release cannot make
+  /// the next motion start one.
+  void pointer_move(std::int32_t x, std::int32_t y);
+  /// A release: ends the gesture and **applies** it - a click picks (or toggles, or takes away), a band
+  /// bands. The answer says which, with the rectangle and the verb; `found` and `object` are filled in
+  /// by the application, because only it knows what was under the rectangle.
+  GestureAnswer pointer_release(std::int32_t x, std::int32_t y);
+  /// Escape: drop the gesture. Nothing was applied, because a band applies on release - so a cancel
+  /// costs a repaint and no undo entry.
+  bool pointer_cancel();
+  bool marquee_active() const { return marquee_.active(); }
+  /// True once the press has travelled far enough to be a band: the point at which the overlay draws it
+  /// and the point at which the release will stop being a click.
+  bool marquee_dragging() const { return marquee_.dragging(); }
+  /// The band as it stands, in window pixels - what the overlay draws and what a report can quote.
+  const shell::Rect& marquee_band() const { return marquee_.band(); }
+  BoxSelection marquee_how() const { return marquee_.how(); }
+  /// A click with Alt held: the object under the pixel leaves the selection, if it was in it. False when
+  /// there was nothing there or it was not selected - Alt-click is not "select in reverse", it is
+  /// "remove this", and removing what is not there is not an event.
+  bool subtract_pick(std::int32_t x, std::int32_t y);
+
+  /// Selection by index, for a script that does not want to compute a pixel: `add` keeps the others.
+  /// An index that is not in the scene is refused with a sentence - a selection is an index into a
+  /// list, and an index past the end of the list is a bug, not an empty selection.
+  bool select(std::int32_t object, bool add, std::string* error);
+  /// Nothing selected. The picture loses its silhouette with the next frame, because the key changes.
+  void clear_selection();
+
+  /// Which file the font came from, empty when none was found.
+  const std::string& font_path() const { return font_path_; }
+  /// The pixel size the font was opened at, 0 when there is none. The concrete font is kept out of
+  /// the accessors on purpose: the draw passes take a `Font`, and only the app needs the size.
+  std::uint32_t font_pixel_size() const { return font_ != nullptr ? font_->pixel_size() : 0u; }
+  /// What the last frame put on the surface, in paint order. The headless stream reads it to answer
+  /// "what is drawn where", which is otherwise only observable by looking at pixels.
+  const sculper::shell::DisplayList& display_list() const { return list_; }
+
+  /// Lays the editors out again for a new size. Returns false (and keeps the old layout) when the
+  /// size cannot hold them; `reason` says why.
+  bool resize(std::int32_t width, std::int32_t height, std::string* reason);
+
+  /// Renders the next frame into `surface()`. Returns what happened; every field is measured.
+  FrameReport render();
+
+  /// Writes the last rendered frame as a binary PPM. `error` gets the reason on failure.
+  bool write_ppm(const std::string& path, std::string* error) const;
+
+  /// The same frame as a PNG: the format a user double-clicks. Same pixels, same hash - the encoder
+  /// lives in `Surface` so that a test can check both files against one surface.
+  bool write_png(const std::string& path, std::string* error) const;
+
+ private:
+  void compose_display_list();
+  void load_palette();
+  void draw_editor_content();
+  /// The object under a window pixel - the ray test every click verb shares, so that "what is on top"
+  /// has one answer. -1 when the pixel is not over the picture or nothing is under it.
+  std::int32_t object_at(std::int32_t x, std::int32_t y) const;
+  /// Renders the borrowed scene into `viewport_image_` for the viewport's image rect, if there is one.
+  /// Returns false when there is nothing to draw - no scene, no objects, no viewport, or a camera the
+  /// rasteriser refuses; the caller then draws the flat region instead of failing the frame.
+  bool render_viewport_image();
+  /// A number that changes exactly when the picture would: the viewport's rect and everything in the
+  /// scene the rasteriser reads. Two frames with the same key are the same picture, and the second one
+  /// reuses it instead of spending the frame on 3D nothing changed.
+  std::uint64_t picture_key(const shell::Rect& rect) const;
+
+  /// Reads the vendored font at the size this scale needs. Not a failure when it is missing: the
+  /// labels disappear, the frame does not.
+  bool load_font(std::uint32_t pixel_size);
+
+  /// Builds the keymap stack, or says why it cannot: a stack that is missing a keymap is a whole class
+  /// of keys that silently stop working, so it is a refusal from `open` and not a warning.
+  bool setup_keymaps(std::string* reason);
+  /// One key event through the stack. Fills in `outcome`'s key fields.
+  void key_event(const shell::input::Event& event, InputOutcome* outcome);
+  /// `object.select_all`, in one of its four flavours.
+  void apply_select_all(SelectAction action);
+  /// Starts one of the three view drags from the event's pixel. False when there is no picture to turn.
+  bool begin_navigation(ViewMode mode, const shell::input::Event& event);
+
+  /// One atlas page, in pixels: 512 by 512 is 40 lines of a 13 px UI font with room to spare, and a
+  /// quarter of a megabyte - the size at which a second page would be a draw-call problem, not a
+  /// memory one.
+  static constexpr std::int32_t kGlyphPageSize = 512;
+
+  ApplicationSettings settings_{};
+  sculper::shell::Surface surface_{};
+  sculper::shell::DisplayList list_{nullptr, nullptr, 0};
+  /// The viewport's own list, submitted as a second pass and only for the viewport area: its header,
+  /// labels, gizmo and cursor. It exists because the picture is composited *between* the two passes -
+  /// a display list paints solid rectangles, so the one thing it cannot paint is a render target.
+  sculper::shell::DisplayList overlay_{nullptr, nullptr, 0};
+  sculper::shell::Damage damage_{};
+  sculper::shell::Rgba background_{};
+  sculper::shell::Plan plan_{};
+  sculper::shell::editors::Layout layout_{};
+  sculper::shell::editors::Palette palette_{};
+  /// One palette per editor kind: a theme names three different backgrounds, and a window whose
+  /// panels all share one colour reads as a single dark rectangle.
+  std::array<sculper::shell::editors::Palette, 3> area_palettes_{};
+  sculper::shell::Rgba chrome_{};  ///< separators and hairlines
+  /// The two content passes' palettes, mapped from the theme the same way as the chrome.
+  sculper::shell::editors::OutlinerPalette outliner_palette_{};
+  sculper::shell::editors::PropertiesPalette properties_palette_{};
+  sculper::shell::editors::ViewportPalette viewport_palette_{};
+  const render::Scene* scene_ = nullptr;
+  shell::Surface viewport_image_;
+  render::RasterStats viewport_stats_{};
+  shell::Rect viewport_rect_{};
+  std::uint64_t viewport_key_ = 0;   ///< the key of the picture currently in `viewport_image_`
+  bool viewport_rendered_ = false;   ///< this call rasterised, rather than reusing, the picture
+  /// The selection, in click order, no duplicates: the last entry is the active object.
+  std::vector<std::int32_t> selection_;
+  /// The gesture in flight, or one that is not: a press, some motion and a release.
+  Marquee marquee_;
+  /// The tool the pointer is in - `kBox` while `B`'s one-shot band tool is armed.
+  Tool tool_ = Tool::kSelect;
+  /// The view, once a hand has moved it. `optional` and not a camera: "unchanged" and "changed back to
+  /// where it started" are different answers, and only the first one may claim the scene's camera.
+  std::optional<render::Camera> camera_{};
+  bool view_moved_ = false;
+  ViewNav view_nav_{};
+  /// The keymaps: the stack, our own layer in it, and the storage that layer points at. `optional`
+  /// because a `Keymap` is bound to its storage when it is constructed and is not copyable.
+  shell::input::KeymapStack keymaps_{};
+  std::optional<shell::input::Keymap> user_keymap_{};
+  std::array<shell::input::Binding, 4> user_bindings_{};
+  std::string last_operator_;
+  /// Edges the band listed in the last frame's overlay. Reset at the start of every frame, so a report
+  /// can never quote a band that was drawn two frames ago.
+  std::uint32_t marquee_edges_ = 0;
+  std::uint32_t viewport_handles_ = 0;           ///< handles the last overlay pass was given
+  std::uint32_t viewport_handles_selected_ = 0;  ///< how many of them were the selection
+  /// A viewport picture is a preview, not a frame: it is rendered at most this wide and scaled into
+  /// the rect. A GPU backend would render at native size; this one is the reference, and a 1600-pixel
+  /// wide 3D render per frame would make the reference the slowest part of the application.
+  static constexpr std::int32_t kViewportImageMaxWidth = 640;
+  /// The font, its file, and everything it writes into. Owned here because the paint path must not
+  /// allocate: the page, the glyph table and the cache are sized once, when the window opens.
+  std::unique_ptr<sculper::shell::text::TrueTypeFont> font_{};
+  std::vector<std::uint8_t> font_bytes_{};
+  std::vector<std::uint8_t> glyph_page_{};
+  std::vector<std::uint16_t> glyph_slots_{};
+  std::vector<sculper::shell::text::TrueTypeFont::Cached> glyph_cache_{};
+  std::vector<std::uint32_t> glyph_row_scratch_{};
+  std::string font_path_{};
+  /// Scratch for the properties layout: the pass hands back one item per row drawn, into caller
+  /// storage, because nothing on the frame path allocates.
+  std::vector<sculper::shell::editors::PropertyItem> property_items_{};
+  sculper::shell::Rgba header_{};  ///< the top and status bars
+  std::vector<std::uint8_t> theme_bytes_{};
+  std::vector<sculper::shell::Item> items_{};      ///< display-list storage, sized once
+  std::vector<sculper::shell::ItemId> ids_{};
+  std::vector<sculper::shell::Item> overlay_items_{};  ///< the second pass' storage, sized once
+  std::vector<sculper::shell::ItemId> overlay_ids_{};
+  std::vector<sculper::shell::Quad> quads_{};      ///< plan storage, sized once
+  std::vector<sculper::shell::Batch> batch_storage_{};
+  std::string theme_name_{};
+  std::uint32_t frame_index_ = 0;
+  FrameReport last_{};
+};
+
+}  // namespace sculper::app

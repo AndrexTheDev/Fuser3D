@@ -1,0 +1,2 @@
+{"seq":0,"op":"frame.render","ok":false,"error":"no window is open - run {\"op\":\"window\"} before this command; `env` lists the order"}
+{"op":"end","ok":false,"commands":1,"frames":0,"hash":"0000000000000000"}

@@ -1,0 +1,1370 @@
+// SPDX-FileCopyrightText: 2026 the Sculper contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "application.h"
+
+#include "sculper/theme_tokens.h"
+#include "../shell/input/default_keymaps.h"
+
+#include <algorithm>
+#include <array>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <string>
+#include <vector>
+
+namespace sculper::app {
+namespace {
+
+using sculper::shell::Item;
+using sculper::shell::ItemId;
+using sculper::shell::Rgba;
+using sculper::shell::Rect;
+using sculper::shell::Scaler;
+using sculper::shell::editors::Area;
+using sculper::shell::editors::EditorKind;
+using sculper::shell::editors::Layout;
+using sculper::shell::editors::Palette;
+using sculper::shell::editors::PlacedArea;
+using sculper::shell::editors::layout_areas;
+
+/// The smallest window that can hold three editors. Below this the layout would start dropping
+/// headers and sidebars, and a "window" that is all chrome is a failure the user should read, not
+/// discover by resizing.
+constexpr std::int32_t kMinWidth = 640;
+constexpr std::int32_t kMinHeight = 400;
+
+/// The colour a selected object's silhouette is drawn in - the same amber the overlay uses for a
+/// selected handle, so the mark inside the picture and the mark on the frame say the same thing.
+constexpr shell::Rgba kSelectionColour{255, 170, 40, 255};
+
+/// The chrome: a top bar with the menu row, a status bar, and three editors between them. Logical
+/// units, so the same numbers hold at every scale.
+constexpr float kTopBar = 28.0f;
+constexpr float kStatusBar = 22.0f;
+constexpr float kOutlinerWidth = 280.0f;
+constexpr float kPropertiesWidth = 320.0f;
+
+consteval Rgba rgba(std::uint8_t r, std::uint8_t g, std::uint8_t b, std::uint8_t a = 255) {
+  return Rgba{r, g, b, a};
+}
+
+/// The scene the first window shows. Not a file format, not an editor model: eight rows that make the
+/// Outliner and the Properties editor something other than an empty ground, so that a frame shows
+/// what the passes actually draw. The moment there is a document, this array is what it replaces.
+struct SampleRow {
+  const char* name;
+  std::uint8_t depth;
+  sculper::shell::editors::ItemType type;
+  bool has_children;
+  bool expanded;
+  bool selected;
+  bool active;
+};
+
+constexpr SampleRow kSampleScene[] = {
+    {"Scene", 0, sculper::shell::editors::ItemType::kCollection, true, true, false, false},
+    {"Cube", 1, sculper::shell::editors::ItemType::kMesh, false, true, true, true},
+    {"Camera", 1, sculper::shell::editors::ItemType::kCamera, false, true, false, false},
+    {"Sun", 1, sculper::shell::editors::ItemType::kLight, false, true, false, false},
+    {"Collection", 1, sculper::shell::editors::ItemType::kCollection, true, true, false, false},
+    {"Sphere", 2, sculper::shell::editors::ItemType::kObject, false, true, false, false},
+    {"Empty", 2, sculper::shell::editors::ItemType::kEmpty, false, true, false, false},
+};
+
+constexpr sculper::shell::editors::PropertyRow kTransformRows[] = {
+    {"Location X", "0.00 m", sculper::shell::editors::PropertyKind::kFloat, 1, false, false, 0.5f, false},
+    {"Location Y", "0.00 m", sculper::shell::editors::PropertyKind::kFloat, 2, false, false, 0.5f, false},
+    {"Location Z", "1.20 m", sculper::shell::editors::PropertyKind::kFloat, 3, true, false, 0.62f, false},
+    {"Rotation Z", "45\u00b0", sculper::shell::editors::PropertyKind::kEnum, 4, false, false, 0.25f, false},
+    {"Scale", "1.00", sculper::shell::editors::PropertyKind::kFloat, 5, false, false, 0.10f, false},
+};
+
+constexpr sculper::shell::editors::PropertyRow kMaterialRows[] = {
+    {"Base Colour", "#8FE04C", sculper::shell::editors::PropertyKind::kColor, 16, false, false, -1.0f, false},
+    {"Roughness", "0.42", sculper::shell::editors::PropertyKind::kFloat, 17, false, false, 0.42f, false},
+    {"Metallic", "0.00", sculper::shell::editors::PropertyKind::kFloat, 18, false, true, 0.0f, false},
+    {"Visible", "", sculper::shell::editors::PropertyKind::kBool, 19, false, false, -1.0f, true},
+};
+
+/// A theme colour or a fallback. The fallback is not "we do not care": it is what the shell looked
+/// like before a theme existed, and a missing token is a drift finding the self-check reports
+/// separately - so the frame still renders and the picture still means something.
+Rgba theme_colour(const sculper::theme::ThemeView& view, const char* path, Rgba fallback) {
+  std::array<std::uint8_t, 4> value{};
+  if (!view.ok() || !view.colour(path, &value)) return fallback;
+  return Rgba{value[0], value[1], value[2], value[3]};
+}
+
+/// Which of the three palettes belongs to an editor kind. The three editors this window shows, and a
+/// fallback for the others.
+std::size_t palette_slot(EditorKind kind) {
+  switch (kind) {
+    case EditorKind::kOutliner:
+      return 0;
+    case EditorKind::kViewport:
+      return 1;
+    case EditorKind::kProperties:
+      return 2;
+    default:
+      return 0;
+  }
+}
+
+/// A point of the picture's pixels as a window pixel: the blit scales the picture into the viewport's
+/// image rect, so the inverse is the same rectangle read backwards. Both directions live here so that
+/// `pick` cannot disagree with the overlay about where an object is.
+sculper::shell::Point window_point_of_image_pixel(const sculper::shell::Rect& rect,
+                                                 const shell::Surface& image, float px, float py) {
+  const float sx = static_cast<float>(rect.x) +
+                   (px + 0.5f) * static_cast<float>(rect.w) / static_cast<float>(image.width());
+  const float sy = static_cast<float>(rect.y) +
+                   (py + 0.5f) * static_cast<float>(rect.h) / static_cast<float>(image.height());
+  return sculper::shell::Point{static_cast<std::int32_t>(sx), static_cast<std::int32_t>(sy)};
+}
+
+}  // namespace
+
+bool Application::setup_keymaps(std::string* reason) {
+  using shell::input::Binding;
+  using shell::input::Key;
+  using shell::input::KeyValue;
+
+  keymaps_ = shell::input::KeymapStack();
+  user_bindings_ = {};
+  user_keymap_.emplace("Sculper", user_bindings_.data(),
+                       static_cast<std::uint32_t>(user_bindings_.size()));
+  user_keymap_->set_scope("EMPTY", "WINDOW");
+  // One row, and the reason it is ours: Blender has no global Escape binding. Escape is the `CANCEL`
+  // entry of whichever modal keymap is on top, and this build has no modals - so the honest row says
+  // `sculper.gesture_cancel`, a name that cannot be mistaken for Blender's.
+  Binding cancel;
+  cancel.key = Key::Escape;
+  cancel.value = KeyValue::Press;
+  cancel.op = operator_name(Operator::kGestureCancel);
+  // The second row, and the last one that will ever be ours for a while: a view you cannot get back to
+  // is a trap. Blender's way back is `Home -> view3d.view_center_camera`, which centres on a camera
+  // *object*; this build has none, so the row says `sculper.view_reset` and means the scene's camera.
+  Binding home;
+  home.key = Key::Home;
+  home.value = KeyValue::Press;
+  home.op = operator_name(Operator::kViewReset);
+  if (!user_keymap_->add(cancel) || !user_keymap_->add(home)) {
+    if (reason != nullptr) *reason = "the shell's own keymap refused one of its rows";
+    return false;
+  }
+  if (!keymaps_.push(*user_keymap_)) {
+    if (reason != nullptr) *reason = "the keymap stack is full before the factory keymaps are in it";
+    return false;
+  }
+  // The reference's own order, most specific first: the editor in front of the user, then the mode's
+  // global keymap, then `Window`, which is Blender's global one and the last to be asked. A stack that
+  // is missing one of these is a whole class of keys that stops working silently, so it is a refusal.
+  // `Object Mode` is where the reference keeps A / Alt+A / Ctrl+I; `Object Non-modal` is the small
+  // per-mode keymap next to it. Both are `EMPTY`/`WINDOW` in the data, which is Blender's way of saying
+  // "this keymap belongs to the window, gated by the mode the editor is in".
+  const std::string_view wanted[] = {"3D View", "Object Mode", "Object Non-modal", "Window"};
+  std::uint32_t missing = 0;
+  sculper::shell::input::DefaultKeymaps& factory = sculper::shell::input::default_keymaps();
+  factory.build_stack(wanted, 4, keymaps_, &missing);
+  if (missing != 0) {
+    if (reason != nullptr) {
+      *reason = "the factory keymaps are missing " + std::to_string(missing) +
+                " of the 4 that make the 3D view's stack";
+    }
+    return false;
+  }
+  const std::uint32_t dropped = factory.dropped();
+  if (dropped != 0) {
+    if (reason != nullptr) {
+      *reason = "the factory keymap table lost " + std::to_string(dropped) +
+                " bindings on the way into the keymaps";
+    }
+    return false;
+  }
+  return true;
+}
+
+bool Application::open(const ApplicationSettings& settings, std::string* reason) {
+  close();
+  settings_ = settings;
+
+  if (settings_.scale < sculper::shell::kMinUserScale ||
+      settings_.scale > sculper::shell::kMaxUserScale) {
+    if (reason != nullptr) {
+      *reason = "scale " + std::to_string(settings_.scale) + " is outside the range the shell draws (" +
+                std::to_string(sculper::shell::kMinUserScale) + " to " +
+                std::to_string(sculper::shell::kMaxUserScale) + ")";
+    }
+    return false;
+  }
+  if (settings_.width < kMinWidth || settings_.height < kMinHeight) {
+    if (reason != nullptr) {
+      *reason = "a window of " + std::to_string(settings_.width) + "x" +
+                std::to_string(settings_.height) + " is smaller than the " + std::to_string(kMinWidth) +
+                "x" + std::to_string(kMinHeight) + " three editors need";
+    }
+    return false;
+  }
+
+  // The theme is optional in the sense that the shell has colours without one, and mandatory in the
+  // sense that a theme *that was asked for and does not read* is an error, not a fallback.
+  if (!settings_.theme_path.empty()) {
+    std::string error;
+    if (!sculper::theme::read_theme_file(settings_.theme_path, &theme_bytes_, &error)) {
+      if (reason != nullptr) *reason = "theme: " + error;
+      theme_bytes_.clear();
+      return false;
+    }
+    const sculper::theme::ThemeView view =
+        sculper::theme::ThemeView::read(theme_bytes_, sculper::theme::kThemeName);
+    if (!view.ok()) {
+      if (reason != nullptr) {
+        *reason = "theme " + settings_.theme_path + ": " +
+                  std::string(sculper::theme::verdict_name(view.verdict()));
+      }
+      theme_bytes_.clear();
+      return false;
+    }
+    theme_name_ = std::string(view.identity().name);
+    load_palette();
+  } else {
+    theme_name_.clear();
+    palette_ = Palette{};
+    for (sculper::shell::editors::Palette& palette : area_palettes_) palette = Palette{};
+    background_ = rgba(12, 13, 15);
+    chrome_ = rgba(31, 43, 39);
+    header_ = rgba(11, 15, 14);
+  }
+
+  surface_ = sculper::shell::Surface(settings_.width, settings_.height);
+  frame_index_ = 0;
+
+  // Storage sized once. A frame that allocates is a frame that can fail at 60 Hz, and the display
+  // list's `dropped()` is the number that says whether the size was enough.
+  items_.assign(4096, Item{});
+  ids_.assign(4096, sculper::shell::kNoItem);
+  list_ = sculper::shell::DisplayList(items_.data(), ids_.data(),
+                                      static_cast<std::uint32_t>(items_.size()));
+  // The second pass is a header, four labels, a gizmo and a cursor: 256 items is a wide margin, and a
+  // separate array keeps the two lists from fighting over one capacity.
+  overlay_items_.assign(256, Item{});
+  overlay_ids_.assign(256, sculper::shell::kNoItem);
+  overlay_ = sculper::shell::DisplayList(overlay_items_.data(), overlay_ids_.data(),
+                                         static_cast<std::uint32_t>(overlay_items_.size()));
+  // The font, at the size this scale needs: a 13 px UI font at 100 %, a 26 px one at 200 %. Read
+  // before the plan is bound so that a frame always has its page; a missing font is not an error -
+  // the labels are absent and everything else draws, which is what this build did until now.
+  const auto pixel_size = static_cast<std::uint32_t>(13.0f * settings_.scale + 0.5f);
+  load_font(pixel_size);
+
+  quads_.assign(sculper::shell::Plan::kMaxQuads, sculper::shell::Quad{});
+  batch_storage_.assign(sculper::shell::Plan::kMaxBatches, sculper::shell::Batch{});
+  if (!plan_.bind(quads_.data(), static_cast<std::uint32_t>(quads_.size()),
+                  batch_storage_.data(), static_cast<std::uint32_t>(batch_storage_.size()))) {
+    if (reason != nullptr) *reason = "the frame storage could not be bound";
+    close();
+    return false;
+  }
+
+  if (!setup_keymaps(reason)) {
+    close();
+    return false;
+  }
+
+  return resize(settings_.width, settings_.height, reason);
+}
+
+void Application::close() {
+  surface_ = sculper::shell::Surface();
+  layout_.clear();
+  theme_bytes_.clear();
+  theme_name_.clear();
+  viewport_image_ = shell::Surface();
+  viewport_stats_ = render::RasterStats{};
+  viewport_rect_ = shell::Rect{};
+  font_.reset();
+  font_bytes_.clear();
+  glyph_page_.clear();
+  glyph_slots_.clear();
+  glyph_cache_.clear();
+  glyph_row_scratch_.clear();
+  font_path_.clear();
+  items_.clear();
+  ids_.clear();
+  quads_.clear();
+  batch_storage_.clear();
+  list_ = sculper::shell::DisplayList(nullptr, nullptr, 0);
+  overlay_items_.clear();
+  overlay_ids_.clear();
+  overlay_ = sculper::shell::DisplayList(nullptr, nullptr, 0);
+  keymaps_ = shell::input::KeymapStack();
+  user_keymap_.reset();
+  user_bindings_ = {};
+  tool_ = Tool::kSelect;
+  camera_.reset();
+  view_moved_ = false;
+  view_nav_ = ViewNav{};
+  last_operator_.clear();
+  frame_index_ = 0;
+  last_ = FrameReport{};
+}
+
+void Application::load_palette() {
+  const sculper::theme::ThemeView view =
+      sculper::theme::ThemeView::read(theme_bytes_, sculper::theme::kThemeName);
+  palette_.panel = theme_colour(view, "tui.panel_back", Rgba{26, 28, 31, 255});
+  palette_.header = theme_colour(view, "tui.panel_header", Rgba{33, 36, 41, 255});
+  palette_.chrome = theme_colour(view, "tui.editor_border", Rgba{44, 48, 54, 255});
+  palette_.separator = theme_colour(view, "tui.wcol_list_item.outline", Rgba{12, 13, 15, 255});
+  background_ = theme_colour(view, "space_view3d.back", Rgba{12, 13, 15, 255});
+  chrome_ = palette_.chrome;
+  header_ = theme_colour(view, "space_topbar.back", palette_.header);
+
+  // Three editors, three theme backgrounds. The theme has one per editor kind and they are not the
+  // same colour; using `tui.panel_back` for all three is what turned the first frame into a single
+  // dark rectangle.
+  struct KindColours {
+    EditorKind kind;
+    const char* back;
+    const char* header;
+  };
+  const KindColours kinds[3] = {
+      {EditorKind::kOutliner, "space_outliner.back", "space_outliner.header"},
+      {EditorKind::kViewport, "space_view3d.back", "space_view3d.header"},
+      {EditorKind::kProperties, "space_properties.back", "space_properties.header"},
+  };
+  using sculper::shell::editors::OutlinerPalette;
+  using sculper::shell::editors::PropertiesPalette;
+  outliner_palette_.panel = theme_colour(view, "space_outliner.back", outliner_palette_.panel);
+  outliner_palette_.row_selected =
+      theme_colour(view, "tui.wcol_list_item.inner_sel", outliner_palette_.row_selected);
+  outliner_palette_.row_active =
+      theme_colour(view, "space_outliner.active_object", outliner_palette_.row_active);
+  outliner_palette_.match = theme_colour(view, "space_outliner.match", outliner_palette_.match);
+  outliner_palette_.text = theme_colour(view, "space_outliner.text", outliner_palette_.text);
+  outliner_palette_.text_dim = theme_colour(view, "tui.panel_text", outliner_palette_.text_dim);
+  outliner_palette_.twistie =
+      theme_colour(view, "space_outliner.header_text", outliner_palette_.twistie);
+  outliner_palette_.icon = theme_colour(view, "tui.panel_title", outliner_palette_.icon);
+  outliner_palette_.search_background =
+      theme_colour(view, "tui.wcol_list_item.inner", outliner_palette_.search_background);
+  outliner_palette_.search_border =
+      theme_colour(view, "tui.wcol_list_item.outline", outliner_palette_.search_border);
+
+  properties_palette_.panel = theme_colour(view, "space_properties.back", properties_palette_.panel);
+  properties_palette_.header =
+      theme_colour(view, "space_properties.header", properties_palette_.header);
+  properties_palette_.header_text =
+      theme_colour(view, "space_properties.title", properties_palette_.header_text);
+  properties_palette_.text = theme_colour(view, "space_properties.text", properties_palette_.text);
+  properties_palette_.text_dim = theme_colour(view, "tui.panel_text", properties_palette_.text_dim);
+  properties_palette_.field = theme_colour(view, "tui.wcol_box.inner", properties_palette_.field);
+  properties_palette_.field_border =
+      theme_colour(view, "tui.wcol_box.outline", properties_palette_.field_border);
+  properties_palette_.bar = theme_colour(view, "tui.panel_active", properties_palette_.bar);
+  properties_palette_.checkbox = theme_colour(view, "tui.panel_active", properties_palette_.checkbox);
+  properties_palette_.hairline =
+      theme_colour(view, "tui.wcol_list_item.outline", properties_palette_.hairline);
+
+  for (std::size_t index = 0; index < 3; ++index) {
+    sculper::shell::editors::Palette& palette = area_palettes_[index];
+    palette.panel = theme_colour(view, kinds[index].back, palette_.panel);
+    palette.header = theme_colour(view, kinds[index].header, palette_.header);
+    palette.chrome = palette_.chrome;
+    palette.separator = palette_.separator;
+  }
+}
+
+bool Application::resize(std::int32_t width, std::int32_t height, std::string* reason) {
+  if (!is_open()) {
+    if (reason != nullptr) *reason = "the application is not open";
+    return false;
+  }
+  if (width < kMinWidth || height < kMinHeight) {
+    if (reason != nullptr) {
+      *reason = "a window of " + std::to_string(width) + "x" + std::to_string(height) +
+                " is smaller than the " + std::to_string(kMinWidth) + "x" + std::to_string(kMinHeight) +
+                " three editors need";
+    }
+    return false;
+  }
+
+  const Scaler scaler(settings_.scale);
+  const float content_top = kTopBar;
+  const float content_height =
+      static_cast<float>(height) / settings_.scale - kTopBar - kStatusBar;
+  const float content_width = static_cast<float>(width) / settings_.scale;
+  const float middle_width = content_width - kOutlinerWidth - kPropertiesWidth;
+
+  std::array<Area, 3> areas{};
+  areas[0].kind = EditorKind::kOutliner;
+  areas[0].logical = sculper::shell::RectF{0.0f, content_top, kOutlinerWidth, content_height};
+  areas[1].kind = EditorKind::kViewport;
+  areas[1].logical = sculper::shell::RectF{kOutlinerWidth, content_top, middle_width, content_height};
+  areas[2].kind = EditorKind::kProperties;
+  areas[2].logical = sculper::shell::RectF{kOutlinerWidth + middle_width, content_top,
+                                           kPropertiesWidth, content_height};
+
+  Layout fresh;
+  const std::uint32_t placed = layout_areas(areas.data(), static_cast<std::uint32_t>(areas.size()),
+                                            scaler, &fresh);
+  if (placed != areas.size()) {
+    if (reason != nullptr) *reason = "the layout placed " + std::to_string(placed) + " of 3 editors";
+    return false;
+  }
+  for (std::uint32_t index = 0; index < fresh.size(); ++index) {
+    if (fresh.at(index).degenerate) {
+      if (reason != nullptr) {
+        *reason = std::string("the editor ") + sculper::shell::editors::name(fresh.at(index).kind) +
+                  " has no room at this size";
+      }
+      return false;
+    }
+  }
+
+  layout_ = fresh;
+  settings_.width = width;
+  settings_.height = height;
+  surface_ = sculper::shell::Surface(width, height);
+  frame_index_ = 0;  // a new size is a new picture; the frame counter starts again with it
+  return true;
+}
+
+void Application::draw_editor_content() {
+  const Scaler scaler(settings_.scale);
+  const PlacedArea* outliner = layout_.find(EditorKind::kOutliner);
+  const PlacedArea* properties = layout_.find(EditorKind::kProperties);
+
+  if (outliner != nullptr && !outliner->main.empty_region()) {
+    std::array<sculper::shell::editors::OutlinerItem, std::size(kSampleScene)> items{};
+    for (std::size_t index = 0; index < std::size(kSampleScene); ++index) {
+      const SampleRow& row = kSampleScene[index];
+      sculper::shell::editors::OutlinerItem& item = items[index];
+      item.name = row.name;
+      item.depth = row.depth;
+      item.type = row.type;
+      item.has_children = row.has_children;
+      item.expanded = row.expanded;
+      item.selected = row.selected;
+      item.active = row.active;
+    }
+    sculper::shell::editors::draw_outliner(
+        outliner->main.rect, items.data(), static_cast<std::uint32_t>(items.size()), 0,
+        sculper::shell::editors::default_style(), scaler, outliner_palette_, font(), list_);
+  }
+
+  if (properties != nullptr && !properties->main.empty_region()) {
+    const sculper::shell::editors::PropertyPanel panels[2] = {
+        {"Transform", kTransformRows, static_cast<std::uint32_t>(std::size(kTransformRows)), true},
+        {"Material", kMaterialRows, static_cast<std::uint32_t>(std::size(kMaterialRows)), true},
+    };
+    property_items_.assign(128, sculper::shell::editors::PropertyItem{});
+    sculper::shell::editors::draw_properties(
+        properties->main.rect, panels, 2, 0, sculper::shell::editors::default_properties_style(),
+        scaler, properties_palette_, font(), list_, property_items_.data(),
+        static_cast<std::uint32_t>(property_items_.size()));
+  }
+
+  // The viewport goes into its own list, not this one: the picture is composited between the two
+  // passes, so the panel is below it and this overlay above it. When there is no picture the overlay
+  // paints the flat ground itself, and the frame is the one every earlier step produced.
+  const PlacedArea* viewport = layout_.find(EditorKind::kViewport);
+  if (viewport != nullptr && !viewport->main.empty_region()) {
+    sculper::shell::editors::ViewportLabels labels;
+    labels.mode = "Object Mode";
+    labels.engine = "Solid";
+    labels.view = "User Perspective";
+    const sculper::shell::editors::ViewportStyle& style =
+        sculper::shell::editors::default_viewport_style();
+    const sculper::shell::Rect image_rect = sculper::shell::editors::viewport_image_rect(
+        viewport->main.rect, style, scaler);
+    const bool has_image = viewport_image_.valid() && image_rect == viewport_rect_;
+    sculper::shell::editors::GizmoAxis axes[3] = {};
+    const sculper::shell::Point cursor{image_rect.x + image_rect.w / 2,
+                                       image_rect.y + image_rect.h / 2};
+
+    // The objects as handles: their origins, projected through the same camera the picture was taken
+    // with, and mapped from the picture's pixels back into the window's. A handle that lands behind
+    // the camera or outside the image is not drawn - `draw_viewport` culls it and says how many, which
+    // is why the count is reported rather than assumed.
+    std::vector<sculper::shell::editors::ViewportHandle> handles;
+    viewport_handles_ = 0;
+    viewport_handles_selected_ = 0;
+    if (has_image && scene_ != nullptr) {
+      // The view the handles are projected with: the same one the picture was taken with, or a handle
+      // would sit next to the object it names after a single orbit.
+      const render::Camera view = view_camera();
+      const auto& objects = scene_->objects();
+      handles.reserve(objects.size());
+      for (std::size_t index = 0; index < objects.size(); ++index) {
+        geometry::Box box;
+        for (const geometry::Vec3& position : objects[index].mesh.positions) box.grow(position);
+        if (box.empty) continue;
+        const geometry::Vec3 centre = (box.min + box.max) * 0.5f;
+        float px = 0.0f;
+        float py = 0.0f;
+        if (!render::project_point(view, viewport_image_.width(),
+                                   viewport_image_.height(), centre, &px, &py)) {
+          continue;
+        }
+        sculper::shell::editors::ViewportHandle handle;
+        handle.at = window_point_of_image_pixel(image_rect, viewport_image_, px, py);
+        handle.selected = is_selected(static_cast<std::int32_t>(index));
+        if (handle.selected) ++viewport_handles_selected_;
+        handles.push_back(handle);
+      }
+      viewport_handles_ = static_cast<std::uint32_t>(handles.size());
+    }
+    sculper::shell::editors::draw_viewport(
+        viewport->main.rect, labels, axes, handles.empty() ? nullptr : handles.data(),
+        static_cast<std::uint32_t>(handles.size()), cursor, style, scaler, viewport_palette_, font(),
+        overlay_, !has_image);
+    // The rubber band goes on top of the picture, and only once it is a band: a press that has not
+    // travelled is still a click, and a click that draws a frame is a click the user cannot see the
+    // result of. The rectangle is in window pixels, which is what the overlay paints in.
+    if (has_image && marquee_.active() && marquee_.dragging()) {
+      marquee_edges_ = sculper::shell::editors::draw_marquee(marquee_.band(), image_rect, scaler,
+                                                            viewport_palette_.band, overlay_);
+    }
+  }
+}
+
+std::uint64_t Application::picture_key(const shell::Rect& rect) const {
+  std::uint64_t key = 1469598103934665603ull;  // FNV-1a, the same one the surface hash uses
+  const auto feed = [&key](std::uint64_t value) {
+    for (int shift = 0; shift < 64; shift += 8) {
+      key ^= (value >> shift) & 0xFFull;
+      key *= 1099511628211ull;
+    }
+  };
+  // Floats by their bits, not by their value: two cameras that differ in the last mantissa bit are two
+  // cameras, and a key that rounded them together would keep a stale picture.
+  const auto feed_real = [&feed](float value) {
+    feed(static_cast<std::uint64_t>(std::bit_cast<std::uint32_t>(value)));
+  };
+  const auto feed_colour = [&feed](const shell::Rgba& colour) {
+    feed((static_cast<std::uint64_t>(colour.r) << 24) | (static_cast<std::uint64_t>(colour.g) << 16) |
+         (static_cast<std::uint64_t>(colour.b) << 8) | static_cast<std::uint64_t>(colour.a));
+  };
+  // Through `uint32_t` and not through a mask: `x & 0xFFFFFFFFull` is an `unsigned long long` on this
+  // platform and back into a `uint64_t` is a conversion gcc flags and clang does not - the kind of
+  // difference that only shows up on one compiler. The cast is exact for both signs (two's complement)
+  // and needs no mask at all.
+  feed(static_cast<std::uint64_t>(static_cast<std::uint32_t>(rect.x)));
+  feed(static_cast<std::uint64_t>(static_cast<std::uint32_t>(rect.y)));
+  feed(static_cast<std::uint64_t>(static_cast<std::uint32_t>(rect.w)));
+  feed(static_cast<std::uint64_t>(static_cast<std::uint32_t>(rect.h)));
+  if (scene_ == nullptr) return key + 1;  // a key no scene can produce: "there is nothing to draw"
+
+  const render::Camera camera = view_camera();
+  for (const render::Vec3 v : {camera.eye, camera.target, camera.up}) {
+    feed_real(v.x);
+    feed_real(v.y);
+    feed_real(v.z);
+  }
+  feed_real(camera.fov_y_degrees);
+  feed_real(camera.near_plane);
+  const render::Light& light = scene_->light();
+  feed_real(light.direction.x);
+  feed_real(light.direction.y);
+  feed_real(light.direction.z);
+  feed_real(light.ambient);
+  feed_colour(scene_->background());
+  feed(static_cast<std::uint64_t>(scene_->objects().size()));
+  feed(static_cast<std::uint64_t>(scene_->triangles()));
+  feed(static_cast<std::uint64_t>(scene_->vertices()));
+  // The objects' own colours and their geometry sizes: a scene can only gain and lose objects through
+  // `add_*`, which changes these numbers, so a picture is never kept for geometry that went away.
+  for (const render::SceneObject& object : scene_->objects()) {
+    feed_colour(object.base);
+    feed(static_cast<std::uint64_t>(object.mesh.positions.size()));
+    feed(static_cast<std::uint64_t>(object.mesh.indices.size()));
+  }
+  // The selection is part of the picture - a silhouette is pixels - so a click that changes it has to
+  // change the key, or the mark would only appear once the camera moved.
+  feed(static_cast<std::uint64_t>(selection_.size()));
+  for (std::int32_t object : selection_) {
+    feed(static_cast<std::uint64_t>(static_cast<std::uint32_t>(object)));
+  }
+  const shell::Rgba& mark = kSelectionColour;
+  feed_colour(mark);
+  return key;
+}
+
+bool Application::render_viewport_image() {
+  const auto drop = [this]() {
+    viewport_image_ = shell::Surface();
+    viewport_stats_ = render::RasterStats{};
+    viewport_rect_ = shell::Rect{};
+    viewport_key_ = 0;
+    viewport_rendered_ = false;
+  };
+  viewport_rendered_ = false;
+  if (scene_ == nullptr || scene_->objects().empty()) {
+    drop();
+    return false;
+  }
+  const PlacedArea* viewport = layout_.find(EditorKind::kViewport);
+  if (viewport == nullptr || viewport->main.empty_region()) {
+    drop();
+    return false;
+  }
+
+  const Scaler scaler(settings_.scale);
+  const shell::Rect image = sculper::shell::editors::viewport_image_rect(
+      viewport->main.rect, sculper::shell::editors::default_viewport_style(), scaler);
+  if (image.empty()) {
+    drop();
+    return false;
+  }
+
+  // At most `kViewportImageMaxWidth` wide, and never taller than the rect: the aspect of the *rect* is
+  // what the camera sees, so the height follows from the width and the rect's shape, not the reverse.
+  const std::int32_t width = std::min(image.w, kViewportImageMaxWidth);
+  const std::int32_t height = std::max<std::int32_t>(
+      1, static_cast<std::int32_t>(static_cast<std::int64_t>(width) * image.h / image.w));
+
+  // The picture from the last frame is kept while the key says it is still the right one. A static
+  // scene therefore costs a hash of a few dozen numbers per frame instead of a raster pass - and the
+  // moment the camera moves or an object is added, the key changes and the picture is drawn again.
+  const std::uint64_t key = picture_key(image);
+  if (viewport_image_.valid() && key == viewport_key_ && width == viewport_image_.width() &&
+      height == viewport_image_.height()) {
+    viewport_rect_ = image;
+    return true;
+  }
+
+  // The selection is drawn into the picture, not over it: an outline that the blit carries with it, so
+  // the mark is on the model and not on the frame's glass.
+  render::Highlight highlight;
+  highlight.colour = kSelectionColour;
+  for (std::int32_t object : selection_) {
+    if (object >= 0 && static_cast<std::size_t>(object) < scene_->objects().size()) {
+      highlight.objects.push_back(object);
+    }
+  }
+
+  std::string reason;
+  // The view, not the scene's camera: an orbit the user made must reach the picture, and the scene's
+  // camera must not learn about it.
+  const render::Camera view = view_camera();
+  if (!scene_->render(width, height, 1, &viewport_image_, &viewport_stats_, &reason, highlight,
+                      view)) {
+    // A highlight that names an object the scene does not have is a stale selection, not a broken
+    // picture: drop the mark, keep the picture.
+    highlight.objects.clear();
+    if (!scene_->render(width, height, 1, &viewport_image_, &viewport_stats_, &reason, highlight,
+                        view)) {
+      drop();
+      return false;
+    }
+  }
+  viewport_rect_ = image;
+  viewport_key_ = key;
+  viewport_rendered_ = true;
+  return true;
+}
+
+namespace {
+
+/// Where the font lives, relative to the working directory first and then upwards - the same three
+/// guesses the theme path makes, because a binary in a build tree and a binary in a ZIP folder have
+/// different ideas about where the repository root is.
+std::string find_font_file() {
+  namespace fs = std::filesystem;
+  const std::vector<std::string> candidates = {
+      "branding/wordmark/fonts/inter-latin-600-normal.ttf",
+      "../branding/wordmark/fonts/inter-latin-600-normal.ttf",
+      "../../branding/wordmark/fonts/inter-latin-600-normal.ttf",
+  };
+  std::error_code ignored;
+  for (const std::string& candidate : candidates) {
+    if (fs::exists(candidate, ignored)) return candidate;
+  }
+  return std::string();
+}
+
+}  // namespace
+
+bool Application::load_font(std::uint32_t pixel_size) {
+  font_.reset();
+  font_bytes_.clear();
+  font_path_ = find_font_file();
+  if (font_path_.empty()) return false;
+
+  std::ifstream file(font_path_, std::ios::binary);
+  if (!file) {
+    font_path_.clear();
+    return false;
+  }
+  font_bytes_.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+
+  // The glyph count comes out of the font's own `maxp` table, and `open` refuses a storage that
+  // cannot hold every glyph - so the header is read once here, before anything is sized. Two passes
+  // over `open` would not work: the first one is the pass that needs the numbers.
+  const sculper::shell::text::SfntTables header =
+      sculper::shell::text::parse_sfnt(font_bytes_.data(), font_bytes_.size());
+  if (!header.ok) {
+    font_bytes_.clear();
+    font_path_.clear();
+    return false;
+  }
+
+  glyph_page_.assign(static_cast<std::size_t>(kGlyphPageSize) * kGlyphPageSize, 0);
+  glyph_row_scratch_.assign(static_cast<std::size_t>(kGlyphPageSize), 0);
+  glyph_slots_.assign(header.glyphs, sculper::shell::text::TrueTypeFont::kNoSlot);
+  glyph_cache_.assign(header.glyphs, sculper::shell::text::TrueTypeFont::Cached{});
+
+  auto storage = sculper::shell::text::TrueTypeFont::Storage{};
+  storage.atlas = glyph_page_.data();
+  storage.atlas_bytes = glyph_page_.size();
+  storage.glyph_to_slot = glyph_slots_.data();
+  storage.glyph_slots = glyph_slots_.size();
+  storage.cache = glyph_cache_.data();
+  storage.cache_entries = glyph_cache_.size();
+  storage.row_scratch = glyph_row_scratch_.data();
+  storage.row_scratch_entries = glyph_row_scratch_.size();
+
+  sculper::shell::text::TrueTypeFont::Limits limits;
+  limits.page_size = static_cast<std::uint16_t>(kGlyphPageSize);
+  font_ = std::make_unique<sculper::shell::text::TrueTypeFont>();
+  if (!font_->open(font_bytes_.data(), font_bytes_.size(), pixel_size, storage, limits)) {
+    font_.reset();
+    font_bytes_.clear();
+    glyph_page_.clear();
+    glyph_slots_.clear();
+    glyph_cache_.clear();
+    glyph_row_scratch_.clear();
+    font_path_.clear();
+    return false;
+  }
+  return true;
+}
+
+void Application::compose_display_list() {
+  // The list is rebuilt rather than retained across frames, and that is a deliberate exception to the
+  // renderer's retained-list design: the editors have no state of their own yet (no scroll, no
+  // selection), so there is nothing to keep an id for - and a retained list of items that never
+  // change would only hide that. The moment the first widget keeps state, this becomes an update pass
+  // and the ids start to matter.
+  list_.reset();
+  overlay_.reset();
+
+  const Scaler scaler(settings_.scale);
+  const Rect window = surface_.bounds();
+
+  // The chrome: a top bar and a status bar, then the editors between them.
+  Item top_bar;
+  top_bar.rect = scaler.rect(0.0f, 0.0f, static_cast<float>(settings_.width) / settings_.scale, kTopBar);
+  top_bar.color = header_;
+  top_bar.layer = 1;
+  list_.add(top_bar);
+
+  Item status_bar;
+  status_bar.rect = scaler.rect(0.0f, static_cast<float>(settings_.height) / settings_.scale - kStatusBar,
+                                static_cast<float>(settings_.width) / settings_.scale, kStatusBar);
+  status_bar.color = header_;
+  status_bar.layer = 1;
+  list_.add(status_bar);
+
+  // The editors: the panel, its header, its hairline, and the content ground. This is the layout's
+  // own draw pass - the same one the hit test is written against - called once per area with that
+  // editor's own palette, because a theme names a different background for each of the three.
+  for (std::uint32_t index = 0; index < layout_.size(); ++index) {
+    const PlacedArea& area = layout_.at(index);
+    // By kind, not by cast: the enum's order is the protocol's business, and an index that happens to
+    // line up today is a palette that silently swaps two editors the day a kind is inserted.
+    const sculper::shell::editors::Palette& palette = area_palettes_[palette_slot(area.kind)];
+    sculper::shell::editors::draw_editor(area, palette, list_);
+  }
+
+  draw_editor_content();
+
+  // The seams, in the app's own hand: a window whose panels happen to share a colour would otherwise
+  // have no edge at all, and an edge is what makes three editors one window.
+  const float window_width = static_cast<float>(settings_.width) / settings_.scale;
+  const float window_height = static_cast<float>(settings_.height) / settings_.scale;
+  const auto add_line = [&](const sculper::shell::RectF& logical, std::uint16_t layer) {
+    Item line;
+    line.rect = scaler.rect(logical.x, logical.y, logical.w, logical.h);
+    line.color = chrome_;
+    line.layer = layer;
+    list_.add(line);
+  };
+  add_line(sculper::shell::RectF{0.0f, kTopBar - 1.0f / settings_.scale, window_width,
+                                 1.0f / settings_.scale},
+           2);
+  add_line(sculper::shell::RectF{0.0f, window_height - kStatusBar - 1.0f / settings_.scale,
+                                 window_width, 1.0f / settings_.scale},
+           2);
+  for (std::uint32_t index = 1; index < layout_.size(); ++index) {
+    const float x = static_cast<float>(layout_.at(index).outer.x) / settings_.scale;
+    add_line(sculper::shell::RectF{x, kTopBar, 1.0f / settings_.scale, window_height - kTopBar - kStatusBar},
+             2);
+  }
+
+  // The frame-time overlay, when it is on: a small block in the corner with the numbers a developer
+  // reads. It is drawn as a shape here and gets text when the atlas lands.
+  if (settings_.overlay) {
+    Item overlay;
+    overlay.rect = scaler.rect(static_cast<float>(settings_.width) / settings_.scale - 120.0f, kTopBar + 8.0f,
+                               112.0f, 40.0f);
+    overlay.color = palette_.separator;
+    overlay.radius = static_cast<std::uint16_t>(scaler.px(3.0f));
+    overlay.layer = 3;
+    list_.add(overlay);
+  }
+
+  (void)window;
+}
+
+std::int32_t Application::object_at(std::int32_t x, std::int32_t y) const {
+  if (scene_ == nullptr || !viewport_image_.valid() || viewport_rect_.empty()) return -1;
+  if (x < viewport_rect_.x || y < viewport_rect_.y || x >= viewport_rect_.right() ||
+      y >= viewport_rect_.bottom()) {
+    return -1;
+  }
+  // The click in the window, as a pixel of the picture the rasteriser made - the inverse of the blit.
+  const float px = (static_cast<float>(x - viewport_rect_.x) + 0.5f) *
+                       static_cast<float>(viewport_image_.width()) /
+                       static_cast<float>(viewport_rect_.w) - 0.5f;
+  const float py = (static_cast<float>(y - viewport_rect_.y) + 0.5f) *
+                       static_cast<float>(viewport_image_.height()) /
+                       static_cast<float>(viewport_rect_.h) - 0.5f;
+  const render::PickHit hit =
+      scene_->pick(view_camera(), viewport_image_.width(), viewport_image_.height(), px, py);
+  return hit.valid() ? hit.object : -1;
+}
+
+bool Application::pick(std::int32_t x, std::int32_t y) {
+  // A click replaces the selection, whether it hit or not: a click on empty space deselects, and a
+  // click on the panel does too (it is the same sentence - "you clicked somewhere that is not an
+  // object"). That is the difference from Shift-click, which stays silent on a miss.
+  clear_selection();
+  const std::int32_t object = object_at(x, y);
+  if (object < 0) return false;
+  selection_.push_back(object);
+  return true;
+}
+
+bool Application::subtract_pick(std::int32_t x, std::int32_t y) {
+  const std::int32_t object = object_at(x, y);
+  if (object < 0) return false;
+  for (std::size_t index = 0; index < selection_.size(); ++index) {
+    if (selection_[index] != object) continue;
+    selection_.erase(selection_.begin() + static_cast<std::ptrdiff_t>(index));
+    return true;
+  }
+  return false;
+}
+
+bool Application::toggle_pick(std::int32_t x, std::int32_t y) {
+  // Shift-click: the same ray, but the answer is combined with what is already selected. A click on
+  // nothing leaves the selection alone - with Shift held, empty space is not a deselect, it is a miss.
+  const std::int32_t object = object_at(x, y);
+  if (object < 0) return false;
+  for (std::size_t index = 0; index < selection_.size(); ++index) {
+    if (selection_[index] != object) continue;
+    selection_.erase(selection_.begin() + static_cast<std::ptrdiff_t>(index));
+    // The removed object was the active one: the active object is now the previous click, not -1,
+    // because the selection still holds objects a panel should show.
+    return true;
+  }
+  selection_.push_back(object);
+  return true;
+}
+
+std::uint32_t Application::box_pick(std::int32_t x0, std::int32_t y0, std::int32_t x1,
+                                    std::int32_t y1, BoxSelection how) {
+  if (scene_ == nullptr || !viewport_image_.valid() || viewport_rect_.empty()) {
+    if (how.op == BoxOp::kReplace) clear_selection();
+    return 0;
+  }
+  // Window pixels into picture pixels: the same inverse of the blit that a click uses, for both
+  // corners, so a band and a click agree about where the picture is.
+  const auto to_image = [this](std::int32_t window_x, std::int32_t window_y, float* px,
+                               float* py) {
+    *px = (static_cast<float>(window_x - viewport_rect_.x) + 0.5f) *
+              static_cast<float>(viewport_image_.width()) /
+              static_cast<float>(viewport_rect_.w) -
+          0.5f;
+    *py = (static_cast<float>(window_y - viewport_rect_.y) + 0.5f) *
+              static_cast<float>(viewport_image_.height()) /
+              static_cast<float>(viewport_rect_.h) -
+          0.5f;
+  };
+  float ax = 0.0f;
+  float ay = 0.0f;
+  float bx = 0.0f;
+  float by = 0.0f;
+  to_image(x0, y0, &ax, &ay);
+  to_image(x1, y1, &bx, &by);
+  render::PixelRect band = render::PixelRect::between(ax, ay, bx, by);
+  // Clipped to the picture: the part of the band outside is not part of the question.
+  const float left = 0.0f;
+  const float top = 0.0f;
+  const float right = static_cast<float>(viewport_image_.width()) - 1.0f;
+  const float bottom = static_cast<float>(viewport_image_.height()) - 1.0f;
+  if (band.x0 < left) band.x0 = left;
+  if (band.y0 < top) band.y0 = top;
+  if (band.x1 > right) band.x1 = right;
+  if (band.y1 > bottom) band.y1 = bottom;
+  if (band.empty() || band.x1 < left || band.y1 < top) {
+    // The band never reached the picture: a click on the panel, not a selection. Replacing clears,
+    // adding and subtracting leave the selection alone - there was nothing to add or take away.
+    if (how.op == BoxOp::kReplace) clear_selection();
+    return 0;
+  }
+  const std::vector<std::int32_t> found = scene_->objects_in_rect(
+      view_camera(), viewport_image_.width(), viewport_image_.height(), band, how.band);
+  if (how.op == BoxOp::kReplace) clear_selection();
+  if (how.op == BoxOp::kSubtract) {
+    // The band takes away what it covers, in click order preserved: the active object stays the last
+    // one that is still selected, or becomes nothing when the band took everything.
+    std::vector<std::int32_t> kept;
+    kept.reserve(selection_.size());
+    for (std::int32_t selected : selection_) {
+      bool taken = false;
+      for (std::int32_t object : found) {
+        if (object == selected) {
+          taken = true;
+          break;
+        }
+      }
+      if (!taken) kept.push_back(selected);
+    }
+    selection_.swap(kept);
+    return static_cast<std::uint32_t>(found.size());
+  }
+  for (std::int32_t object : found) {
+    if (!is_selected(object)) selection_.push_back(object);
+  }
+  return static_cast<std::uint32_t>(found.size());
+}
+
+bool Application::pointer_press(std::int32_t x, std::int32_t y, PointerModifiers modifiers) {
+  // A gesture needs a picture to happen in. A press on the panel, the header or the outliner belongs to
+  // those editors - the application must not invent a band that starts outside the thing it selects in.
+  if (scene_ == nullptr || !viewport_image_.valid() || viewport_rect_.empty()) return false;
+  // ... unless the band tool is armed. `B` is a modal: *anywhere* starts the rectangle, and the
+  // rectangle is clipped to the picture when it is applied. That is the difference between "a drag
+  // began in the viewport" and "the user asked for a rectangular selection".
+  if (tool_ == Tool::kBox) return marquee_.begin(x, y, modifiers);
+  if (x < viewport_rect_.x || y < viewport_rect_.y || x >= viewport_rect_.right() ||
+      y >= viewport_rect_.bottom()) {
+    return false;
+  }
+  return marquee_.begin(x, y, modifiers);
+}
+
+void Application::pointer_move(std::int32_t x, std::int32_t y) { marquee_.move(x, y); }
+
+GestureAnswer Application::pointer_release(std::int32_t x, std::int32_t y) {
+  GestureAnswer answer = marquee_.release(x, y);
+  // The band tool is one shot: the drag it armed has been applied, so the pointer is back to selecting.
+  tool_ = Tool::kSelect;
+  if (answer.kind == GestureKind::kNone) return answer;
+  if (answer.kind == GestureKind::kClick) {
+    const std::int32_t px = answer.band.x;
+    const std::int32_t py = answer.band.y;
+    // What the click hit is asked once, and `found` counts it - not what the selection gained. A
+    // Shift-click on a selected object removes it, and that click still found an object; a click on
+    // nothing found nothing, whatever its verb.
+    answer.object = object_at(px, py);
+    answer.found = answer.object >= 0 ? 1u : 0u;
+    switch (answer.how.op) {
+      case BoxOp::kSubtract:
+        subtract_pick(px, py);
+        break;
+      case BoxOp::kAdd:
+        toggle_pick(px, py);
+        break;
+      case BoxOp::kReplace:
+        pick(px, py);
+        break;
+    }
+    return answer;
+  }
+  answer.found = box_pick(answer.band.x, answer.band.y, answer.band.right() - 1,
+                          answer.band.bottom() - 1, answer.how);
+  answer.object = selection();
+  return answer;
+}
+
+bool Application::pointer_cancel() {
+  const bool dropped = marquee_.cancel();
+  // A modal that survives the gesture it armed is a mode you cannot see and cannot leave: cancelling
+  // the band ends the tool as well.
+  tool_ = Tool::kSelect;
+  return dropped;
+}
+
+bool Application::focus_lost() {
+  const bool had_band = pointer_cancel();
+  const bool had_drag = camera_.has_value() && view_nav_.cancel(*camera_);
+  if (had_drag) {
+    view_moved_ = false;
+    camera_.reset();
+    viewport_key_ = 0;
+  }
+  return had_band || had_drag;
+}
+
+bool Application::escape() { return pointer_cancel(); }
+
+render::Camera Application::view_camera() const {
+  if (camera_.has_value()) return *camera_;
+  if (scene_ != nullptr) return scene_->camera();
+  return render::Camera{};
+}
+
+void Application::view_reset() {
+  camera_.reset();
+  view_moved_ = false;
+  // The picture is keyed on the camera, so the next frame re-renders even when the angles happen to be
+  // the same numbers again - and the same numbers is exactly what a reset produces.
+  viewport_key_ = 0;
+}
+
+bool Application::begin_navigation(ViewMode mode, const shell::input::Event& event) {
+  if (scene_ == nullptr || viewport_rect_.empty()) return false;
+  const std::int32_t height = viewport_image_.valid() ? viewport_image_.height() : viewport_rect_.h;
+  render::Camera start = view_camera();
+  if (!view_nav_.begin(mode, start, event.x, event.y, height)) return false;
+  camera_ = start;
+  return true;
+}
+
+void Application::apply_select_all(SelectAction action) {
+  const std::size_t count = scene_ == nullptr ? 0 : scene_->objects().size();
+  const bool everything = count != 0 && selection_.size() == count;
+  switch (action) {
+    case SelectAction::kDeselect:
+      clear_selection();
+      return;
+    case SelectAction::kSelect:
+      selection_.clear();
+      for (std::size_t index = 0; index < count; ++index) {
+        selection_.push_back(static_cast<std::int32_t>(index));
+      }
+      return;
+    case SelectAction::kToggle:
+      // Blender's TOGGLE: the whole set flips as one, so a selection that is not complete becomes a
+      // complete one. Removing object by object would need a rule for "half selected" that Blender
+      // does not have.
+      if (everything) {
+        clear_selection();
+        return;
+      }
+      apply_select_all(SelectAction::kSelect);
+      return;
+    case SelectAction::kInvert:
+      for (std::size_t index = 0; index < count; ++index) {
+        const auto object = static_cast<std::int32_t>(index);
+        if (is_selected(object)) {
+          selection_.erase(std::remove(selection_.begin(), selection_.end(), object),
+                           selection_.end());
+        } else {
+          selection_.push_back(object);
+        }
+      }
+      return;
+  }
+}
+
+OperatorResult Application::run_operator(std::string_view name, std::string_view args,
+                                          const shell::input::Event* event) {
+  // The name is remembered whether the build has it or not: "a key resolved to `view3d.view_camera`
+  // and there is no such thing here" is a sentence a user can act on, and it is the difference between
+  // an unimplemented operator and an unbound key.
+  last_operator_.assign(name);
+  switch (find_operator(name)) {
+    case Operator::kSelectAll: {
+      SelectAction action = SelectAction::kSelect;
+      if (!read_select_action(args, &action)) return OperatorResult::kUnknown;
+      apply_select_all(action);
+      return OperatorResult::kDone;
+    }
+    case Operator::kSelectBox:
+      tool_ = Tool::kBox;
+      return OperatorResult::kDone;
+    case Operator::kViewRotate:
+    case Operator::kViewMove:
+    case Operator::kViewZoom: {
+      // A drag without an event is a script calling a modal operator: there is nothing to drag from, so
+      // it refuses instead of guessing a pixel.
+      if (event == nullptr) return OperatorResult::kUnknown;
+      const ViewMode mode = find_operator(name) == Operator::kViewRotate ? ViewMode::kOrbit
+                             : find_operator(name) == Operator::kViewMove ? ViewMode::kPan
+                                                                          : ViewMode::kZoom;
+      return begin_navigation(mode, *event) ? OperatorResult::kDone : OperatorResult::kUnknown;
+    }
+    case Operator::kViewPan: {
+      // `WheelLeft`/`WheelRight` -> `view_pan(type="PANLEFT"/"PANRIGHT")`. The row already says which
+      // way; the event's key says the same thing without a parser for it.
+      if (event == nullptr || scene_ == nullptr) return OperatorResult::kUnknown;
+      const std::int32_t notches = event->key == shell::input::Key::WheelLeft   ? -1
+                                   : event->key == shell::input::Key::WheelRight ? 1
+                                                                                : 0;
+      if (notches == 0) return OperatorResult::kUnknown;
+      const std::int32_t height =
+          viewport_image_.valid() ? viewport_image_.height() : viewport_rect_.h;
+      render::Camera panned = view_camera();
+      ViewNav::pan_notches(panned, notches, height, panned);
+      camera_ = panned;
+      view_moved_ = true;
+      return OperatorResult::kDone;
+    }
+    case Operator::kViewReset:
+      view_reset();
+      return OperatorResult::kDone;
+    case Operator::kGestureCancel: {
+      const bool had_band = pointer_cancel();
+      const bool had_drag = camera_.has_value() && view_nav_.cancel(*camera_);
+      if (had_drag) {
+        view_moved_ = false;
+        camera_.reset();
+        viewport_key_ = 0;
+      }
+      return (had_band || had_drag) ? OperatorResult::kCancelled : OperatorResult::kDone;
+    }
+    case Operator::kNone:
+    case Operator::kCount:
+      break;
+  }
+  return OperatorResult::kUnknown;
+}
+
+void Application::key_event(const shell::input::Event& event, InputOutcome* outcome) {
+  using shell::input::MatchKind;
+  ++outcome->keys;
+  if (keymaps_.size() == 0) return;  // no stack (`open` never ran or it failed): nothing can match
+  const shell::input::Match match = keymaps_.resolve(event);
+  switch (match.kind) {
+    case MatchKind::Invoked: {
+      const OperatorResult result = run_operator(match.op, match.args, &event);
+      if (result == OperatorResult::kUnknown) {
+        ++outcome->refused;
+        return;
+      }
+      ++outcome->operators;
+      if (result == OperatorResult::kCancelled) ++outcome->cancelled;
+      return;
+    }
+    case MatchKind::Swallowed:
+      ++outcome->swallowed;
+      return;
+    case MatchKind::None:
+    case MatchKind::Text:
+      return;
+  }
+}
+
+InputOutcome Application::handle(const shell::input::Event& event) {
+  using shell::input::EventKind;
+  using shell::input::Key;
+  using shell::input::kAlt;
+  using shell::input::kShift;
+
+  InputOutcome outcome;
+  ++outcome.received;
+  // The modifiers travel with the event, not with the gesture: `PointerPress` carries the state of the
+  // keyboard at the instant the button went down, which is exactly the value `pointer_press` wants.
+  PointerModifiers modifiers;
+  modifiers.shift = (event.mods & kShift) != 0;
+  modifiers.alt = (event.mods & kAlt) != 0;
+
+  switch (event.kind) {
+    case EventKind::PointerPress:
+      // **The left button is the selection's, the others are the keymap's.** That split is a decision
+      // and it has a reason: selection is bound by Blender's *tool* keymaps (`3D View Tool: Tweak`,
+      // `... Select Box`) and this build has no tool system yet, so the gesture that selects is a modal
+      // the application owns. The middle button is bound by the *editor* keymap (`MMB -> view3d.rotate`),
+      // which is in the stack, so it is data like a key. When the tool system exists, the left button
+      // moves into the same path and this comment goes away.
+      if (event.key != Key::MouseLeft) {
+        key_event(event, &outcome);
+        if (outcome.operators != 0 || outcome.refused != 0 || outcome.swallowed != 0) return outcome;
+        break;
+      }
+      pointer_press(event.x, event.y, modifiers);
+      // Counted as handled even when the press was outside the picture: the event *was* understood,
+      // it just had no picture to start in. `unhandled` is for kinds this handler does not know.
+      return outcome;
+    case EventKind::PointerMove:
+      if (view_nav_.active()) {
+        view_nav_.move(event.x, event.y, *camera_);
+        view_moved_ = view_moved_ || view_nav_.moved();
+        return outcome;
+      }
+      pointer_move(event.x, event.y);
+      return outcome;
+    case EventKind::PointerRelease: {
+      if (view_nav_.active()) {
+        // The release ends the drag whoever it belongs to: a grab that waits for its own button while
+        // the user has already let go is a view that keeps turning.
+        view_nav_.end();
+        return outcome;
+      }
+      if (event.key != Key::MouseLeft) break;
+      const GestureAnswer answer = pointer_release(event.x, event.y);
+      if (answer.kind == GestureKind::kClick) ++outcome.clicks;
+      if (answer.kind == GestureKind::kBand) ++outcome.bands;
+      outcome.found += answer.found;
+      return outcome;
+    }
+    case EventKind::KeyPress:
+    case EventKind::KeyRelease:
+    case EventKind::KeyRepeat:
+      // A key is **data**. This switch used to special-case Escape and count everything else; now the
+      // keymap stack answers which operator a key means - our own layer first, then the reference's -
+      // and `run_operator` answers whether this build has it. What no keymap names stays `unhandled`,
+      // which is now a much smaller number and a much more interesting one.
+      key_event(event, &outcome);
+      if (outcome.keys != 0 && (outcome.operators != 0 || outcome.refused != 0 ||
+                                outcome.swallowed != 0)) {
+        return outcome;
+      }
+      break;
+    case EventKind::Wheel:
+      // The wheel is data too. Blender's factory keymaps bind only the *horizontal* wheel in the 3D view
+      // (`WheelLeft/Right -> view3d.view_pan`); WheelUp/Down are unbound there, which is why this build
+      // does not zoom with the wheel - it would be a row we invented, next to three we did not.
+      key_event(event, &outcome);
+      if (outcome.operators != 0 || outcome.refused != 0 || outcome.swallowed != 0) return outcome;
+      break;
+    case EventKind::Text:
+      break;
+  }
+  ++outcome.unhandled;
+  return outcome;
+}
+
+InputOutcome Application::drain(shell::input::EventQueue& queue) {
+  InputOutcome total;
+  shell::input::Event event;
+  // A queue that keeps growing while it is drained is a producer that outruns the frame; `pop`
+  // returning false is the only exit, because "drain up to N events" is a number a caller can get
+  // wrong and an empty queue is not.
+  while (queue.pop(&event)) total += handle(event);
+  return total;
+}
+
+bool Application::select(std::int32_t object, bool add, std::string* error) {
+  if (scene_ == nullptr) {
+    if (error != nullptr) *error = "there is no scene to select from";
+    return false;
+  }
+  if (object < 0 || static_cast<std::size_t>(object) >= scene_->objects().size()) {
+    if (error != nullptr) {
+      *error = "object " + std::to_string(object) + " is not in the scene, which has " +
+               std::to_string(scene_->objects().size());
+    }
+    return false;
+  }
+  if (!add) clear_selection();
+  if (!is_selected(object)) selection_.push_back(object);
+  return true;
+}
+
+void Application::clear_selection() { selection_.clear(); }
+
+bool Application::is_selected(std::int32_t object) const {
+  if (object < 0) return false;
+  for (std::int32_t selected : selection_) {
+    if (selected == object) return true;
+  }
+  return false;
+}
+
+FrameReport Application::render() {
+  FrameReport report;
+  if (!is_open()) return report;
+
+  // The picture first, and before the list: the viewport pass decides from it whether to paint the
+  // region's ground. It is then blitted between the frame's two passes - over the viewport's panel,
+  // under its overlay - so the header, the gizmo and the cursor end up on top of the model.
+  const bool has_picture = render_viewport_image();
+
+  // A band is a frame's business: it is counted where it is drawn, and a frame that drew none must not
+  // report one from the frame before.
+  marquee_edges_ = 0;
+  compose_display_list();
+
+  damage_.clear();
+  damage_.add_full(surface_.bounds());
+
+  plan_.reset();
+  sculper::shell::build(list_, damage_, surface_.bounds(), plan_);
+
+  // Pass one: the window. Panel, chrome, the other two editors - everything that is not the model.
+  sculper::shell::PaintSink sink(surface_, background_, glyph_page(), glyph_page_stride());
+  sculper::shell::submit(plan_, surface_.bounds(), true, sink);
+  const sculper::shell::PaintStats paint = sink.stats();
+
+  // Between the passes: the picture. A blit and not a quad, because the one thing the display list
+  // cannot carry is a texture that was rendered this frame. It lands over the viewport's panel and
+  // under its overlay, which is the whole reason the frame is submitted twice.
+  const std::size_t image_pixels =
+      has_picture ? surface_.blit(viewport_image_, viewport_rect_, surface_.bounds()) : 0;
+
+  // Pass two: the viewport's overlay. No clear - it would wipe pass one - so the sink only paints.
+  sculper::shell::PaintStats over{};
+  if (overlay_.size() > 0) {
+    plan_.reset();
+    sculper::shell::build(overlay_, damage_, surface_.bounds(), plan_);
+    sculper::shell::PaintSink overlay_sink(surface_, background_, glyph_page(), glyph_page_stride());
+    sculper::shell::submit(plan_, surface_.bounds(), false, overlay_sink);
+    over = overlay_sink.stats();
+  }
+
+  report.frame = frame_index_;
+  report.items = list_.size() + overlay_.size();
+  report.items_dropped = list_.dropped() + overlay_.dropped();
+  report.batches = paint.batches + over.batches;
+  report.quads = paint.quads + over.quads;
+  report.quads_refused = paint.refused + over.refused;
+  report.pixels = paint.pixels + over.pixels;
+  report.damage_permille = damage_.coverage_permille(surface_.bounds());
+  report.hash = surface_.hash();
+  report.areas = layout_.size();
+  report.glyphs = paint.atlas_quads + over.atlas_quads;
+  report.viewport_triangles = has_picture ? viewport_stats_.triangles : 0;
+  report.viewport_pixels = has_picture ? viewport_stats_.pixels : 0;
+  report.viewport_blit_pixels = image_pixels;
+  report.viewport_rendered = has_picture && viewport_rendered_;
+  report.viewport_hash = has_picture ? viewport_image_.hash() : 0;
+  report.viewport_handles = has_picture ? viewport_handles_ : 0;
+  report.viewport_handles_selected = has_picture ? viewport_handles_selected_ : 0;
+  report.viewport_outline =
+      has_picture ? static_cast<std::uint32_t>(viewport_stats_.outline) : 0u;
+  // A selection that no longer exists is not a selection: a scene that was reset while objects were
+  // selected must not leave indices pointing past the end of the list.
+  const std::size_t objects = scene_ == nullptr ? 0u : scene_->objects().size();
+  std::vector<std::int32_t> alive;
+  alive.reserve(selection_.size());
+  for (std::int32_t selected : selection_) {
+    if (selected >= 0 && static_cast<std::size_t>(selected) < objects) alive.push_back(selected);
+  }
+  selection_.swap(alive);
+  report.selection = selection();
+  report.selection_count = selection_count();
+  report.marquee = marquee_.active();
+  report.marquee_edges = marquee_edges_;
+
+  last_ = report;
+  ++frame_index_;
+  return report;
+}
+
+bool Application::write_ppm(const std::string& path, std::string* error) const {
+  return surface_.write_ppm(path, error);
+}
+
+bool Application::write_png(const std::string& path, std::string* error) const {
+  return surface_.write_png(path, error);
+}
+
+}  // namespace sculper::app

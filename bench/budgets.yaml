@@ -1,0 +1,189 @@
+# SPDX-FileCopyrightText: 2026 the Sculper contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Sculper Performance-SLOs — maschinenlesbarer CI-Vertrag
+#
+# Zweck: Jede Zeile ist ein automatischer Test. Der nächtliche Lauf auf dem T0-Runner
+# vergleicht Ist gegen Budget und schlägt fehl (Build-Gate), wenn das Budget um mehr als
+# die angegebene Toleranz gerissen wird.
+#
+# Konventionen:
+#   * Alle Zeitwerte in Millisekunden, p95, sofern nicht anders angegeben.
+#   * "budget"  = Zielwert (Release-Gate).
+#   * "ceiling" = absolute Obergrenze (harter Fehlschlag).
+#   * "tolerance" = erlaubte Verschlechterung gegenüber Baseline (Regression-Gate).
+#   * Messung: Release-Build, VSync aus, 3 Läufe, Median der p95-Werte.
+
+meta:
+  schema: 1
+  reference_blender: "5.2 LTS"        # Parität wird gegen genau diese Version geprüft
+  updated: "2026-11-30"
+  owner: "performance@sculper"
+
+tiers:
+  T0:
+    description: "Onboard-Grafik, 8 GB RAM, 4 Kerne, 1080p — primäres Ziel"
+    examples: ["Intel UHD 620", "Intel Iris Xe"]
+    frame_target_ms: 16.6
+  T1:
+    description: "Einsteiger-GPU, 16 GB RAM, 6 Kerne, 1440p"
+    examples: ["GTX 1650", "MX550"]
+    frame_target_ms: 16.6
+  T2:
+    description: "Mittelklasse-GPU, 32 GB RAM, 8+ Kerne, 4K"
+    examples: ["RTX 3060"]
+    frame_target_ms: 16.6
+
+scenes:
+  default:      { tris: 12, objects: 1, textures_mb: 0,  notes: "Startdatei, ein Wuerfel" }
+  grid_1m:      { tris: 1000000, objects: 1,  notes: "ein Mesh" }
+  city_5m:      { tris: 5000000, objects: 4000, notes: "Draw-Call- und Instancing-Test" }
+  textures_4k:  { tris: 200000, objects: 50, textures_mb: 3200, notes: "VRAM/Streaming" }
+  sculpt_1m:    { tris: 1000000, objects: 1, notes: "Multires, Pinselstrich" }
+  shading_heavy: { materials: 150, lights: 40, notes: "PSO-Cache, Cluster-Lighting" }
+  anim_rig:     { bones: 200, keyframes: 5000, notes: "Graph-Latenz" }
+  io_100mb:     { file_mb: 100, notes: "Laden/Speichern" }
+
+budgets:
+  - id: frame.orbit.1m
+    scene: grid_1m
+    tier: T0
+    metric: frame_p95_ms
+    budget: 16.6
+    ceiling: 20.0
+    tolerance_pct: 3
+    mode: "solid+overlays, 1920x1080"
+
+  - id: frame.orbit.5m
+    scene: city_5m
+    tier: T0
+    metric: frame_p95_ms
+    budget: 33.0
+    ceiling: 40.0
+    tolerance_pct: 5
+    mode: "solid+overlays, auto-lod on"
+
+  - id: frame.idle
+    scene: default
+    tier: T0
+    metric: cpu_ms_per_second_idle
+    budget: 5.0
+    ceiling: 12.0
+    tolerance_pct: 10
+    notes: "< 0.5 % einer CPU; 0 Redraws wenn nichts passiert"
+
+  - id: input.latency
+    scene: default
+    tier: T0
+    metric: input_to_photon_ms
+    budget: 50.0
+    ceiling: 80.0
+    tolerance_pct: 10
+
+  - id: shader.first_compile
+    scene: shading_heavy
+    tier: T0
+    metric: first_frame_shader_ms
+    budget: 250.0
+    ceiling: 600.0
+    tolerance_pct: 10
+    notes: "kalter PSO-Cache, Standardmaterial-Set"
+
+  - id: shader.recompile
+    scene: shading_heavy
+    tier: T0
+    metric: recompile_ms
+    budget: 16.0
+    ceiling: 40.0
+    tolerance_pct: 10
+    notes: "Parameteraenderung, warmer Cache"
+
+  - id: undo.100k
+    scene: grid_1m
+    tier: T0
+    metric: undo_ms
+    budget: 16.0
+    ceiling: 32.0
+    tolerance_pct: 10
+
+  - id: sculpt.step.1m
+    scene: sculpt_1m
+    tier: T0
+    metric: stroke_step_ms
+    budget: 33.0
+    ceiling: 50.0
+    tolerance_pct: 5
+
+  - id: io.load.100mb
+    scene: io_100mb
+    tier: T0
+    metric: load_to_interactive_ms
+    budget: 1200.0
+    ceiling: 2000.0
+    tolerance_pct: 8
+
+  - id: io.save.100mb
+    scene: io_100mb
+    tier: T0
+    metric: save_ms
+    budget: 1500.0
+    ceiling: 2500.0
+    tolerance_pct: 8
+
+  - id: startup.cold
+    scene: default
+    tier: T0
+    metric: cold_start_to_interactive_ms
+    budget: 1800.0
+    ceiling: 3000.0
+    tolerance_pct: 8
+
+  - id: memory.rss
+    scene: default
+    tier: T0
+    metric: rss_mb
+    budget: 380
+    ceiling: 520
+    tolerance_pct: 5
+
+  - id: memory.vram
+    scene: default
+    tier: T0
+    metric: vram_mb
+    budget: 700
+    ceiling: 1000
+    tolerance_pct: 5
+    notes: "1920x1080, inkl. Overlays und Schatten"
+
+  - id: vram.headroom
+    scene: textures_4k
+    tier: T0
+    metric: vram_peak_pct_of_budget
+    budget: 85
+    ceiling: 95
+    tolerance_pct: 0
+    notes: "Residency-Manager muss unter dem Geraetebudget bleiben"
+
+  - id: allocations.hot_path
+    scene: grid_1m
+    tier: T0
+    metric: heap_allocations_per_frame
+    budget: 0
+    ceiling: 64
+    tolerance_pct: 0
+    notes: "Orbit/Transform-Pfad"
+
+# Nicht-funktionale Release-Gates (manuell/CI, nicht pro Commit)
+gates:
+  parity:
+    dna_hash_identical: true
+    bpy_test_suite_pass_rate: 1.0
+    exporter_golden_files: "byte-identical ausser Metadaten/Zeitstempel"
+    blend_roundtrip_blender_to_sculper_to_blender: true
+  stability:
+    soak_hours_no_leak: 8
+    soak_memory_growth_max_pct: 2
+    crash_free_sessions_pct: 99.5
+  distribution:
+    installer_signed: true
+    smart_screen_reputation_build_days: 30
+    update_channel: "stable|beta|nightly"

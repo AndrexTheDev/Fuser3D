@@ -1,0 +1,24 @@
+# Paths the documentation names as commands although they do not exist in this tree.
+#
+# Format:  <path>  <milestone|category>  <reason>
+#
+# Checked by tools/docs/check_paths.py in the CI gate. Two rules keep this file honest:
+#   * an entry that has become real is an error - remove it when you deliver the thing;
+#   * an entry that no document references any more is an error - remove it as well.
+#
+# Categories (never real in this repository, listed so nobody hunts for them):
+#   upstream   path inside the Blender source tree we are compatible with, quoted for reference
+#   example    name used to contrast with what we do; deliberately not built
+#   branch     git branch name, not a file
+#   external   program that belongs to another source tree, quoted because we run it there
+#
+# Milestones are real promises with a date:
+#   M1  application shell on the pinned upstream tree
+#   M2  scenes, protocol in the application
+#   M3  baselines, packaging polish
+#   M4  release
+
+gen_icons.py                                        example   render_logo.py already emits the whole icon set; this name only appears as the thing we do not need
+make.bat                                            upstream  Blender's Windows wrapper, quoted in the research notes on the upstream build system
+scripts/modules/_blendfile_header.py                upstream  Blender's own reference parser, quoted as the source of the .blend container format
+./configure                                          external  CPython's build script inside the downloaded source tree, not part of this repository

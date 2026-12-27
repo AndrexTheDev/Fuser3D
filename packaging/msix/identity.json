@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "comment": "Single source for the MSIX identity. Versioning rule: the fourth field is the store revision and must increase on every upload; the first three follow the product version (see docs/08, M7). Changing 'publisher' changes the Package Family Name, and Windows treats a new PFN as a different product: it cannot update an installed app and loses its settings. The publisher must equal the subject of the signing certificate.",
+  "identity": {
+    "name": "Sculper.Sculper3D",
+    "publisher": "CN=Sculper Contributors, O=Sculper, C=DE",
+    "version": "0.1.0.0",
+    "processor_architecture": "x64"
+  },
+  "properties": {
+    "display_name": "Sculper",
+    "publisher_display_name": "Sculper Contributors",
+    "description": "Independent 3D suite: a GPL fork of Blender with a new performance substrate."
+  },
+  "application": {
+    "id": "Sculper",
+    "executable": "sculper.exe",
+    "entry_point": "Windows.FullTrustApplication"
+  },
+  "target_device_family": {
+    "name": "Windows.Desktop",
+    "min_version": "10.0.19041.0",
+    "max_version_tested": "10.0.22621.0"
+  },
+  "file_associations": [
+    {
+      "name": "sculper.blend",
+      "extensions": [".blend"],
+      "note": "The extension is deliberately identical to Blender's - file compatibility is a product promise (docs/06). The association is offered, never taken silently."
+    }
+  ],
+  "assets": {
+    "directory": "packaging/msix/Assets",
+    "files": {
+      "StoreLogo": "StoreLogo.png",
+      "Square44x44Logo": "Square44x44Logo.png",
+      "Square150x150Logo": "Square150x150Logo.png",
+      "Wide310x150Logo": "Wide310x150Logo.png",
+      "Square310x310Logo": "Square310x310Logo.png",
+      "SplashScreen": "SplashScreen.png",
+      "LockScreenLogo": "LockScreenLogo.png"
+    }
+  }
+}

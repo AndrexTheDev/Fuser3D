@@ -1,1 +1,589 @@
-# Fuser3D
+# Sculper
+
+<img src="branding/logo/sculper-mark.png" width="112" alt="Sculper">
+
+**Eine performante, iGPU-first 3D-Suite für Windows — funktional deckungsgleich mit Blender, architektonisch neu gebaut.**
+
+> Status: **M0, M2, M4 und M6 abgeschlossen; M5 (Geometrie + Shading) und M7 (Plugin-Host) laufen in
+> ihren CPU-prüfbaren Teilen, M1 wartet auf die Build-Maschine — belegter Stand: 64,4 % des Aufwands** (Herleitung in [Dokument 08, §1.1](docs/08-roadmap.md),
+> berechnet von
+> `tools/docs/progress.py`). Das Repository enthält den vollständigen
+> Forschungs-, Architektur- und Umsetzungsplan (Dokumente 00–11) sowie die Werkzeuge, die
+> Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
+> SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files, Blenders eigene
+> Python-Testsuite und der Keymap-Abgleich — zusammen ein Performance-Vertrag mit 880
+> Python-Tests, 45.819 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
+> ASan+UBSan+LSan, ein zweiter Compiler (clang), die Pyflakes-Regeln für Python, mypy über alle
+> Werkzeuge (Produktionscode bei null Fehlern), die
+> SDNA-Parität gegen die Referenz und ein Gate, das die **hier genannten Zahlen** mit dem
+> vergleicht, was die Testbinaries tatsächlich ausgeben.
+> Der erste Produktionscode steht: der **Adaptive Quality Governor** in [`sculper/core/`](sculper/)
+> (baut und testet ohne den Upstream-Baum), der **Draw-Layer** der Shell
+> ([`sculper/shell/renderer.h`](sculper/shell/renderer.h)) und die **Text-Hälfte ohne Rasterizer**
+> ([`sculper/shell/text/font.h`](sculper/shell/text/font.h)) samt der Eingabe-Schicht
+> ([`sculper/shell/input/keymap.h`](sculper/shell/input/keymap.h)), deren Vokabular gegen Blenders
+> 137 gebundene Tastennamen geprüft wird. Die Anwendung selbst entsteht ab M1 auf Basis von
+> Blender 5.2 LTS. Die Paritätsprüfung hat ihre Referenzen: [`sdna/ref-5.2.blend`](sdna/) wurde von
+> Blender 5.2.5 selbst geschrieben, alle Theme-Strukturen haben darin exakt die Größe, die unser
+> Compiler-Probe gemessen hat, und [`sdna/bpy-api-5.2.json`](sdna/) hält fest, welche API ein
+> Add-on dort vorfindet (46 Module, 4.171 Klassen, 18.601 Properties).
+
+---
+
+## Worum es geht
+
+Sculper soll für Anwender:innen ununterscheidbar von Blender sein — gleiche Funktionen, gleiche
+Tastenkürzel, gleiche `.blend`-Dateien, gleiche Python-API (`bpy`), gleiche Add-on-Schnittstellen,
+gleiche Render-Engine-Schnittstelle, gleiche Exporte (glTF, FBX, USD, Alembic, OBJ, STL, PLY),
+gleiche Kommandozeile. **Anders ist die Architektur**: ein eigens entwickelter Renderer-Unterbau,
+ein neuartiger Evaluierungs-Scheduler, eine GPU-residente Geometrie-Pipeline und eine UI-Schicht,
+die auf schwacher Hardware (Intel UHD / Iris Xe, 8 GB RAM, 2 GB Shared VRAM) flüssig bleibt.
+
+Die einzige bewusst sichtbare Abweichung ist das Erscheinungsbild: dunkle Oberfläche mit
+**grünen und gelben Akzenten** statt Blender-Orange/Blau.
+
+**Die zentrale Erkenntnis der Recherche:** Ein „1:1-Klon" istökonomisch nur als **GPL-konformer
+Fork mit gestufter Neu-Architektur** erreichbar. Ein Clean-Room-Nachbau, der `bpy`-Semantik,
+DNA-Dateilayout und Exporter-Ausgaben byte-genau trifft, ist ein Jahrzehnte-Projekt. Sculper
+geht deshalb den Weg: **Kompatibilitätskern erben, Perfomance-Substrat ersetzen.**
+
+## Dokumentation
+
+| Dokument | Inhalt |
+| --- | --- |
+| [00 — Executive Summary](docs/00-executive-summary.md) | Empfehlung, Kennzahlen, Kosten, Zeitplan in 2 Seiten |
+| [01 — Recherche: Blender-Baseline](docs/01-recherche-blender-baseline.md) | Wie Blender intern gebaut ist, wo die Performance weh tut (mit Quellen) |
+| [02 — Strategieoptionen & Entscheidung](docs/02-strategie-optionen.md) | 4 Wege im Vergleich, Entscheidungsmatrix, ADRs |
+| [03 — Zielarchitektur](docs/03-architektur.md) | Modulkarte, Sculper RHI, Sculper Graph, Sculper Geometry, Sculper Shell |
+| [04 — Performance-Playbook](docs/04-performance-playbook.md) | Budgets, iGPU-Taktiken, Adaptive-Quality-Regler, Messmethodik |
+| [05 — UI-Design-System](docs/05-ui-design-system.md) | Dark-Green/Yellow-Theme, Tokens, Komponenten, Barrierefreiheit |
+| [06 — Kompatibilitätskontrakt](docs/06-kompatibilitaetskontrakt.md) | `.blend`/DNA, `bpy`, Add-ons, RenderEngines, Exporte, CLI — und wie man sie prüft |
+| [07 — Recht, Lizenz, Marke](docs/07-recht-lizenz-marke.md) | GPL-Pflichten, Markenrecht, Logo-Originalität, Geschäftsmodell |
+| [08 — Roadmap & Team](docs/08-roadmap.md) | M0–M8, Exit-Kriterien, Personal, Budget |
+| [09 — Risikoregister](docs/09-risiken.md) | Risiken, Frühwarnindikatoren, Gegenmaßnahmen |
+| [10 — QA & CI](docs/10-qa-ci.md) | Gates, Hardware-Lab, Golden Files, Determinismus |
+| [11 — Rebranding](docs/11-rebranding.md) | Runbook: wie die gesamte Anwendung systematisch auf „Sculper" umgestellt wird |
+| [12 — Signierung](docs/12-signierung.md) | Runbook: Zertifikat, MSIX-Identity, Package Family Name, SmartScreen |
+| [13 — Ein Bild, das ein Agent lesen kann](docs/13-agent-bilder.md) | Wie ein Agent ohne Runner-Zugriff an das Bild kommt: Kanäle, Kosten, `frame.inspect` |
+| [Branding](branding/README.md) | Logo, Logo-Spezifikation, Theme-Tokens |
+| [Toolchain](tools/toolchain/README.md) | Gepinnte Werkzeugumgebung — was die Runner können, was nicht |
+
+Maschinenlesbare Artefakte:
+
+- [`bench/budgets.yaml`](bench/budgets.yaml) — Performance-SLOs als CI-Vertrag
+- [`branding/theme/tokens.json`](branding/theme/tokens.json) — Design-Tokens (single source of truth)
+- [`sculper/shell/renderer.h`](sculper/shell/renderer.h) — Draw-Layer der Shell: Display-Liste mit stabilen Ids, disjunkte Damage-Region, Batching über Farbe/Radius/Layer/Atlas
+- [`sculper/shell/text/font.h`](sculper/shell/text/font.h) — Text ohne Rasterizer: UTF-8, Atlas-Packer, Umbruch/Ausrichtung, `emit()` in die Display-Liste
+- [`sculper/shell/input/keymap.h`](sculper/shell/input/keymap.h) — Ereignisse, Bindings, Keymap-Stack (vordere Keymap gewinnt, auch bei deaktiviertem Treffer) und Gesten-Werte `CLICK`/`DOUBLE_CLICK`/`CLICK_DRAG`
+- [`sculper/shell/input/dispatch.h`](sculper/shell/input/dispatch.h) — Gesten-Erkennung ohne Uhr im Matcher: Press sofort, Drag als zusätzliches Press, `CLICK` beim Loslassen, `DOUBLE_CLICK` nur beim genau zweiten Klick
+- [`sculper/shell/scaling.h`](sculper/shell/scaling.h) — UI-Skalierung 100–250 %: Kanten statt Größen runden (keine Nähte), sichtbare Haarlinien bleiben 1 px, Restverteilung ohne Lücke, Monitorwahl nach größter Schnittfläche
+- [`sculper/shell/input/ime.h`](sculper/shell/input/ime.h) — Eingabemethoden: Komposition (Enter schließt ab, Escape verwirft, sonst schluckt sie die Tastatur), Todes-Tasten aus 291 erzeugten Unicode-Paaren, Kandidatenfenster, das auf dem Monitor bleibt
+- [`sculper/shell/input/default_keymaps.h`](sculper/shell/input/default_keymaps.h) — Blenders 280 Factory-Keymaps / 3.095 Bindings als echte `Keymap`-Objekte, und ein JSON-Dump, der beweisbar identisch mit der Referenz ist (der Diff läuft über die Datenstrukturen der Shell, nicht über die Tabelle, aus der sie gebaut wurden)
+- [`sculper/shell/input/tablet.h`](sculper/shell/input/tablet.h) — Stift und Finger: Druck je Gerät normalisiert („unten" ist nie Gewicht null), Windows-Azimut/Altitude zu zwei Neigungen, Handballen wird verworfen statt modelliert
+- [`sculper/shell/input/ndof.h`](sculper/shell/input/ndof.h) — 3D-Maus: Dead Zone als Umrechnung statt Abschneiden, und ein ruhendes Gerät ist exakt null, damit der Viewport stehen bleibt
+- [`sculper/shell/input/platform_events.h`](sculper/shell/input/platform_events.h) — Win32-Nachrichten und X11-Events auf einen `Event`: Scan-Codes vs. Keysyms, NumLock, AltGr, Surrogatpaare, Uhr-Überlauf, Raststufen statt Rad-Nachrichten
+- [`sculper/shell/scaling_reflow.h`](sculper/shell/scaling_reflow.h) — was beim Monitorwechsel passiert: logische Größe bleibt, Hysterese gegen Layout-Flattern an der Grenze, Klemmung ans Zielgerät, und ein Plan, der sich nicht selbst erneut auslöst
+- [`sdna/keymap-5.2.json`](sdna/keymap-5.2.json) — Blenders Factory-Keymaps: 280 Keymaps, 3.095 Bindings, 137 Tastennamen, 1.160 Operatoren; geprüft von `tools/compat/keymap_dump.py --check`
+- [`provenance/third-party.md`](provenance/third-party.md) — jeder fremde Byte mit Pin, Hash und Lizenz; geprüft von `check_licenses.py`
+- [`tools/compat/sdna_hash.py`](tools/compat/sdna_hash.py) — SDNA-Konformanzprüfer für `.blend`-Dateien
+- [`tools/build/upstream.lock.json`](tools/build/upstream.lock.json) — gepinnter Upstream (Blender `v5.2.5`, `5f2fd03c…`)
+- [`tools/build/deps.lock.json`](tools/build/deps.lock.json) — 7 Dependencies mit `sha256` und Herkunftsqualität
+- [`sculper/core/quality_governor.h`](sculper/core/quality_governor.h) — Frame-Budget-Regler (C++20, header-dokumentiert)
+- [`sculper/core/device_profile.h`](sculper/core/device_profile.h) — Geräteklassifikation T0/T1/T2, Safe Mode, Feature-Freigaben
+- [`sculper/core/residency.h`](sculper/core/residency.h) — VRAM-Budget, Eviction-Rangfolge, „nie OOM" als Ablehnung mit Grund
+- [`sculper/graph/graph.h`](sculper/graph/graph.h) — Frame-Graph: deklarierte Kanten, transitives Culling, deterministische Reihenfolge
+- [`sculper/graph/execute.h`](sculper/graph/execute.h) — Barrieren-Planung: Zustand pro Ressource, Read-after-read kostenlos
+- [`sculper/rhi/device.h`](sculper/rhi/device.h) — RHI-Vertrag (Handles, Deskriptoren, Caps) mit [`null_device`](sculper/rhi/null_device.cc) als headless Referenz
+- [`sculper/rhi/pso_cache.h`](sculper/rhi/pso_cache.h) — Pipeline-Cache: Zustandsmaschine, LRU ohne laufende Kompilierung, deterministischer Blob
+- [`licenses/licenses.lock.json`](licenses/licenses.lock.json) — GPL-3.0- und Apache-2.0-Volltext, byte-exakt mit Herkunft und SHA-256
+- [`sdna/btheme-5.2.json`](sdna/btheme-5.2.json) — alle 3.564 `bTheme`-Felder, geparst aus der gepinnten Upstream-DNA
+- [`sdna/layout-theme-5.2.5-lp64.json`](sdna/layout-theme-5.2.5-lp64.json) — gemessene Byte-Offsets (19 Strukturen, 405 Felder, gcc)
+- [`branding/theme/dist/btheme.bin`](branding/theme/dist/btheme.bin) — „Sculper Dark" als `bTheme`-Bytes (15.576 B, 194 Farben)
+- [`include/sculper/btheme_offsets.h`](include/sculper/btheme_offsets.h) — Feld-Offsets als C++-Konstanten, gegen `offsetof()` geprüft
+- [`sculper/core/btheme_writer.cc`](sculper/core/btheme_writer.cc) — schreibt das Theme zur Laufzeit, byte-identisch zur Python-Referenz
+- [`branding/theme/btheme-map.json`](branding/theme/btheme-map.json) — Token → `bTheme`-Feld (194 Felder, geprüft)
+- [`branding/wordmark/glyphs.json`](branding/wordmark/glyphs.json) — gepinnte Inter-Umrisse für die Wortmarke (OFL 1.1)
+- [`packaging/msix/AppxManifest.xml`](packaging/msix/AppxManifest.xml) — MSIX-Identität, geprüft gegen `identity.json`
+- [`tools/toolchain/requirements.txt`](tools/toolchain/requirements.txt) — exakt gepinnte Werkzeugumgebung (`fonttools`, `cmake`, `ninja`, `numpy`, `pillow`, …)
+- [`sdna/bpy-api-5.2.json`](sdna/bpy-api-5.2.json) — die `bpy`-Oberfläche, die ein Add-on vorfindet (46 Module, 4.171 Klassen, 18.601 Properties)
+- [`bench/golden.yaml`](bench/golden.yaml) — die zehn Bilder des Render-/Layout-Gates, mit Toleranzen und Status "pending"
+- [`branding/wordmark/fonts/FONT.json`](branding/wordmark/fonts/FONT.json) — die vendorte Inter-Datei, aus der die Wortmarke stammt
+- [`branding/wordmark/fonts/inter-latin-600-normal.ttf`](branding/wordmark/fonts/inter-latin-600-normal.ttf) — dieselbe Datei als TrueType, das Derivat, das die Shell zeichnet (OFL 1.1)
+
+## Werkzeuge benutzen
+
+```bash
+tools/toolchain/bootstrap.sh      # gepinnte Umgebung in .toolchain/venv (fonttools, cmake, ninja …)
+eval "$(tools/toolchain/bootstrap.sh --env)"
+python3 tools/toolchain/doctor.py # was diese Maschine kann: Compiler, ImageMagick, Chromium …
+
+for d in tools/*/; do python3 -m unittest discover -s "$d" || break; done
+
+# C++-Kern bauen und testen (Linux, Windows, macOS)
+cmake -S . -B build -G Ninja && cmake --build build && ctest --test-dir build --output-on-failure
+
+# Windows-Binaries von Linux aus bauen und prüfen (PE32+, x64 und ARM64)
+python3 tools/build/cross_compile.py --check
+```
+
+Headless betreiben — für Agenten, CI und Server ohne Bildschirm und ohne GPU (Vorbild:
+`blender -b --python`). Ein Befehl pro Zeile, eine JSON-Antwort pro Befehl, kein Wanduhr-Wert:
+
+```bash
+sculper --headless --expr '{"op":"env"}'                 # was dieses Programm kann, maschinenlesbar
+printf '%s\n' '{"op":"window","width":1280,"height":720}' \
+               '{"op":"frame.render","count":2}' \
+               '{"op":"frame.write","path":"/tmp/shot.png"}' | sculper --headless
+```
+
+## 3D ohne Grafikkarte
+
+Ein Agent mit einem Skript und ohne GPU konnte bisher eine Szene bauen, batchen, zählen — und sie nie
+ansehen. `view.render` schließt diese Lücke: ein Software-Rasterizer rechnet das Modell in Pixel, mit
+Tiefenpuffer, perspektivisch korrekten Normalen und einer Lichtrichtung. Kein Vulkan, kein D3D12, kein
+Treiber; dasselbe PNG auf einem Laptop, in einem CI-Container und auf einem Server ohne Bildschirm.
+
+```bash
+printf '%s\n' \
+  '{"op":"scene.camera","yaw":35,"pitch":25,"distance":7}' \
+  '{"op":"scene.add","primitive":"cube","size":2,"r":205,"g":150,"b":92}' \
+  '{"op":"scene.import","path":"modell.obj","at_x":-2}' \
+  '{"op":"view.render","width":960,"height":720,"samples":2}' \
+  '{"op":"view.write","path":"modell.png"}' \
+  | sculper --headless
+```
+
+Elf Befehle gehören dazu: `scene.reset`, `scene.camera`, `scene.light`, `scene.background`,
+`scene.add` (Würfel, Kugel, Ebene), `scene.import` (OBJ), `scene.info`, `scene.pick`, `view.render`,
+`view.write`, `view.inspect`.
+`scene.*` braucht kein Fenster — ein Modell ist keine Oberfläche. `samples` ist 1, 2 oder 4:
+Supersampling mit Box-Filter, weil eine Kante in 320 Pixeln sonst eine Treppe ist.
+
+Und das Fenster zeigt dasselbe Modell. `frame.render` nach einem `scene.add` rastert die Szene in ein
+Bild, blittet es zwischen die zwei Pässe des Fensters (über dem Panel, unter der Leiste, dem Gizmo und
+dem Cursor) und meldet, was dabei herauskam:
+
+```bash
+printf '%s\n' '{"op":"window","width":900,"height":600}' \
+               '{"op":"scene.add","primitive":"cube","size":2}' \
+               '{"op":"frame.render"}' \
+               '{"op":"frame.write","path":"/tmp/modell-im-fenster.png"}' | sculper --headless
+# … "viewport_triangles":12, "viewport_pixels":74078, "viewport_blit_pixels":138000,
+#     "viewport_rendered":true, "viewport_hash":"9207601793195f45" …
+```
+
+Neu gerastert wird nur, wenn sich das Bild ändern kann — ein Schlüssel über Rect, Kamera, Licht,
+Hintergrund und Szeneninhalt entscheidet. Ein stehendes Fenster kostet deshalb nichts für 3D: bei
+1600×900 20,9 ms im ersten Frame (davon 3,2 ms Rasterizer) und 18,4 ms in jedem folgenden, gegenüber
+18,1 ms ohne Szene — das Modell ist billiger als der Hash des Fensters.
+
+Was der Rasterizer bewusst nicht tut: Schatten, Texturen, mehr als ein Licht, und schnell sein. Er ist
+die **Referenz**, an der ein GPU-Backend gemessen wird — und der Grund, warum „headless" hier nicht
+„ohne Bild" heißt.
+
+### Ein Klick auf das Modell
+
+Ein Bild ist eine Antwort auf „wie sieht es aus". Die zweite Frage eines Editors ist „was ist *das*
+da" — und sie lässt sich nicht mit Farbe beantworten: zwei Objekte können dieselbe haben, und das
+Bild im Viewport ist aus einer 2×-Fläche heruntergerechnet, also ein Gemisch. Also fragt der Klick
+die **Geometrie**: `scene.pick` schickt einen Strahl durch das Pixelzentrum und rechnet gegen die
+Dreiecke (Möller–Trumbore, nur Vorderseiten — eine Fläche, die man von hinten sieht, ist nicht da).
+
+```bash
+printf '%s\n' '{"op":"scene.add","primitive":"cube","size":2}' \
+               '{"op":"scene.pick","x":160,"y":120,"width":320,"height":240}' | sculper --headless
+# … "hit":true, "object":0, "name":"cube 2", "triangle":5, "distance":4.814,
+#     "point":{"x":1.000,"y":-0.990,"z":0.738} …
+```
+
+Dass Bild und Klick dasselbe meinen, ist keine Zusicherung, sondern eine gemeinsame Funktion:
+`project_point` (Welt → Pixel) und `camera_ray` (Pixel → Strahl) bauen ihre Basis aus **einem**
+`make_basis()`, das auch `draw_mesh` benutzt. Ein Test schreibt das fest — für jeden sichtbaren
+Objektmittelpunkt gilt: der Strahl durch sein eigenes Pixel trifft genau dieses Objekt, sonst nichts.
+
+`frame.pick` ist derselbe Klick im Fenster: es rechnet Fensterpixel über das geblittete Rechteck in
+Bildpixel zurück, wählt das Objekt aus und meldet es beim nächsten Frame (`selection`,
+`selection_name`, `viewport_handles_selected`). Ein Klick auf die Leiste wählt ab; `scene.reset`
+nimmt die Auswahl mit, weil ein Index in eine Liste, die es nicht mehr gibt, keine Auswahl ist.
+
+### Eine Auswahl, die man sieht
+
+Eine Auswahl, die niemand sieht, ist ein Zustand ohne Anzeige. Also malt der Rasterizer die
+**Silhouette** des gewählten Objekts ins Bild — außen, einen Pixel breit, 4-fach zusammenhängend. Der
+Id-Puffer, den der Tiefentest ohnehin schon kennt (er entscheidet, wem ein Pixel gehört), wird dafür
+nicht zweimal gefüllt, sondern einmal mehr beschrieben; das Bild wird nach dem Herunterrechnen
+markiert, nicht davor, weil ein Ring bei 2× ein halber Pixel und nach dem Filter ein Dunst wäre.
+
+```bash
+printf '%s\n' '{"op":"window","width":900,"height":600}' \
+               '{"op":"scene.add","primitive":"cube","size":2}' \
+               '{"op":"scene.add","primitive":"cube","size":1,"at_z":2.2}' \
+               '{"op":"frame.render"}' \
+               '{"op":"frame.pick","x":440,"y":300}' \
+               '{"op":"frame.pick","x":380,"y":100,"add":true}' \
+               '{"op":"frame.render","count":2}' | sculper --headless
+# … "viewport_outline":552 … "selection_count":1,"selection_names":["cube 2"] …
+# … "viewport_outline":858 … "selection_count":2,"selection_names":["cube 2","cube 1"] …
+```
+
+Die Auswahl ist eine **Liste**: Klick ersetzt sie, `add` (die Shift-Taste) toggelt — ein Klick auf
+nichts ist mit Shift ein Fehlschlag und kein Abwählen —, und `frame.select` wählt per Index, ohne dass
+ein Skript rechnen muss, wo das Objekt auf dem Schirm liegt.
+
+### Ein Rahmen, der durchsieht
+
+Ein Klick beantwortet „was ist an diesem Pixel" und bekommt die nächste Fläche. Ein aufgezogener Rahmen
+beantwortet „was ist in diesem Bereich" — und das ist eine **räumliche** Frage, keine Sichtbarkeits-,
+frage: ein Bein hinter einem Tisch liegt im Bereich. Ein Rahmen, der es stillschweigend überspringt,
+wäre ein Rahmen, dem man nicht trauen kann. Deshalb projiziert `objects_in_rect` die acht Ecken der
+Objektbox, nimmt deren Hülle und prüft den Überlapp — inklusive Kanten, sodass ein Rahmen, der ein
+Objekt berührt, es wählt.
+
+```bash
+printf '%s\n' '{"op":"window","width":900,"height":600}' \
+               '{"op":"scene.add","primitive":"cube","size":2}' \
+               '{"op":"scene.add","primitive":"cube","size":1,"at_z":2.2}' \
+               '{"op":"frame.render"}' \
+               '{"op":"scene.box","x0":0,"y0":0,"x1":319,"y1":239}' \
+               '{"op":"frame.box","x0":304,"y0":78,"x1":579,"y1":577}' | sculper --headless
+# … "objects":2,"indices":[0,1],"names":["cube 2","cube 1"] …          (ohne Fenster)
+# … "objects":2,"selection_count":2,"selection_names":["cube 2","cube 1"] …  (im Fenster)
+```
+
+Zwei Fälle sind Absicht und keine Lücke: eine Ecke **hinter der Kamera** heißt, dass die Projektion
+nicht durch die Ecken begrenzt ist — das Objekt zählt als überlappend (eins zu viel auswählen kann man
+rückgängig machen, eins zu wenig nicht), und ein Rahmen, der die Bildfläche nie erreicht, ist ein Klick
+auf die Leiste: er wählt ab, statt eine leere Auswahl zu behaupten. Dass die Marke billig und
+folgenlos ist, sind Zahlen, keine Absichten: `RasterStats::outline` zählt die Ringpixel, die
+Objektpixel bleiben dieselben, und dieselbe Szene **ohne** Auswahl ist byte-gleich — der
+Frame-Hash geht beim Wählen weg und beim Abwählen exakt auf den alten Wert zurück.
+
+Ein Rahmen hat **drei Verben** und **zwei Formen**. Das Verb ist die Taste: ohne Taste ersetzt er die
+Auswahl, `add` (Shift) fügt hinzu, `subtract` (Alt) nimmt weg — und Wegnehmen ist nicht Leeren, ein
+Rahmen über nichts lässt die Auswahl stehen. Die Form ist die Frage: `enclose` nimmt nur, was **ganz**
+im Rechteck liegt. Damit kehrt sich die Regel von oben um, mit Absicht: was sich nicht begrenzen lässt
+(eine Ecke hinter der Kamera), kann nicht *innen* liegen und wird nicht umschlossen. Die beiden Regeln
+sind dieselbe Idee von zwei Seiten — sei auf der Seite falsch, die du rückgängig machen kannst —, und
+der Test prüft die Invariante, die sie verbindet: **umschlossen ist immer auch berührt**.
+
+```bash
+printf '%s\n' '{"op":"window","width":900,"height":600}' \
+               '{"op":"scene.add","primitive":"cube","size":2}' \
+               '{"op":"scene.add","primitive":"cube","size":1,"at_z":2.2}' \
+               '{"op":"frame.render"}' \
+               '{"op":"frame.box","x0":304,"y0":78,"x1":579,"y1":577}' \
+               '{"op":"frame.box","x0":304,"y0":78,"x1":579,"y1":120,"subtract":true}' \
+               '{"op":"frame.box","x0":304,"y0":78,"x1":579,"y1":577}' \
+               '{"op":"scene.add","primitive":"cube","size":0.4}' \
+               '{"op":"frame.render"}' \
+               '{"op":"frame.box","x0":304,"y0":78,"x1":579,"y1":577,"enclose":true}' | sculper --headless
+# … "op":"replace","objects":2,"selection_count":2 …                       (beide Würfel)
+# … "op":"subtract","objects":1,"selection_names":["cube 2"] …             (der Streifen nimmt den kleinen mit)
+# … "op":"replace","objects":3,"selection_count":3 …                       (jetzt drei)
+# … "band":"enclose","objects":1,"selection_names":["cube 0.4"] …          (nur der kleine passt ganz hinein)
+```
+
+Der Unterschied ist am deutlichsten an dem Objekt, das hineinpasst: derselbe Rahmen findet drei Würfel
+mit `touch` und einen mit `enclose` — und im hochkant Viewport ist der ganze Rahmen für die beiden
+großen zu klein, weil jeder von ihnen über den Bildrand ragt. Wer „alles, was ich umschlossen habe"
+meint, meint genau das: ein Objekt, das halb draußen ist, ist nicht umschlossen, auch wenn der Rahmen
+es berührt.
+
+### Eine Presse ist kein Klick
+
+Bis hierher hatte die Auswahl Verben, aber keine Geste: `pick(x, y)` und `box_pick(x0, y0, x1, y1)` sind
+genau das, was ein Skript aufruft, und genau das, was eine Hand nicht erzeugt. Eine Hand erzeugt eine
+**Presse**, ein paar **Bewegungen** und ein **Lösen**, und die Entscheidungen stecken in den Übergängen.
+
+Drei davon sind es wert, benannt zu werden. Erstens: **eine Presse, die sich nicht bewegt, ist ein
+Klick** — kein Band von einem Pixel. Ein Band fragt „was ist in dieser Fläche", ein Klick fragt „was
+liegt oben auf diesem Pixel", und bei einem Objekt hinter einem anderen sind das zwei Antworten. Die
+Schwelle sind drei Gerätepixel: klein genug, dass ein gewollter Zug nie als Klick endet, groß genug,
+dass das Zittern einer Hand kein Band aufzieht. Zweitens: **das Verb wird bei der Presse gelesen, nicht
+beim Lösen** — ein Band, das als „ersetzen" beginnt und als „wegnehmen" endet, weil unterwegs Alt
+gedrückt wurde, hat etwas getan, das niemand verlangt hat. Drittens: **Alt gewinnt gegen Shift**. In
+einem Skript sind zwei widersprüchliche Flags ein Fehler, den man verweigert; auf einer Tastatur sind
+es zwei Finger, die noch nicht losgelassen haben, und eine Geste zu verweigern ist eine tote
+Oberfläche. Das falsche Objekt wegzunehmen ist rückgängig zu machen; das gemeinte nicht wegzunehmen
+fällt niemandem auf.
+
+Das Band wird gezeichnet, sobald es eines ist, und **als Rahmen, nicht als Wäsche** — eine
+halbtransparente Fläche würde das Bild nicht tönen, sondern ein Loch hineinschlagen, weil ein voll
+bedecktes Pixel in dieser Fläche ersetzt und nicht gemischt wird. Der Rahmen kostet vier Items und
+keinen 3D-Render, und weil er nur ein Overlay ist, kehrt ein Abbruch den Frame **byte-gleich** zurück:
+
+```bash
+printf '%s\n' '{"op":"window","width":900,"height":600}' \
+               '{"op":"scene.add","primitive":"cube","size":2}' \
+               '{"op":"frame.render"}' \
+               '{"op":"pointer.down","x":304,"y":78}' \
+               '{"op":"pointer.move","x":400,"y":200}' \
+               '{"op":"frame.render"}' \
+               '{"op":"pointer.cancel"}' \
+               '{"op":"frame.render"}' | sculper --headless
+# … "items":265,"marquee":false,"marquee_edges":0 … "hash":"b0db76e3b3c9d7f5"
+# … "items":269,"marquee":true,"marquee_edges":4 … "hash":"d863aa168386502d"
+# … "items":265,"marquee":false,"marquee_edges":0 … "hash":"b0db76e3b3c9d7f5"   ← derselbe Frame
+```
+
+Vier Befehle sind dazugekommen (`pointer.down`, `pointer.move`, `pointer.up`, `pointer.cancel`), und
+damit hatte die Headless-Sprache 30 Befehle. Eine Sache fehlte damals noch, und sie wurde nicht
+verschwiegen: das Plattformfenster hatte keine Eingabeschlange — es pumpte Nachrichten, um zu schließen
+und zu skalieren, und reichte weder Maus noch Tastatur weiter. Die Geste endete deshalb dort, wo sie
+prüfbar war: an der Anwendung. Der nächste Schritt war damit die Schlange und nicht ein weiterer
+Zustandsautomat — er steht im Abschnitt [Die Maus kommt an](#die-maus-kommt-an).
+
+### Ein PNG, das man weitergeben kann
+
+Der erste PNG-Writer konnte nicht komprimieren — kein zlib im Build, also *stored* Deflate-Blöcke, und
+ein 900×600-Fenster war **1,6 MB**. Seit dem vierzigsten Schritt liegt der Kompressor im Baum:
+`vendor/miniz/`, acht Dateien aus `richgel999/miniz@3.1.2` (MIT), jede mit Hash in einem Manifest,
+Lizenztext in `licenses/`, geprüft von `tools/legal/check_licenses.py`. Fremder Code wird mit
+ausgeschalteten Warnungen übersetzt und als System-Header eingebunden — unser `-Werror` ist ein
+Versprechen über Code, den wir schreiben.
+
+Dasselbe Fenster ist jetzt **27.137 Bytes** (Faktor 60), ein 320×240-Render **2.205 Bytes** (Faktor
+105) und 1600×900 **13.075 Bytes**. Das ist der Unterschied zwischen einem Bild, das nur als Datei
+existiert, und einem, das in einen Kommentar, ein Repository oder eine Job-Summary passt.
+
+Und der Beweis kommt von außerhalb: `tools/image/png_verify.py` liest das PNG mit Pythons `zlib`,
+rechnet jeden CRC nach, macht die Zeilenfilter rückgängig und vergleicht die Pixel mit dem PPM
+derselben Szene. Ein Test, der mit demselben Kompressor dekomprimiert, prüft die Rundreise; dieser
+prüft das Format.
+
+### Die Maus kommt an
+
+Die Geste aus dem fünfundvierzigsten Schritt war an der Anwendung zu Ende, weil das Fenster nichts
+einsammelte. Das ist jetzt geschlossen, und zwar in der Reihenfolge, in der es prüfbar bleibt:
+**Nachricht → Übersetzung → Schlange → Geste → Frame**.
+
+Eine Fensterprozedur läuft *innerhalb* der Nachrichtenauslieferung des Systems. Wer dort zeichnet,
+alloziert oder in die Anwendung ruft, baut sich den Klassiker: ein Fenster, das beim Ziehen einfriert,
+weil der Rückruf auf etwas wartet, das nur der Rückruf hätte freigeben können. Also sammelt die
+Prozedur nur ein — ein Ring von 64 Nachrichten, entpackt in die Felder, die die Übersetzung liest, und
+das ohne eine einzige Allokation.
+
+Die Schlange dazwischen trifft drei Entscheidungen, die sonst implizit wären. **Bewegung ist Zustand,
+nicht Geschichte:** eine Bewegung, die auf eine Bewegung trifft, ersetzt sie — was ein Zug braucht, ist
+die letzte Position, nicht der Weg; wie oft das passierte, sagt `merged`. **Eine volle Schlange
+verwirft den Neuling und zählt ihn:** den ältesten zu verwerfen macht aus einer Presse ein Lösen ohne
+Presse, und die Anwendung hätte einen Klick, den niemand begonnen hat. **Fokusverlust ist ein Abbruch,
+kein Ereignis:** wenn das Fenster den Fokus verliert, geht das Lösen an ein anderes Fenster, also
+entwertet `cancel_pending()` die Schlange und die Geste wird abgebrochen — statt auf ein Ereignis zu
+warten, das nicht mehr kommt.
+
+Dazu zwei Details, die nur auffallen, wenn man sie falsch macht: Rad-Nachrichten tragen
+**Bildschirm**koordinaten, alle anderen Maus-Nachrichten Client-Pixel (`ScreenToClient`), und die
+Modifikatoren kommen aus `GetKeyState`, nicht aus dem `wparam` der Nachricht.
+
+```bash
+printf '%s\n' '{"op":"window","width":900,"height":600}' \
+               '{"op":"scene.add","primitive":"cube","size":2}' \
+               '{"op":"frame.render"}' \
+               '{"op":"input.event","kind":"press","x":440,"y":320}' \
+               '{"op":"input.event","kind":"move","x":450,"y":330}' \
+               '{"op":"input.event","kind":"move","x":460,"y":340}' \
+               '{"op":"input.event","kind":"release","x":460,"y":340}' \
+               '{"op":"input.drain"}' | sculper --headless
+# … "pending":1,"merged":0 …        (die Presse)
+# … "pending":2,"merged":0 …        (die erste Bewegung)
+# … "pending":2,"merged":1 …        (die zweite faltet sich hinein)
+# … "events":3,"bands":1,"found":1 … "selection_names":["cube 2"]
+```
+
+Vier Bewegungen sind eine, und der Drain berichtet beide Zahlen: `events` ist, was die Anwendung
+bearbeitet hat, `merged` was die Schlange vorher zusammengelegt hat. Zweiunddreißig Befehle hat die
+Headless-Sprache damit (`input.event`, `input.drain`). Was diese Schicht **nicht** besitzt, zählt sie:
+Rad und rechte Taste landen als `unhandled` im Bericht, weil „das tat nichts" sonst nicht nachprüfbar
+wäre. Die Tasten sind inzwischen Daten — der Abschnitt darunter.
+
+### Die Tasten sind Daten
+
+Im Shell-Code steht kein `if (ctrl && key == 'S')`. Eine Taste ist ein Ereignis, das Ereignis geht
+durch einen **Stapel von Keymaps**, und was herauskommt, ist ein Operatorname. Die Keymaps sind
+Blenders eigene, aus `sdna/keymap-5.2.json` generiert: 280 Keymaps, 3.095 Bindings. Die Anwendung hatte
+damit drei Operatoren (heute acht, siehe den nächsten Abschnitt). Der Abstand zwischen 3.095 und drei
+ist der Punkt dieses Schritts — er wird **gezählt**, nicht überspielt.
+
+```
+$ printf '%s\n' '{"op":"window","width":900,"height":600}' \
+               '{"op":"scene.add","primitive":"cube","size":1,"at_z":0}' \
+               '{"op":"scene.add","primitive":"sphere","size":1,"at_z":2.2}' \
+               '{"op":"frame.render"}' \
+               '{"op":"input.event","kind":"key","key":"a"}' \
+               '{"op":"input.drain"}' \
+               '{"op":"input.event","kind":"key","key":"c"}' \
+               '{"op":"input.drain"}' | sculper --headless
+# … "keys":1,"operators":1,"refused":0 … "operator":"object.select_all" … "selection_count":2
+# … "keys":1,"operators":0,"refused":1 … "operator":"view3d.select_circle"
+```
+
+`a` ist keine Zeile in unserem Code: es ist die Zeile `A → object.select_all` in Blender's
+`Object Mode`-Keymap, mit dem Argument `action="SELECT"`. Unser Operator liest das Argument und wählt
+alles aus. `c` ist `view3d.select_circle` — ein Name, den die Referenz kennt und dieser Build nicht,
+und der Bericht sagt **welchen**. „Nichts passiert" und „das Gebundene ist nicht gebaut" sind zwei
+verschiedene Tatsachen, und nur eine davon ist ein Fehler in der Keymap.
+
+Vier Entscheidungen, die den Stapel ausmachen:
+
+* **Der spezifischere Keymap zuerst.** Unser eigener Stapel ist
+  `Sculper` → `3D View` → `Object Mode` → `Object Non-modal` → `Window`. `Window` ist Blenders
+  globale Keymap und wird zuletzt gefragt; `3D View` ist der Editor vor dem Benutzer. Ein Modal wird
+  später *vor* allem anderen liegen, und eine deaktivierte Bindung ist dann ein absichtlicher Block,
+  kein Loch — der Stapel bleibt an ihr stehen und meldet `swallowed`.
+* **Escape ist unsere Zeile, und sie ist namespaced.** Blender hat keine globale
+  Escape-Bindung: Escape ist die `CANCEL`-Zeile der *modalen* Keymap, die gerade oben liegt. Diesen
+  Build gibt es ohne Modals, also trägt die Shell-Keymap eine Zeile, und sie heißt
+  `sculper.gesture_cancel` — ein Name, der nicht mit einem Blender-Operator verwechselt werden kann
+  und in einem Dump-Vergleich als Zugabe erscheint, nicht als Abweichung.
+* **Modifikatoren gelten exakt.** `A` wählt alles aus, `Shift+A` ist in der Referenz `wm.call_menu` —
+  und wird deshalb abgelehnt, mit genau diesem Namen. Ein Wildcard-Fallback würde aus jedem
+  unbekannten `Ctrl+<Taste>` einen Werkzeugwechsel machen.
+* **`B` ist ein Modal, das man sieht.** `view3d.select_box` bewaffnet das Band-Werkzeug: ein Zug
+  *von überall* — auch aus dem Outliner — zeichnet ein Rechteck, das auf das Bild beschnitten wird,
+  und der Release beendet es. Einmalig, denn ein Modal, das einen Blick zur Seite überlebt, ist ein
+  Modus, den man nicht sieht. Nach dem Release steht `"tool":"select"` im Bericht; solange es
+  bewaffnet ist, `"tool":"box"`.
+
+### Der Viewport lässt sich drehen
+
+Ein 3D-Fenster, in dem man das Modell nicht von hinten ansehen kann, ist ein Bild. Die drei Züge, die
+jedes 3D-Programm zuerst lernt, stehen in Blenders eigener `3D View`-Keymap — es braucht also keine
+einzige neue Bindung, nur den Operator dahinter:
+
+| Zug | Zeile in der Referenz | Wirkung |
+| --- | --- | --- |
+| Mittlere Maustaste ziehen | `MMB → view3d.rotate` | zwei Winkel um den Zielpunkt, Abstand bleibt |
+| Shift + MMB ziehen | `Shift+MMB → view3d.move` | Ziel und Auge gemeinsam, in Weltunits pro Pixel |
+| Strg + MMB ziehen | `Ctrl+MMB → view3d.zoom` | Abstand, exponentiell — rein und raus landet wieder da |
+| Rad horizontal | `WheelLeft/Right → view3d.view_pan` | ein Schub, kein Zug |
+
+```
+$ printf '%s\n' '{"op":"window","width":900,"height":600}' \
+               '{"op":"scene.add","primitive":"cube","size":1}' \
+               '{"op":"frame.render"}' \
+               '{"op":"input.event","kind":"press","x":440,"y":320,"button":"middle"}' \
+               '{"op":"input.event","kind":"move","x":485,"y":340}' \
+               '{"op":"input.event","kind":"release","x":485,"y":340,"button":"middle"}' \
+               '{"op":"input.drain"}' | sculper --headless
+# … "operator":"view3d.rotate","nav":"none","view_moved":true,
+#    "view_yaw":-63.000,"view_pitch":35.938,"view_distance":6.403
+```
+
+45 Pixel nach rechts und 20 nach unten sind bei 0,4° pro Pixel −18° und +8° — die Zahlen stehen im
+Bericht, weil „es hat sich gedreht" keine Prüfung ist. Vier Entscheidungen:
+
+* **Der Zug wird von der Kamera aus gerechnet, mit der er begann** — nicht von der des letzten
+  Ereignisses. Sonst driften hundert kleine Bewegungen woandershin als eine große, und wer zittert,
+  landet woanders. Aus demselben Grund ist `Escape` gratis: die Startkamera liegt noch da.
+* **Die Szene behält ihre Kamera.** Der Viewport rendert mit einer Kopie in der Anwendung; ein Blick
+  nach hinten darf nicht die Einstellung ändern, die in einer Datei steht.
+* **Pan rechnet in Weltunits pro Pixel**, aus Blickfeld und Bildhöhe — eine Pan-Rate, die den
+  Zoomstand ignoriert, ist entweder nutzlos (nah dran) oder brachial (weit weg).
+* **Das vertikale Rad zoomt nicht.** Blenders Factory-Keymaps binden im 3D-Fenster nur das
+  *horizontale* Rad (`view3d.view_pan`); `WheelUp/Down` sind dort ungebunden. Eine Zoom-Zeile zu
+  erfinden wäre die eine Bindung neben vier, die wir nicht erfunden haben — also steht `unhandled` im
+  Bericht, und der Zoom liegt auf Strg+MMB, wo die Referenz ihn hat.
+
+`Home` ist die zweite eigene Zeile der Shell (`sculper.view_reset`): zurück auf die Kamera der Szene.
+Ein Blick, aus dem man nicht zurückkommt, ist eine Falle — und Blenders Weg zurück (`Home →
+view3d.view_center_camera`) zentriert auf ein Kamera-*Objekt*, das dieser Build nicht hat.
+
+### Ein Bild, das ein Agent lesen kann
+
+Ein PNG auf einem CI-Runner ist für eine Sandbox, die dort keine Shell hat, unerreichbar: das Artefakt
+ist ein ZIP hinter einem Token mit Ablaufdatum, und ein `<img>` rendert die Job-Summary nicht. Ein Bild
+ist das eine Ergebnis, das durch jeden Kanal außer Text fällt — deshalb gibt es den Textkanal:
+`frame.inspect` liest den fertigen Frame und `view.inspect` den letzten Render.
+
+```bash
+printf '%s\n' '{"op":"window","width":900,"height":600}' \
+               '{"op":"scene.add","primitive":"cube","size":2}' \
+               '{"op":"frame.render"}' \
+               '{"op":"frame.inspect","region":"viewport","columns":40}' | sculper --headless
+```
+
+Unter zwei Kilobyte statt 1,6 Megabyte: ein Raster aus Blockmittelwerten in zehn Stufen, die Palette mit
+Anteilen, `dhash`/`ahash` als Fingerprints und der Hash der gelesenen Fläche — der dieselbe Zahl ist wie
+die des Renders, solange man die ganze Fläche liest. Wer rechnen kann, rendert ohnehin selbst: derselbe
+Befehl, dieselben Bytes. Wer nur Text bekommt, liest den Text. Welche Kanäle es sonst gibt, was sie
+kosten und warum der PNG-Weg auf echte Kompression wartet, steht in
+[13 — Ein Bild, das ein Agent lesen kann](docs/13-agent-bilder.md).
+
+## Schrift auf dem Bildschirm
+
+Ein Label ist keine Grafik, sondern eine Liste von Glyphen: jede ein Rechteck auf einer Atlas-Seite,
+und die Seite ist **ein Byte pro Pixel** — Deckung, nicht Farbe. Die Farbe kommt aus dem Label, die
+Form aus dem Byte. Das ist der Grund, warum Text und Flächen denselben Pfad nehmen und trotzdem
+verschieden aussehen.
+
+Die Schrift ist die vendorte Inter, und sie wird nicht zur Laufzeit entpackt: `woff2` ist Brotli plus
+umgestellte Tabellen, das parst kein TrueType-Parser. `tools/branding/woff2_to_ttf.py` macht daraus
+**einmal** ein `.ttf` (66.800 Bytes), das im Repository liegt, mit seinem SHA-256 in
+[`FONT.json`](branding/wordmark/fonts/FONT.json) gepinnt; `--check` schlägt fehl, wenn die Bytes nicht
+mehr zu Pin und Quelle passen. Geliefert wird damit eine Datei, die jeder Parser liest, ohne dass ein
+Brotli-Decoder mitgeliefert werden muss. Lizenz: SIL Open Font License 1.1 — die Datei bleibt, was sie
+ist; die Wortmarke ist ein Derivat, keine Umbenennung.
+
+`TrueTypeFont` öffnet sie beim Start mit 13 px (26 px bei 200 % Skalierung), rasterisiert jeden Glyph
+beim ersten Zugriff und nie wieder und schreibt in **eine** Deckungsseite von 512 × 512 (256 KiB).
+`Surface::blend_coverage` sampelt sie in 255 Stufen, `PaintSink` entscheidet an der Quellregion, ob ein
+Quad ein Glyph ist. Fehlt die Datei, zeichnet die Shell weiter — ohne Labels; `FrameReport::glyphs` und
+`paint.atlas_quads` sagen dann, dass null Text im Bild war, statt es zu verschweigen.
+
+Die Umgebung selbst ist flüchtig, das Rezept ist es nicht: `tools/toolchain/requirements.txt`
+ist exakt gepinnt, `bootstrap.sh` baut daraus in Sekunden eine lauffähige Umgebung — auch
+`cmake` und `ninja`, die vorher als „fehlt in der Sandbox" galten.
+
+Wenn eine Sitzung bei null anfängt (kein `.toolchain/`, Interpreter und `bpy`-Wheel weg), ist
+`python3 tools/toolchain/restore.py` der eine Befehl: venv, CPython 3.13 mit zlib, `bpy`-Wheel
+samt Abhängigkeiten — und danach zwei echte Import-Prüfungen statt eines „Verzeichnis existiert".
+Das Rezept dafür steht in [`tools/toolchain/README.md`](tools/toolchain/README.md), inklusive
+dem Fall, dass ein Checkout auf seinen Basis-Commit zurückgefallen ist.
+
+## Die vier Leitentscheidungen
+
+1. **Fork statt Nachbau.** Basis: Blender **5.2 LTS** (Release 14.07.2026, Support bis 07/2028),
+   GPL-3.0-or-later. Upstream-Sync bleibt dauerhaft möglich; unsere Patches bleiben klein und
+   liegen hinter Adaptern.
+2. **Der Kompatibilitätskern ist unantastbar.** DNA/RNA/`bpy`, Node-Systeme, Modifier, Operatoren
+   und Exporter werden nicht „nachgebaut", sondern geerbt und durch CI gegen ein Referenz-Blender
+   geprüft. Parität ist eine **build-brechende Invariante**, kein Ziel.
+3. **Performance wird dort gebaut, wo sie entsteht.** Ein eigener RHI mit explizitem
+   GPU-Speicher-Management, ein Frame-Budget-Regler und Cluster-LOD ersetzen genau die Schichten,
+   die auf iGPUs heute versagen (VRAM-Überlauf, Shader-Kompilier-Ruckler, Draw-Call-Overhead).
+4. **Der Name ist eine Variable, kein Literal.** Produktname, EXE, Python-Namespace, Pfade und
+   Domains stehen in [`brand/brand.json`](brand/brand.json); ein Werkzeug wendet sie an und ein
+   CI-Gate beweist, dass kein Altname überlebt (Dokument 11).
+
+## Marke: Sculper
+
+„Sculper" = der Meißel. Das Logo zeigt einen Block, aus dem drei Flächen geschlagen sind; der
+gelbe Punkt ist der Kontaktpunkt des Meißels. Dunkle Flächen, **grün** für „hier arbeite ich",
+**gelb** für „darauf achten". Details: [Branding](branding/README.md),
+[Logo-Spezifikation](branding/logo-spezifikation.md), [Design-System](docs/05-ui-design-system.md).
+
+```bash
+python tools/rebrand/rebrand.py --check --strict-binary   # CI-Gate: kein Altname, auch nicht in Binaries
+python tools/theme/gen_theme.py --check                   # Theme-Artefakte == Tokens?
+python tools/build/bootstrap.py --check-env               # Buildumgebung vollständig?
+python tools/branding/render_logo.py --check              # Logo-Artefakte == Generator?
+python tools/legal/check_licenses.py                      # Lizenztexte byte-exakt, SPDX-Header?
+```
+
+## Referenzhardware (Zielkorridor)
+
+| Tier | Beispiel | RAM | Ziel |
+| --- | --- | --- | --- |
+| **T0** | Intel UHD 620 / Iris Xe, 4 Kerne | 8 GB | 60 fps @1080p mit 1 Mio. Dreiecken, < 700 MB VRAM |
+| **T1** | GTX 1650 / MX550, 6 Kerne | 16 GB | 60 fps @1440p mit 5 Mio. Dreiecken |
+| **T2** | RTX 3060+ | 32 GB | 60 fps @4K mit 20 Mio. Dreiecken |
+
+## Lizenz
+
+Sculper folgt dem Lizenzmodell von Blender: **GPL-3.0-or-later**. Das ist keine Wahl, sondern
+eine Folge der Architekturentscheidung (Fork). Details, Pflichten und das Geschäftsmodell, das
+damit vereinbar ist: [docs/07-recht-lizenz-marke.md](docs/07-recht-lizenz-marke.md).
+
+> **Hinweis:** Dieses Dokument enthält Rechtsanalyse, keine Rechtsberatung. Vor M1 ist eine
+> anwaltliche Prüfung eingeplant (Gate G1 im Roadmap-Dokument).

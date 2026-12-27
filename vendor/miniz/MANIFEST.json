@@ -1,0 +1,70 @@
+{
+  "schema": 1,
+  "project": "richgel999/miniz",
+  "tag": "3.1.2",
+  "commit": "77d0dce8627735138c51770d1799a1ef48f2117d",
+  "url": "https://codeload.github.com/richgel999/miniz/tar.gz/refs/tags/3.1.2",
+  "archive_sha256": "98468f8924934b723276680f85238b6c78bf1f8b49b4459cc9b7214a20e2e9fb",
+  "retrieved": "2026-11-30",
+  "license": "MIT",
+  "license_text": "licenses/MIT-miniz.txt",
+  "comment": "Byte-exakt, unverändert. Nicht vendort: miniz_zip.c (ZIP wird nicht gebraucht) und die Beispiele. `miniz_export.h` ist das Einzige, was hier von uns stammt: upstreams CMake erzeugt genau diese eine Zeile beim Amalgamieren, und ohne sie kompiliert keiner der Header.",
+  "files": [
+    {
+      "path": "vendor/miniz/miniz.c",
+      "bytes": 25991,
+      "sha256": "f23204efee2bfaffb72a974d2e28c64c3c1d9787144b5c5890f129c465e467bd",
+      "why": "der zlib-kompatible Einstieg: `mz_crc32`, `mz_adler32`, die Standard-Allokatoren (`mz_free`)"
+    },
+    {
+      "path": "vendor/miniz/miniz.h",
+      "bytes": 28290,
+      "sha256": "f0b67217bdd8e45b74eb9b7c2c7ae20ed6760a1d76f3276b93617039ebd082df",
+      "why": "die Deklarationen aller vier Teile; zieht die drei anderen Header nach"
+    },
+    {
+      "path": "vendor/miniz/miniz_common.h",
+      "bytes": 2529,
+      "sha256": "f1ba29821c8caef83585b328196aa346c5da7c82890a70a3d10d77c6cec0ed39",
+      "why": "Typen, Fehler-Codes und die Allokator-Schnittstelle"
+    },
+    {
+      "path": "vendor/miniz/miniz_tdef.c",
+      "bytes": 75526,
+      "sha256": "85b93205232d51d092f24041934d951f11f9edc02df1f475e8ceb7b281a1e7f6",
+      "why": "der Kompressor (`tdefl_*`): LZ77 + Huffman, hier als Deflate-Stufe 6 benutzt"
+    },
+    {
+      "path": "vendor/miniz/miniz_tdef.h",
+      "bytes": 10733,
+      "sha256": "d62da02953c3834dfcbde4db026c6d9345013ef9b0e53185131016a3a4e48c33",
+      "why": "die Kompressor-Deklarationen"
+    },
+    {
+      "path": "vendor/miniz/miniz_tinfl.c",
+      "bytes": 40637,
+      "sha256": "2296ebd21ef9af5ebbefd5b454d4bb67d8fb4af2d24945e7fb32114374f75a76",
+      "why": "der Dekompressor (`tinfl_*`): liest, was der Kompressor schreibt — der Test dreht die Richtung um"
+    },
+    {
+      "path": "vendor/miniz/miniz_tinfl.h",
+      "bytes": 8695,
+      "sha256": "da4850920fdf09f8877d9affabe1ebba1852ce4b1ebbd121f2ba7a7ea8e57e5d",
+      "why": "die Dekompressor-Deklarationen"
+    },
+    {
+      "path": "vendor/miniz/miniz_zip.h",
+      "bytes": 26742,
+      "sha256": "b062a5def545445c73fd1d664e35a89165dfb0d996ab848f507244e819cfcf04",
+      "why": "nur Deklarationen; ZIP wird nicht benutzt, aber `miniz.h` zieht den Header nach"
+    }
+  ],
+  "authored": [
+    {
+      "path": "vendor/miniz/miniz_export.h",
+      "bytes": 49,
+      "sha256": "d68e095e74450195a351db213aabdd9a61ba8fc8e617c93fabb163984fe97615",
+      "why": "die Zeile, die upstreams CMake in die Amalgamation schreibt: `#ifndef MINIZ_EXPORT / #define MINIZ_EXPORT / #endif`"
+    }
+  ]
+}

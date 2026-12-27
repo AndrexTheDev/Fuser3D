@@ -1,0 +1,1350 @@
+// SPDX-FileCopyrightText: 2026 the Sculper contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// The application, end to end: open a theme, lay three editors out, render a frame, change the window,
+// render again - and get the same bytes twice.
+//
+// The claims:
+//
+//  * **A frame is measured, not asserted.** Items, batches, quads, pixels and a hash come back from
+//    `render()`, so "the application drew something" is a number and not an opinion.
+//  * **The picture has the structure the layout promised.** The top bar's colour is the header colour,
+//    the three panels share the panel colour, and the seam between the first two is a different
+//    colour - a frame whose panels were painted in the wrong place would still be a frame, and these
+//    three pixels are what tells the two apart.
+//  * **Deterministic.** Two applications opened with the same settings produce the same hash; the
+//    same application renders the same hash on the second frame. A screenshot that changes between
+//    runs is not a screenshot.
+//  * **It refuses before it draws.** A theme that does not read, a window too small for three editors,
+//    a scale outside the shell's range: each is a sentence from `open`, not a grey frame.
+//
+// Run: make -C sculper/tests test
+
+#include "../app/application.h"
+
+#include "../render/scene.h"
+
+#include <cstdio>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <system_error>
+
+namespace {
+
+int g_checks = 0;
+int g_failures = 0;
+
+void check(bool condition, const std::string& what, int line) {
+  ++g_checks;
+  if (!condition) {
+    ++g_failures;
+    std::printf("  FAIL (line %d): %s\n", line, what.c_str());
+  }
+}
+
+#define CHECK(cond) check((cond), #cond, __LINE__)
+
+/// Two floats are the same number when they differ by less than a thousandth: the angles here are
+/// single-precision trigonometry, and a test that demanded bit equality would be testing `sinf`.
+bool closes(float a, float b) { return std::fabs(a - b) <= 1e-3f; }
+
+using sculper::app::Application;
+using sculper::app::ApplicationSettings;
+using sculper::shell::Rgba;
+
+const char* g_argv0 = nullptr;
+
+/// The row of the hairline under the top bar: the top bar is 28 logical pixels high at 100 %.
+constexpr std::int32_t kHairlineRow = 27;
+
+/// The theme this build writes. The suite skips the theme cases when it is not there (a checkout
+/// without a generated theme is a checkout that has not run the theme tools) and says so.
+///
+/// The candidates are relative to the working directory and to the binary, because the two build
+/// systems disagree about both: `make` runs the suite from `sculper/tests`, CMake's `ctest` from the
+/// build directory. A theme test that only works in one of them is a theme test that proves nothing
+/// in the other - the same lesson as the `.exe` that was not found on Windows.
+std::string theme_path() {
+  std::vector<std::string> candidates = {
+      "branding/theme/dist/btheme.bin",
+      "../branding/theme/dist/btheme.bin",
+      "../../branding/theme/dist/btheme.bin",
+  };
+  if (g_argv0 != nullptr) {
+    const std::string self(g_argv0);
+    const std::size_t slash = self.find_last_of("/\\");
+    if (slash != std::string::npos) {
+      const std::string directory = self.substr(0, slash + 1);
+      candidates.insert(candidates.begin(), directory + "../branding/theme/dist/btheme.bin");
+      candidates.insert(candidates.begin(), directory + "branding/theme/dist/btheme.bin");
+    }
+  }
+  std::error_code error;
+  for (const std::string& candidate : candidates) {
+    if (std::filesystem::is_regular_file(candidate, error)) return candidate;
+  }
+  return std::string();
+}
+
+ApplicationSettings settings_for(std::int32_t width, std::int32_t height) {
+  ApplicationSettings settings;
+  settings.width = width;
+  settings.height = height;
+  settings.scale = 1.0f;
+  settings.theme_path = theme_path();
+  return settings;
+}
+
+void test_the_application_opens_and_draws_a_window() {
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1600, 900), &reason));
+  CHECK(reason.empty());
+  CHECK(app.is_open());
+  CHECK(app.surface().width() == 1600);
+  CHECK(app.surface().height() == 900);
+  CHECK(app.layout().size() == 3);  // outliner, viewport, properties
+  // The name comes from the theme, when a theme was found. Written so that the check itself exists
+  // in both cases - a check that disappears with its fixture is a check count that depends on where
+  // the suite was started from.
+  CHECK(app.theme_name().empty() || app.theme_name() == "Sculper Dark");
+
+  const sculper::app::FrameReport frame = app.render();
+  CHECK(frame.frame == 0);
+  CHECK(frame.areas == 3);
+  CHECK(frame.items > 0);
+  CHECK(frame.items_dropped == 0);  // the storage was sized for this window
+  CHECK(frame.batches > 0);
+  CHECK(frame.quads > 0);
+  CHECK(frame.quads_refused == 0);
+  CHECK(frame.pixels > 100000);      // a 1600x900 window is 1.44 M pixels
+  CHECK(frame.damage_permille == 1000);
+  CHECK(frame.hash != 0);
+  CHECK(app.surface().distinct_colours(64) > 1);  // not a single flat colour
+
+  // The structure the layout promised, as three pixels: the top bar, a panel, the seam between the
+  // first two editors. A frame painted in the wrong order fails one of these.
+  const Rgba top = app.surface().pixel(800, 10);
+  const Rgba hairline = app.surface().pixel(800, kHairlineRow);
+  const Rgba outliner = app.surface().pixel(100, 300);
+  const Rgba viewport = app.surface().pixel(900, 300);
+  const Rgba seam = app.surface().pixel(280, 300);
+  CHECK(top != hairline);       // the top bar has an edge, or it is part of the panel
+  CHECK(outliner != top);
+  CHECK(outliner != viewport);  // the theme gives each editor its own ground
+  CHECK(viewport != app.surface().pixel(1400, 300));  // ... and the properties editor is the third
+  CHECK(seam != outliner);      // the seam is drawn, not implied by a colour change alone
+  // The status bar is the same chrome as the top bar: two edges of the same window.
+  CHECK(app.surface().pixel(800, 890) == top);
+}
+
+void test_the_labels_reach_the_surface_when_a_font_is_there() {
+  // The font is optional by design (a build without the asset draws a frame without labels), so the
+  // checks are written for both cases: what must hold is that a font without text is not counted as
+  // text, and a font with text is not counted as zero.
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1600, 900), &reason));
+  const sculper::app::FrameReport frame = app.render();
+  if (app.font() == nullptr) {
+    CHECK(frame.glyphs == 0);
+    std::printf("  (no font next to the suite - the labels were not checked)\n");
+    return;
+  }
+  CHECK(!app.font_path().empty());
+  CHECK(app.font_pixel_size() == 13);
+  CHECK(app.glyph_page() != nullptr);
+  CHECK(app.glyph_page_stride() == 512);
+
+  // A label per row of the outliner and per property: 227 quads against the 59 of a frame without
+  // text. The threshold is deliberately below the exact number - a change of layout must not fail
+  // this, a frame that stopped drawing letters must.
+  CHECK(frame.items > 59);
+  CHECK(frame.glyphs > 100);
+  CHECK(frame.glyphs <= frame.quads);
+  // Twice rendered, the picture is the same and no glyph is rasterised again: the cache holds and the
+  // atlas is not rewritten per frame.
+  const sculper::app::FrameReport again = app.render();
+  CHECK(again.hash == frame.hash);
+  CHECK(again.glyphs == frame.glyphs);
+
+  // The page is a coverage atlas: mostly empty, some ink. A page of zeros would be a font that
+  // never rasterised; a page of 255s would be a filled rectangle painted as text.
+  std::uint32_t ink = 0;
+  for (std::int32_t index = 0; index < 512 * 512; ++index) {
+    if (app.glyph_page()[index] != 0) ++ink;
+  }
+  CHECK(ink > 500);
+  CHECK(ink < 512u * 512u / 4u);
+}
+
+void test_two_runs_produce_the_same_frame() {
+  Application first;
+  Application second;
+  std::string reason;
+  CHECK(first.open(settings_for(1280, 720), &reason));
+  CHECK(second.open(settings_for(1280, 720), &reason));
+  const auto a = first.render();
+  const auto b = second.render();
+  CHECK(a.hash == b.hash);
+  CHECK(a.quads == b.quads);
+  CHECK(a.pixels == b.pixels);
+
+  // And the same application renders the same frame twice: no clock, no history.
+  const auto c = first.render();
+  CHECK(c.hash == a.hash);
+  CHECK(c.frame == 1);  // the counter moves, the picture does not
+}
+
+void test_the_overlay_is_a_frame_argument_not_a_global() {
+  Application plain;
+  Application with_overlay;
+  std::string reason;
+  CHECK(plain.open(settings_for(1280, 720), &reason));
+  ApplicationSettings overlay_settings = settings_for(1280, 720);
+  overlay_settings.overlay = true;
+  CHECK(with_overlay.open(overlay_settings, &reason));
+
+  const auto without = plain.render();
+  const auto with = with_overlay.render();
+  CHECK(with.items == without.items + 1);
+  CHECK(with.hash != without.hash);
+}
+
+void test_a_resize_relays_out_and_repaints() {
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1280, 720), &reason));
+  const auto before = app.render();
+
+  CHECK(app.resize(1920, 1080, &reason));
+  CHECK(app.surface().width() == 1920);
+  CHECK(app.surface().height() == 1080);
+  CHECK(app.layout().size() == 3);
+  const auto after = app.render();
+  CHECK(after.hash != before.hash);
+  CHECK(after.pixels > before.pixels);   // a bigger window is more pixels
+  CHECK(after.areas == 3);
+  CHECK(after.frame == 0);               // a new size starts a new sequence
+
+  // A window that cannot hold three editors is refused, and the old one stays.
+  CHECK(!app.resize(320, 200, &reason));
+  CHECK(!reason.empty());
+  CHECK(app.surface().width() == 1920);
+}
+
+void test_a_scale_changes_the_layout_and_the_picture() {
+  Application small;
+  Application large;
+  std::string reason;
+  CHECK(small.open(settings_for(1600, 900), &reason));
+  ApplicationSettings big = settings_for(1600, 900);
+  big.scale = 2.0f;
+  CHECK(large.open(big, &reason));
+
+  const auto at_one = small.render();
+  const auto at_two = large.render();
+  CHECK(at_one.hash != at_two.hash);
+
+  // The outliner is 280 logical wide; at 200 % it is 560 device pixels wide, so the seam moves.
+  const sculper::shell::editors::PlacedArea* outliner =
+      small.layout().find(sculper::shell::editors::EditorKind::kOutliner);
+  const sculper::shell::editors::PlacedArea* outliner_big =
+      large.layout().find(sculper::shell::editors::EditorKind::kOutliner);
+  CHECK(outliner != nullptr);
+  CHECK(outliner_big != nullptr);
+  if (outliner != nullptr && outliner_big != nullptr) {
+    CHECK(outliner_big->outer.w == outliner->outer.w * 2);
+    CHECK(outliner_big->line_height >= outliner->line_height);
+  }
+
+  // Out of range is a sentence, not a guess.
+  ApplicationSettings too_big = settings_for(1600, 900);
+  too_big.scale = 9.0f;
+  Application refused;
+  CHECK(!refused.open(too_big, &reason));
+  CHECK(reason.find("scale") != std::string::npos);
+  CHECK(!refused.is_open());
+}
+
+void test_a_broken_theme_is_a_sentence_not_a_grey_window() {
+  ApplicationSettings settings = settings_for(1600, 900);
+  std::string reason;
+
+  settings.theme_path = "/nonexistent/sculper-theme.bin";
+  Application missing;
+  CHECK(!missing.open(settings, &reason));
+  CHECK(reason.find("theme") != std::string::npos);
+  CHECK(!missing.is_open());
+
+  // A file that exists and is not a theme: the writer's verdict, passed through.
+  const std::string garbage = std::string("not a theme at all, not even close, really not");
+  const std::filesystem::path path =
+      std::filesystem::temp_directory_path() / "sculper-not-a-theme.bin";
+  {
+    std::ofstream out(path, std::ios::binary);
+    out << garbage;
+  }
+  settings.theme_path = path.string();
+  Application broken;
+  CHECK(!broken.open(settings, &reason));
+  CHECK(!reason.empty());
+  CHECK(!broken.is_open());
+  std::error_code error;
+  std::filesystem::remove(path, error);
+
+  // A window too small is refused for the same reason: the application says what is wrong instead of
+  // showing a layout it had to drop editors to fit.
+  Application tiny;
+  CHECK(!tiny.open(settings_for(200, 100), &reason));
+  CHECK(reason.find("smaller") != std::string::npos);
+}
+
+/// A cube at the origin: the object every 3D program starts with.
+bool add_cube(sculper::render::Scene& scene, std::string* reason) {
+  return scene.add_primitive(sculper::render::Primitive::kCube, 2.0f,
+                             sculper::render::Vec3{0.0f, 0.0f, 0.0f},
+                             Rgba{200, 200, 205, 255}, reason);
+}
+
+void test_the_viewport_draws_the_scene_it_was_given() {
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1200, 700), &reason));
+
+  // Without a scene the viewport is the flat ground every earlier step produced, and the frame says
+  // so instead of staying silent about it.
+  const sculper::app::FrameReport flat = app.render();
+  CHECK(flat.viewport_triangles == 0);
+  CHECK(flat.viewport_pixels == 0);
+  CHECK(flat.viewport_hash == 0);
+  CHECK(flat.viewport_blit_pixels == 0);
+  CHECK(!flat.viewport_rendered);
+  const sculper::shell::Rect rect = app.layout().at(1).main.rect;
+  CHECK(!rect.empty());
+  const Rgba ground = app.surface().pixel(rect.x + 3, rect.y + 3);
+
+  sculper::render::Scene scene;
+  CHECK(add_cube(scene, &reason));
+  app.set_scene(&scene);
+  const sculper::app::FrameReport frame = app.render();
+  CHECK(frame.viewport_triangles == 12);          // a cube is twelve triangles
+  CHECK(frame.viewport_pixels > 10000);           // and it covered pixels in the picture
+  CHECK(frame.viewport_rendered);                 // this frame rasterised it
+  CHECK(frame.viewport_hash != 0);
+  CHECK(app.viewport_image().valid());
+
+  // The picture is inside the region under the header, one surface pixel per image pixel at 100 %,
+  // and it reached the frame: the blit count is the rect's area, and the ground that was there is not.
+  const sculper::shell::Rect image_rect = app.viewport_rect();
+  CHECK(!image_rect.empty());
+  CHECK(image_rect == app.layout().at(1).main.rect ||
+        image_rect.y > app.layout().at(1).main.rect.y);  // under the header, never over it
+  CHECK(frame.viewport_blit_pixels ==
+        static_cast<std::uint64_t>(image_rect.w) * static_cast<std::uint64_t>(image_rect.h));
+  CHECK(app.surface().pixel(image_rect.x + 3, image_rect.y + 3) != ground);
+  CHECK(frame.hash != flat.hash);  // a window with a model is not a window without one
+
+  // Something in the frame is a lit face of the cube: a bright, near-neutral grey the flat interface
+  // does not use. Counting them is what turns "the model is drawn" into a number.
+  std::size_t lit = 0;
+  for (std::int32_t y = image_rect.y; y < image_rect.bottom(); ++y) {
+    for (std::int32_t x = image_rect.x; x < image_rect.right(); ++x) {
+      const Rgba pixel = app.surface().pixel(x, y);
+      if (pixel.r > 120 && pixel.g > 120 && pixel.b > 120) ++lit;
+    }
+  }
+  CHECK(lit > 1000);
+
+  // The overlay is painted *over* the picture: at the cursor's square the surface is the bright
+  // cursor, while the picture underneath is the model's own colour there.
+  const sculper::shell::Point centre{image_rect.x + image_rect.w / 2, image_rect.y + image_rect.h / 2};
+  const Rgba over = app.surface().pixel(centre.x, centre.y);
+  const Rgba under = app.viewport_image().pixel(app.viewport_image().width() / 2,
+                                                app.viewport_image().height() / 2);
+  CHECK(over.r > 200 && over.g > 200 && over.b > 200);  // the cursor, drawn by the overlay pass
+  CHECK(under.r < 200);                                 // the model, drawn by the rasteriser
+}
+
+void test_the_picture_is_reused_until_the_scene_changes() {
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1024, 640), &reason));
+  sculper::render::Scene scene;
+  CHECK(add_cube(scene, &reason));
+  app.set_scene(&scene);
+
+  const sculper::app::FrameReport first = app.render();
+  CHECK(first.viewport_rendered);
+  const std::uint64_t picture = first.viewport_hash;
+
+  // The same scene on the next frame: the picture is kept, the frame is the same, and nothing was
+  // rasterised - a static window does not spend the frame on 3D that did not move.
+  const sculper::app::FrameReport second = app.render();
+  CHECK(!second.viewport_rendered);
+  CHECK(second.viewport_hash == picture);
+  CHECK(second.hash == first.hash);
+
+  // The camera moves: a different picture, and the frame says it was drawn again.
+  scene.camera().eye = sculper::render::Vec3{7.0f, 7.0f, 5.0f};
+  const sculper::app::FrameReport third = app.render();
+  CHECK(third.viewport_rendered);
+  CHECK(third.viewport_hash != picture);
+  CHECK(third.hash != first.hash);
+
+  // So does an object: the key covers the scene's contents, not just its camera.
+  const std::uint64_t moved = third.viewport_hash;
+  CHECK(scene.add_primitive(sculper::render::Primitive::kSphere, 1.0f,
+                            sculper::render::Vec3{2.5f, 0.0f, 0.0f}, Rgba{190, 120, 90, 255}, &reason));
+  const sculper::app::FrameReport fourth = app.render();
+  CHECK(fourth.viewport_rendered);
+  CHECK(fourth.viewport_hash != moved);
+  CHECK(fourth.viewport_triangles > 12);
+
+  // A closed application forgets the picture: reopening must not show the old model.
+  app.close();
+  CHECK(!app.viewport_image().valid());
+  CHECK(app.viewport_rect().empty());
+}
+
+void test_a_selection_is_multi_and_visible() {
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1200, 700), &reason));
+  sculper::render::Scene scene;
+  CHECK(add_cube(scene, &reason));
+  CHECK(scene.add_primitive(sculper::render::Primitive::kSphere, 1.0f,
+                            sculper::render::Vec3{2.5f, 0.0f, 0.0f}, Rgba{190, 120, 90, 255}, &reason));
+  app.set_scene(&scene);
+
+  const sculper::app::FrameReport unselected = app.render();
+  CHECK(unselected.selection == -1);
+  CHECK(unselected.selection_count == 0);
+  CHECK(unselected.viewport_handles == 2);
+  CHECK(unselected.viewport_handles_selected == 0);
+
+  // Selecting by index needs no pixel at all, which is what a script wants; the picture is drawn
+  // again, because a silhouette is pixels and the key knows it.
+  std::string error;
+  CHECK(app.select(0, false, &error));
+  CHECK(app.selection() == 0);
+  CHECK(app.selection_count() == 1);
+  CHECK(app.is_selected(0));
+  const sculper::app::FrameReport one = app.render();
+  CHECK(one.selection == 0);
+  CHECK(one.selection_count == 1);
+  CHECK(one.viewport_handles_selected == 1);
+  CHECK(one.viewport_rendered);                    // the mark changed the picture
+  CHECK(one.viewport_hash != unselected.viewport_hash);
+
+  // The mark is *in* the picture: the ring colour is there and nowhere else, and the frame before
+  // the selection did not have it.
+  std::uint32_t ring = 0;
+  for (std::int32_t y = 0; y < app.viewport_image().height(); ++y) {
+    for (std::int32_t x = 0; x < app.viewport_image().width(); ++x) {
+      const Rgba pixel = app.viewport_image().pixel(x, y);
+      if (pixel.r == 255 && pixel.g == 170 && pixel.b == 40) ++ring;
+    }
+  }
+  CHECK(ring > 0);
+  CHECK(ring == app.viewport_stats().outline);
+
+  // A second object joins the selection, and the active object is the last one.
+  CHECK(app.select(1, true, &error));
+  CHECK(app.selection() == 1);
+  CHECK(app.selection_count() == 2);
+  const sculper::app::FrameReport two = app.render();
+  CHECK(two.selection == 1);
+  CHECK(two.selection_count == 2);
+  CHECK(two.viewport_handles_selected == 2);
+
+  // Clearing gives back exactly the picture from before the selection - byte for byte, because the
+  // mark was the only difference.
+  app.clear_selection();
+  const sculper::app::FrameReport cleared = app.render();
+  CHECK(cleared.selection == -1);
+  CHECK(cleared.selection_count == 0);
+  CHECK(cleared.viewport_hash == unselected.viewport_hash);
+  // The picture had to be drawn again to lose the mark - and the frame after that is cached again,
+  // which is the proof that the key went back to what it was.
+  CHECK(cleared.viewport_rendered);
+  const sculper::app::FrameReport cached = app.render();
+  CHECK(!cached.viewport_rendered);
+  CHECK(cached.viewport_hash == unselected.viewport_hash);
+
+  // An index that is not in the scene is a sentence, and it leaves the selection alone.
+  CHECK(!app.select(9, false, &error));
+  CHECK(error.find("9") != std::string::npos);
+  CHECK(app.selection_count() == 0);
+
+  // A reset scene takes the selection with it: the report cannot name an object that is gone.
+  CHECK(app.select(0, false, &error));
+  scene.reset();
+  const sculper::app::FrameReport after_reset = app.render();
+  CHECK(after_reset.selection == -1);
+  CHECK(after_reset.selection_count == 0);
+  CHECK(after_reset.viewport_handles == 0);
+}
+
+void test_a_rubber_band_selects_what_it_covers() {
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1200, 700), &reason));
+  sculper::render::Scene scene;
+  CHECK(add_cube(scene, &reason));
+  CHECK(scene.add_primitive(sculper::render::Primitive::kSphere, 1.0f,
+                            sculper::render::Vec3{2.5f, 0.0f, 0.0f}, Rgba{190, 120, 90, 255}, &reason));
+  app.set_scene(&scene);
+  const sculper::app::FrameReport unselected = app.render();
+  const sculper::shell::Rect picture = app.viewport_rect();
+  CHECK(!picture.empty());
+
+  // A band over the whole picture finds both, and the selection is exactly the list it found. The
+  // active object is the last one - the band has no click, so the order is the scene's.
+  const std::uint32_t all = app.box_pick(picture.x, picture.y, picture.right() - 1,
+                                         picture.bottom() - 1);
+  CHECK(all == 2);
+  CHECK(app.selection_count() == 2);
+  CHECK(app.selection() == 1);
+  const sculper::app::FrameReport marked = app.render();
+  CHECK(marked.viewport_handles_selected == 2);
+  CHECK(marked.viewport_hash != unselected.viewport_hash);
+
+  // A band in the corner of the picture finds nothing and clears the selection, because a rubber
+  // band without Shift is a new selection.
+  const std::uint32_t none = app.box_pick(picture.x, picture.y, picture.x + 2, picture.y + 2);
+  CHECK(none == 0);
+  CHECK(app.selection_count() == 0);
+  app.render();
+  app.box_pick(picture.x, picture.y, picture.right() - 1, picture.bottom() - 1);
+  app.render();
+
+  // With `add` the band only grows the selection: a band around one object keeps the other.
+  const sculper::app::BoxSelection add_one{sculper::app::BoxOp::kAdd,
+                                           sculper::render::BandMode::kTouch};
+  const std::uint32_t added = app.box_pick(picture.x, picture.y, picture.x + picture.w / 2,
+                                           picture.bottom() - 1, add_one);
+  CHECK(added >= 1);
+  CHECK(app.selection_count() == 2);
+
+  // A band that never reaches the picture - a drag that starts and ends on the panel - is not a
+  // selection, and without Shift it clears: the same rule as a click on the chrome.
+  const std::uint32_t panel = app.box_pick(4, 4, 40, 40);
+  CHECK(panel == 0);
+  CHECK(app.selection_count() == 0);
+
+  // Drawing the band bottom-up is the same band: the corners are sorted, not trusted.
+  const std::uint32_t down = app.box_pick(picture.x, picture.y, picture.right() - 1,
+                                          picture.bottom() - 1);
+  const std::uint32_t up = app.box_pick(picture.right() - 1, picture.bottom() - 1, picture.x,
+                                        picture.y);
+  CHECK(down == up);
+  CHECK(app.selection_count() == up);
+
+  // A small band around one object's projected centre finds that object and not the other, which is
+  // the claim a hand would check: "the box I drew contains what I put in it".
+  float px = 0.0f;
+  float py = 0.0f;
+  CHECK(sculper::render::project_point(scene.camera(), app.viewport_image().width(),
+                                       app.viewport_image().height(),
+                                       sculper::render::Vec3{}, &px, &py));
+  const std::int32_t window_x = picture.x + static_cast<std::int32_t>(
+      (px + 0.5f) * static_cast<float>(picture.w) /
+      static_cast<float>(app.viewport_image().width()));
+  const std::int32_t window_y = picture.y + static_cast<std::int32_t>(
+      (py + 0.5f) * static_cast<float>(picture.h) /
+      static_cast<float>(app.viewport_image().height()));
+  CHECK(app.box_pick(window_x - 6, window_y - 6, window_x + 6, window_y + 6) == 1);
+  CHECK(app.selection_count() == 1);
+}
+
+void test_a_band_can_take_away_and_can_enclose() {
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1200, 700), &reason));
+  sculper::render::Scene scene;
+  CHECK(add_cube(scene, &reason));
+  CHECK(scene.add_primitive(sculper::render::Primitive::kSphere, 1.0f,
+                            sculper::render::Vec3{2.5f, 0.0f, 0.0f}, Rgba{190, 120, 90, 255}, &reason));
+  app.set_scene(&scene);
+  app.render();
+  const sculper::shell::Rect picture = app.viewport_rect();
+  CHECK(!picture.empty());
+
+  // The whole picture, then take the cube away with a band around its projected centre. What is left
+  // is the other object, and the active object follows the list - not the band.
+  app.box_pick(picture.x, picture.y, picture.right() - 1, picture.bottom() - 1);
+  CHECK(app.selection_count() == 2);
+
+  float px = 0.0f;
+  float py = 0.0f;
+  CHECK(sculper::render::project_point(scene.camera(), app.viewport_image().width(),
+                                       app.viewport_image().height(),
+                                       sculper::render::Vec3{}, &px, &py));
+  const std::int32_t window_x = picture.x + static_cast<std::int32_t>(
+      (px + 0.5f) * static_cast<float>(picture.w) /
+      static_cast<float>(app.viewport_image().width()));
+  const std::int32_t window_y = picture.y + static_cast<std::int32_t>(
+      (py + 0.5f) * static_cast<float>(picture.h) /
+      static_cast<float>(app.viewport_image().height()));
+
+  const sculper::app::BoxSelection take_away{sculper::app::BoxOp::kSubtract,
+                                             sculper::render::BandMode::kTouch};
+  const std::uint32_t taken =
+      app.box_pick(window_x - 6, window_y - 6, window_x + 6, window_y + 6, take_away);
+  CHECK(taken == 1);
+  CHECK(app.selection_count() == 1);
+  CHECK(!app.is_selected(0));   // the cube left
+  CHECK(app.is_selected(1));    // the sphere stayed
+  CHECK(app.selection() == 1);  // and is now the active object
+
+  // Taking away a band that covers nothing changes nothing: subtracting is not "clear".
+  const std::uint32_t nothing =
+      app.box_pick(picture.x, picture.y, picture.x + 2, picture.y + 2, take_away);
+  CHECK(nothing == 0);
+  CHECK(app.selection_count() == 1);
+
+  // Taking away everything is a cleared selection, not a broken one.
+  app.box_pick(picture.x, picture.y, picture.right() - 1, picture.bottom() - 1);
+  CHECK(app.selection_count() == 2);
+  app.box_pick(picture.x, picture.y, picture.right() - 1, picture.bottom() - 1, take_away);
+  CHECK(app.selection_count() == 0);
+  CHECK(app.selection() == -1);
+
+  // `enclose` is the strict question: a band that only covers part of an object does not contain it,
+  // so the same band that selects it in `touch` finds nothing in `enclose`.
+  const sculper::app::BoxSelection strict{sculper::app::BoxOp::kReplace,
+                                          sculper::render::BandMode::kEnclose};
+  CHECK(app.box_pick(window_x - 6, window_y - 6, window_x + 6, window_y + 6) == 1);
+  CHECK(app.box_pick(window_x - 6, window_y - 6, window_x + 6, window_y + 6, strict) == 0);
+  CHECK(app.selection_count() == 0);
+
+  // The invariant that ties the two modes together: what is enclosed is always also touched. It
+  // holds for every rectangle, which is why it is checked on the extremes rather than on one band.
+  const std::uint32_t touched =
+      app.box_pick(picture.x, picture.y, picture.right() - 1, picture.bottom() - 1);
+  const std::uint32_t enclosed = app.box_pick(picture.x, picture.y, picture.right() - 1,
+                                              picture.bottom() - 1, strict);
+  CHECK(enclosed <= touched);
+}
+
+void test_a_gesture_decides_its_verb_at_the_press() {
+  using sculper::app::BoxOp;
+  using sculper::app::GestureKind;
+  using sculper::app::kDragThreshold;
+  using sculper::app::Marquee;
+  using sculper::app::PointerModifiers;
+  using sculper::app::selection_for;
+
+  // The modifier mapping, including the case where two fingers disagree: Alt wins, because subtracting
+  // the wrong thing is undoable and silently not subtracting is not visible at all.
+  CHECK(selection_for(PointerModifiers{}).op == BoxOp::kReplace);
+  CHECK(selection_for(PointerModifiers{}).band == sculper::render::BandMode::kTouch);
+  CHECK(selection_for(PointerModifiers{true, false}).op == BoxOp::kAdd);
+  CHECK(selection_for(PointerModifiers{false, true}).op == BoxOp::kSubtract);
+  CHECK(selection_for(PointerModifiers{true, true}).op == BoxOp::kSubtract);
+
+  Marquee marquee;
+  CHECK(!marquee.active());
+  CHECK(!marquee.dragging());
+  CHECK(marquee.release(10, 10).kind == GestureKind::kNone);  // a release with no press is nothing
+  marquee.move(20, 20);
+  CHECK(!marquee.active());  // and a motion with no press does not start one
+
+  // A press and a release on the same pixel is a click, and its band is that one pixel.
+  CHECK(marquee.begin(30, 40, PointerModifiers{}));
+  CHECK(marquee.active());
+  CHECK(!marquee.dragging());
+  const sculper::app::GestureAnswer click = marquee.release(30, 40);
+  CHECK(click.kind == GestureKind::kClick);
+  CHECK(click.band.x == 30 && click.band.y == 40);
+  CHECK(click.band.w == 1 && click.band.h == 1);
+  CHECK(click.how.op == BoxOp::kReplace);
+  CHECK(!marquee.active());
+
+  // The threshold is a pixel count, not a feeling: one pixel short is still a click, on the number it
+  // becomes a band.
+  CHECK(marquee.begin(100, 100, PointerModifiers{}));
+  marquee.move(100 + kDragThreshold - 1, 100);
+  CHECK(!marquee.dragging());
+  CHECK(marquee.release(100 + kDragThreshold - 1, 100).kind == GestureKind::kClick);
+  CHECK(marquee.begin(100, 100, PointerModifiers{}));
+  marquee.move(100, 100 + kDragThreshold);
+  CHECK(marquee.dragging());
+  CHECK(marquee.release(100, 100 + kDragThreshold).kind == GestureKind::kBand);
+
+  // A band covers both ends inclusively: (10,10) to (14,12) is five by three, and the same drag
+  // backwards is the same rectangle - a band is an area, not a direction.
+  CHECK(marquee.begin(10, 10, PointerModifiers{}));
+  marquee.move(14, 12);
+  CHECK(marquee.band().x == 10 && marquee.band().y == 10);
+  CHECK(marquee.band().w == 5 && marquee.band().h == 3);
+  const sculper::shell::Rect forwards = marquee.band();
+  CHECK(marquee.begin(14, 12, PointerModifiers{}));
+  marquee.move(10, 10);
+  CHECK(marquee.band() == forwards);
+
+  // The verb comes from the press: a band opened with Shift is an "add" however it ends.
+  CHECK(marquee.begin(0, 0, PointerModifiers{true, false}));
+  CHECK(marquee.how().op == BoxOp::kAdd);
+  marquee.move(50, 50);
+  CHECK(marquee.release(50, 50).how.op == BoxOp::kAdd);
+
+  // Escape: dropping a gesture applies nothing, and dropping a second time is not an event.
+  CHECK(marquee.begin(5, 5, PointerModifiers{}));
+  marquee.move(60, 60);
+  CHECK(marquee.cancel());
+  CHECK(!marquee.active());
+  CHECK(marquee.release(60, 60).kind == GestureKind::kNone);
+  CHECK(!marquee.cancel());
+}
+
+void test_the_pointer_turns_a_press_into_a_click_or_a_band() {
+  using sculper::app::BoxOp;
+  using sculper::app::GestureKind;
+  using sculper::app::PointerModifiers;
+
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1200, 700), &reason));
+  sculper::render::Scene scene;
+  CHECK(add_cube(scene, &reason));
+  CHECK(scene.add_primitive(sculper::render::Primitive::kSphere, 1.0f,
+                            sculper::render::Vec3{2.5f, 0.0f, 0.0f}, Rgba{190, 120, 90, 255}, &reason));
+  app.set_scene(&scene);
+  app.render();
+  const sculper::shell::Rect picture = app.viewport_rect();
+  CHECK(!picture.empty());
+
+  // A press outside the picture is not a gesture: it belongs to the panel, and the application must not
+  // invent a band that starts outside the thing it selects in. Nothing is selected afterwards either.
+  CHECK(!app.pointer_press(2, 2, PointerModifiers{}));
+  CHECK(!app.marquee_active());
+  CHECK(app.selection_count() == 0);
+
+  // A click on the cube: the whole gesture in two events, and the answer names the object.
+  const std::int32_t centre_x = picture.x + picture.w / 2;
+  const std::int32_t centre_y = picture.y + picture.h / 2;
+  CHECK(app.pointer_press(centre_x, centre_y, PointerModifiers{}));
+  CHECK(app.marquee_active());
+  const sculper::app::GestureAnswer click = app.pointer_release(centre_x, centre_y);
+  CHECK(click.kind == GestureKind::kClick);
+  CHECK(click.found == 1);
+  CHECK(click.object == app.selection());
+  CHECK(app.selection_count() == 1);
+
+  // Shift-click takes it out again, and the answer still says the click found an object - `found` is
+  // what the gesture hit, not what the selection gained.
+  app.pointer_press(centre_x, centre_y, PointerModifiers{true, false});
+  const sculper::app::GestureAnswer toggled = app.pointer_release(centre_x, centre_y);
+  CHECK(toggled.how.op == BoxOp::kAdd);
+  CHECK(toggled.found == 1);
+  CHECK(app.selection_count() == 0);
+
+  // Alt-click on an object that is not selected removes nothing: it is "take this away", not "select in
+  // reverse", so the selection stays empty and the answer still reports the hit.
+  app.pointer_press(centre_x, centre_y, PointerModifiers{false, true});
+  const sculper::app::GestureAnswer subtracted = app.pointer_release(centre_x, centre_y);
+  CHECK(subtracted.how.op == BoxOp::kSubtract);
+  CHECK(subtracted.found == 1);
+  CHECK(app.selection_count() == 0);
+
+  // Select it, then Alt-click it: gone.
+  app.pointer_press(centre_x, centre_y, PointerModifiers{});
+  app.pointer_release(centre_x, centre_y);
+  CHECK(app.selection_count() == 1);
+  app.pointer_press(centre_x, centre_y, PointerModifiers{false, true});
+  CHECK(app.pointer_release(centre_x, centre_y).found == 1);
+  CHECK(app.selection_count() == 0);
+
+  // A band over the whole picture, opened with Shift, adds instead of replacing - and the band the
+  // application reports is the one the overlay would draw.
+  app.clear_selection();
+  CHECK(app.pointer_press(picture.x, picture.y, PointerModifiers{true, false}));
+  app.pointer_move(picture.right() - 1, picture.bottom() - 1);
+  CHECK(app.marquee_dragging());
+  CHECK(app.marquee_band() == picture);
+  CHECK(app.marquee_how().op == BoxOp::kAdd);
+  const sculper::app::GestureAnswer band = app.pointer_release(picture.right() - 1,
+                                                              picture.bottom() - 1);
+  CHECK(band.kind == GestureKind::kBand);
+  CHECK(band.found == 2);
+  CHECK(app.selection_count() == 2);
+
+  // Cancelling a drag that would have subtracted everything leaves the selection exactly as it was.
+  CHECK(app.pointer_press(picture.x, picture.y, PointerModifiers{false, true}));
+  app.pointer_move(picture.right() - 1, picture.bottom() - 1);
+  CHECK(app.pointer_cancel());
+  CHECK(app.selection_count() == 2);
+  CHECK(!app.marquee_active());
+  // And a release after the cancel applies nothing at all.
+  CHECK(app.pointer_release(picture.right() - 1, picture.bottom() - 1).kind == GestureKind::kNone);
+  CHECK(app.selection_count() == 2);
+
+  // While a drag is open, the frame draws it: four edges, and a hash that differs from the frame
+  // without one. The picture itself is untouched - the band is an overlay, so its hash does not move.
+  const sculper::app::FrameReport plain = app.render();
+  CHECK(plain.marquee_edges == 0);
+  CHECK(!plain.marquee);
+  CHECK(app.pointer_press(picture.x + 4, picture.y + 4, PointerModifiers{}));
+  app.pointer_move(picture.x + 60, picture.y + 40);
+  const sculper::app::FrameReport dragging = app.render();
+  CHECK(dragging.marquee);
+  CHECK(dragging.marquee_edges == 4);
+  CHECK(dragging.hash != plain.hash);
+  CHECK(dragging.viewport_hash == plain.viewport_hash);
+  CHECK(!dragging.viewport_rendered);  // the band costs an overlay, not a 3D render
+  // Cancel: the next frame is byte-identical to the one before the drag started.
+  CHECK(app.pointer_cancel());
+  const sculper::app::FrameReport after = app.render();
+  CHECK(after.hash == plain.hash);
+  CHECK(after.marquee_edges == 0);
+}
+
+void test_events_become_the_same_gesture_a_script_can_make() {
+  using sculper::shell::input::Event;
+  using sculper::shell::input::EventKind;
+  using sculper::shell::input::EventQueue;
+  using sculper::shell::input::Key;
+  using sculper::shell::input::kAlt;
+  using sculper::shell::input::kShift;
+
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1200, 700), &reason));
+  sculper::render::Scene scene;
+  CHECK(add_cube(scene, &reason));
+  CHECK(scene.add_primitive(sculper::render::Primitive::kSphere, 1.0f,
+                            sculper::render::Vec3{2.5f, 0.0f, 0.0f}, Rgba{190, 120, 90, 255}, &reason));
+  app.set_scene(&scene);
+  app.render();
+  const sculper::shell::Rect picture = app.viewport_rect();
+  CHECK(!picture.empty());
+  const std::int32_t centre_x = picture.x + picture.w / 2;
+  const std::int32_t centre_y = picture.y + picture.h / 2;
+
+  const auto make = [](EventKind kind, Key key, std::int32_t x, std::int32_t y,
+                       sculper::shell::input::ModifierMask mods) {
+    Event event;
+    event.kind = kind;
+    event.key = key;
+    event.x = x;
+    event.y = y;
+    event.mods = mods;
+    return event;
+  };
+
+  // A click, as events: press then release on the same pixel. The handler reports one click and one
+  // object found - the same answer `pointer_release` gives, through the path the window will use.
+  const sculper::app::InputOutcome click =
+      app.handle(make(EventKind::PointerPress, Key::MouseLeft, centre_x, centre_y, 0u));
+  CHECK(click.received == 1);
+  CHECK(click.unhandled == 0);  // a press in the picture was understood
+  const sculper::app::InputOutcome release =
+      app.handle(make(EventKind::PointerRelease, Key::MouseLeft, centre_x, centre_y, 0u));
+  CHECK(release.clicks == 1);
+  CHECK(release.bands == 0);
+  CHECK(release.found == 1);
+  CHECK(app.selection_count() == 1);
+
+  // A band, as events: the modifier mask on the *press* is the one that counts, which is why Shift is
+  // set there and not on the release that follows.
+  app.clear_selection();
+  app.handle(make(EventKind::PointerPress, Key::MouseLeft, picture.x, picture.y, kShift));
+  app.handle(make(EventKind::PointerMove, Key::None, picture.x + 20, picture.y + 10, kShift));
+  CHECK(app.marquee_dragging());
+  const sculper::app::InputOutcome band =
+      app.handle(make(EventKind::PointerRelease, Key::MouseLeft, picture.right() - 1,
+                      picture.bottom() - 1, 0u));
+  CHECK(band.bands == 1);
+  CHECK(band.found == 2);
+  CHECK(app.selection_count() == 2);
+
+  // Escape during a drag: cancelled, nothing applied, and the count says it happened.
+  app.handle(make(EventKind::PointerPress, Key::MouseLeft, picture.x, picture.y, 0u));
+  app.handle(make(EventKind::PointerMove, Key::None, picture.x + 40, picture.y + 40, 0u));
+  const sculper::app::InputOutcome escaped =
+      app.handle(make(EventKind::KeyPress, Key::Escape, 0, 0, 0u));
+  CHECK(escaped.cancelled == 1);
+  CHECK(!app.marquee_active());
+  CHECK(app.selection_count() == 2);  // the drag that would have replaced it never applied
+  // Escape with nothing in flight still resolves: the shell's own keymap names the operator, and the
+  // operator ran - it just had nothing to cancel. What it is not any more is `unhandled`.
+  const sculper::app::InputOutcome idle_escape =
+      app.handle(make(EventKind::KeyPress, Key::Escape, 0, 0, 0u));
+  CHECK(idle_escape.cancelled == 0);
+  CHECK(idle_escape.operators == 1);
+  CHECK(idle_escape.refused == 0);
+  CHECK(idle_escape.unhandled == 0);
+
+  // B is the reference's own row (`view3d.select_box`) and it arms the one-shot band tool.
+  const sculper::app::InputOutcome box = app.handle(make(EventKind::KeyPress, Key::B, 0, 0, 0u));
+  CHECK(box.operators == 1);
+  CHECK(app.tool() == sculper::app::Tool::kBox);
+  CHECK(app.last_operator() == "view3d.select_box");
+  app.pointer_cancel();  // the tool is not a gesture, so nothing was dropped - but the tool ends
+  CHECK(app.tool() == sculper::app::Tool::kSelect);
+
+  // The vertical wheel is still `unhandled`: Blender's factory keymaps bind only the *horizontal* one in
+  // the 3D view, and inventing a zoom row would be a binding next to three we did not invent.
+  CHECK(app.handle(make(EventKind::Wheel, Key::WheelUp, 0, 0, 0u)).unhandled == 1);
+  // The right button is `view3d.select` in the reference (with `deselect_all`), and this build does not
+  // have that operator: refused *by name*, and it started nothing.
+  const sculper::app::InputOutcome right =
+      app.handle(make(EventKind::PointerPress, Key::MouseRight, centre_x, centre_y, 0u));
+  CHECK(right.refused == 1);
+  CHECK(app.last_operator() == "view3d.select");
+  CHECK(app.selection_count() == 2);
+
+  // Focus loss cancels like Escape, because the release that ends the drag went to another window.
+  app.handle(make(EventKind::PointerPress, Key::MouseLeft, picture.x, picture.y, 0u));
+  app.handle(make(EventKind::PointerMove, Key::None, picture.x + 30, picture.y + 30, 0u));
+  CHECK(app.focus_lost());
+  CHECK(!app.marquee_active());
+  CHECK(!app.focus_lost());  // nothing left to cancel
+
+  // The queue path: four moves become one, so a drain reports the events it acted on and not the
+  // number of messages the platform sent. Two presses replace each other's gesture, and the last one
+  // is the one the release ends - a lost release cannot leave the machine stuck.
+  EventQueue queue;
+  CHECK(queue.push(make(EventKind::PointerPress, Key::MouseLeft, centre_x, centre_y, 0u)));
+  CHECK(queue.push(make(EventKind::PointerMove, Key::None, centre_x + 1, centre_y + 1, 0u)));
+  CHECK(queue.push(make(EventKind::PointerMove, Key::None, centre_x + 2, centre_y + 2, 0u)));
+  CHECK(queue.push(make(EventKind::PointerMove, Key::None, centre_x + 3, centre_y + 3, 0u)));
+  CHECK(queue.push(make(EventKind::PointerRelease, Key::MouseLeft, centre_x + 3, centre_y + 3, 0u)));
+  CHECK(queue.merged() == 2);
+  const sculper::app::InputOutcome drained = app.drain(queue);
+  CHECK(drained.received == 3);  // press, one folded move, release
+  CHECK(drained.bands == 1);     // three pixels is a band, not a click
+  CHECK(queue.empty());
+  CHECK(drained.bands + drained.clicks == 1);
+}
+
+void test_the_viewport_can_be_orbited_panned_and_zoomed() {
+  using sculper::app::ViewMode;
+  using sculper::app::ViewNav;
+  using sculper::app::view_angles;
+  using sculper::render::Camera;
+  using sculper::shell::input::Event;
+  using sculper::shell::input::EventKind;
+  using sculper::shell::input::Key;
+  using sculper::shell::input::kCtrl;
+  using sculper::shell::input::kShift;
+
+  // The arithmetic first, without a window: an orbit of ninety pixels is exactly 36 degrees, and the
+  // number is the point - a rate that is "about right" is a rate nobody can test.
+  ViewNav nav;
+  Camera start = Camera::orbit(0.0f, 20.0f, 10.0f, sculper::render::Vec3{0.0f, 0.0f, 0.0f});
+  CHECK(nav.begin(ViewMode::kOrbit, start, 100, 100, 600));
+  CHECK(nav.active());
+  Camera moved = start;
+  nav.move(190, 100, moved);
+  CHECK(nav.moved());
+  CHECK(closes(view_angles(moved).yaw_degrees, -36.0f));
+  CHECK(closes(view_angles(moved).pitch_degrees, 20.0f));
+  CHECK(closes(view_angles(moved).distance, 10.0f));
+  // Moving back to where the drag started returns the camera *exactly*: the drag is applied from the
+  // start camera, not accumulated.
+  nav.move(100, 100, moved);
+  CHECK(moved.eye == start.eye);
+  CHECK(moved.target == start.target);
+  // Cancelling is free for the same reason.
+  nav.move(190, 100, moved);
+  CHECK(nav.cancel(moved));
+  CHECK(moved.eye == start.eye);
+  CHECK(!nav.active());
+  CHECK(!nav.cancel(moved));  // nothing left to cancel
+
+  // The pitch cannot reach the pole: at exactly 90 degrees the up vector is parallel to the view and
+  // the picture is undefined.
+  CHECK(nav.begin(ViewMode::kOrbit, start, 0, 0, 600));
+  nav.move(0, 100000, moved);
+  CHECK(view_angles(moved).pitch_degrees <= 89.0f + 1e-3f);
+  nav.end();
+
+  // Zoom is exponential on purpose: in and out again lands on the same distance.
+  CHECK(nav.begin(ViewMode::kZoom, start, 0, 0, 600));
+  nav.move(0, -40, moved);
+  const float closer = view_angles(moved).distance;
+  CHECK(closer < 10.0f);
+  nav.move(0, 0, moved);
+  CHECK(closes(view_angles(moved).distance, 10.0f));
+  nav.end();
+
+  // Pan: a hundred pixels at a 40-degree field of view and 600 pixels of picture move the target by
+  // 2 * 10 * tan(20 degrees) * 100 / 600 world units, and the distance between eye and target does not
+  // change - a pan that changed it would be a dolly.
+  CHECK(nav.begin(ViewMode::kPan, start, 0, 0, 600));
+  nav.move(100, 0, moved);
+  const float per_pixel = 2.0f * 10.0f * std::tan(20.0f * 3.14159265358979f / 180.0f) / 600.0f;
+  CHECK(closes(sculper::geometry::length(moved.target - start.target), 100.0f * per_pixel));
+  CHECK(closes(view_angles(moved).distance, 10.0f));
+  nav.end();
+
+  // Now through the application: MMB is `view3d.rotate` in Blender's 3D View keymap, and the picture
+  // follows.
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1200, 700), &reason));
+  sculper::render::Scene scene;
+  CHECK(add_cube(scene, &reason));
+  app.set_scene(&scene);
+  const sculper::app::FrameReport plain = app.render();
+  CHECK(plain.viewport_rendered);
+  CHECK(!app.view_moved());
+  CHECK(app.view_camera().eye == scene.camera().eye);
+  const sculper::shell::Rect picture = app.viewport_rect();
+  const std::int32_t centre_x = picture.x + picture.w / 2;
+  const std::int32_t centre_y = picture.y + picture.h / 2;
+  const float yaw_before = view_angles(app.view_camera()).yaw_degrees;
+
+  const auto press = [](Key key, std::int32_t x, std::int32_t y,
+                        sculper::shell::input::ModifierMask mods) {
+    Event event;
+    event.kind = EventKind::PointerPress;
+    event.key = key;
+    event.x = x;
+    event.y = y;
+    event.mods = mods;
+    return event;
+  };
+  const auto move = [](std::int32_t x, std::int32_t y) {
+    Event event;
+    event.kind = EventKind::PointerMove;
+    event.key = Key::None;
+    event.x = x;
+    event.y = y;
+    return event;
+  };
+  const auto release = [](Key key) {
+    Event event;
+    event.kind = EventKind::PointerRelease;
+    event.key = key;
+    return event;
+  };
+
+  const sculper::app::InputOutcome grabbed = app.handle(press(Key::MouseMiddle, centre_x, centre_y, 0u));
+  CHECK(grabbed.operators == 1);
+  CHECK(app.last_operator() == "view3d.rotate");
+  CHECK(std::string(app.view_drag()) == "orbit");
+  app.handle(move(centre_x + 45, centre_y));
+  CHECK(app.view_moved());
+  CHECK(std::string(app.view_drag()) == "orbit");  // the drag ends with the release, not before
+  app.handle(release(Key::MouseMiddle));
+  CHECK(std::string(app.view_drag()) == "none");
+  CHECK(closes(view_angles(app.view_camera()).yaw_degrees, yaw_before - 18.0f));
+
+  const sculper::app::FrameReport orbited = app.render();
+  CHECK(orbited.viewport_hash != plain.hash);
+  CHECK(orbited.viewport_hash != plain.viewport_hash);  // the picture, not the frame
+  CHECK(scene.camera().eye == sculper::render::Camera{}.eye);  // the scene's own camera never moved
+
+  // Shift+MMB pans, Ctrl+MMB zooms: the same key with the modifiers the reference binds, and every one
+  // of them a separate operator name.
+  const float distance_before = view_angles(app.view_camera()).distance;
+  CHECK(app.handle(press(Key::MouseMiddle, centre_x, centre_y, kShift)).operators == 1);
+  CHECK(app.last_operator() == "view3d.move");
+  app.handle(move(centre_x, centre_y + 30));
+  app.handle(release(Key::MouseMiddle));
+  CHECK(closes(view_angles(app.view_camera()).distance, distance_before));
+  CHECK(!(app.view_camera().target == sculper::render::Vec3{0.0f, 0.0f, 0.0f}));
+
+  CHECK(app.handle(press(Key::MouseMiddle, centre_x, centre_y, kCtrl)).operators == 1);
+  CHECK(app.last_operator() == "view3d.zoom");
+  app.handle(move(centre_x, centre_y - 40));
+  app.handle(release(Key::MouseMiddle));
+  CHECK(view_angles(app.view_camera()).distance < distance_before);
+
+  // Home is the shell's own row and it goes back to the scene's camera - the picture is the one before
+  // the first orbit, byte for byte.
+  Event home;
+  home.kind = EventKind::KeyPress;
+  home.key = Key::Home;
+  CHECK(app.handle(home).operators == 1);
+  CHECK(app.last_operator() == "sculper.view_reset");
+  CHECK(!app.view_moved());
+  const sculper::app::FrameReport reset = app.render();
+  CHECK(reset.viewport_hash == plain.viewport_hash);
+  CHECK(reset.hash == plain.hash);
+
+  // Escape during an orbit puts the camera back where the drag found it.
+  CHECK(app.handle(press(Key::MouseMiddle, centre_x, centre_y, 0u)).operators == 1);
+  app.handle(move(centre_x + 60, centre_y + 20));
+  CHECK(app.view_moved());
+  Event escape_key;
+  escape_key.kind = EventKind::KeyPress;
+  escape_key.key = Key::Escape;
+  const sculper::app::InputOutcome cancelled = app.handle(escape_key);
+  CHECK(cancelled.cancelled == 1);
+  CHECK(!app.view_moved());
+  CHECK(app.render().hash == plain.hash);
+
+  // The horizontal wheel is `view3d.view_pan`; the vertical one is bound by nobody in the factory data.
+  Event wheel;
+  wheel.kind = EventKind::Wheel;
+  wheel.key = Key::WheelLeft;
+  wheel.wheel = -1;
+  const sculper::app::InputOutcome panned = app.handle(wheel);
+  CHECK(panned.operators == 1);
+  CHECK(app.last_operator() == "view3d.view_pan");
+  CHECK(app.view_moved());
+  wheel.key = Key::WheelUp;
+  CHECK(app.handle(wheel).unhandled == 1);
+  // ... and a right-button press during a view drag does not start a band.
+  CHECK(app.handle(press(Key::MouseRight, centre_x, centre_y, 0u)).refused == 1);
+}
+
+void test_a_scene_too_expensive_for_the_viewport_is_not_a_frame_failure() {
+  // The viewport renders a preview. A scene the rasteriser refuses must leave the flat ground, not a
+  // frame that fails: the interface is still the interface.
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(800, 600), &reason));
+  sculper::render::Scene tiny(sculper::render::SceneLimits{});
+  sculper::render::Camera& camera = tiny.camera();
+  camera.eye = camera.target;  // an eye on its own target: nothing to look at
+  CHECK(tiny.add_primitive(sculper::render::Primitive::kCube, 2.0f,
+                           sculper::render::Vec3{0.0f, 0.0f, 0.0f}, Rgba{200, 200, 205, 255},
+                           &reason));
+  app.set_scene(&tiny);
+  const sculper::app::FrameReport frame = app.render();
+  CHECK(frame.hash != 0);           // the window is drawn
+  CHECK(frame.items > 0);
+  CHECK(frame.viewport_triangles == 0 || !frame.viewport_rendered);
+}
+
+void test_a_frame_can_be_written_for_a_human() {
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(800, 600), &reason));
+  app.render();
+  std::error_code ignored;
+  const std::filesystem::path image =
+      std::filesystem::temp_directory_path(ignored) / "sculper-app-frame.ppm";
+  std::string error;
+  CHECK(app.write_ppm(image.string(), &error));
+  CHECK(error.empty());
+
+  std::ifstream file(image.string(), std::ios::binary);
+  CHECK(file.good());
+  std::string header;
+  std::getline(file, header);
+  CHECK(header == "P6");
+  std::string dimensions;
+  std::getline(file, dimensions);
+  CHECK(dimensions == "800 600");
+  const std::uintmax_t size = std::filesystem::file_size(image, ignored);
+  // "P6\n" + "800 600\n" + "255\n" + three bytes per pixel; computed, so a changed header shows up.
+  const std::uintmax_t header_bytes = 3u + dimensions.size() + 1u + 4u;
+  CHECK(size == header_bytes + 800u * 600u * 3u);
+}
+
+void test_closed_is_closed() {
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(800, 600), &reason));
+  app.close();
+  CHECK(!app.is_open());
+  CHECK(app.surface().bytes() == 0);
+  // Rendering a closed application is an empty report, not a crash and not a frame.
+  const auto report = app.render();
+  CHECK(report.items == 0);
+  CHECK(report.hash == 0);
+}
+
+void test_the_keyboard_is_data_not_a_switch() {
+  using sculper::app::InputOutcome;
+  using sculper::app::OperatorResult;
+  using sculper::app::Tool;
+  using sculper::shell::input::Event;
+  using sculper::shell::input::EventKind;
+  using sculper::shell::input::Key;
+  using sculper::shell::input::kAlt;
+  using sculper::shell::input::kCtrl;
+
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1200, 700), &reason));
+  sculper::render::Scene scene;
+  CHECK(add_cube(scene, &reason));
+  CHECK(scene.add_primitive(sculper::render::Primitive::kSphere, 1.0f,
+                            sculper::render::Vec3{2.5f, 0.0f, 0.0f}, Rgba{190, 120, 90, 255}, &reason));
+  app.set_scene(&scene);
+  app.render();
+  const sculper::shell::Rect picture = app.viewport_rect();
+  CHECK(!picture.empty());
+  const std::int32_t outliner_x = 4;  // left of the picture: the outliner
+  const std::int32_t outliner_y = 120;
+
+  const auto press = [](Key key, sculper::shell::input::ModifierMask mods) {
+    Event event;
+    event.kind = EventKind::KeyPress;
+    event.key = key;
+    event.mods = mods;
+    return event;
+  };
+
+  // The stack is the shell's keymap in front, then the reference's own order: the editor's, the mode's,
+  // the global `Window` last. Four layers, and the first one is the only one that is ours.
+  CHECK(app.keymaps().size() == 5);
+  CHECK(app.keymaps().at(0).name() == "Sculper");
+  CHECK(app.keymaps().at(1).name() == "3D View");
+  CHECK(app.keymaps().at(2).name() == "Object Mode");
+  CHECK(app.keymaps().at(3).name() == "Object Non-modal");
+  CHECK(app.keymaps().at(4).name() == "Window");
+  CHECK(app.user_keymap() != nullptr);
+  CHECK(app.user_keymap()->size() == 2);  // Escape and Home, and they are the only ones
+
+  // A: `object.select_all` with `action="SELECT"`, resolved out of Blender's own data. The operator is
+  // ours; the binding is not.
+  const InputOutcome select_all = app.handle(press(Key::A, 0u));
+  CHECK(select_all.keys == 1);
+  CHECK(select_all.operators == 1);
+  CHECK(select_all.refused == 0);
+  CHECK(select_all.unhandled == 0);
+  CHECK(app.last_operator() == "object.select_all");
+  CHECK(app.selection_count() == 2);
+  CHECK(app.selection() == 1);  // the active object is the last one selected
+
+  // Alt+A: the same operator, the other argument. Which is the whole argument for reading the args
+  // instead of guessing from the key.
+  CHECK(app.handle(press(Key::A, kAlt)).operators == 1);
+  CHECK(app.selection_count() == 0);
+  CHECK(app.selection() == -1);
+
+  // Ctrl+I: INVERT twice returns to where it started, and the second invert proves the first one
+  // actually selected rather than cleared.
+  CHECK(app.handle(press(Key::I, kCtrl)).operators == 1);
+  CHECK(app.selection_count() == 2);
+  CHECK(app.handle(press(Key::I, kCtrl)).operators == 1);
+  CHECK(app.selection_count() == 0);
+
+  // Shift+A is a *different* binding of the same key (the reference's `wm.call_menu`). Modifiers match
+  // exactly, so this is not "A with Shift ignored" - it is a name this build does not have, and the
+  // name survives in the report.
+  const InputOutcome shift_a = app.handle(press(Key::A, sculper::shell::input::kShift));
+  CHECK(shift_a.refused == 1);
+  CHECK(shift_a.operators == 0);
+  CHECK(shift_a.unhandled == 0);
+  CHECK(app.last_operator() == "wm.call_menu");
+
+  // A key bound to an operator we have not built: C is `view3d.select_circle` in the reference.
+  const InputOutcome circle = app.handle(press(Key::C, 0u));
+  CHECK(circle.refused == 1);
+  CHECK(app.last_operator() == "view3d.select_circle");
+  CHECK(app.tool() == Tool::kSelect);  // nothing was armed by a refusal
+
+  // A key no keymap names at all is still `unhandled`, and that number is now the interesting one.
+  CHECK(app.handle(press(Key::F7, 0u)).unhandled == 1);
+
+  // B arms the band tool, and the band can start *outside* the picture - that is what a modal is. It is
+  // clipped to the picture when it is applied, and it is one shot: after the release the pointer is
+  // back in the select tool.
+  CHECK(app.handle(press(Key::B, 0u)).operators == 1);
+  CHECK(app.tool() == Tool::kBox);
+  Event down;
+  down.kind = EventKind::PointerPress;
+  down.key = Key::MouseLeft;
+  down.x = outliner_x;
+  down.y = outliner_y;
+  CHECK(app.handle(down).unhandled == 0);
+  CHECK(app.marquee_active());  // a press in the outliner would not start a gesture in the select tool
+  Event move = down;
+  move.kind = EventKind::PointerMove;
+  move.key = Key::None;
+  move.x = picture.right() - 1;
+  move.y = picture.bottom() - 1;
+  app.handle(move);
+  CHECK(app.marquee_dragging());
+  Event up = move;
+  up.kind = EventKind::PointerRelease;
+  up.key = Key::MouseLeft;
+  const InputOutcome band = app.handle(up);
+  CHECK(band.bands == 1);
+  CHECK(band.found == 2);
+  CHECK(app.selection_count() == 2);
+  CHECK(app.tool() == Tool::kSelect);
+
+  // Escape during a band is the shell's own operator: one row, `sculper.gesture_cancel`.
+  app.clear_selection();
+  app.handle(press(Key::B, 0u));
+  app.handle(down);
+  app.handle(move);
+  const InputOutcome cancelled = app.handle(press(Key::Escape, 0u));
+  CHECK(cancelled.operators == 1);
+  CHECK(cancelled.cancelled == 1);
+  CHECK(!app.marquee_active());
+  CHECK(app.selection_count() == 0);  // the band never applied
+  CHECK(app.tool() == Tool::kSelect);  // and the modal ended with it
+
+  // A disabled binding is a deliberate block, not a gap: the stack stops there and the event is
+  // `swallowed`. This is how a modal will keep a global shortcut from firing during a drag.
+  CHECK(app.user_keymap() != nullptr);
+  app.user_keymap()->at(0).enabled = false;
+  const InputOutcome swallowed = app.handle(press(Key::Escape, 0u));
+  CHECK(swallowed.swallowed == 1);
+  CHECK(swallowed.operators == 0);
+  CHECK(swallowed.unhandled == 0);
+  app.user_keymap()->at(0).enabled = true;
+
+  // Rebind in place: the door a preferences editor would use, and the proof that `handle` reads the
+  // table instead of comparing keys. Escape now means "select all".
+  app.user_keymap()->at(0).op = "object.select_all";
+  app.user_keymap()->at(0).args = "[[\"action\",\"SELECT\"]]";
+  CHECK(app.handle(press(Key::Escape, 0u)).operators == 1);
+  CHECK(app.selection_count() == 2);
+  CHECK(app.last_operator() == "object.select_all");
+
+  // The operator table itself: three names, and the one that is ours is namespaced so it cannot be
+  // mistaken for a Blender operator.
+  CHECK(sculper::app::operator_count() == 8);
+  CHECK(sculper::app::find_operator("sculper.gesture_cancel") ==
+        sculper::app::Operator::kGestureCancel);
+  CHECK(sculper::app::find_operator("view3d.view_camera") == sculper::app::Operator::kNone);
+  CHECK(app.run_operator("view3d.view_camera") == OperatorResult::kUnknown);
+  CHECK(app.last_operator() == "view3d.view_camera");
+  // An argument list this build cannot read is a refusal, not a default: `select_all` without its
+  // `action` would otherwise have to guess between SELECT and DESELECT.
+  CHECK(app.run_operator("object.select_all", "") == OperatorResult::kUnknown);
+  CHECK(app.run_operator("object.select_all", "[[\"action\",\"TOGGLE\"]]") ==
+        OperatorResult::kDone);
+  CHECK(app.selection_count() == 0);  // everything was selected, so TOGGLE cleared it
+  CHECK(app.run_operator("object.select_all", "[[\"action\",\"TOGGLE\"]]") ==
+        OperatorResult::kDone);
+  CHECK(app.selection_count() == 2);
+}
+
+void run_all() {
+  test_the_application_opens_and_draws_a_window();
+  test_the_labels_reach_the_surface_when_a_font_is_there();
+  test_two_runs_produce_the_same_frame();
+  test_the_overlay_is_a_frame_argument_not_a_global();
+  test_a_resize_relays_out_and_repaints();
+  test_a_scale_changes_the_layout_and_the_picture();
+  test_a_broken_theme_is_a_sentence_not_a_grey_window();
+  test_the_viewport_draws_the_scene_it_was_given();
+  test_the_picture_is_reused_until_the_scene_changes();
+  test_a_selection_is_multi_and_visible();
+  test_a_rubber_band_selects_what_it_covers();
+  test_a_band_can_take_away_and_can_enclose();
+  test_a_gesture_decides_its_verb_at_the_press();
+  test_the_pointer_turns_a_press_into_a_click_or_a_band();
+  test_events_become_the_same_gesture_a_script_can_make();
+  test_the_keyboard_is_data_not_a_switch();
+  test_the_viewport_can_be_orbited_panned_and_zoomed();
+  test_a_scene_too_expensive_for_the_viewport_is_not_a_frame_failure();
+  test_a_frame_can_be_written_for_a_human();
+  test_closed_is_closed();
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  g_argv0 = argc > 0 ? argv[0] : nullptr;
+  std::printf("application\n");
+  run_all();
+  std::printf("  %d checks, %d failure(s)\n", g_checks, g_failures);
+  return g_failures == 0 ? 0 : 1;
+}

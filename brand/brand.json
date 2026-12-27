@@ -1,0 +1,199 @@
+{
+  "schema": 1,
+  "meta": {
+    "updated": "2026-11-30",
+    "note": "Single source of truth for the product name and every identifier derived from it. tools/rebrand/rebrand.py reads this file; do not rename by hand.",
+    "history": [
+      {
+        "date": "2026-11-30",
+        "name": "Fuser3D",
+        "status": "working title, replaced"
+      },
+      {
+        "date": "2026-11-30",
+        "name": "Sculper",
+        "status": "current"
+      }
+    ]
+  },
+  "identity": {
+    "product_name": "Sculper",
+    "slug": "sculper",
+    "slug_upper": "SCULPER",
+    "executable": "sculper.exe",
+    "cli": "sculper",
+    "python_namespace": "sculper",
+    "manifest_file": "sculper_manifest.toml",
+    "version_attr": "sculper_version",
+    "subsystem_prefix": "Sculper",
+    "domain": "sculper.dev",
+    "data_dir_windows": "%APPDATA%\\Sculper",
+    "install_dir_windows": "%PROGRAMFILES%\\Sculper",
+    "standard_extension": ".blend",
+    "optional_extension": ".sclp",
+    "tagline_de": "3D-Suite für Windows, gebaut für schwache Hardware",
+    "tagline_en": "The 3D suite built for weak hardware"
+  },
+  "legacy": {
+    "product_names": [
+      "Fuser3D",
+      "Fuser",
+      "Fuse"
+    ],
+    "slugs": [
+      "fuser3d",
+      "fuser"
+    ],
+    "denylist_regex": [
+      "Fuser3D",
+      "\\bfuser3d\\b",
+      "\\bFuser\\b",
+      "\\bfuser\\b",
+      "\\bFUSE_",
+      "\\bFUSER_",
+      "\\bFuse[ -]",
+      "\\bfuse_"
+    ],
+    "allowed_references": [
+      {
+        "glob": "brand/brand.json",
+        "reason": "rule table: must contain the old names by definition"
+      },
+      {
+        "glob": "brand/rebrand-report.json",
+        "reason": "generated audit report of the rename"
+      },
+      {
+        "glob": "tools/rebrand/test_rebrand.py",
+        "reason": "unit-test fixtures for the renamer itself"
+      },
+      {
+        "glob": "docs/11-rebranding.md",
+        "reason": "runbook documents the legacy identifiers it replaces"
+      },
+      {
+        "glob": "tools/rebrand/rebrand.py",
+        "reason": "tool docstring illustrates the rule-order trap using the legacy tokens"
+      },
+      {
+        "glob": "NOTICE",
+        "reason": "name-history section documents the working title for transparency (not branding)"
+      }
+    ]
+  },
+  "replacements": [
+    {
+      "find": "Fuser3D",
+      "replace": "Sculper",
+      "note": "product name"
+    },
+    {
+      "find": "fuser3d",
+      "replace": "sculper",
+      "note": "slug, exe, domain, paths"
+    },
+    {
+      "find": "Fuser-",
+      "replace": "Sculper-",
+      "note": "compound: Fuser-Shell, Fuser-eigene"
+    },
+    {
+      "find": "Fuser ",
+      "replace": "Sculper ",
+      "note": "compound: Fuser Shell, Fuser Dark"
+    },
+    {
+      "find": "Fuse-",
+      "replace": "Sculper-",
+      "note": "compound: Fuse-Schichten"
+    },
+    {
+      "find": "Fuse ",
+      "replace": "Sculper ",
+      "note": "subsystems: Fuse RHI/Graph/Geometry/Shading"
+    },
+    {
+      "find": "FUSE_",
+      "replace": "SCULPER_",
+      "note": "C macros"
+    },
+    {
+      "find": "FUSER_",
+      "replace": "SCULPER_",
+      "note": "C macros"
+    },
+    {
+      "find": "fuse_",
+      "replace": "sculper_",
+      "note": "C identifiers: fuse_rhi.h"
+    },
+    {
+      "find": "fuser_",
+      "replace": "sculper_",
+      "note": "C/Python identifiers: fuser_version"
+    },
+    {
+      "find": "fuser/",
+      "replace": "sculper/",
+      "note": "source tree paths"
+    },
+    {
+      "find": "fuser.",
+      "replace": "sculper.",
+      "note": "Python namespace: sculper.rhi.stats()"
+    },
+    {
+      "find": "fuser",
+      "replace": "sculper",
+      "note": "remaining lowercase slug"
+    },
+    {
+      "find": "Fuser",
+      "replace": "Sculper",
+      "note": "remaining capitalized"
+    }
+  ],
+  "exclude_dirs": [
+    ".git",
+    "vendor",
+    "node_modules",
+    "build",
+    "build_win64",
+    "dist",
+    "out",
+    "__pycache__",
+    ".venv",
+    ".arena"
+  ],
+  "text_globs": [
+    "*.md",
+    "*.json",
+    "*.yaml",
+    "*.yml",
+    "*.toml",
+    "*.py",
+    "*.ps1",
+    "*.sh",
+    "*.cmd",
+    "*.bat",
+    "*.h",
+    "*.hpp",
+    "*.cc",
+    "*.cpp",
+    "*.in",
+    "*.xml",
+    "*.txt",
+    "*.proto",
+    "*.cmake",
+    "CMakeLists.txt",
+    "CMakePresets.json"
+  ],
+  "policy": {
+    "never_touch": [
+      "vendor/blender/**  (Compatibility core: only via patches/ + ADR)",
+      "patches/**         (patch series must stay byte-identical to upstream context)",
+      "*.png, *.blend, *.ico, *.dll, *.exe  (binary: separate tooling, see docs/11)"
+    ],
+    "verify_after_apply": true
+  }
+}

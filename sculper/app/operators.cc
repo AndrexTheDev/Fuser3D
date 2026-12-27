@@ -1,0 +1,104 @@
+// SPDX-FileCopyrightText: 2026 the Sculper contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// The operator table, and the scanner for the one argument shape the keymap generator emits. The header
+// says why this exists; this file is a table and thirty lines of string handling.
+
+#include "operators.h"
+
+namespace sculper::app {
+
+namespace {
+
+// Order is alphabetical, which is the order a dump prints and the order a test can rely on. Any new
+// operator goes here *and* into the `switch` in `Application::run_operator`, which does not compile
+// when it misses one - the enum has no default in that switch on purpose.
+constexpr OperatorEntry kOperators[] = {
+    {"object.select_all", Operator::kSelectAll},
+    {"sculper.gesture_cancel", Operator::kGestureCancel},
+    {"sculper.view_reset", Operator::kViewReset},
+    {"view3d.move", Operator::kViewMove},
+    {"view3d.rotate", Operator::kViewRotate},
+    {"view3d.select_box", Operator::kSelectBox},
+    {"view3d.view_pan", Operator::kViewPan},
+    {"view3d.zoom", Operator::kViewZoom},
+};
+
+constexpr std::uint32_t kOperatorCount = sizeof(kOperators) / sizeof(kOperators[0]);
+
+/// The quoted string starting at `from`, which must be `"`. Writes the contents into `out` when it fits
+/// and returns the index just past the closing quote, or `npos`.
+std::size_t read_quoted(std::string_view text, std::size_t from, std::string_view* out) {
+  if (from >= text.size() || text[from] != '"') return std::string_view::npos;
+  const std::size_t close = text.find('"', from + 1);
+  if (close == std::string_view::npos) return std::string_view::npos;
+  if (out != nullptr) *out = text.substr(from + 1, close - from - 1);
+  return close + 1;
+}
+
+}  // namespace
+
+const OperatorEntry* operator_table() { return kOperators; }
+
+std::uint32_t operator_count() { return kOperatorCount; }
+
+Operator find_operator(std::string_view name) {
+  for (const OperatorEntry& entry : kOperators) {
+    if (entry.name == name) return entry.op;
+  }
+  return Operator::kNone;
+}
+
+const char* operator_name(Operator op) {
+  for (const OperatorEntry& entry : kOperators) {
+    if (entry.op == op) return entry.name.data();
+  }
+  return "";
+}
+
+bool read_select_action(std::string_view args, SelectAction* out) {
+  if (out == nullptr) return false;
+  // The shape is `[["action","VALUE"]]` - or the same pair among others, which the reference uses for
+  // `view3d.select`. Find the key, then the value; anything else is not this shape.
+  const std::size_t key = args.find("\"action\"");
+  if (key == std::string_view::npos) return false;
+  std::string_view value;
+  // Skip `"action"`, the comma, and any spaces the generator might one day emit.
+  std::size_t cursor = key + std::string_view("\"action\"").size();
+  while (cursor < args.size() && (args[cursor] == ',' || args[cursor] == ' ')) ++cursor;
+  cursor = read_quoted(args, cursor, &value);
+  if (cursor == std::string_view::npos) return false;
+  if (value == "SELECT") {
+    *out = SelectAction::kSelect;
+    return true;
+  }
+  if (value == "DESELECT") {
+    *out = SelectAction::kDeselect;
+    return true;
+  }
+  if (value == "TOGGLE") {
+    *out = SelectAction::kToggle;
+    return true;
+  }
+  if (value == "INVERT") {
+    *out = SelectAction::kInvert;
+    return true;
+  }
+  return false;
+}
+
+const char* select_action_name(SelectAction action) {
+  switch (action) {
+    case SelectAction::kSelect:
+      return "SELECT";
+    case SelectAction::kDeselect:
+      return "DESELECT";
+    case SelectAction::kToggle:
+      return "TOGGLE";
+    case SelectAction::kInvert:
+      return "INVERT";
+  }
+  return "";
+}
+
+}  // namespace sculper::app

@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "comment": "Single source for the installer's identity. 'app_id' is the uninstall key Windows uses: changing it turns an update into a second installation next to the old one, and the old one stays behind forever. It must never change - not for a version, not for a rename, not because a new GUID looks tidier. 'publisher_display_name' must equal the MSIX one, or the two installers introduce themselves differently in the same Start menu.",
+  "app_id": "6B1D2A4E-7C3F-4E58-9A21-5D0C8B7F1E63",
+  "app_name": "Sculper",
+  "publisher_display_name": "Sculper Contributors",
+  "publisher_url": "https://sculper.example/",
+  "min_windows": "10.0.19041",
+  "architectures": "x64compatible",
+  "channel": "stable",
+  "url_scheme": "sculper",
+  "file_association": {
+    "prog_id": "Sculper3D.blend",
+    "extension": ".blend",
+    "description": "Sculper Scene",
+    "note": "Offered through OpenWithProgids, and only taken when the user ticks the box: file compatibility with Blender is a product promise (docs/06), and silently stealing .blend would break it for anybody who also has Blender."
+  },
+  "keeps_user_settings_on_uninstall": true,
+  "sign_tool_name": "sculper"
+}

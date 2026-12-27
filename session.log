@@ -1,0 +1,3 @@
+{"seq":0,"op":"window","ok":true,"width":800,"height":600,"scale":1.000,"areas":3,"theme":"Sculper Dark"}
+{"seq":1,"op":"frame.render","ok":true,"frames":2,"items":59,"batches":50,"quads":59,"pixels":887126,"damage_permille":1000,"hash":"facdfe53e50996d2","stable":true}
+{"op":"end","ok":true,"commands":2,"frames":2,"hash":"facdfe53e50996d2"}

@@ -1,0 +1,55 @@
+# SPDX-FileCopyrightText: 2026 the Sculper contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Golden images for the render and layout parity gates.
+#
+# Two contracts point here:
+#   - document 06, "Bilder/Video": SSIM >= 0.9999 for identical seeds
+#   - document 05, "Layout-Bruch":  every editor at 100/150/200 % scaling, SSIM >= 0.99
+#
+# Nothing is recorded yet: the references have to be produced by a GPU runner running the
+# application, and the application is M1. Until then `compare_images.py` reports every entry as
+# pending and exits 3, which is neither a pass nor a failure - a gate with no baseline must not
+# look green.
+#
+# To record: render into build/golden/<name>.png and run
+#   python tools/bench/compare_images.py --record
+# The references are then committed, and the tolerance numbers below become the promise.
+
+version: 1
+
+defaults:
+  ssim: 0.9999        # document 06, identical seeds
+  max_delta: 2        # one 8-bit step of driver rounding, not a seam
+
+images:
+  # Viewport: the hardest case, because texture filtering and AA decide the last decimals.
+  - name: viewport-solid-shaded
+    reference: bench/golden/viewport/solid-shaded.png
+  - name: viewport-material-preview
+    reference: bench/golden/viewport/material-preview.png
+  - name: viewport-wireframe-overlay
+    reference: bench/golden/viewport/wireframe-overlay.png
+
+  # Layout: everything the theme touches, so a colour or padding drift has somewhere to show up.
+  - name: outliner-dense
+    reference: bench/golden/layout/outliner-dense.png
+  - name: properties-editor
+    reference: bench/golden/layout/properties-editor.png
+  - name: node-editor-shader
+    reference: bench/golden/layout/node-editor-shader.png
+  - name: timeline-playback
+    reference: bench/golden/layout/timeline-playback.png
+
+  # UI scaling: document 05 asks for 100/150/200 %, and the scaling grid is where a rounding
+  # error in the theme shows up first. Looser tolerance, because the pixel grid genuinely moves.
+  - name: outliner-scale-150
+    reference: bench/golden/scaling/outliner-150.png
+    ssim: 0.99
+  - name: outliner-scale-200
+    reference: bench/golden/scaling/outliner-200.png
+    ssim: 0.99
+
+  # Render output: Cycles-parity needs the render device to exist; this entry is the placeholder
+  # that keeps the gate from being forgotten when it does.
+  - name: render-default-cube
+    reference: bench/golden/render/default-cube.png
