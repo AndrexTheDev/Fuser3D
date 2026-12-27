@@ -40,6 +40,7 @@
 #include "../render/scene.h"
 #include "../shell/input/event_queue.h"
 #include "../shell/input/keymap.h"
+#include "../geometry/vec3.h"
 #include "modal.h"
 #include "operators.h"
 #include "tools.h"
@@ -83,6 +84,12 @@ struct FrameReport {
   std::uint32_t toolbar_rows = 0;        ///< rows the popup listed
   std::uint32_t marquee_edges = 0;       ///< edges the rubber band listed in the overlay
 };
+
+/// Which modal keymap is in the stack, if any. A modal is a keymap plus a state the operator keeps, and
+/// this is the name of both: `"gesture"` for a band, `"translate"` for the move.
+enum class ModalOp : std::uint8_t { kNone = 0, kGesture, kTranslate };
+
+const char* modal_op_name(ModalOp op);
 
 /// What one batch of events did. Every field is a count, so "the click worked" is a number a test can
 /// compare instead of a claim.
@@ -151,7 +158,13 @@ class Application {
   /// The model the viewport shows. Borrowed, not owned: the headless session keeps the scene (it works
   /// without a window) and hands it over for the frames it asks for. A null scene is a viewport with
   /// no picture - which is what the application had until now.
-  void set_scene(const render::Scene* scene) { scene_ = scene; }
+  void set_scene(const render::Scene* scene) {
+    // A new scene is a new document: the edited copy (and the move that made it) belongs to the old one.
+    // Without this, a session that resets its scene would keep showing the previous document's edits.
+    edited_.reset();
+    move_ = MoveModal{};
+    scene_ = scene;
+  }
   const render::Scene* scene() const { return scene_; }
   /// The last picture the viewport rendered, and what it cost. Empty until a frame with a scene ran.
   const shell::Surface& viewport_image() const { return viewport_image_; }
@@ -229,13 +242,31 @@ class Application {
   /// Escape, `"Sculper Modal"` for the modal map's `CANCEL` during a drag, `"3D View"` for a numpad view.
   /// It is the name and not the index, because the index changes every time a layer is pushed.
   const std::string& last_keymap() const { return last_keymap_; }
-  /// True while the gesture's modal keymap is in the stack - which is exactly as long as a drag is open.
-  bool modal_active() const { return modal_active_; }
+  /// True while a modal keymap is in the stack.
+  bool modal_active() const { return modal_ != ModalOp::kNone; }
+  /// Which one: `"none"`, `"gesture"` for a band's `Standard Modal Map`, or `"translate"` for the move.
+  const char* modal_name() const { return modal_op_name(modal_); }
+  /// Where the pointer was when it was last seen, in window pixels. A modal that starts from a *key*
+  /// (`G`) has no position of its own, and the honest answer is where the mouse already is - not the
+  /// centre of the window, which would jump the selection by a distance nobody asked for.
+  shell::Point pointer_position() const { return pointer_at_; }
+  /// The offset the open move has travelled from where it began, in world units. Zero when no move is
+  /// open - and it is the *live* value, which is also what the picture shows.
+  const geometry::Vec3& move_offset() const { return move_.offset; }
   /// The modal map this build pushes: three rows out of the reference's eight. Exposed for the report
   /// and for a test that wants to watch the layer appear and go away.
   const shell::input::Keymap* modal_keymap() const {
     return modal_keymap_.has_value() ? &*modal_keymap_ : nullptr;
   }
+  /// The move's modal keymap - six rows out of `Transform Modal Map`'s fifty-six - and how many of that
+  /// map's rows this build does not push.
+  const shell::input::Keymap* transform_modal_keymap() const {
+    return transform_modal_keymap_.has_value() ? &*transform_modal_keymap_ : nullptr;
+  }
+  std::uint32_t transform_rows_skipped() const { return transform_rows_skipped_; }
+  /// The scene the picture is taken from: the borrowed one, or the edited copy a move made. `set_scene`
+  /// is what makes them one again, because a new document has no edits.
+  const render::Scene* editable_scene() const { return scene_; }
   /// Rows of `Standard Modal Map` this build does not push (`SNAP`, `SNAP_OFF` and the `LMB(ANY)` apply).
   std::uint32_t modal_rows_skipped() const { return modal_rows_skipped_; }
   /// The active tool - whose keymap owns the left button. Set by `set_tool`; `open` starts in the box
@@ -365,8 +396,22 @@ class Application {
   bool build_modal_keymap(std::string* reason);
   /// Puts the modal layer in front of everything and takes it out again. Pushing twice is a no-op, so a
   /// second press while a band is open cannot pile the layer up.
-  bool push_modal_layer();
+  bool push_modal_layer(const shell::input::Keymap& keymap, ModalOp op);
   bool pop_modal_layer();
+  /// Builds the move's keymap out of the reference's `Transform Modal Map`: the rows whose value is one
+  /// of our two verbs become rows, the rest are counted.
+  bool build_transform_modal(std::string* reason);
+  /// Starts a move of the selection: the copy-on-write scene, the originals of every moved object, and
+  /// the modal layer. False (nothing changed) when there is no scene, no selection or no modal keymap.
+  bool begin_move(const shell::input::Event& event);
+  /// The pointer moved while a move is open: rewrite the selection's vertices from the originals plus
+  /// the offset the pointer now asks for. Absolute, not incremental, so a drag cannot drift.
+  void move_pointer(std::int32_t x, std::int32_t y);
+  /// Ends the open move: `apply` keeps the picture, otherwise the originals go back.
+  bool end_move(bool apply);
+  /// The world offset that a screen delta means at the target's distance: the camera's right and up
+  /// vectors, scaled by world-units-per-pixel at the target plane.
+  geometry::Vec3 offset_for(std::int32_t dx, std::int32_t dy) const;
   /// `object.select_all`, in one of its four flavours.
   void apply_select_all(SelectAction action);
   /// Starts one of the three view drags from the event's pixel. False when there is no picture to turn.
@@ -423,16 +468,31 @@ class Application {
   /// the report at the end - the popup is drawn inside the pass, the report is filled after it.
   bool toolbar_drawn_ = false;
   std::uint32_t toolbar_listed_ = 0;
-  /// The gesture's modal keymap, our own rows built from the reference's `Standard Modal Map`, and
-  /// whether it is currently in the stack.
+  /// The edited copy of the scene a move works on, and the move itself: which objects it took, where
+  /// their vertices were, and how far the pointer has come. `scene_` points into `edited_` while the
+  /// copy exists, so every reader of the picture sees the moved geometry without knowing about it.
+  std::optional<render::Scene> edited_{};
+  struct MoveModal {
+    std::int32_t start_x = 0;
+    std::int32_t start_y = 0;
+    std::vector<std::int32_t> objects;
+    std::vector<std::vector<geometry::Vec3>> originals;
+    geometry::Vec3 offset{};
+  } move_{};
+  std::optional<shell::input::Keymap> transform_modal_keymap_{};
+  std::array<shell::input::Binding, kPushedTransformRows + 2> transform_bindings_{};
+  std::uint32_t transform_rows_skipped_ = 0;
   std::optional<shell::input::Keymap> modal_keymap_{};
   std::array<shell::input::Binding, kPushedModalRows + 2> modal_bindings_{};
-  bool modal_active_ = false;
+  ModalOp modal_ = ModalOp::kNone;
   std::uint32_t modal_rows_skipped_ = 0;
   /// The answer a modal `APPLY` produced, waiting to be counted like a release - a modal that ended a
   /// gesture is the same event as the button that ended it.
   GestureAnswer confirmed_{};
   bool has_confirmed_ = false;
+  /// The pointer, as last seen. Set by every press and move; the centre of the picture until then.
+  shell::Point pointer_at_{};
+  bool pointer_seen_ = false;
   /// The view, once a hand has moved it. `optional` and not a camera: "unchanged" and "changed back to
   /// where it started" are different answers, and only the first one may claim the scene's camera.
   std::optional<render::Camera> camera_{};

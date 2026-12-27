@@ -127,6 +127,18 @@ sculper::shell::Point window_point_of_image_pixel(const sculper::shell::Rect& re
 
 }  // namespace
 
+const char* modal_op_name(ModalOp op) {
+  switch (op) {
+    case ModalOp::kGesture:
+      return "gesture";
+    case ModalOp::kTranslate:
+      return "translate";
+    case ModalOp::kNone:
+      break;
+  }
+  return "none";
+}
+
 bool Application::setup_keymaps(std::string* reason) {
   using shell::input::Binding;
   using shell::input::Key;
@@ -178,6 +190,7 @@ bool Application::setup_keymaps(std::string* reason) {
     return false;
   }
   if (!build_modal_keymap(reason)) return false;
+  if (!build_transform_modal(reason)) return false;
   const std::uint32_t dropped = factory.dropped();
   if (dropped != 0) {
     if (reason != nullptr) {
@@ -230,7 +243,9 @@ bool Application::push_tool_layer(Tool tool, std::string* reason) {
   }
   // ... and the modal map in front of even that while a drag is open: `Esc` during a band is the modal's
   // `CANCEL`, and it has to be the first answer the stack gives.
-  if (modal_active_ && modal_keymap_.has_value() && !keymaps_.raise(modal_keymap_->name())) {
+  if (modal_ != ModalOp::kNone && !keymaps_.raise(modal_ == ModalOp::kTranslate
+                                                    ? std::string_view("Sculper Transform")
+                                                    : std::string_view("Sculper Modal"))) {
     if (reason != nullptr) *reason = "the keymap stack lost the modal keymap";
     return false;
   }
@@ -359,19 +374,155 @@ bool Application::build_modal_keymap(std::string* reason) {
   return true;
 }
 
-bool Application::push_modal_layer() {
-  if (!modal_keymap_.has_value()) return false;
-  if (modal_active_) return true;
-  if (!keymaps_.push(*modal_keymap_)) return false;
-  if (!keymaps_.raise(modal_keymap_->name())) return false;
-  modal_active_ = true;
+bool Application::build_transform_modal(std::string* reason) {
+  using shell::input::Binding;
+  using shell::input::Keymap;
+  const Keymap* source = shell::input::default_keymaps().find("Transform Modal Map");
+  if (source == nullptr) {
+    if (reason != nullptr) *reason = "the factory keymaps have no `Transform Modal Map` to copy";
+    return false;
+  }
+  transform_modal_keymap_.emplace("Sculper Transform", transform_bindings_.data(),
+                                  static_cast<std::uint32_t>(transform_bindings_.size()));
+  transform_modal_keymap_->set_scope("EMPTY", "WINDOW");
+  transform_rows_skipped_ = 0;
+  for (std::uint32_t index = 0; index < source->size(); ++index) {
+    const Binding& row = source->at(index);
+    const ModalVerb verb = modal_verb_from_name(row.op);
+    if (verb == ModalVerb::kNone) {
+      ++transform_rows_skipped_;
+      continue;
+    }
+    Binding copy = row;
+    copy.op = verb == ModalVerb::kCancel ? operator_name(Operator::kGestureCancel)
+                                         : operator_name(Operator::kGestureConfirm);
+    copy.args = {};
+    if (!transform_modal_keymap_->add(copy)) {
+      if (reason != nullptr) {
+        *reason = "the move's keymap storage is too small for the reference's confirming rows";
+      }
+      return false;
+    }
+  }
+  if (static_cast<std::uint32_t>(transform_modal_keymap_->size()) + transform_rows_skipped_ !=
+      kTransformModalRows) {
+    if (reason != nullptr) {
+      *reason = "the reference's `Transform Modal Map` has " + std::to_string(source->size()) +
+                " rows, not " + std::to_string(kTransformModalRows);
+    }
+    return false;
+  }
+  return true;
+}
+
+bool Application::begin_move(const shell::input::Event& event) {
+  if (scene_ == nullptr || selection_.empty()) return false;
+  if (!transform_modal_keymap_.has_value()) return false;
+  // Copy-on-write: the borrowed scene belongs to whoever handed it over (the headless session keeps it),
+  // so a move edits a copy and points the picture at that copy. `set_scene` throws the copy away, because
+  // a new scene is a new document.
+  if (!edited_.has_value()) {
+    edited_ = *scene_;
+    scene_ = &*edited_;
+  }
+  auto* scene = &*edited_;
+  move_.objects.clear();
+  move_.originals.clear();
+  move_.offset = geometry::Vec3{};
+  // `G` is a key and carries no position; the move then starts where the pointer already stands.
+  const bool from_pointer = event.kind == shell::input::EventKind::PointerPress;
+  if (from_pointer) {
+    move_.start_x = event.x;
+    move_.start_y = event.y;
+    pointer_at_ = shell::Point{event.x, event.y};
+    pointer_seen_ = true;
+  } else if (pointer_seen_) {
+    move_.start_x = pointer_at_.x;
+    move_.start_y = pointer_at_.y;
+  } else {
+    // Never seen a pointer: the centre of the picture is the one position that is not a guess about the
+    // user's hand, and it is where a window with no mouse would be looking anyway.
+    move_.start_x = viewport_rect_.x + viewport_rect_.w / 2;
+    move_.start_y = viewport_rect_.y + viewport_rect_.h / 2;
+  }
+  for (std::int32_t object : selection_) {
+    if (object < 0 || static_cast<std::size_t>(object) >= scene->objects().size()) continue;
+    move_.objects.push_back(object);
+    move_.originals.push_back(scene->objects()[static_cast<std::size_t>(object)].mesh.positions);
+  }
+  if (move_.objects.empty()) return false;
+  if (!push_modal_layer(*transform_modal_keymap_, ModalOp::kTranslate)) return false;
+  viewport_key_ = 0;  // a move has to be able to redraw even before the pointer has travelled
+  return true;
+}
+
+geometry::Vec3 Application::offset_for(std::int32_t dx, std::int32_t dy) const {
+  const render::Camera camera = view_camera();
+  const ViewAngles angles = view_angles(camera);
+  const float height = static_cast<float>(viewport_image_.valid() ? viewport_image_.height()
+                                                                 : viewport_rect_.h);
+  if (!(height > 0.0f)) return geometry::Vec3{};
+  const float radians = camera.fov_y_degrees * 3.14159265358979323846f / 180.0f;
+  // World units per pixel *at the target plane*: the frustum's height there, divided by the picture's.
+  const float per_pixel = 2.0f * angles.distance * std::tan(radians * 0.5f) / height;
+  const geometry::Vec3 forward = geometry::normalized(camera.target - camera.eye);
+  const geometry::Vec3 right = geometry::normalized(geometry::cross(forward, camera.up));
+  const geometry::Vec3 up = geometry::normalized(geometry::cross(right, forward));
+  // Screen y grows downwards and the camera's up grows upwards, which is the only sign that is easy to
+  // get wrong here: dragging down must move the object down.
+  return right * (static_cast<float>(dx) * per_pixel) -
+         up * (static_cast<float>(dy) * per_pixel);
+}
+
+void Application::move_pointer(std::int32_t x, std::int32_t y) {
+  if (modal_ != ModalOp::kTranslate) return;
+  move_.offset = offset_for(x - move_.start_x, y - move_.start_y);
+  auto* scene = &*edited_;
+  for (std::size_t index = 0; index < move_.objects.size(); ++index) {
+    const std::vector<geometry::Vec3>& originals = move_.originals[index];
+    std::vector<geometry::Vec3> moved;
+    moved.reserve(originals.size());
+    for (const geometry::Vec3& position : originals) moved.push_back(position + move_.offset);
+    // From the originals, every time: an incremental move would accumulate rounding, and a cancelled one
+    // would leave a scene a few thousandths away from where it started.
+    scene->set_positions(static_cast<std::size_t>(move_.objects[index]), moved);
+  }
+}
+
+bool Application::end_move(bool apply) {
+  if (modal_ != ModalOp::kTranslate) return false;
+  if (!apply) {
+    auto* scene = &*edited_;
+    for (std::size_t index = 0; index < move_.objects.size(); ++index) {
+      scene->set_positions(static_cast<std::size_t>(move_.objects[index]), move_.originals[index]);
+    }
+  }
+  pop_modal_layer();
+  // The offset belongs to the move, not to the last picture it made: with the move over, a script that
+  // asks where it stands gets zero, and a confirmed move is read off the scene.
+  move_.offset = geometry::Vec3{};
+  move_.objects.clear();
+  move_.originals.clear();
+  viewport_key_ = 0;
+  return true;
+}
+
+bool Application::push_modal_layer(const shell::input::Keymap& keymap, ModalOp op) {
+  if (modal_ == op) return true;
+  if (modal_ != ModalOp::kNone) pop_modal_layer();
+  if (!keymaps_.push(const_cast<shell::input::Keymap&>(keymap))) return false;
+  if (!keymaps_.raise(keymap.name())) return false;
+  modal_ = op;
   return true;
 }
 
 bool Application::pop_modal_layer() {
-  if (!modal_active_) return false;
-  keymaps_.remove("Sculper Modal");
-  modal_active_ = false;
+  if (modal_ == ModalOp::kNone) return false;
+  // Both modal keymaps are ours and both carry their own name; removing the one that is up is enough,
+  // and removing by name cannot take out a layer that belongs to somebody else.
+  keymaps_.remove(modal_op_name(modal_) == std::string_view("translate") ? "Sculper Transform"
+                                                                        : "Sculper Modal");
+  modal_ = ModalOp::kNone;
   // The shell's own rows go back to the front, because they were in front before the drag.
   if (user_keymap_.has_value()) keymaps_.raise(user_keymap_->name());
   return true;
@@ -399,7 +550,7 @@ bool Application::begin_select_gesture(const shell::input::Event& event, const B
   if (!marquee_.begin(event.x, event.y, how)) return false;
   // The drag's own keymap on top of everything: `Esc` is `CANCEL`, `Enter` is `APPLY`, and both are rows
   // in a keymap instead of a branch in the event handler.
-  push_modal_layer();
+  push_modal_layer(*modal_keymap_, ModalOp::kGesture);
   return true;
 }
 
@@ -523,7 +674,9 @@ void Application::close() {
   box_armed_ = false;
   toolbar_open_ = false;
   toolbar_row_count_ = 0;
-  modal_active_ = false;
+  modal_ = ModalOp::kNone;
+  edited_.reset();
+  move_ = MoveModal{};
   modal_rows_skipped_ = 0;
   has_confirmed_ = false;
   camera_.reset();
@@ -804,6 +957,9 @@ std::uint64_t Application::picture_key(const shell::Rect& rect) const {
   feed_real(light.direction.z);
   feed_real(light.ambient);
   feed_colour(scene_->background());
+  // The revision and not only the sizes: a moved cube has the same vertex count before and after, and a
+  // picture keyed on that would keep the picture from before the drag.
+  feed(scene_->revision());
   feed(static_cast<std::uint64_t>(scene_->objects().size()));
   feed(static_cast<std::uint64_t>(scene_->triangles()));
   feed(static_cast<std::uint64_t>(scene_->vertices()));
@@ -1185,7 +1341,7 @@ bool Application::pointer_press(std::int32_t x, std::int32_t y, PointerModifiers
   // viewport" and "the user asked for a rectangular selection".
   if (box_armed_) {
     if (!marquee_.begin(x, y, modifiers)) return false;
-    push_modal_layer();
+    push_modal_layer(*modal_keymap_, ModalOp::kGesture);
     return true;
   }
   if (x < viewport_rect_.x || y < viewport_rect_.y || x >= viewport_rect_.right() ||
@@ -1193,7 +1349,7 @@ bool Application::pointer_press(std::int32_t x, std::int32_t y, PointerModifiers
     return false;
   }
   if (!marquee_.begin(x, y, modifiers)) return false;
-  push_modal_layer();
+  push_modal_layer(*modal_keymap_, ModalOp::kGesture);
   return true;
 }
 
@@ -1203,8 +1359,10 @@ GestureAnswer Application::pointer_release(std::int32_t x, std::int32_t y) {
   GestureAnswer answer = marquee_.release(x, y);
   // The armed box is one shot: the drag it armed has been applied, so the pointer is back to the tool.
   box_armed_ = false;
-  // ... and the modal layer leaves with the gesture it belonged to, whoever ended it.
-  pop_modal_layer();
+  // ... and the modal layer leaves with the gesture it belonged to, whoever ended it. A release with
+  // nothing to end must not take somebody else's modal down - a move is cancelled and confirmed by its
+  // own keys, not by a button that was already up.
+  if (answer.kind != GestureKind::kNone) pop_modal_layer();
   if (answer.kind == GestureKind::kNone) return answer;
   if (answer.kind == GestureKind::kClick) {
     const std::int32_t px = answer.band.x;
@@ -1235,7 +1393,7 @@ GestureAnswer Application::pointer_release(std::int32_t x, std::int32_t y) {
 
 bool Application::pointer_cancel() {
   const bool dropped = marquee_.cancel();
-  pop_modal_layer();
+  if (dropped) pop_modal_layer();
   // A modal that survives the gesture it armed is a mode you cannot see and cannot leave: cancelling
   // the band ends the armed tool as well.
   box_armed_ = false;
@@ -1441,7 +1599,18 @@ OperatorResult Application::run_operator(std::string_view name, std::string_view
       if (!known || !set_tool(tool)) return OperatorResult::kUnknown;
       return OperatorResult::kDone;
     }
+    case Operator::kTranslate:
+      // A script that calls this has no pointer to start from, and guessing one would move the selection
+      // by a number nobody asked for. A *key* has one: the mouse is wherever it already is.
+      if (event == nullptr) return OperatorResult::kUnknown;
+      return begin_move(*event) ? OperatorResult::kDone : OperatorResult::kUnknown;
     case Operator::kGestureConfirm: {
+      // `APPLY` belongs to whichever modal is open: the move keeps the picture it has dragged into
+      // place, a band applies where it stands.
+      if (modal_ == ModalOp::kTranslate) {
+        end_move(true);
+        return OperatorResult::kDone;
+      }
       // `APPLY` while a band is open: the same verb as letting go of the button, applied where the
       // pointer stands. With nothing in flight it is a modal entry with no modal - it ran, and there was
       // nothing to confirm, which is an answer and not a refusal.
@@ -1452,6 +1621,9 @@ OperatorResult Application::run_operator(std::string_view name, std::string_view
     }
     case Operator::kGestureCancel: {
       const bool had_toolbar = close_toolbar();
+      // `CANCEL` first for a move: it puts the vertices back where they were before anything else has a
+      // chance to end a gesture that is not the one being cancelled.
+      const bool had_move = end_move(false);
       const bool had_band = pointer_cancel();
       const bool had_drag = camera_.has_value() && view_nav_.cancel(*camera_);
       if (had_drag) {
@@ -1459,8 +1631,8 @@ OperatorResult Application::run_operator(std::string_view name, std::string_view
         camera_.reset();
         viewport_key_ = 0;
       }
-      return (had_toolbar || had_band || had_drag) ? OperatorResult::kCancelled
-                                                   : OperatorResult::kDone;
+      return (had_toolbar || had_move || had_band || had_drag) ? OperatorResult::kCancelled
+                                                               : OperatorResult::kDone;
     }
     case Operator::kNone:
     case Operator::kCount:
@@ -1523,6 +1695,12 @@ InputOutcome Application::handle(const shell::input::Event& event) {
   modifiers.shift = (event.mods & kShift) != 0;
   modifiers.alt = (event.mods & kAlt) != 0;
 
+  if (event.kind == EventKind::PointerPress || event.kind == EventKind::PointerMove ||
+      event.kind == EventKind::PointerRelease) {
+    pointer_at_ = shell::Point{event.x, event.y};
+    pointer_seen_ = true;
+  }
+
   switch (event.kind) {
     case EventKind::PointerPress: {
       // **The button is a key**, all of them. The left button is the *tool's*: whichever tool is active
@@ -1544,6 +1722,12 @@ InputOutcome Application::handle(const shell::input::Event& event) {
       break;
     }
     case EventKind::PointerMove:
+      if (modal_ == ModalOp::kTranslate) {
+        // The move's pointer stream is the move's: a band cannot start under it, and the picture follows
+        // because `move_pointer` bumps the scene's revision.
+        move_pointer(event.x, event.y);
+        return outcome;
+      }
       if (view_nav_.active()) {
         view_nav_.move(event.x, event.y, *camera_);
         view_moved_ = view_moved_ || view_nav_.moved();
@@ -1552,6 +1736,11 @@ InputOutcome Application::handle(const shell::input::Event& event) {
       pointer_move(event.x, event.y);
       return outcome;
     case EventKind::PointerRelease: {
+      if (modal_ == ModalOp::kTranslate) {
+        // The button that started the move is not what ends it: `Enter`/`LMB` confirm and `Esc` cancels,
+        // and this release has nothing to do with either. It is understood, not unhandled.
+        return outcome;
+      }
       if (view_nav_.active()) {
         // The release ends the drag whoever it belongs to: a grab that waits for its own button while
         // the user has already let go is a view that keeps turning.

@@ -170,7 +170,17 @@ bool Highlight::contains(std::int32_t object) const {
 
 Scene::Scene(SceneLimits limits) : limits_(limits) { reset(); }
 
+bool Scene::set_positions(std::size_t object, const std::vector<Vec3>& positions) {
+  if (object >= objects_.size()) return false;
+  std::vector<Vec3>& target = objects_[object].mesh.positions;
+  if (target.size() != positions.size()) return false;
+  target = positions;
+  ++revision_;
+  return true;
+}
+
 void Scene::reset() {
+  ++revision_;
   objects_.clear();
   camera_ = Camera{};
   light_ = Light{};

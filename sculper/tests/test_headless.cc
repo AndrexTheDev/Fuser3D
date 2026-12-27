@@ -749,6 +749,19 @@ void test_a_band_in_the_window_is_a_selection() {
 }
 
 /// The text value of a quoted field, for comparing two answers' hashes without a JSON parser in a test.
+std::string offset_field(const std::string& json) {
+  // The move's offset is an object of three reals; the checks compare it as text, because what matters
+  // is that it changes with the pointer and comes back to zero, not its digits.
+  const std::string key = "\"offset\":{";
+  auto at = json.find(key);
+  if (at == std::string::npos) {
+    return {};
+  }
+  at += key.size();
+  const auto end = json.find('}', at);
+  return end == std::string::npos ? std::string{} : json.substr(at, end - at);
+}
+
 std::string text_field(const std::string& json, const std::string& key) {
   const std::string needle = "\"" + key + "\":\"";
   const std::size_t at = json.find(needle);
@@ -1445,6 +1458,78 @@ void test_a_drag_owns_escape_while_it_is_open() {
   CHECK(contains(result, "\"modal\":false"));
 }
 
+void test_a_move_runs_under_its_own_keymap() {
+  // `G` is `transform.translate` in `Object Mode`, so the key that starts a move and the pointer that
+  // carries it are answered by two different keymaps - and while the move is open, `Sculper Transform`
+  // sits in front of everything, not `Sculper Gesture`. The report says which one answered and what the
+  // offset is, because a script that moves an object needs to know both.
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"window\",\"width\":900,\"height\":600}", &result, &error));
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":1}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  const std::string unselected = string_field(result, "viewport_hash");
+
+  // Nothing selected: `G` is refused, and nothing is open afterwards.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"g\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"refused\":1"));
+  CHECK(contains(result, "\"modal_name\":\"none\""));
+
+  // One object, selected without a click.
+  CHECK(run(session, "{\"op\":\"frame.select\",\"index\":0}", &result, &error));
+  CHECK(contains(result, "\"selection_count\":1"));
+
+  // `g` opens the move at the pointer. The keymap that answered is `Object Mode` - the row is not in
+  // `3D View` - and the map in front is the transform one.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"g\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operator\":\"transform.translate\""));
+  CHECK(contains(result, "\"keymap\":\"Object Mode\""));
+  CHECK(contains(result, "\"modal\":true"));
+  CHECK(contains(result, "\"modal_name\":\"translate\""));
+  CHECK(offset_field(result) == "\"x\":0.000,\"y\":0.000,\"z\":0.000");
+
+  // The pointer carries it, and the offset is absolute rather than accumulated: the same pointer
+  // position twice is the same offset twice, and the picture follows without a cache dropped by hand.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"move\",\"x\":600,\"y\":300}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"modal_name\":\"translate\""));
+  const std::string carried = offset_field(result);
+  CHECK(carried != "\"x\":0.000,\"y\":0.000,\"z\":0.000");
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"move\",\"x\":600,\"y\":300}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(offset_field(result) == carried);
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(string_field(result, "viewport_hash") != unselected);
+
+  // `enter` is the transform map's `CONFIRM`: the move ends, the layer goes, the object stays put.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"enter\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operator\":\"sculper.gesture_confirm\""));
+  CHECK(contains(result, "\"keymap\":\"Sculper Transform\""));
+  CHECK(contains(result, "\"modal\":false"));
+  CHECK(contains(result, "\"modal_name\":\"none\""));
+  CHECK(offset_field(result) == "\"x\":0.000,\"y\":0.000,\"z\":0.000");
+  const std::string moved = string_field(result, "viewport_hash");
+  CHECK(moved != unselected);
+
+  // A second move, cancelled: the picture comes back to what it was before that move began, byte for
+  // byte, and the confirmed move is still in it.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"g\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"modal_name\":\"translate\""));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"move\",\"x\":820,\"y\":120}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"escape\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"cancelled\":1"));
+  CHECK(contains(result, "\"keymap\":\"Sculper Transform\""));
+  CHECK(contains(result, "\"modal_name\":\"none\""));
+  CHECK(string_field(result, "viewport_hash") == moved);
+}
+
 void test_the_viewport_navigates_through_the_keymap() {
   // Middle-button orbit, Shift+MMB pan, Ctrl+MMB zoom and the horizontal wheel: four rows out of
   // Blender's `3D View` keymap, none of them ours, and every one of them a different operator name.
@@ -1775,6 +1860,7 @@ int main() {
   test_the_left_button_is_a_row_with_arguments();
   test_the_toolbar_popup_is_a_keymap_over_the_picture();
   test_a_drag_owns_escape_while_it_is_open();
+  test_a_move_runs_under_its_own_keymap();
   test_the_viewport_navigates_through_the_keymap();
   test_the_standard_views_are_keys_like_any_other();
   test_a_pick_without_a_window_is_a_sentence();

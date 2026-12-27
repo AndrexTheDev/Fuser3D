@@ -368,7 +368,7 @@ constexpr OpInfo kOps[] = {
     {"input.event", "kind (press|move|release|key|wheel), x, y (integer, window pixels), button (left|right|middle), key (name), wheel (integer notches), axis (vertical|horizontal), shift, alt, ctrl (flags)",
      "queued, kind, pending, merged, dropped, cancelled"},
     {"input.drain", "",
-     "events, clicks, bands, cancelled, unhandled, keys, operators, refused, swallowed, operator, keymap, tool, box_armed, toolbar, modal, nav, view_moved, view_yaw, view_pitch, view_distance, found, selection, selection_count, selection_names, pending"},
+     "events, clicks, bands, cancelled, unhandled, keys, operators, refused, swallowed, operator, keymap, tool, box_armed, toolbar, modal, modal_name, offset{x,y,z}, nav, view_moved, view_yaw, view_pitch, view_distance, found, selection, selection_count, selection_names, pending"},
     {"frame.box", "x0, y0, x1, y1 (integer, window pixels), add, subtract, enclose (flags)", "objects, op, band, add, subtract, enclose, selection, selection_count, selection_names"},
     {"scene.box", "x0, y0, x1, y1 (number), width, height (integer, default 320x240), enclose (flag)", "objects, band, indices, names, x0, y0, x1, y1, width, height"},
     {"view.inspect", "columns (8..160), rows (0..120), colours (0..8)", "region, rect, columns, rows, pixels, mean_luma, distinct_colours, distinct_capped, colours[{rgba,permille}], ramp, hash, dhash, ahash, ascii"},
@@ -1257,6 +1257,10 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
                ",\"toolbar\":" + flag_text(application_->toolbar_open()) +
                ",\"keymap\":" + quote(application_->last_keymap()) +
                ",\"modal\":" + flag_text(application_->modal_active()) +
+               ",\"modal_name\":" + quote(application_->modal_name()) +
+               ",\"offset\":{\"x\":" + real_text(application_->move_offset().x) +
+               ",\"y\":" + real_text(application_->move_offset().y) +
+               ",\"z\":" + real_text(application_->move_offset().z) + "}" +
                ",\"nav\":" + quote(application_->view_drag()) +
                ",\"view_moved\":" + flag_text(application_->view_moved()) +
                ",\"view_yaw\":" + real_text(app::view_angles(application_->view_camera()).yaw_degrees) +

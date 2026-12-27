@@ -9,7 +9,10 @@ namespace sculper::app {
 
 ModalVerb modal_verb_from_name(std::string_view value) {
   if (value == "CANCEL") return ModalVerb::kCancel;
-  if (value == "APPLY") return ModalVerb::kApply;
+  // Two spellings for one verb, and both are the reference's: the generic map says `APPLY`, the transform
+  // map says `CONFIRM`. They mean the same thing ("end this and keep it"), and a build that only knew one
+  // of them would silently drop four of the move's rows.
+  if (value == "APPLY" || value == "CONFIRM") return ModalVerb::kApply;
   return ModalVerb::kNone;
 }
 

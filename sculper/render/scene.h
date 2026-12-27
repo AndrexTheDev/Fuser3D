@@ -125,6 +125,18 @@ class Scene {
                     geometry::ObjReport* report, std::string* error);
 
   const std::vector<SceneObject>& objects() const { return objects_; }
+
+  /// The scene's revision: a number that changes when what the scene would draw changes.
+  ///
+  /// A cache key built from object *counts* and colours cannot see a move: the vertex count of a cube
+  /// is twelve before and after, and a viewport that keyed on it would keep the picture from before the
+  /// drag. `set_positions` bumps this, and the application feeds it into the picture key.
+  std::uint64_t revision() const { return revision_; }
+
+  /// Replaces one object's vertex positions - the one door a move opens. False when the index is out of
+  /// range or the count differs from the mesh's: a translation must not change the topology, and a door
+  /// that silently resized a mesh would be a modelling operator wearing a transform's name.
+  bool set_positions(std::size_t object, const std::vector<Vec3>& positions);
   std::uint32_t triangles() const;
   std::uint32_t vertices() const;
   geometry::Box bounds() const;
@@ -181,6 +193,7 @@ class Scene {
 
  private:
   std::vector<SceneObject> objects_;
+  std::uint64_t revision_ = 0;
   Camera camera_;
   Light light_;
   shell::Rgba background_{24, 25, 29, 255};
