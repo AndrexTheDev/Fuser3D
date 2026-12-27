@@ -132,6 +132,12 @@ einen Skip verwandeln.
    `tools/build`-Selbsttest baut die CMake-Seite mit `-Werror` und hätte es gefunden, wenn der Job
    nicht selbst an derselben Liste gescheitert wäre. Wer eine Quelle hinzufügt, fügt sie zweimal
    hinzu — und die Meldung nennt jetzt das Symbol, nicht die Datei.
+   Im achtundvierzigsten Schritt ist es **wieder** passiert (`app/view_nav.cc`), mit demselben Bild:
+   lokal grün, drei Plattformen rot. Deshalb gibt es seitdem `tools/build/test_sources.py`: der Test
+   liest beide Dateien als Text und verlangt, dass jede Übersetzungseinheit unter `sculper/` in der
+   CMake-Liste steht (und jede unter `sculper/app/` im Test-Makefile), und er hat beim ersten Lauf
+   gleich einen dritten Fall gefunden (`update_surface.cc`, das der Makefile über `$(APP)/` nennt).
+   „Zweimal hinzufügen" ist jetzt eine Prüfung und kein Vorsatz.
 
 4. **Ein Name, der ein Feld verdeckt.** Im sechsundvierzigsten Schritt entpackt
    `platform_window.cc` die `lparam`-Bitfelder in eine lokale Variable namens `bits` — und
