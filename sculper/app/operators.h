@@ -32,6 +32,8 @@
 #include <cstdint>
 #include <string_view>
 
+#include "view_nav.h"
+
 namespace sculper::app {
 
 /// The operators this build implements. `kNone` is "no such operator".
@@ -49,10 +51,15 @@ enum class Operator : std::uint8_t {
   kViewMove,
   kViewZoom,
   kViewPan,
-  /// `sculper.view_reset`: back to the scene's camera. Ours, because a view you cannot get back to is a
-  /// trap, and Blender's way back (`Home` -> `view3d.view_center_camera`) centres on a camera *object*
-  /// this build does not have.
-  kViewReset,
+  /// The standard views and the framing, all from the reference's `3D View` keymap:
+  /// `Numpad1/3/7` (and Ctrl for the far side) -> `view3d.view_axis`, `Home` -> `view3d.view_all`,
+  /// `NumpadDecimal` and `Button4` -> `view3d.view_selected`, `Numpad0` -> `view3d.view_camera`.
+  kViewAxis,
+  kViewAll,
+  kViewSelected,
+  /// `view3d.view_camera`: the picture through the *scene's* camera, which is also the way back from a
+  /// lost view - the reason the shell's own `sculper.view_reset` row is gone again.
+  kViewCamera,
   kCount
 };
 
@@ -89,5 +96,10 @@ bool read_select_action(std::string_view args, SelectAction* out);
 
 /// `SELECT`, `DESELECT`, `TOGGLE`, `INVERT` - the spelling `read_select_action` accepts, for a report.
 const char* select_action_name(SelectAction action);
+
+/// Reads `type` out of a `view3d.view_axis` argument list (`[["type","TOP"]]`). Same rule as
+/// `read_select_action`: the shape our generator emits or nothing - a default here would turn "top
+/// view" into "front view" for a typo.
+bool read_view_axis(std::string_view args, ViewAxis* out);
 
 }  // namespace sculper::app

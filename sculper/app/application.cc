@@ -143,15 +143,12 @@ bool Application::setup_keymaps(std::string* reason) {
   cancel.key = Key::Escape;
   cancel.value = KeyValue::Press;
   cancel.op = operator_name(Operator::kGestureCancel);
-  // The second row, and the last one that will ever be ours for a while: a view you cannot get back to
-  // is a trap. Blender's way back is `Home -> view3d.view_center_camera`, which centres on a camera
-  // *object*; this build has none, so the row says `sculper.view_reset` and means the scene's camera.
-  Binding home;
-  home.key = Key::Home;
-  home.value = KeyValue::Press;
-  home.op = operator_name(Operator::kViewReset);
-  if (!user_keymap_->add(cancel) || !user_keymap_->add(home)) {
-    if (reason != nullptr) *reason = "the shell's own keymap refused one of its rows";
+  // One row, and it is back to being the only one: the `Home` row this keymap carried for one step
+  // (`sculper.view_reset`) is gone, because the reference has a better answer - `Home -> view3d.view_all`
+  // frames everything, and `Numpad0 -> view3d.view_camera` is the way back to the scene's own camera. A
+  // binding of our own that the reference can express is a binding of ours that should not exist.
+  if (!user_keymap_->add(cancel)) {
+    if (reason != nullptr) *reason = "the shell's own keymap refused its one row";
     return false;
   }
   if (!keymaps_.push(*user_keymap_)) {
@@ -1117,7 +1114,57 @@ OperatorResult Application::run_operator(std::string_view name, std::string_view
       view_moved_ = true;
       return OperatorResult::kDone;
     }
-    case Operator::kViewReset:
+    case Operator::kViewAxis: {
+      ViewAxis axis = ViewAxis::kFront;
+      if (!read_view_axis(args, &axis)) return OperatorResult::kUnknown;
+      if (scene_ == nullptr) return OperatorResult::kUnknown;
+      const ViewAngles angles = view_angles(view_camera());
+      render::Camera camera = view_camera();
+      view_axis(camera, axis, camera.target, angles.distance > 0.0f ? angles.distance : 1.0f);
+      if (!camera.usable()) return OperatorResult::kUnknown;
+      camera_ = camera;
+      view_moved_ = true;
+      return OperatorResult::kDone;
+    }
+    case Operator::kViewAll:
+    case Operator::kViewSelected: {
+      if (scene_ == nullptr) return OperatorResult::kUnknown;
+      const bool only_selected = find_operator(name) == Operator::kViewSelected && !selection_.empty();
+      // An empty selection falls back to everything, which is what Blender does: `NumpadDecimal` with
+      // nothing selected must not put the camera at the origin of nothing.
+      geometry::Box box;
+      if (only_selected) {
+        for (const std::int32_t object : selection_) {
+          if (object < 0 || static_cast<std::size_t>(object) >= scene_->objects().size()) continue;
+          for (const geometry::Vec3& position : scene_->objects()[static_cast<std::size_t>(object)]
+                                                  .mesh.positions) {
+            box.grow(position);
+          }
+        }
+      } else {
+        box = scene_->bounds();
+      }
+      if (box.empty) return OperatorResult::kUnknown;
+      const render::Vec3 centre = (box.min + box.max) * 0.5f;
+      const float radius = std::max(length(box.max - box.min) * 0.5f, 1e-4f);
+      render::Camera camera = view_camera();
+      const ViewAngles angles = view_angles(camera);
+      const float distance = frame_distance(radius, camera.fov_y_degrees);
+      if (!(distance > 0.0f)) return OperatorResult::kUnknown;
+      // The direction the user is looking from is kept: framing is a zoom and a move of the target, not
+      // a jump to an axis the user did not ask for.
+      const render::Vec3 direction =
+          angles.distance > 0.0f ? normalized(camera.eye - camera.target)
+                                 : normalized(render::Vec3{1.0f, -1.0f, 0.7f});
+      camera.target = centre;
+      camera.eye = centre + direction * distance;
+      if (!camera.usable()) return OperatorResult::kUnknown;
+      camera_ = camera;
+      view_moved_ = true;
+      return OperatorResult::kDone;
+    }
+    case Operator::kViewCamera:
+      // Through the scene's camera: the picture a file says, and the way out of a view that got lost.
       view_reset();
       return OperatorResult::kDone;
     case Operator::kGestureCancel: {

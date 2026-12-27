@@ -469,6 +469,32 @@ bool named_key(const std::string& name, sculper::shell::input::Key* key) {
     *key = Key::Home;
     return true;
   }
+  // The numeric block is its own device in Blender's vocabulary - `NUMPAD_1` is view-front, not the
+  // digit 1 - and these four are the standard views plus the way back to the scene's camera.
+  if (name == "numpad0") {
+    *key = Key::Numpad0;
+    return true;
+  }
+  if (name == "numpad1") {
+    *key = Key::Numpad1;
+    return true;
+  }
+  if (name == "numpad3") {
+    *key = Key::Numpad3;
+    return true;
+  }
+  if (name == "numpad5") {
+    *key = Key::Numpad5;
+    return true;
+  }
+  if (name == "numpad7") {
+    *key = Key::Numpad7;
+    return true;
+  }
+  if (name == "numpaddecimal") {
+    *key = Key::NumpadDecimal;
+    return true;
+  }
   if (name == "tab") {
     *key = Key::Tab;
     return true;
@@ -1189,7 +1215,7 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
           ok = false;
         } else if (!named_key(key_name, &event.key)) {
           failure = "\"key\" is not a name this layer knows: letters a-z, escape, space, enter, tab, "
-                    "backspace";
+                    "backspace, home, numpad0, numpad1, numpad3, numpad5, numpad7, numpaddecimal";
           ok = false;
         } else {
           event.kind = sculper::shell::input::EventKind::KeyPress;

@@ -154,6 +154,79 @@ void ViewNav::pan_notches(const render::Camera& camera, std::int32_t notches, st
   out.eye = camera.eye - shift;
 }
 
+void view_axis(render::Camera& camera, ViewAxis axis, const render::Vec3& target, float distance) {
+  const float d = distance > 0.0f ? distance : 1.0f;
+  camera.target = target;
+  switch (axis) {
+    case ViewAxis::kFront:
+      camera.eye = render::Vec3{target.x, target.y - d, target.z};
+      camera.up = render::Vec3{0.0f, 0.0f, 1.0f};
+      break;
+    case ViewAxis::kBack:
+      camera.eye = render::Vec3{target.x, target.y + d, target.z};
+      camera.up = render::Vec3{0.0f, 0.0f, 1.0f};
+      break;
+    case ViewAxis::kRight:
+      camera.eye = render::Vec3{target.x + d, target.y, target.z};
+      camera.up = render::Vec3{0.0f, 0.0f, 1.0f};
+      break;
+    case ViewAxis::kLeft:
+      camera.eye = render::Vec3{target.x - d, target.y, target.z};
+      camera.up = render::Vec3{0.0f, 0.0f, 1.0f};
+      break;
+    case ViewAxis::kTop:
+      // Looking down: the eye is above the target and the picture's up direction is +Y, because a top
+      // view that kept up = +Z would be looking along its own up vector.
+      camera.eye = render::Vec3{target.x, target.y, target.z + d};
+      camera.up = render::Vec3{0.0f, 1.0f, 0.0f};
+      break;
+    case ViewAxis::kBottom:
+      camera.eye = render::Vec3{target.x, target.y, target.z - d};
+      camera.up = render::Vec3{0.0f, -1.0f, 0.0f};
+      break;
+  }
+}
+
+const char* view_axis_name(ViewAxis axis) {
+  switch (axis) {
+    case ViewAxis::kFront:
+      return "FRONT";
+    case ViewAxis::kBack:
+      return "BACK";
+    case ViewAxis::kRight:
+      return "RIGHT";
+    case ViewAxis::kLeft:
+      return "LEFT";
+    case ViewAxis::kTop:
+      return "TOP";
+    case ViewAxis::kBottom:
+      return "BOTTOM";
+  }
+  return "";
+}
+
+bool view_axis_from_name(std::string_view name, ViewAxis* out) {
+  if (out == nullptr) return false;
+  for (const ViewAxis axis : {ViewAxis::kFront, ViewAxis::kBack, ViewAxis::kRight, ViewAxis::kLeft,
+                              ViewAxis::kTop, ViewAxis::kBottom}) {
+    if (name == view_axis_name(axis)) {
+      *out = axis;
+      return true;
+    }
+  }
+  return false;
+}
+
+float frame_distance(float radius, float fov_y_degrees) {
+  if (!(radius > 0.0f)) return 0.0f;
+  const float half = radians(fov_y_degrees) * 0.5f;
+  const float tangent = std::tan(half);
+  if (!(tangent > 0.0f)) return 0.0f;
+  // A tenth of the radius as margin: a model framed exactly at the edge of the picture looks cut off on
+  // a display whose window is a pixel narrower than the one it was framed in.
+  return radius * 1.1f / tangent;
+}
+
 const char* view_mode_name(ViewMode mode) {
   switch (mode) {
     case ViewMode::kNone:

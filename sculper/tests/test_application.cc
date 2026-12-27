@@ -1057,13 +1057,14 @@ void test_the_viewport_can_be_orbited_panned_and_zoomed() {
   app.handle(release(Key::MouseMiddle));
   CHECK(view_angles(app.view_camera()).distance < distance_before);
 
-  // Home is the shell's own row and it goes back to the scene's camera - the picture is the one before
-  // the first orbit, byte for byte.
-  Event home;
-  home.kind = EventKind::KeyPress;
-  home.key = Key::Home;
-  CHECK(app.handle(home).operators == 1);
-  CHECK(app.last_operator() == "sculper.view_reset");
+  // Numpad 0 is `view3d.view_camera` in the reference: the picture through the *scene's* camera. That is
+  // the way back from a lost view, which is why the shell's own `Home` row is gone again - the
+  // reference had a better answer.
+  Event camera_view;
+  camera_view.kind = EventKind::KeyPress;
+  camera_view.key = Key::Numpad0;
+  CHECK(app.handle(camera_view).operators == 1);
+  CHECK(app.last_operator() == "view3d.view_camera");
   CHECK(!app.view_moved());
   const sculper::app::FrameReport reset = app.render();
   CHECK(reset.viewport_hash == plain.viewport_hash);
@@ -1094,6 +1095,135 @@ void test_the_viewport_can_be_orbited_panned_and_zoomed() {
   CHECK(app.handle(wheel).unhandled == 1);
   // ... and a right-button press during a view drag does not start a band.
   CHECK(app.handle(press(Key::MouseRight, centre_x, centre_y, 0u)).refused == 1);
+}
+
+void test_the_standard_views_are_the_reference_rows() {
+  using sculper::app::frame_distance;
+  using sculper::app::view_angles;
+  using sculper::app::view_axis;
+  using sculper::app::view_axis_from_name;
+  using sculper::app::view_axis_name;
+  using sculper::app::ViewAxis;
+  using sculper::render::Camera;
+  using sculper::render::Vec3;
+  using sculper::shell::input::Event;
+  using sculper::shell::input::EventKind;
+  using sculper::shell::input::Key;
+  using sculper::shell::input::kCtrl;
+
+  // The six views as arithmetic. Every one keeps the distance and lands on a right angle, and every one
+  // is `usable()` - including the two poles, which is the whole reason they do not go through `orbit`:
+  // at exactly 90 degrees the usual up vector is parallel to the view direction.
+  Camera camera = Camera::orbit(12.0f, 34.0f, 7.0f, Vec3{1.0f, 2.0f, 3.0f});
+  const float distance = view_angles(camera).distance;
+  const Vec3 target = camera.target;
+  struct Expect {
+    ViewAxis axis;
+    float yaw;
+    float pitch;
+  };
+  for (const Expect& want : {Expect{ViewAxis::kFront, -90.0f, 0.0f},
+                             Expect{ViewAxis::kBack, 90.0f, 0.0f},
+                             Expect{ViewAxis::kRight, 0.0f, 0.0f},
+                             Expect{ViewAxis::kLeft, 180.0f, 0.0f},
+                             Expect{ViewAxis::kTop, 0.0f, 90.0f},
+                             Expect{ViewAxis::kBottom, 0.0f, -90.0f}}) {
+    Camera one = camera;
+    view_axis(one, want.axis, target, distance);
+    CHECK(one.usable());
+    CHECK(one.target == target);
+    CHECK(closes(view_angles(one).distance, distance));
+    CHECK(closes(view_angles(one).pitch_degrees, want.pitch));
+    // The yaw of a pole view is decided by the up vector, so only the three truly horizontal ones are
+    // compared here; the poles are compared against their up vector below.
+    if (want.pitch == 0.0f) CHECK(closes(view_angles(one).yaw_degrees, want.yaw));
+  }
+  Camera top = camera;
+  view_axis(top, ViewAxis::kTop, target, 5.0f);
+  const Vec3 top_up = top.up;
+  CHECK((top_up == Vec3{0.0f, 1.0f, 0.0f}));
+  const Vec3 top_eye = top.eye;
+  CHECK((top_eye == Vec3{target.x, target.y, target.z + 5.0f}));
+  Camera bottom = camera;
+  view_axis(bottom, ViewAxis::kBottom, target, 5.0f);
+  const Vec3 bottom_up = bottom.up;
+  CHECK((bottom_up == Vec3{0.0f, -1.0f, 0.0f}));
+  const Vec3 bottom_eye = bottom.eye;
+  CHECK((bottom_eye == Vec3{target.x, target.y, target.z - 5.0f}));
+  // The names are the argument vocabulary, both ways.
+  CHECK(std::string(view_axis_name(ViewAxis::kTop)) == "TOP");
+  ViewAxis parsed = ViewAxis::kFront;
+  CHECK(view_axis_from_name("BOTTOM", &parsed));
+  CHECK(parsed == ViewAxis::kBottom);
+  CHECK(!view_axis_from_name("top", &parsed));  // case is part of the vocabulary
+  CHECK(!view_axis_from_name("DIAGONAL", &parsed));
+
+  // Framing: a sphere of radius r fits when the distance is r / tan(fov/2), plus a tenth.
+  CHECK((closes(frame_distance(1.0f, 40.0f), 1.1f / std::tan(20.0f * 3.14159265358979f / 180.0f))));
+  CHECK(frame_distance(2.0f, 40.0f) > frame_distance(1.0f, 40.0f));
+  CHECK(frame_distance(0.0f, 40.0f) == 0.0f);
+
+  // And now the rows: Numpad 1/3/7 are the reference's `view3d.view_axis`, Ctrl the far side.
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1200, 700), &reason));
+  sculper::render::Scene scene;
+  CHECK(add_cube(scene, &reason));
+  app.set_scene(&scene);
+  const sculper::app::FrameReport plain = app.render();
+  const sculper::shell::Rect picture = app.viewport_rect();
+  const std::int32_t centre_x = picture.x + picture.w / 2;
+  const std::int32_t centre_y = picture.y + picture.h / 2;
+
+  const auto key = [](Key one, sculper::shell::input::ModifierMask mods) {
+    Event event;
+    event.kind = EventKind::KeyPress;
+    event.key = one;
+    event.mods = mods;
+    return event;
+  };
+
+  const float start_distance = view_angles(app.view_camera()).distance;
+  CHECK(app.handle(key(Key::Numpad1, 0u)).operators == 1);
+  CHECK(app.last_operator() == "view3d.view_axis");
+  CHECK(closes(view_angles(app.view_camera()).yaw_degrees, -90.0f));
+  CHECK(closes(view_angles(app.view_camera()).pitch_degrees, 0.0f));
+  CHECK(closes(view_angles(app.view_camera()).distance, start_distance));
+  CHECK(app.handle(key(Key::Numpad1, kCtrl)).operators == 1);
+  CHECK(closes(view_angles(app.view_camera()).yaw_degrees, 90.0f));  // BACK
+  CHECK(app.handle(key(Key::Numpad3, 0u)).operators == 1);
+  CHECK(closes(view_angles(app.view_camera()).yaw_degrees, 0.0f));  // RIGHT
+  CHECK(app.handle(key(Key::Numpad7, 0u)).operators == 1);
+  CHECK(closes(view_angles(app.view_camera()).pitch_degrees, 90.0f));  // TOP, and it is not a clamp
+  CHECK(app.render().viewport_rendered);  // the picture really was taken again
+
+  // Home frames everything: the cube ends up in the middle of the picture, which is what "framed" means.
+  Event home;
+  home.kind = EventKind::KeyPress;
+  home.key = Key::Home;
+  CHECK(app.handle(home).operators == 1);
+  CHECK(app.last_operator() == "view3d.view_all");
+  app.render();
+  app.clear_selection();
+  CHECK(app.pick(centre_x, centre_y));  // the object is where the framing put it
+  // NumpadDecimal frames the selection, and with nothing selected it falls back to everything.
+  app.clear_selection();
+  Event frame_selected;
+  frame_selected.kind = EventKind::KeyPress;
+  frame_selected.key = Key::NumpadDecimal;
+  CHECK(app.handle(frame_selected).operators == 1);
+  CHECK(app.last_operator() == "view3d.view_selected");
+
+  // Numpad 5 is orthographic/perspective, and this rasteriser has only one of the two: refused by name.
+  const sculper::app::InputOutcome ortho = app.handle(key(Key::Numpad5, 0u));
+  CHECK(ortho.refused == 1);
+  CHECK(app.last_operator() == "view3d.view_persportho");
+
+  // Numpad 0 is the scene's camera, and the frame is the one before the first key.
+  CHECK(app.handle(key(Key::Numpad0, 0u)).operators == 1);
+  CHECK(app.last_operator() == "view3d.view_camera");
+  CHECK(!app.view_moved());
+  CHECK(app.render().hash == plain.hash);
 }
 
 void test_a_scene_too_expensive_for_the_viewport_is_not_a_frame_failure() {
@@ -1195,7 +1325,7 @@ void test_the_keyboard_is_data_not_a_switch() {
   CHECK(app.keymaps().at(3).name() == "Object Non-modal");
   CHECK(app.keymaps().at(4).name() == "Window");
   CHECK(app.user_keymap() != nullptr);
-  CHECK(app.user_keymap()->size() == 2);  // Escape and Home, and they are the only ones
+  CHECK(app.user_keymap()->size() == 1);  // Escape: the shell has exactly one row of its own
 
   // A: `object.select_all` with `action="SELECT"`, resolved out of Blender's own data. The operator is
   // ours; the binding is not.
@@ -1299,12 +1429,12 @@ void test_the_keyboard_is_data_not_a_switch() {
 
   // The operator table itself: three names, and the one that is ours is namespaced so it cannot be
   // mistaken for a Blender operator.
-  CHECK(sculper::app::operator_count() == 8);
+  CHECK(sculper::app::operator_count() == 11);
   CHECK(sculper::app::find_operator("sculper.gesture_cancel") ==
         sculper::app::Operator::kGestureCancel);
-  CHECK(sculper::app::find_operator("view3d.view_camera") == sculper::app::Operator::kNone);
-  CHECK(app.run_operator("view3d.view_camera") == OperatorResult::kUnknown);
-  CHECK(app.last_operator() == "view3d.view_camera");
+  CHECK(sculper::app::find_operator("view3d.view_persportho") == sculper::app::Operator::kNone);
+  CHECK(app.run_operator("view3d.view_persportho") == OperatorResult::kUnknown);
+  CHECK(app.last_operator() == "view3d.view_persportho");
   // An argument list this build cannot read is a refusal, not a default: `select_all` without its
   // `action` would otherwise have to guess between SELECT and DESELECT.
   CHECK(app.run_operator("object.select_all", "") == OperatorResult::kUnknown);
@@ -1334,6 +1464,7 @@ void run_all() {
   test_events_become_the_same_gesture_a_script_can_make();
   test_the_keyboard_is_data_not_a_switch();
   test_the_viewport_can_be_orbited_panned_and_zoomed();
+  test_the_standard_views_are_the_reference_rows();
   test_a_scene_too_expensive_for_the_viewport_is_not_a_frame_failure();
   test_a_frame_can_be_written_for_a_human();
   test_closed_is_closed();

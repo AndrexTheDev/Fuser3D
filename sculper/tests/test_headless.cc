@@ -1321,12 +1321,12 @@ void test_the_viewport_navigates_through_the_keymap() {
   CHECK(contains(result, "\"unhandled\":1"));
   CHECK(contains(result, "\"operators\":0"));
 
-  // Home is the shell's own row: back to the scene's camera, and the frame is the one from before.
+  // Numpad 0 is `view3d.view_camera`: back through the scene's camera, where the angles are -45/27.938.
   CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
-  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"home\"}", &result,
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"numpad0\"}", &result,
             &error));
   CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
-  CHECK(contains(result, "\"operator\":\"sculper.view_reset\""));
+  CHECK(contains(result, "\"operator\":\"view3d.view_camera\""));
   CHECK(contains(result, "\"view_moved\":false"));
   CHECK(contains(result, "\"view_yaw\":-45.000"));
 
@@ -1335,6 +1335,56 @@ void test_the_viewport_navigates_through_the_keymap() {
                       "\"axis\":\"diagonal\"}",
              &result, &error));
   CHECK(contains(error, "vertical, horizontal"));
+}
+
+void test_the_standard_views_are_keys_like_any_other() {
+  // Numpad 1/3/7, Home, Numpad 5 and Numpad 0: seven rows out of Blender's `3D View` keymap, and every
+  // one of them lands in the same report as a key press - because that is all a view key is.
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"window\",\"width\":900,\"height\":600}", &result, &error));
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":1}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"numpad1\"}", &result,
+            &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operator\":\"view3d.view_axis\""));
+  CHECK(contains(result, "\"view_yaw\":-90.000"));
+  CHECK(contains(result, "\"view_pitch\":0.000"));
+
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"numpad7\"}", &result,
+            &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"view_pitch\":90.000"));  // the pole is exact, not clamped at 89
+  CHECK(contains(result, "\"view_yaw\":0.000"));     // a pole has no yaw; the up vector +Y gives it one
+
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"numpad3\","
+                     "\"ctrl\":true}",
+            &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"view_yaw\":180.000"));  // LEFT, the far side of RIGHT
+
+  // Home frames everything, and the object ends up under the middle of the picture.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"home\"}", &result,
+            &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operator\":\"view3d.view_all\""));
+  CHECK(run(session, "{\"op\":\"frame.pick\",\"x\":440,\"y\":320}", &result, &error));
+  CHECK(contains(result, "\"hit\":true"));
+
+  // Numpad 5 is orthographic, which this rasteriser is not: refused by name.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"numpad5\"}", &result,
+            &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"refused\":1"));
+  CHECK(contains(result, "\"operator\":\"view3d.view_persportho\""));
+
+  // The vocabulary of key names is finite and the refusal says so.
+  CHECK(!run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"numpad2\"}", &result,
+             &error));
+  CHECK(contains(error, "numpaddecimal"));
 }
 
 void test_quit_ends_the_stream_without_failing_it() {
@@ -1540,6 +1590,7 @@ int main() {
   test_events_go_through_a_queue_like_a_window_would();
   test_keys_are_operators_and_a_missing_one_is_counted();
   test_the_viewport_navigates_through_the_keymap();
+  test_the_standard_views_are_keys_like_any_other();
   test_a_pick_without_a_window_is_a_sentence();
   test_a_scene_can_be_asked_what_is_under_a_pixel();
   test_a_rendered_view_can_be_read_as_text_too();

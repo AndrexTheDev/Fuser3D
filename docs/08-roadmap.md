@@ -723,6 +723,20 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    ein Blick, aus dem man nicht zurückkommt, ist eine Falle). Der Operator-Vorrat wächst damit von
    drei auf acht Namen, und der Bericht nennt die Winkel: `view_yaw`, `view_pitch`, `view_distance`,
    `nav`, `view_moved`. 453 Checks in `test_application`, 734 in `test_headless`.
+   *Vorhanden (neu):* **die Standardansichten**, ebenfalls ohne eine einzige neue Bindung:
+   `Numpad1/3/7` (und Strg für die Gegenseite) sind `view3d.view_axis` mit `type=FRONT/BACK/RIGHT/
+   LEFT/TOP/BOTTOM`, `Home` ist `view3d.view_all`, `Numpad .` ist `view3d.view_selected`, `Numpad 0`
+   ist `view3d.view_camera`, und `Numpad 5` (`view3d.view_persportho`) wird **abgelehnt** — dieser
+   Rasteriser ist perspektivisch, und ein Schalter, der nichts tut, ist schlimmer als ein „kann ich
+   nicht" mit Namen. Drei Entscheidungen: die **Polansichten gehen nicht durch `orbit`** (bei 90° sind
+   Blickrichtung und Hochachse parallel; `view_axis(TOP)` setzt die Hochachse auf +Y und den Pitch
+   exakt auf 90, statt bei 89,9° zu klemmen, was sichtbar keine Draufsicht ist); **`view_all` rahmt
+   eine Kugel** statt einer Kiste (drehinvariant, also aus jeder Richtung gleich, und die Blickrichtung
+   bleibt erhalten — Rahmen ist Zoom plus Zielpunkt, kein Sprung auf eine Achse); und die eigene
+   `sculper.view_reset`-Zeile aus dem Schritt davor ist **wieder weg**, weil `Numpad 0` der bessere Weg
+   zurück ist — eine eigene Bindung, die die Referenz ausdrücken kann, ist eine zu viel. Der
+   Operator-Vorrat: elf Namen (acht aus der Referenz, drei eigene), und die Shell-Keymap hat wieder
+   genau eine Zeile. 518 Checks in `test_application`, 760 in `test_headless`.
    Dazu `sculper/shell/input/ime.{h,cc}` für die Eingabemethoden. Die Regel, die zählt: **eine
    offene Komposition schluckt die Tastatur.** Enter schließt ab, Escape verwirft, alles andere
    gehört dem IME — sonst feuert das Tippen von „ni" in einer japanischen Komposition die Tasten N

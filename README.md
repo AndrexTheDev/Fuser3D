@@ -12,7 +12,7 @@
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
 > SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files, Blenders eigene
 > Python-Testsuite und der Keymap-Abgleich — zusammen ein Performance-Vertrag mit 880
-> Python-Tests, 45.819 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
+> Python-Tests, 45.910 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
 > ASan+UBSan+LSan, ein zweiter Compiler (clang), die Pyflakes-Regeln für Python, mypy über alle
 > Werkzeuge (Produktionscode bei null Fehlern), die
 > SDNA-Parität gegen die Referenz und ein Gate, das die **hier genannten Zahlen** mit dem
@@ -485,9 +485,45 @@ Bericht, weil „es hat sich gedreht" keine Prüfung ist. Vier Entscheidungen:
   erfinden wäre die eine Bindung neben vier, die wir nicht erfunden haben — also steht `unhandled` im
   Bericht, und der Zoom liegt auf Strg+MMB, wo die Referenz ihn hat.
 
-`Home` ist die zweite eigene Zeile der Shell (`sculper.view_reset`): zurück auf die Kamera der Szene.
-Ein Blick, aus dem man nicht zurückkommt, ist eine Falle — und Blenders Weg zurück (`Home →
-view3d.view_center_camera`) zentriert auf ein Kamera-*Objekt*, das dieser Build nicht hat.
+### Die Standardansichten sind auch nur Zeilen
+
+Seit dem neunundvierzigsten Schritt kommt der Rest der Ansichten aus derselben Tabelle — und die
+Shell hat **wieder genau eine eigene Zeile**, weil der Weg zurück in der Referenz steht:
+
+| Taste | Zeile in der Referenz | Wirkung |
+| --- | --- | --- |
+| `Numpad 1` / `Strg` | `view3d.view_axis type=FRONT` / `BACK` | von vorn, von hinten |
+| `Numpad 3` / `Strg` | `…=RIGHT` / `LEFT` | von rechts, von links |
+| `Numpad 7` / `Strg` | `…=TOP` / `BOTTOM` | von oben, von unten |
+| `Numpad 5` | `view3d.view_persportho` | orthografisch — **abgelehnt**, s.u. |
+| `Home` | `view3d.view_all` | alles ins Bild |
+| `Numpad .` | `view3d.view_selected` | die Auswahl ins Bild |
+| `Numpad 0` | `view3d.view_camera` | durch die Kamera der Szene |
+
+```
+$ printf '%s\n' '{"op":"window","width":900,"height":600}' \
+               '{"op":"scene.add","primitive":"cube","size":1}' \
+               '{"op":"frame.render"}' \
+               '{"op":"input.event","kind":"key","key":"numpad1"}' \
+               '{"op":"input.drain"}' | sculper --headless
+# … "operator":"view3d.view_axis","view_yaw":-90.000,"view_pitch":0.000,"view_distance":6.403
+```
+
+Drei Details, die man sonst erst am Bild merkt:
+
+* **Die Polansichten gehen nicht durch `orbit`.** Bei genau 90° sind Blickrichtung und Hochachse
+  parallel, und das Bild ist undefiniert; `view_axis(TOP)` setzt darum die Hochachse auf `+Y` und den
+  Pitch exakt auf 90 — kein Clamp bei 89,9°, der sichtbar keine Draufsicht ist.
+* **`Home` zentriert auf eine Kugel, nicht auf eine Kiste.** Eine Kugel ist drehinvariant, also rahmt
+  `view_all` aus jeder Richtung gleich ein; die Richtung, aus der man schaut, bleibt dabei erhalten
+  (Rahmen ist Zoom plus Zielpunkt, kein Sprung auf eine Achse).
+* **`Numpad 5` wird abgelehnt, nicht ignoriert.** Dieser Rasteriser ist perspektivisch; ein
+  Orthografie-Schalter, der nichts tut, wäre schlimmer als ein „kann ich nicht" mit Namen
+  (`view3d.view_persportho` im `refused`-Zähler).
+
+Die eigene `sculper.view_reset`-Zeile aus dem achtundvierzigsten Schritt ist damit wieder weg: sie war
+der Weg zurück, solange es `Numpad 0` nicht gab. Eine eigene Bindung, die die Referenz ausdrücken kann,
+ist eine eigene Bindung zu viel.
 
 ### Ein Bild, das ein Agent lesen kann
 

@@ -16,11 +16,14 @@ namespace {
 constexpr OperatorEntry kOperators[] = {
     {"object.select_all", Operator::kSelectAll},
     {"sculper.gesture_cancel", Operator::kGestureCancel},
-    {"sculper.view_reset", Operator::kViewReset},
     {"view3d.move", Operator::kViewMove},
     {"view3d.rotate", Operator::kViewRotate},
     {"view3d.select_box", Operator::kSelectBox},
+    {"view3d.view_all", Operator::kViewAll},
+    {"view3d.view_axis", Operator::kViewAxis},
+    {"view3d.view_camera", Operator::kViewCamera},
     {"view3d.view_pan", Operator::kViewPan},
+    {"view3d.view_selected", Operator::kViewSelected},
     {"view3d.zoom", Operator::kViewZoom},
 };
 
@@ -85,6 +88,18 @@ bool read_select_action(std::string_view args, SelectAction* out) {
     return true;
   }
   return false;
+}
+
+bool read_view_axis(std::string_view args, ViewAxis* out) {
+  if (out == nullptr) return false;
+  const std::size_t key = args.find("\"type\"");
+  if (key == std::string_view::npos) return false;
+  std::string_view value;
+  std::size_t cursor = key + std::string_view("\"type\"").size();
+  while (cursor < args.size() && (args[cursor] == ',' || args[cursor] == ' ')) ++cursor;
+  cursor = read_quoted(args, cursor, &value);
+  if (cursor == std::string_view::npos) return false;
+  return view_axis_from_name(value, out);
 }
 
 const char* select_action_name(SelectAction action) {
