@@ -751,6 +751,15 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    weiterhin genau ein Band (`box_armed`) und wechselt das Werkzeug nicht; das tut `set_tool`, und der
    Schritt danach ist das Werkzeug-Popup, das es aufruft. 595 Checks in `test_application`,
    805 in `test_headless`.
+   *Vorhanden (neu):* **das Werkzeug-Popup** — `Space` (`Window`) ist `wm.toolbar`, das Popup zeigt die
+   Keymap `Toolbar Popup`, und deren fünf Zeilen sind `wm.tool_set_by_id` mit einem Werkzeug-Namen
+   (`builtin.select_lasso`, `builtin.measure`, `builtin.cursor`, `builtin.transform`, `builtin.select`).
+   Vier davon hat dieser Bau nicht: sie stehen gedimmt mit ihrer Referenz-Kennung in der Liste, und die
+   Taste ist ein `refused` mit Namen. `W` schaltet auf Tweak (`set_tool`), und danach ist die linke
+   Taste `view3d.select` — der Wechsel ist im Textkanal nachweisbar. Gezeichnet wird ein Kasten über der
+   Bildecke, eine Zeile pro Werkzeug, der aktive Eintrag mit Balken; Escape, eine Wahl oder Fokusverlust
+   schließen ihn, weil ein Popup, das offen bleibt, ein Modus ist. Vierzehn Operatoren, 654 Checks in
+   `test_application`, 844 in `test_headless`.
    Dazu `sculper/shell/input/ime.{h,cc}` für die Eingabemethoden. Die Regel, die zählt: **eine
    offene Komposition schluckt die Tastatur.** Enter schließt ab, Escape verwirft, alles andere
    gehört dem IME — sonst feuert das Tippen von „ni" in einer japanischen Komposition die Tasten N

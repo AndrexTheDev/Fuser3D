@@ -7,6 +7,7 @@
 #include "../shell/input/default_keymaps.h"
 
 #include <algorithm>
+#include <cstring>
 #include <array>
 #include <filesystem>
 #include <fstream>
@@ -216,6 +217,12 @@ bool Application::push_tool_layer(Tool tool, std::string* reason) {
     if (reason != nullptr) *reason = "the keymap stack refused the tool's keymap";
     return false;
   }
+  // The popup sits between the shell's own rows and the tool while it is open: `W` has to reach
+  // `wm.tool_set_by_id` and not whatever the tool's keymap would have said about it.
+  if (toolbar_open_ && !keymaps_.raise("Toolbar Popup")) {
+    if (reason != nullptr) *reason = "the keymap stack lost the toolbar popup";
+    return false;
+  }
   if (user_keymap_.has_value() && !keymaps_.raise(user_keymap_->name())) {
     if (reason != nullptr) *reason = "the keymap stack lost the shell's own keymap";
     return false;
@@ -223,10 +230,92 @@ bool Application::push_tool_layer(Tool tool, std::string* reason) {
   return true;
 }
 
+void Application::refresh_toolbar_rows() {
+  using shell::input::Binding;
+  for (std::uint32_t index = 0; index < toolbar_row_count_; ++index) {
+    const std::string_view label(toolbar_labels_[index].data());
+    Tool tool = Tool::kSelectBox;
+    const bool known = tool_from_name(label, &tool) && tool_info(tool) != nullptr &&
+                       find_operator(tool_operator(tool)) != Operator::kNone;
+    toolbar_rows_[index].available = known;
+    toolbar_rows_[index].active = known && tool == tool_;
+  }
+}
+
+bool Application::open_toolbar(std::string* reason) {
+  using shell::input::Binding;
+  using shell::input::Keymap;
+  Keymap* popup = shell::input::default_keymaps().find("Toolbar Popup");
+  if (popup == nullptr) {
+    if (reason != nullptr) *reason = "the factory keymaps have no `Toolbar Popup` to open";
+    return false;
+  }
+  // The rows are the keymap's rows: every binding that invokes `wm.tool_set_by_id`, with the tool id it
+  // names. Nothing here decides what a toolbar lists - the reference does, and a tool this build does
+  // not have stays in the list with its id and no halo.
+  toolbar_row_count_ = 0;
+  for (std::uint32_t index = 0; index < popup->size() && toolbar_row_count_ < kToolbarRows; ++index) {
+    const Binding& binding = popup->at(index);
+    if (binding.op != "wm.tool_set_by_id") continue;
+    std::string_view id;
+    if (!read_string_arg(binding.args, "name", &id)) continue;
+    char key[24] = {};
+    format_binding(binding, key, sizeof(key));
+    // `format_binding` appends the value in parentheses for CLICK and CLICK_DRAG rows; a popup lists
+    // keys, and these rows are presses, so the plain spelling is what the column shows.
+    const std::string_view key_text(key);
+    const std::size_t paren = key_text.find('(');
+    const std::size_t key_length = std::min(paren == std::string_view::npos ? key_text.size() : paren,
+                                            toolbar_keys_[toolbar_row_count_].size() - 1);
+    std::memcpy(toolbar_keys_[toolbar_row_count_].data(), key_text.data(), key_length);
+    toolbar_keys_[toolbar_row_count_][key_length] = '\0';
+    // The label is the tool's own name when this build has the tool, and the reference's id when it does
+    // not: a dimmed row that says `builtin.transform` is telling the truth about what is missing, and a
+    // row that says "Move" would claim a tool that is not here.
+    Tool known_tool = Tool::kSelectBox;
+    const bool known = tool_from_name(id, &known_tool);
+    const std::string_view text = known ? std::string_view(tool_info(known_tool)->name) : id;
+    auto& label = toolbar_labels_[toolbar_row_count_];
+    const std::size_t label_length = std::min(text.size(), label.size() - 1);
+    std::memcpy(label.data(), text.data(), label_length);
+    label[label_length] = '\0';
+    toolbar_rows_[toolbar_row_count_].key = toolbar_keys_[toolbar_row_count_].data();
+    toolbar_rows_[toolbar_row_count_].label = label.data();
+    ++toolbar_row_count_;
+  }
+  if (toolbar_row_count_ == 0) {
+    if (reason != nullptr) *reason = "`Toolbar Popup` names no tool this build can read";
+    return false;
+  }
+  refresh_toolbar_rows();
+  // Into the stack first, then in front: `push_tool_layer` is where the order is written down (shell,
+  // popup, tool, editor, ...), and it can only raise a keymap that is in the stack.
+  if (!keymaps_.push(*popup)) {
+    if (reason != nullptr) *reason = "the keymap stack already had a `Toolbar Popup` in it";
+    return false;
+  }
+  toolbar_open_ = true;
+  if (!push_tool_layer(tool_, reason)) {
+    toolbar_open_ = false;
+    keymaps_.remove("Toolbar Popup");
+    return false;
+  }
+  return true;
+}
+
+bool Application::close_toolbar() {
+  if (!toolbar_open_) return false;
+  toolbar_open_ = false;
+  keymaps_.remove("Toolbar Popup");
+  if (user_keymap_.has_value()) keymaps_.raise(user_keymap_->name());
+  return true;
+}
+
 bool Application::set_tool(Tool tool) {
   std::string reason;
   if (!push_tool_layer(tool, &reason)) return false;
   tool_ = tool;
+  refresh_toolbar_rows();
   return true;
 }
 
@@ -362,6 +451,8 @@ void Application::close() {
   user_bindings_ = {};
   tool_ = Tool::kSelectBox;
   box_armed_ = false;
+  toolbar_open_ = false;
+  toolbar_row_count_ = 0;
   camera_.reset();
   view_moved_ = false;
   view_nav_ = ViewNav{};
@@ -586,6 +677,15 @@ void Application::draw_editor_content() {
     if (has_image && marquee_.active() && marquee_.dragging()) {
       marquee_edges_ = sculper::shell::editors::draw_marquee(marquee_.band(), image_rect, scaler,
                                                             viewport_palette_.band, overlay_);
+    }
+    // The tool popup last: it is the one thing in this pass that is *about* the input, so it goes on top
+    // of the band and of the picture, and only while it is open.
+    if (toolbar_open_) {
+      const sculper::shell::editors::ToolPopupDraw popup = sculper::shell::editors::draw_tool_popup(
+          viewport->main.rect, toolbar_rows_.data(), toolbar_row_count_, style, scaler,
+          viewport_palette_, font(), overlay_);
+      toolbar_drawn_ = popup.drawn;
+      toolbar_listed_ = popup.rows;
     }
   }
 }
@@ -1061,6 +1161,9 @@ bool Application::pointer_cancel() {
 }
 
 bool Application::focus_lost() {
+  // The popup goes with the focus: a list of tools in a window that is not in front is a list nobody
+  // can press, and leaving it open would `W`-shadow the other window's keys on the way back.
+  const bool had_toolbar = close_toolbar();
   const bool had_band = pointer_cancel();
   const bool had_drag = camera_.has_value() && view_nav_.cancel(*camera_);
   if (had_drag) {
@@ -1068,7 +1171,7 @@ bool Application::focus_lost() {
     camera_.reset();
     viewport_key_ = 0;
   }
-  return had_band || had_drag;
+  return had_toolbar || had_band || had_drag;
 }
 
 bool Application::escape() { return pointer_cancel(); }
@@ -1241,7 +1344,23 @@ OperatorResult Application::run_operator(std::string_view name, std::string_view
       // Through the scene's camera: the picture a file says, and the way out of a view that got lost.
       view_reset();
       return OperatorResult::kDone;
+    case Operator::kToolbar:
+      // `Space` opens it; pressing it again while it is open is the popup's own `Space` row (the cursor
+      // tool), which this build does not have - a refusal, not a second toolbar.
+      return open_toolbar() ? OperatorResult::kDone : OperatorResult::kUnknown;
+    case Operator::kToolSet: {
+      std::string_view id;
+      if (!read_string_arg(args, "name", &id)) return OperatorResult::kUnknown;
+      Tool tool = Tool::kSelectBox;
+      const bool known = tool_from_name(id, &tool);
+      // The popup closes either way: a row was chosen, and a list that stays open after a choice is a
+      // mode. A tool this build does not have leaves the pointer where it was and says so by name.
+      close_toolbar();
+      if (!known || !set_tool(tool)) return OperatorResult::kUnknown;
+      return OperatorResult::kDone;
+    }
     case Operator::kGestureCancel: {
+      const bool had_toolbar = close_toolbar();
       const bool had_band = pointer_cancel();
       const bool had_drag = camera_.has_value() && view_nav_.cancel(*camera_);
       if (had_drag) {
@@ -1249,7 +1368,8 @@ OperatorResult Application::run_operator(std::string_view name, std::string_view
         camera_.reset();
         viewport_key_ = 0;
       }
-      return (had_band || had_drag) ? OperatorResult::kCancelled : OperatorResult::kDone;
+      return (had_toolbar || had_band || had_drag) ? OperatorResult::kCancelled
+                                                   : OperatorResult::kDone;
     }
     case Operator::kNone:
     case Operator::kCount:
@@ -1423,6 +1543,8 @@ FrameReport Application::render() {
   // A band is a frame's business: it is counted where it is drawn, and a frame that drew none must not
   // report one from the frame before.
   marquee_edges_ = 0;
+  toolbar_drawn_ = false;
+  toolbar_listed_ = 0;
   compose_display_list();
 
   damage_.clear();
@@ -1485,6 +1607,8 @@ FrameReport Application::render() {
   report.selection_count = selection_count();
   report.marquee = marquee_.active();
   report.marquee_edges = marquee_edges_;
+  report.toolbar = toolbar_drawn_;
+  report.toolbar_rows = toolbar_listed_;
 
   last_ = report;
   ++frame_index_;

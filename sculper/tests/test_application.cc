@@ -1449,9 +1449,11 @@ void test_the_keyboard_is_data_not_a_switch() {
   CHECK(app.selection_count() == 2);
   CHECK(app.last_operator() == "object.select_all");
 
-  // The operator table itself: twelve names, and the one that is ours is namespaced so it cannot be
+  // The operator table itself: fourteen names, and the one that is ours is namespaced so it cannot be
   // mistaken for a Blender operator.
-  CHECK(sculper::app::operator_count() == 12);
+  CHECK(sculper::app::operator_count() == 14);
+  CHECK(sculper::app::find_operator("wm.toolbar") == sculper::app::Operator::kToolbar);
+  CHECK(sculper::app::find_operator("wm.tool_set_by_id") == sculper::app::Operator::kToolSet);
   CHECK(sculper::app::find_operator("view3d.select") == sculper::app::Operator::kSelect);
   CHECK(sculper::app::find_operator("sculper.gesture_cancel") ==
         sculper::app::Operator::kGestureCancel);
@@ -1625,6 +1627,124 @@ void test_the_left_button_is_a_row_in_the_tool_keymap() {
   CHECK(app.keymaps().at(2).name() == "3D View");
 }
 
+void test_space_opens_the_tools_as_a_keymap() {
+  // The popup is not a menu somebody drew: `Space` is `wm.toolbar` in the reference's `Window` keymap,
+  // and the list it shows is the keymap `Toolbar Popup`, whose five rows all invoke
+  // `wm.tool_set_by_id`. So the question "which tools are there" is answered by the factory data, and
+  // the answer includes the ones this build does not have - dimmed, with their reference id.
+  using sculper::app::Application;
+  using sculper::app::Tool;
+  using sculper::shell::input::Event;
+  using sculper::shell::input::EventKind;
+  using sculper::shell::input::Key;
+
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1200, 700), &reason));
+  sculper::render::Scene scene;
+  CHECK(add_cube(scene, &reason));
+  app.set_scene(&scene);
+  const sculper::app::FrameReport plain = app.render();
+  CHECK(!plain.toolbar);
+  CHECK(plain.toolbar_rows == 0);
+
+  const auto press = [](Key key) {
+    Event event;
+    event.kind = EventKind::KeyPress;
+    event.key = key;
+    return event;
+  };
+
+  // Space: the operator runs, the popup opens, and its keymap is the layer in front of the tool's.
+  const sculper::app::InputOutcome opened = app.handle(press(Key::Space));
+  CHECK(opened.operators == 1);
+  CHECK(opened.refused == 0);
+  CHECK(opened.unhandled == 0);
+  CHECK(app.last_operator() == "wm.toolbar");
+  CHECK(app.toolbar_open());
+  CHECK(app.keymaps().size() == 7);
+  CHECK(app.keymaps().at(0).name() == "Sculper");
+  CHECK(app.keymaps().at(1).name() == "Toolbar Popup");
+  CHECK(app.keymaps().at(2).name() == "3D View Tool: Select Box");
+  CHECK(app.keymaps().at(3).name() == "3D View");
+
+  // Five rows, one for every binding of that keymap, in the keymap's own order (`L`, `M`, `Space`,
+  // `T`, `W` - the reference stores them this way, and a popup that re-sorted them would be presenting
+  // an order nobody wrote). A row this build can honour says the tool's name; one it cannot says the
+  // reference's id, and is dimmed.
+  CHECK(app.toolbar_row_count() == 5);
+  const sculper::shell::editors::ToolPopupRow* rows = app.toolbar_rows();
+  CHECK(rows != nullptr);
+  CHECK(std::string_view(rows[0].key) == "L");
+  CHECK(std::string_view(rows[0].label) == "builtin.select_lasso");
+  CHECK(!rows[0].available);
+  CHECK(std::string_view(rows[2].key) == "Space");
+  CHECK(std::string_view(rows[2].label) == "builtin.cursor");
+  CHECK(!rows[2].available);
+  CHECK(std::string_view(rows[4].key) == "W");
+  CHECK(std::string_view(rows[4].label) == "Tweak");
+  CHECK(rows[4].available);
+  CHECK(!rows[4].active);   // the pointer is in Select Box, and no row names it
+
+  // A frame with the popup open draws it, and says so; the picture underneath is the same one.
+  const sculper::app::FrameReport with_popup = app.render();
+  CHECK(with_popup.toolbar);
+  CHECK(with_popup.toolbar_rows == 5);
+  CHECK(with_popup.hash != plain.hash);
+  CHECK(with_popup.viewport_hash == plain.viewport_hash);
+
+  // W is `wm.tool_set_by_id(name="builtin.select")`: the Tweak tool, which moves the tool layer, closes
+  // the popup and puts the stack back to six layers.
+  const sculper::app::InputOutcome chosen = app.handle(press(Key::W));
+  CHECK(chosen.operators == 1);
+  CHECK(app.last_operator() == "wm.tool_set_by_id");
+  CHECK(app.tool() == Tool::kTweak);
+  CHECK(!app.toolbar_open());
+  CHECK(app.keymaps().size() == 6);
+  CHECK(app.keymaps().at(1).name() == "3D View Tool: Tweak");
+  CHECK(!app.render().toolbar);
+
+  // Under Tweak exactly one row is marked - the `W` row, which is `builtin.select`, the id Tweak is the
+  // mode of. With the box tool there was none, because the reference has no `builtin.select_box` row in
+  // this popup: the popup lists what the reference lists, and the tool that is missing from the list is
+  // the tool whose button is the left one. That asymmetry is the data's, not ours.
+  CHECK(app.open_toolbar(&reason));
+  CHECK(app.render().toolbar);
+  rows = app.toolbar_rows();
+  std::uint32_t active_rows = 0;
+  for (std::uint32_t index = 0; index < app.toolbar_row_count(); ++index) {
+    if (rows[index].active) ++active_rows;
+  }
+  CHECK(active_rows == 1);
+  CHECK(rows[4].active);
+  CHECK(std::string_view(rows[4].key) == "W");
+  app.close_toolbar();
+
+  // A row this build cannot honour is refused *by name* and the popup still closes: a list that stays
+  // open after a choice is a mode the user cannot see.
+  CHECK(app.set_tool(Tool::kSelectBox));
+  CHECK(app.handle(press(Key::Space)).operators == 1);
+  const sculper::app::InputOutcome transform = app.handle(press(Key::T));
+  CHECK(transform.refused == 1);
+  CHECK(transform.operators == 0);
+  CHECK(app.last_operator() == "wm.tool_set_by_id");
+  CHECK(!app.toolbar_open());
+  CHECK(app.tool() == Tool::kSelectBox);
+
+  // Escape closes it, and says that it dropped something - the same answer as dropping a band.
+  CHECK(app.handle(press(Key::Space)).operators == 1);
+  CHECK(app.toolbar_open());
+  const sculper::app::InputOutcome escape = app.handle(press(Key::Escape));
+  CHECK(escape.cancelled == 1);
+  CHECK(!app.toolbar_open());
+  CHECK(app.keymaps().size() == 6);
+
+  // Focus loss closes it as well: a list in a window that is not in front is a list nobody can press.
+  CHECK(app.handle(press(Key::Space)).operators == 1);
+  CHECK(app.focus_lost());
+  CHECK(!app.toolbar_open());
+}
+
 void run_all() {
   test_the_application_opens_and_draws_a_window();
   test_the_labels_reach_the_surface_when_a_font_is_there();
@@ -1645,6 +1765,7 @@ void run_all() {
   test_the_viewport_can_be_orbited_panned_and_zoomed();
   test_the_standard_views_are_the_reference_rows();
   test_the_left_button_is_a_row_in_the_tool_keymap();
+  test_space_opens_the_tools_as_a_keymap();
   test_a_scene_too_expensive_for_the_viewport_is_not_a_frame_failure();
   test_a_frame_can_be_written_for_a_human();
   test_closed_is_closed();

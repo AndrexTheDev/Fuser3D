@@ -187,6 +187,40 @@ ViewportDraw draw_viewport(const Rect& region, const ViewportLabels& labels, con
                            const ViewportPalette& palette, const text::Font* font, DisplayList& list,
                            bool paint_image = true);
 
+/// One row of the tool popup: the key that selects it and the tool it selects.
+///
+/// The rows are not written here. `Space` opens the reference's `Toolbar Popup` keymap, whose bindings
+/// (`W`, `T`, `Space`, `M`, `L`) all invoke `wm.tool_set_by_id`; the application reads those rows out
+/// and hands them over. So the popup is a *view of a keymap*, which is why a tool this build does not
+/// have appears in it - dimmed, with its reference id, and unable to lie about being selectable.
+struct ToolPopupRow {
+  const char* key = "";      ///< "W", "Space" - `format_binding`'s spelling, borrowed
+  const char* label = "";    ///< "Tweak", or the reference's id when this build has no such tool
+  bool available = true;     ///< this build has the tool, so pressing the key does something
+  bool active = false;       ///< the tool the pointer is in right now
+};
+
+/// What one popup pass drew.
+struct ToolPopupDraw {
+  std::uint32_t rows = 0;       ///< rows listed
+  std::uint32_t glyphs = 0;     ///< glyphs that reached the display list
+  std::uint32_t dropped = 0;    ///< rows or glyphs the box could not hold
+  std::uint32_t width = 0;      ///< the box, in device pixels, for a test to compare
+  std::uint32_t height = 0;
+  bool drawn = false;           ///< the box was listed at all
+};
+
+/// The tool popup: a box over the top-left corner of the picture with one line per row.
+///
+/// A box and not a menu, and the difference is not cosmetic: it has no hovered item, no submenu and no
+/// scroll - the rows are the rows of one keymap, all of them visible at once, and a region too small to
+/// hold them lists as many as fit and *counts* the rest in `dropped`. The active row is marked with a
+/// bar, because a popup that does not say which tool you are in is a popup you have to guess about.
+ToolPopupDraw draw_tool_popup(const Rect& region, const ToolPopupRow* rows, std::uint32_t count,
+                              const ViewportStyle& style, const Scaler& scaler,
+                              const ViewportPalette& palette, const text::Font* font,
+                              DisplayList& list);
+
 /// The rubber band a drag draws: a frame of one device pixel inside `band`, clipped to `image`.
 ///
 /// A frame and not a wash, for a reason the surface makes concrete rather than stylistic: a fully

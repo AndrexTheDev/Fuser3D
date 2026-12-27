@@ -26,6 +26,8 @@ constexpr OperatorEntry kOperators[] = {
     {"view3d.view_pan", Operator::kViewPan},
     {"view3d.view_selected", Operator::kViewSelected},
     {"view3d.zoom", Operator::kViewZoom},
+    {"wm.tool_set_by_id", Operator::kToolSet},
+    {"wm.toolbar", Operator::kToolbar},
 };
 
 constexpr std::uint32_t kOperatorCount = sizeof(kOperators) / sizeof(kOperators[0]);
@@ -111,6 +113,20 @@ bool has_arg(std::string_view args, std::string_view key) {
   pattern.append(key);
   pattern.push_back('"');
   return args.find(pattern) != std::string_view::npos;
+}
+
+bool read_string_arg(std::string_view args, std::string_view key, std::string_view* out) {
+  if (out == nullptr || key.empty()) return false;
+  std::string pattern;
+  pattern.reserve(key.size() + 2);
+  pattern.push_back('"');
+  pattern.append(key);
+  pattern.push_back('"');
+  const std::size_t at = args.find(pattern);
+  if (at == std::string_view::npos) return false;
+  std::size_t cursor = at + pattern.size();
+  while (cursor < args.size() && (args[cursor] == ',' || args[cursor] == ' ')) ++cursor;
+  return read_quoted(args, cursor, out) != std::string_view::npos;
 }
 
 bool read_bool_arg(std::string_view args, std::string_view key, bool* out) {
