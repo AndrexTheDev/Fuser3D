@@ -12,7 +12,7 @@
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
 > SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files, Blenders eigene
 > Python-Testsuite und der Keymap-Abgleich — zusammen ein Performance-Vertrag mit 880
-> Python-Tests, 46.032 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
+> Python-Tests, 46.130 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
 > ASan+UBSan+LSan, ein zweiter Compiler (clang), die Pyflakes-Regeln für Python, mypy über alle
 > Werkzeuge (Produktionscode bei null Fehlern), die
 > SDNA-Parität gegen die Referenz und ein Gate, das die **hier genannten Zahlen** mit dem
@@ -573,6 +573,48 @@ außerhalb des Bildes beginnen darf und beim Anwenden auf das Bild geklippt wird
 wechselt `set_tool` — der Aufruf, den das Werkzeug-Popup im nächsten Schritt benutzt. Ein Werkzeug ist
 dort keine Flagge, sondern eine Keymap: `set_tool(Tool::kTweak)` nimmt die eine Ebene heraus und legt
 die andere an die Front, hinter die eigene Zeile der Shell.
+
+### Das Werkzeug-Popup ist eine Keymap, keine Liste
+
+Seit dem einundfünfzigsten Schritt ist auch der Werkzeugwechsel eine Zeile: `Space` ist im
+`Window`-Keymap `wm.toolbar`, und das Fenster, das sich öffnet, zeigt die Keymap **`Toolbar Popup`** —
+fünf Bindings, alle `wm.tool_set_by_id` mit einem Werkzeug-Namen:
+
+| Taste | Zeile | Werkzeug |
+| --- | --- | --- |
+| `L` | `wm.tool_set_by_id name="builtin.select_lasso"` | Lasso — **nicht in diesem Bau** |
+| `M` | `… name="builtin.measure"` | Messen — **nicht in diesem Bau** |
+| `Space` | `… name="builtin.cursor"` | 3D-Cursor — **nicht in diesem Bau** |
+| `T` | `… name="builtin.transform"` | Transformieren — **nicht in diesem Bau** |
+| `W` | `… name="builtin.select"` | **Tweak** — die Zeile, die es hier gibt |
+
+```
+$ printf '%s\n' '{"op":"window","width":900,"height":600}' \
+               '{"op":"scene.add","primitive":"cube","size":1}' \
+               '{"op":"frame.render"}' \
+               '{"op":"input.event","kind":"key","key":"space"}' '{"op":"input.drain"}' \
+               '{"op":"frame.render"}' | sculper --headless
+# … "operator":"wm.toolbar","toolbar":true …
+# … "toolbar":true,"toolbar_rows":5,"hash":53f52d446403d2fd
+```
+
+Vier Details:
+
+* **Die Reihenfolge ist die der Keymap, nicht eine, die wir gewählt hätten.** Die Fabrikdaten speichern
+  `L, M, Space, T, W`; das Popup zeigt sie so. Eine sortierte Liste wäre schöner und wäre eine
+  Behauptung über die Referenz.
+* **Ein Werkzeug, das dieser Bau nicht hat, bleibt in der Liste** — gedimmt, mit seiner
+  Referenz-Kennung (`builtin.transform`), und die Taste ist ein `refused` mit Namen statt eines
+  stillen Nichts. Ein Popup, das nur zeigt, was funktioniert, versteckt genau die Lücke, die man sehen
+  will.
+* **Das Popup ist sichtbar und schließt sich.** Es ist ein Kasten über der Bildecke mit einer Zeile pro
+  Werkzeug, der aktive Eintrag mit einem Balken in derselben Amber-Farbe wie eine Auswahl; Escape, ein
+  gewählter Eintrag oder Fokusverlust schließen es. Ein Popup, das nach der Wahl offen bleibt, ist ein
+  Modus, den man nicht sieht.
+* **`Toolbar Popup` liegt zwischen der eigenen Zeile und dem Werkzeug** in der Keymap-Kette: `Space`
+  öffnet (`Window`), `W` wählt (`Toolbar Popup`), und danach ist die linke Taste die des neuen
+  Werkzeugs (`3D View Tool: Tweak` → `view3d.select`). Die Kette hat dann sieben Ebenen statt sechs,
+  und keine davon ist eine Sonderregel im Code.
 
 ### Ein Bild, das ein Agent lesen kann
 

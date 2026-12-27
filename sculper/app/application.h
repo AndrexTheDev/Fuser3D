@@ -78,6 +78,8 @@ struct FrameReport {
   std::int32_t selection = -1;           ///< the active object (the last one clicked), -1 for nothing
   std::uint32_t selection_count = 0;     ///< how many objects are selected
   bool marquee = false;                  ///< a drag was open while this frame was built
+  bool toolbar = false;                  ///< the tool popup was listed on this frame
+  std::uint32_t toolbar_rows = 0;        ///< rows the popup listed
   std::uint32_t marquee_edges = 0;       ///< edges the rubber band listed in the overlay
 };
 
@@ -225,9 +227,24 @@ class Application {
   /// The active tool - whose keymap owns the left button. Set by `set_tool`; `open` starts in the box
   /// tool, which is the reference's default and the one whose four rows are the four band verbs.
   Tool tool() const { return tool_; }
+  /// Opens and closes the tool popup. Opening reads the rows out of `Toolbar Popup`, one per binding
+  /// that invokes `wm.tool_set_by_id`; closing puts that keymap back out of the stack. Both are what the
+  /// operators do, and they are public so that a test can ask for the same state a `Space` asks for.
+  bool open_toolbar(std::string* reason = nullptr);
+  bool close_toolbar();
   /// Hands the pointer to another tool. False (and nothing changed) when this build cannot honour it:
   /// the tool's keymap is not in the factory table, or its button names an operator that is not here.
   bool set_tool(Tool tool);
+  /// True while the tool popup is open - `Space` in the reference's `Window` keymap (`wm.toolbar`).
+  /// While it is open its keymap (`Toolbar Popup`) is the layer in front of the tool's, so `W`/`T`/`M`/`L`
+  /// reach `wm.tool_set_by_id` and nothing else in the stack has to know the popup exists.
+  bool toolbar_open() const { return toolbar_open_; }
+  /// The rows the popup lists, as the application read them out of that keymap: the key, the tool it
+  /// names, whether this build has that tool and whether it is the active one.
+  const shell::editors::ToolPopupRow* toolbar_rows() const {
+    return toolbar_row_count_ == 0 ? nullptr : toolbar_rows_.data();
+  }
+  std::uint32_t toolbar_row_count() const { return toolbar_row_count_; }
   /// True while `B`'s one-shot box is armed: the next press starts a band *anywhere* on the window -
   /// the outliner included - and the band is clipped to the picture when it is applied. One shot,
   /// because a modal that survives you looking away is a mode you cannot see and cannot leave.
@@ -324,8 +341,11 @@ class Application {
   /// the verb the row asked for. False when there is nothing to begin in (no picture, or a press
   /// outside it in a tool that is not armed for one shot).
   bool begin_select_gesture(const shell::input::Event& event, const BoxSelection& how);
-  /// The tool's keymap, out of the stack and back in at the front, behind the shell's own rows.
+  /// The tool's keymap, out of the stack and back in at the front, behind the shell's own rows - and the
+  /// popup's in front of that while it is open, and the shell's own in front of everything.
   bool push_tool_layer(Tool tool, std::string* reason);
+  /// Re-reads the popup's rows (the tool that is active changes which one is marked).
+  void refresh_toolbar_rows();
   /// `object.select_all`, in one of its four flavours.
   void apply_select_all(SelectAction action);
   /// Starts one of the three view drags from the event's pixel. False when there is no picture to turn.
@@ -369,6 +389,19 @@ class Application {
   /// The tool the pointer is in, and whether `B` armed a box for one gesture on top of it.
   Tool tool_ = Tool::kSelectBox;
   bool box_armed_ = false;
+  /// The tool popup: whether it is open, and the rows that came out of its keymap. The key and the
+  /// label are copied into the storage below because `format_binding` writes, and because the popup
+  /// outlives the argument list it was read from.
+  bool toolbar_open_ = false;
+  static constexpr std::uint32_t kToolbarRows = 8;
+  std::array<shell::editors::ToolPopupRow, kToolbarRows> toolbar_rows_{};
+  std::array<std::array<char, 24>, kToolbarRows> toolbar_keys_{};
+  std::array<std::array<char, 36>, kToolbarRows> toolbar_labels_{};
+  std::uint32_t toolbar_row_count_ = 0;
+  /// What the last overlay pass put on the surface, filled while the frame is composed and copied into
+  /// the report at the end - the popup is drawn inside the pass, the report is filled after it.
+  bool toolbar_drawn_ = false;
+  std::uint32_t toolbar_listed_ = 0;
   /// The view, once a hand has moved it. `optional` and not a camera: "unchanged" and "changed back to
   /// where it started" are different answers, and only the first one may claim the scene's camera.
   std::optional<render::Camera> camera_{};

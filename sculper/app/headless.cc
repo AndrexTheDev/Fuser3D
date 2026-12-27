@@ -339,7 +339,7 @@ constexpr OpInfo kOps[] = {
     {"window", "width, height (integer), scale (number), overlay (flag), theme (string)",
      "width, height, scale, areas, theme"},
     {"window.resize", "width, height (integer)", "width, height, areas"},
-    {"frame.render", "count (integer, default 1)", "frames, items, batches, quads, glyphs, pixels, damage_permille, hash, viewport_triangles, viewport_pixels, viewport_blit_pixels, viewport_hash, viewport_rendered, viewport_handles, viewport_handles_selected, viewport_outline, selection, selection_name, selection_count, selection_names, marquee, marquee_edges"},
+    {"frame.render", "count (integer, default 1)", "frames, items, batches, quads, glyphs, pixels, damage_permille, hash, viewport_triangles, viewport_pixels, viewport_blit_pixels, viewport_hash, viewport_rendered, viewport_handles, viewport_handles_selected, viewport_outline, selection, selection_name, selection_count, selection_names, marquee, marquee_edges, toolbar, toolbar_rows"},
     {"frame.write", "path (string)", "path, format, bytes, hash"},
     {"frame.inspect", "region (all|outliner|viewport|properties), columns (8..160), rows (0..120), colours (0..8)",
      "region, rect, columns, rows, pixels, mean_luma, distinct_colours, distinct_capped, colours[{rgba,permille}], ramp, hash, dhash, ahash, ascii"},
@@ -368,7 +368,7 @@ constexpr OpInfo kOps[] = {
     {"input.event", "kind (press|move|release|key|wheel), x, y (integer, window pixels), button (left|right|middle), key (name), wheel (integer notches), axis (vertical|horizontal), shift, alt, ctrl (flags)",
      "queued, kind, pending, merged, dropped, cancelled"},
     {"input.drain", "",
-     "events, clicks, bands, cancelled, unhandled, keys, operators, refused, swallowed, operator, tool, box_armed, nav, view_moved, view_yaw, view_pitch, view_distance, found, selection, selection_count, selection_names, pending"},
+     "events, clicks, bands, cancelled, unhandled, keys, operators, refused, swallowed, operator, tool, box_armed, toolbar, nav, view_moved, view_yaw, view_pitch, view_distance, found, selection, selection_count, selection_names, pending"},
     {"frame.box", "x0, y0, x1, y1 (integer, window pixels), add, subtract, enclose (flags)", "objects, op, band, add, subtract, enclose, selection, selection_count, selection_names"},
     {"scene.box", "x0, y0, x1, y1 (number), width, height (integer, default 320x240), enclose (flag)", "objects, band, indices, names, x0, y0, x1, y1, width, height"},
     {"view.inspect", "columns (8..160), rows (0..120), colours (0..8)", "region, rect, columns, rows, pixels, mean_luma, distinct_colours, distinct_capped, colours[{rgba,permille}], ramp, hash, dhash, ahash, ascii"},
@@ -930,6 +930,8 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
                  ",\"selection_names\":" + selection_names_json() +
                  ",\"marquee\":" + flag_text(first.marquee) +
                  ",\"marquee_edges\":" + integer_text(first.marquee_edges) +
+                 ",\"toolbar\":" + flag_text(first.toolbar) +
+                 ",\"toolbar_rows\":" + integer_text(first.toolbar_rows) +
                  ",\"batches\":" + integer_text(first.batches) +
                  ",\"quads\":" + integer_text(first.quads) +
                  ",\"glyphs\":" + integer_text(first.glyphs) +
@@ -1252,6 +1254,7 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
                ",\"operator\":" + quote(application_->last_operator()) +
                ",\"tool\":" + quote(app::tool_info(application_->tool())->id) +
                ",\"box_armed\":" + flag_text(application_->box_armed()) +
+               ",\"toolbar\":" + flag_text(application_->toolbar_open()) +
                ",\"nav\":" + quote(application_->view_drag()) +
                ",\"view_moved\":" + flag_text(application_->view_moved()) +
                ",\"view_yaw\":" + real_text(app::view_angles(application_->view_camera()).yaw_degrees) +

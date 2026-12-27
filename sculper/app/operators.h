@@ -51,6 +51,13 @@ enum class Operator : std::uint8_t {
   kSelectBox,
   /// `sculper.gesture_cancel`: drop whatever gesture is in flight.
   kGestureCancel,
+  /// `wm.toolbar`: the toolbar popup, which is a keymap (`Toolbar Popup`) and a list of tools, not a
+  /// menu drawn by hand. `Space` in the reference's `Window` keymap.
+  kToolbar,
+  /// `wm.tool_set_by_id`: hand the pointer to another tool by its reference id. The rows that name it
+  /// live in `Toolbar Popup` (`W` -> `builtin.select`, `T` -> `builtin.transform`, ...), so switching
+  /// tools is a key like everything else.
+  kToolSet,
   /// The view drags. All four rows are the reference's own, in `3D View`:
   /// `MMB`, `Shift+MMB`, `Ctrl+MMB` and the horizontal wheel.
   kViewRotate,
@@ -111,6 +118,10 @@ bool read_bool_arg(std::string_view args, std::string_view key, bool* out);
 
 /// True when the argument list *mentions* the key at all, whatever its value.
 bool has_arg(std::string_view args, std::string_view key);
+
+/// Reads one quoted string out of an argument list (`[["name","builtin.select_box"]]`). False when the
+/// key is absent or the value is not quoted - a tool id is a word, never a bare token.
+bool read_string_arg(std::string_view args, std::string_view key, std::string_view* out);
 
 /// The verb a `view3d.select` / `view3d.select_box` argument list asks for, as the marquee wants it.
 ///

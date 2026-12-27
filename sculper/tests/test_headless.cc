@@ -1336,6 +1336,65 @@ void test_the_left_button_is_a_row_with_arguments() {
   CHECK(contains(result, "\"selection_count\":1"));  // refused: nothing was selected, nothing was not
 }
 
+void test_the_toolbar_popup_is_a_keymap_over_the_picture() {
+  // `Space` in the reference's `Window` keymap is `wm.toolbar`, and the list it shows is the keymap
+  // `Toolbar Popup`. Over the text channel that becomes three questions with three answers: is the
+  // popup open, how many rows did the frame list, and what did choosing a row do to the tool.
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"window\",\"width\":900,\"height\":600}", &result, &error));
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":1,\"at_z\":0}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(contains(result, "\"toolbar\":false"));
+  CHECK(contains(result, "\"toolbar_rows\":0"));
+
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"space\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operators\":1"));
+  CHECK(contains(result, "\"refused\":0"));
+  CHECK(contains(result, "\"operator\":\"wm.toolbar\""));
+  CHECK(contains(result, "\"toolbar\":true"));
+  CHECK(contains(result, "\"tool\":\"builtin.select_box\""));
+
+  // A frame with the popup open lists its five rows, and the picture underneath is unchanged.
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(contains(result, "\"toolbar\":true"));
+  CHECK(contains(result, "\"toolbar_rows\":5"));
+
+  // `W` is `wm.tool_set_by_id(name="builtin.select")`: the tool moves to Tweak's keymap, the popup
+  // closes, and the tool is reported by its reference id.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"w\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operators\":1"));
+  CHECK(contains(result, "\"operator\":\"wm.tool_set_by_id\""));
+  CHECK(contains(result, "\"tool\":\"builtin.select\""));
+  CHECK(contains(result, "\"toolbar\":false"));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(contains(result, "\"toolbar\":false"));
+
+  // `T` is `builtin.transform`, a tool this build does not have: refused by name, and the popup closes
+  // anyway because a row was chosen.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"space\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"toolbar\":true"));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"t\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"refused\":1"));
+  CHECK(contains(result, "\"operators\":0"));
+  CHECK(contains(result, "\"operator\":\"wm.tool_set_by_id\""));
+  CHECK(contains(result, "\"tool\":\"builtin.select\""));
+  CHECK(contains(result, "\"toolbar\":false"));
+
+  // Escape closes it and counts as a cancelled thing: it dropped something that was open.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"space\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"escape\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"cancelled\":1"));
+  CHECK(contains(result, "\"toolbar\":false"));
+}
+
 void test_the_viewport_navigates_through_the_keymap() {
   // Middle-button orbit, Shift+MMB pan, Ctrl+MMB zoom and the horizontal wheel: four rows out of
   // Blender's `3D View` keymap, none of them ours, and every one of them a different operator name.
@@ -1664,6 +1723,7 @@ int main() {
   test_events_go_through_a_queue_like_a_window_would();
   test_keys_are_operators_and_a_missing_one_is_counted();
   test_the_left_button_is_a_row_with_arguments();
+  test_the_toolbar_popup_is_a_keymap_over_the_picture();
   test_the_viewport_navigates_through_the_keymap();
   test_the_standard_views_are_keys_like_any_other();
   test_a_pick_without_a_window_is_a_sentence();

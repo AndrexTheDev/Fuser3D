@@ -348,6 +348,72 @@ ViewportDraw draw_viewport(const Rect& region, const ViewportLabels& labels, con
   return drawn;
 }
 
+ToolPopupDraw draw_tool_popup(const Rect& region, const ToolPopupRow* rows, std::uint32_t count,
+                             const ViewportStyle& style, const Scaler& scaler,
+                             const ViewportPalette& palette, const text::Font* font,
+                             DisplayList& list) {
+  ToolPopupDraw drawn;
+  if (rows == nullptr || count == 0) return drawn;
+  const Rect image = image_rect(region, style, scaler);
+  if (image.empty()) return drawn;
+  const std::int32_t padding = std::max(scaler.px(style.padding), 1);
+  const std::int32_t line =
+      font != nullptr ? std::max<std::int32_t>(static_cast<std::int32_t>(font->metrics().line_height()), 1) : 0;
+  const std::int32_t row_height = std::max(line, scaler.px(16.0f));
+  // The box is as wide as it needs to be for the widest label this build can name, clamped to the
+  // picture: a popup wider than the thing it sits on is a popup that hides the model.
+  const std::int32_t key_width = std::max(scaler.px(34.0f), padding * 2);
+  const std::int32_t wanted = key_width + scaler.px(84.0f);
+  const std::int32_t width = std::min(std::max(wanted, padding * 4), std::max(image.w - padding, 0));
+  if (width <= key_width) return drawn;
+  const std::int32_t room = std::max(image.h - padding, 0);
+  const std::uint32_t fit =
+      row_height > 0 ? static_cast<std::uint32_t>(room / row_height) : 0u;
+  const std::uint32_t listed = std::min(count, fit);
+  if (listed == 0) return drawn;
+  const Rect box{image.x + padding / 2, image.y + padding / 2, width,
+                 static_cast<std::int32_t>(listed) * row_height + padding};
+  drawn.rows = listed;
+  drawn.dropped = count - listed;
+  drawn.width = static_cast<std::uint32_t>(box.w);
+  drawn.height = static_cast<std::uint32_t>(box.h);
+  // The box's own fill and its top edge. A local `push` like the one the viewport pass uses: this
+  // function is called from the same pass and lists into the same display list.
+  const auto push = [&](const Rect& rect, const Rgba& colour) {
+    if (rect.empty()) return;
+    Item item;
+    item.rect = rect;
+    item.color = colour;
+    item.radius = 0;
+    item.layer = kLayer;
+    if (list.add(item) == kNoItem) {
+      ++drawn.dropped;
+      return;
+    }
+    drawn.drawn = true;
+  };
+  push(box, palette.header);
+  push(Rect{box.x, box.y, box.w, std::max(scaler.px_min1(style.hairline), 1)}, palette.frame);
+  for (std::uint32_t index = 0; index < listed; ++index) {
+    const ToolPopupRow& row = rows[index];
+    const std::int32_t top = box.y + padding / 2 + static_cast<std::int32_t>(index) * row_height;
+    if (row.active) {
+      // The bar says "this is where the pointer is", and it says it in the same amber as a selected
+      // handle, because it is the same sentence.
+      push(Rect{box.x, top, std::max(scaler.px_min1(2.0f), 1), row_height}, palette.band);
+    }
+    if (font == nullptr || line == 0) continue;
+    const Rgba colour = row.active ? palette.axis_active : (row.available ? palette.text : palette.text_dim);
+    const Rect key_box{box.x + padding, top + (row_height - line) / 2, key_width - padding * 2, line};
+    TextStyle key_style;
+    key_style.align = shell::text::Align::Right;
+    drawn.glyphs += emit_text(list, font, row.key, key_box, box, key_style, colour, drawn.dropped);
+    const Rect name_box{box.x + key_width, key_box.y, box.w - key_width - padding, line};
+    drawn.glyphs += emit_text(list, font, row.label, name_box, box, TextStyle{}, colour, drawn.dropped);
+  }
+  return drawn;
+}
+
 std::uint32_t draw_marquee(const Rect& band, const Rect& image, const Scaler& scaler,
                            const Rgba& color, DisplayList& list) {
   const Rect area = intersect(band, image);
