@@ -368,7 +368,7 @@ constexpr OpInfo kOps[] = {
     {"input.event", "kind (press|move|release|key|wheel), x, y (integer, window pixels), button (left|right|middle), key (name), wheel (integer notches), axis (vertical|horizontal), shift, alt, ctrl (flags)",
      "queued, kind, pending, merged, dropped, cancelled"},
     {"input.drain", "",
-     "events, clicks, bands, cancelled, unhandled, keys, operators, refused, swallowed, operator, tool, nav, view_moved, view_yaw, view_pitch, view_distance, found, selection, selection_count, selection_names, pending"},
+     "events, clicks, bands, cancelled, unhandled, keys, operators, refused, swallowed, operator, tool, box_armed, nav, view_moved, view_yaw, view_pitch, view_distance, found, selection, selection_count, selection_names, pending"},
     {"frame.box", "x0, y0, x1, y1 (integer, window pixels), add, subtract, enclose (flags)", "objects, op, band, add, subtract, enclose, selection, selection_count, selection_names"},
     {"scene.box", "x0, y0, x1, y1 (number), width, height (integer, default 320x240), enclose (flag)", "objects, band, indices, names, x0, y0, x1, y1, width, height"},
     {"view.inspect", "columns (8..160), rows (0..120), colours (0..8)", "region, rect, columns, rows, pixels, mean_luma, distinct_colours, distinct_capped, colours[{rgba,permille}], ramp, hash, dhash, ahash, ascii"},
@@ -467,6 +467,32 @@ bool named_key(const std::string& name, sculper::shell::input::Key* key) {
   }
   if (name == "home") {
     *key = Key::Home;
+    return true;
+  }
+  // The numeric block is its own device in Blender's vocabulary - `NUMPAD_1` is view-front, not the
+  // digit 1 - and these four are the standard views plus the way back to the scene's camera.
+  if (name == "numpad0") {
+    *key = Key::Numpad0;
+    return true;
+  }
+  if (name == "numpad1") {
+    *key = Key::Numpad1;
+    return true;
+  }
+  if (name == "numpad3") {
+    *key = Key::Numpad3;
+    return true;
+  }
+  if (name == "numpad5") {
+    *key = Key::Numpad5;
+    return true;
+  }
+  if (name == "numpad7") {
+    *key = Key::Numpad7;
+    return true;
+  }
+  if (name == "numpaddecimal") {
+    *key = Key::NumpadDecimal;
     return true;
   }
   if (name == "tab") {
@@ -1189,7 +1215,7 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
           ok = false;
         } else if (!named_key(key_name, &event.key)) {
           failure = "\"key\" is not a name this layer knows: letters a-z, escape, space, enter, tab, "
-                    "backspace";
+                    "backspace, home, numpad0, numpad1, numpad3, numpad5, numpad7, numpaddecimal";
           ok = false;
         } else {
           event.kind = sculper::shell::input::EventKind::KeyPress;
@@ -1224,7 +1250,8 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
                ",\"refused\":" + integer_text(outcome.refused) +
                ",\"swallowed\":" + integer_text(outcome.swallowed) +
                ",\"operator\":" + quote(application_->last_operator()) +
-               ",\"tool\":" + quote(application_->tool() == app::Tool::kBox ? "box" : "select") +
+               ",\"tool\":" + quote(app::tool_info(application_->tool())->id) +
+               ",\"box_armed\":" + flag_text(application_->box_armed()) +
                ",\"nav\":" + quote(application_->view_drag()) +
                ",\"view_moved\":" + flag_text(application_->view_moved()) +
                ",\"view_yaw\":" + real_text(app::view_angles(application_->view_camera()).yaw_degrees) +

@@ -879,24 +879,35 @@ void test_events_become_the_same_gesture_a_script_can_make() {
   CHECK(idle_escape.refused == 0);
   CHECK(idle_escape.unhandled == 0);
 
-  // B is the reference's own row (`view3d.select_box`) and it arms the one-shot band tool.
+  // B is the reference's own row (`view3d.select_box`) and it arms one box on top of the active tool:
+  // the tool itself does not change, because a key that quietly switched tools would be a mode.
   const sculper::app::InputOutcome box = app.handle(make(EventKind::KeyPress, Key::B, 0, 0, 0u));
   CHECK(box.operators == 1);
-  CHECK(app.tool() == sculper::app::Tool::kBox);
+  CHECK(app.box_armed());
+  CHECK(app.tool() == sculper::app::Tool::kSelectBox);
   CHECK(app.last_operator() == "view3d.select_box");
-  app.pointer_cancel();  // the tool is not a gesture, so nothing was dropped - but the tool ends
-  CHECK(app.tool() == sculper::app::Tool::kSelect);
+  app.pointer_cancel();  // the armed box is not a gesture, so nothing was dropped - but it ends
+  CHECK(!app.box_armed());
 
   // The vertical wheel is still `unhandled`: Blender's factory keymaps bind only the *horizontal* one in
   // the 3D view, and inventing a zoom row would be a binding next to three we did not invent.
   CHECK(app.handle(make(EventKind::Wheel, Key::WheelUp, 0, 0, 0u)).unhandled == 1);
-  // The right button is `view3d.select` in the reference (with `deselect_all`), and this build does not
-  // have that operator: refused *by name*, and it started nothing.
+  // The right button is `view3d.select` in the reference (with `deselect_all`), and since the tool
+  // stack exists this build has that operator: the press opens a gesture with the verb the row asked
+  // for, and the release applies it. Nothing is refused, and nothing happened before the release.
   const sculper::app::InputOutcome right =
       app.handle(make(EventKind::PointerPress, Key::MouseRight, centre_x, centre_y, 0u));
-  CHECK(right.refused == 1);
+  CHECK(right.refused == 0);
+  CHECK(right.operators == 1);
   CHECK(app.last_operator() == "view3d.select");
-  CHECK(app.selection_count() == 2);
+  CHECK(app.marquee_active());
+  CHECK(app.selection_count() == 2);  // the press began the gesture; the verb applies on release
+  const sculper::app::InputOutcome right_up =
+      app.handle(make(EventKind::PointerRelease, Key::MouseRight, centre_x, centre_y, 0u));
+  CHECK(right_up.clicks == 1);
+  CHECK(right_up.found == 1);
+  CHECK(app.selection_count() == 1);  // `deselect_all` is the row's argument, not our arithmetic
+  app.handle(make(EventKind::KeyPress, Key::A, 0, 0, 0u));  // back to everything, for the rest
 
   // Focus loss cancels like Escape, because the release that ends the drag went to another window.
   app.handle(make(EventKind::PointerPress, Key::MouseLeft, picture.x, picture.y, 0u));
@@ -1057,13 +1068,14 @@ void test_the_viewport_can_be_orbited_panned_and_zoomed() {
   app.handle(release(Key::MouseMiddle));
   CHECK(view_angles(app.view_camera()).distance < distance_before);
 
-  // Home is the shell's own row and it goes back to the scene's camera - the picture is the one before
-  // the first orbit, byte for byte.
-  Event home;
-  home.kind = EventKind::KeyPress;
-  home.key = Key::Home;
-  CHECK(app.handle(home).operators == 1);
-  CHECK(app.last_operator() == "sculper.view_reset");
+  // Numpad 0 is `view3d.view_camera` in the reference: the picture through the *scene's* camera. That is
+  // the way back from a lost view, which is why the shell's own `Home` row is gone again - the
+  // reference had a better answer.
+  Event camera_view;
+  camera_view.kind = EventKind::KeyPress;
+  camera_view.key = Key::Numpad0;
+  CHECK(app.handle(camera_view).operators == 1);
+  CHECK(app.last_operator() == "view3d.view_camera");
   CHECK(!app.view_moved());
   const sculper::app::FrameReport reset = app.render();
   CHECK(reset.viewport_hash == plain.viewport_hash);
@@ -1092,8 +1104,145 @@ void test_the_viewport_can_be_orbited_panned_and_zoomed() {
   CHECK(app.view_moved());
   wheel.key = Key::WheelUp;
   CHECK(app.handle(wheel).unhandled == 1);
-  // ... and a right-button press during a view drag does not start a band.
-  CHECK(app.handle(press(Key::MouseRight, centre_x, centre_y, 0u)).refused == 1);
+  // ... and a right-button press is `view3d.select` again, which this build has: it opens a gesture
+  // where the left button's tool keymap had nothing to say, and it is the *same* operator the command
+  // line names - one verb, two buttons, no second implementation.
+  const sculper::app::InputOutcome right =
+      app.handle(press(Key::MouseRight, centre_x, centre_y, 0u));
+  CHECK(right.refused == 0);
+  CHECK(right.operators == 1);
+  CHECK(app.last_operator() == "view3d.select");
+  CHECK(app.marquee_active());
+  app.pointer_cancel();
+}
+
+void test_the_standard_views_are_the_reference_rows() {
+  using sculper::app::frame_distance;
+  using sculper::app::view_angles;
+  using sculper::app::view_axis;
+  using sculper::app::view_axis_from_name;
+  using sculper::app::view_axis_name;
+  using sculper::app::ViewAxis;
+  using sculper::render::Camera;
+  using sculper::render::Vec3;
+  using sculper::shell::input::Event;
+  using sculper::shell::input::EventKind;
+  using sculper::shell::input::Key;
+  using sculper::shell::input::kCtrl;
+
+  // The six views as arithmetic. Every one keeps the distance and lands on a right angle, and every one
+  // is `usable()` - including the two poles, which is the whole reason they do not go through `orbit`:
+  // at exactly 90 degrees the usual up vector is parallel to the view direction.
+  Camera camera = Camera::orbit(12.0f, 34.0f, 7.0f, Vec3{1.0f, 2.0f, 3.0f});
+  const float distance = view_angles(camera).distance;
+  const Vec3 target = camera.target;
+  struct Expect {
+    ViewAxis axis;
+    float yaw;
+    float pitch;
+  };
+  for (const Expect& want : {Expect{ViewAxis::kFront, -90.0f, 0.0f},
+                             Expect{ViewAxis::kBack, 90.0f, 0.0f},
+                             Expect{ViewAxis::kRight, 0.0f, 0.0f},
+                             Expect{ViewAxis::kLeft, 180.0f, 0.0f},
+                             Expect{ViewAxis::kTop, 0.0f, 90.0f},
+                             Expect{ViewAxis::kBottom, 0.0f, -90.0f}}) {
+    Camera one = camera;
+    view_axis(one, want.axis, target, distance);
+    CHECK(one.usable());
+    CHECK(one.target == target);
+    CHECK(closes(view_angles(one).distance, distance));
+    CHECK(closes(view_angles(one).pitch_degrees, want.pitch));
+    // The yaw of a pole view is decided by the up vector, so only the three truly horizontal ones are
+    // compared here; the poles are compared against their up vector below.
+    if (want.pitch == 0.0f) CHECK(closes(view_angles(one).yaw_degrees, want.yaw));
+  }
+  Camera top = camera;
+  view_axis(top, ViewAxis::kTop, target, 5.0f);
+  const Vec3 top_up = top.up;
+  CHECK((top_up == Vec3{0.0f, 1.0f, 0.0f}));
+  const Vec3 top_eye = top.eye;
+  CHECK((top_eye == Vec3{target.x, target.y, target.z + 5.0f}));
+  Camera bottom = camera;
+  view_axis(bottom, ViewAxis::kBottom, target, 5.0f);
+  const Vec3 bottom_up = bottom.up;
+  CHECK((bottom_up == Vec3{0.0f, -1.0f, 0.0f}));
+  const Vec3 bottom_eye = bottom.eye;
+  CHECK((bottom_eye == Vec3{target.x, target.y, target.z - 5.0f}));
+  // The names are the argument vocabulary, both ways.
+  CHECK(std::string(view_axis_name(ViewAxis::kTop)) == "TOP");
+  ViewAxis parsed = ViewAxis::kFront;
+  CHECK(view_axis_from_name("BOTTOM", &parsed));
+  CHECK(parsed == ViewAxis::kBottom);
+  CHECK(!view_axis_from_name("top", &parsed));  // case is part of the vocabulary
+  CHECK(!view_axis_from_name("DIAGONAL", &parsed));
+
+  // Framing: a sphere of radius r fits when the distance is r / tan(fov/2), plus a tenth.
+  CHECK((closes(frame_distance(1.0f, 40.0f), 1.1f / std::tan(20.0f * 3.14159265358979f / 180.0f))));
+  CHECK(frame_distance(2.0f, 40.0f) > frame_distance(1.0f, 40.0f));
+  CHECK(frame_distance(0.0f, 40.0f) == 0.0f);
+
+  // And now the rows: Numpad 1/3/7 are the reference's `view3d.view_axis`, Ctrl the far side.
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1200, 700), &reason));
+  sculper::render::Scene scene;
+  CHECK(add_cube(scene, &reason));
+  app.set_scene(&scene);
+  const sculper::app::FrameReport plain = app.render();
+  const sculper::shell::Rect picture = app.viewport_rect();
+  const std::int32_t centre_x = picture.x + picture.w / 2;
+  const std::int32_t centre_y = picture.y + picture.h / 2;
+
+  const auto key = [](Key one, sculper::shell::input::ModifierMask mods) {
+    Event event;
+    event.kind = EventKind::KeyPress;
+    event.key = one;
+    event.mods = mods;
+    return event;
+  };
+
+  const float start_distance = view_angles(app.view_camera()).distance;
+  CHECK(app.handle(key(Key::Numpad1, 0u)).operators == 1);
+  CHECK(app.last_operator() == "view3d.view_axis");
+  CHECK(closes(view_angles(app.view_camera()).yaw_degrees, -90.0f));
+  CHECK(closes(view_angles(app.view_camera()).pitch_degrees, 0.0f));
+  CHECK(closes(view_angles(app.view_camera()).distance, start_distance));
+  CHECK(app.handle(key(Key::Numpad1, kCtrl)).operators == 1);
+  CHECK(closes(view_angles(app.view_camera()).yaw_degrees, 90.0f));  // BACK
+  CHECK(app.handle(key(Key::Numpad3, 0u)).operators == 1);
+  CHECK(closes(view_angles(app.view_camera()).yaw_degrees, 0.0f));  // RIGHT
+  CHECK(app.handle(key(Key::Numpad7, 0u)).operators == 1);
+  CHECK(closes(view_angles(app.view_camera()).pitch_degrees, 90.0f));  // TOP, and it is not a clamp
+  CHECK(app.render().viewport_rendered);  // the picture really was taken again
+
+  // Home frames everything: the cube ends up in the middle of the picture, which is what "framed" means.
+  Event home;
+  home.kind = EventKind::KeyPress;
+  home.key = Key::Home;
+  CHECK(app.handle(home).operators == 1);
+  CHECK(app.last_operator() == "view3d.view_all");
+  app.render();
+  app.clear_selection();
+  CHECK(app.pick(centre_x, centre_y));  // the object is where the framing put it
+  // NumpadDecimal frames the selection, and with nothing selected it falls back to everything.
+  app.clear_selection();
+  Event frame_selected;
+  frame_selected.kind = EventKind::KeyPress;
+  frame_selected.key = Key::NumpadDecimal;
+  CHECK(app.handle(frame_selected).operators == 1);
+  CHECK(app.last_operator() == "view3d.view_selected");
+
+  // Numpad 5 is orthographic/perspective, and this rasteriser has only one of the two: refused by name.
+  const sculper::app::InputOutcome ortho = app.handle(key(Key::Numpad5, 0u));
+  CHECK(ortho.refused == 1);
+  CHECK(app.last_operator() == "view3d.view_persportho");
+
+  // Numpad 0 is the scene's camera, and the frame is the one before the first key.
+  CHECK(app.handle(key(Key::Numpad0, 0u)).operators == 1);
+  CHECK(app.last_operator() == "view3d.view_camera");
+  CHECK(!app.view_moved());
+  CHECK(app.render().hash == plain.hash);
 }
 
 void test_a_scene_too_expensive_for_the_viewport_is_not_a_frame_failure() {
@@ -1186,16 +1335,18 @@ void test_the_keyboard_is_data_not_a_switch() {
     return event;
   };
 
-  // The stack is the shell's keymap in front, then the reference's own order: the editor's, the mode's,
-  // the global `Window` last. Four layers, and the first one is the only one that is ours.
-  CHECK(app.keymaps().size() == 5);
+  // The stack is the shell's keymap in front, then the active tool's, then the reference's own order:
+  // the editor's, the mode's, the global `Window` last. The tool layer is why the left button is a row:
+  // `3D View Tool: Select Box` sits in front of `3D View` and names it.
+  CHECK(app.keymaps().size() == 6);
   CHECK(app.keymaps().at(0).name() == "Sculper");
-  CHECK(app.keymaps().at(1).name() == "3D View");
-  CHECK(app.keymaps().at(2).name() == "Object Mode");
-  CHECK(app.keymaps().at(3).name() == "Object Non-modal");
-  CHECK(app.keymaps().at(4).name() == "Window");
+  CHECK(app.keymaps().at(1).name() == "3D View Tool: Select Box");
+  CHECK(app.keymaps().at(2).name() == "3D View");
+  CHECK(app.keymaps().at(3).name() == "Object Mode");
+  CHECK(app.keymaps().at(4).name() == "Object Non-modal");
+  CHECK(app.keymaps().at(5).name() == "Window");
   CHECK(app.user_keymap() != nullptr);
-  CHECK(app.user_keymap()->size() == 2);  // Escape and Home, and they are the only ones
+  CHECK(app.user_keymap()->size() == 1);  // Escape: the shell has exactly one row of its own
 
   // A: `object.select_all` with `action="SELECT"`, resolved out of Blender's own data. The operator is
   // ours; the binding is not.
@@ -1234,7 +1385,8 @@ void test_the_keyboard_is_data_not_a_switch() {
   const InputOutcome circle = app.handle(press(Key::C, 0u));
   CHECK(circle.refused == 1);
   CHECK(app.last_operator() == "view3d.select_circle");
-  CHECK(app.tool() == Tool::kSelect);  // nothing was armed by a refusal
+  CHECK(app.tool() == Tool::kSelectBox);  // nothing was armed by a refusal
+  CHECK(!app.box_armed());
 
   // A key no keymap names at all is still `unhandled`, and that number is now the interesting one.
   CHECK(app.handle(press(Key::F7, 0u)).unhandled == 1);
@@ -1243,7 +1395,7 @@ void test_the_keyboard_is_data_not_a_switch() {
   // clipped to the picture when it is applied, and it is one shot: after the release the pointer is
   // back in the select tool.
   CHECK(app.handle(press(Key::B, 0u)).operators == 1);
-  CHECK(app.tool() == Tool::kBox);
+  CHECK(app.box_armed());
   Event down;
   down.kind = EventKind::PointerPress;
   down.key = Key::MouseLeft;
@@ -1265,7 +1417,7 @@ void test_the_keyboard_is_data_not_a_switch() {
   CHECK(band.bands == 1);
   CHECK(band.found == 2);
   CHECK(app.selection_count() == 2);
-  CHECK(app.tool() == Tool::kSelect);
+  CHECK(!app.box_armed());  // one shot: the armed box ended with the gesture it started
 
   // Escape during a band is the shell's own operator: one row, `sculper.gesture_cancel`.
   app.clear_selection();
@@ -1277,7 +1429,7 @@ void test_the_keyboard_is_data_not_a_switch() {
   CHECK(cancelled.cancelled == 1);
   CHECK(!app.marquee_active());
   CHECK(app.selection_count() == 0);  // the band never applied
-  CHECK(app.tool() == Tool::kSelect);  // and the modal ended with it
+  CHECK(!app.box_armed());  // and the armed box ended with it
 
   // A disabled binding is a deliberate block, not a gap: the stack stops there and the event is
   // `swallowed`. This is how a modal will keep a global shortcut from firing during a drag.
@@ -1297,14 +1449,15 @@ void test_the_keyboard_is_data_not_a_switch() {
   CHECK(app.selection_count() == 2);
   CHECK(app.last_operator() == "object.select_all");
 
-  // The operator table itself: three names, and the one that is ours is namespaced so it cannot be
+  // The operator table itself: twelve names, and the one that is ours is namespaced so it cannot be
   // mistaken for a Blender operator.
-  CHECK(sculper::app::operator_count() == 8);
+  CHECK(sculper::app::operator_count() == 12);
+  CHECK(sculper::app::find_operator("view3d.select") == sculper::app::Operator::kSelect);
   CHECK(sculper::app::find_operator("sculper.gesture_cancel") ==
         sculper::app::Operator::kGestureCancel);
-  CHECK(sculper::app::find_operator("view3d.view_camera") == sculper::app::Operator::kNone);
-  CHECK(app.run_operator("view3d.view_camera") == OperatorResult::kUnknown);
-  CHECK(app.last_operator() == "view3d.view_camera");
+  CHECK(sculper::app::find_operator("view3d.view_persportho") == sculper::app::Operator::kNone);
+  CHECK(app.run_operator("view3d.view_persportho") == OperatorResult::kUnknown);
+  CHECK(app.last_operator() == "view3d.view_persportho");
   // An argument list this build cannot read is a refusal, not a default: `select_all` without its
   // `action` would otherwise have to guess between SELECT and DESELECT.
   CHECK(app.run_operator("object.select_all", "") == OperatorResult::kUnknown);
@@ -1314,6 +1467,162 @@ void test_the_keyboard_is_data_not_a_switch() {
   CHECK(app.run_operator("object.select_all", "[[\"action\",\"TOGGLE\"]]") ==
         OperatorResult::kDone);
   CHECK(app.selection_count() == 2);
+}
+
+void test_the_left_button_is_a_row_in_the_tool_keymap() {
+  using sculper::app::BoxOp;
+  using sculper::app::BoxSelection;
+  using sculper::app::read_select_verb;
+  using sculper::app::tool_button_row;
+  using sculper::app::tool_count;
+  using sculper::app::tool_from_name;
+  using sculper::app::tool_info;
+  using sculper::app::tool_keymap;
+  using sculper::app::tool_operator;
+  using sculper::app::Tool;
+  using sculper::shell::input::Event;
+  using sculper::shell::input::EventKind;
+  using sculper::shell::input::Key;
+  using sculper::shell::input::kCtrl;
+  using sculper::shell::input::kShift;
+
+  // The tool table is the reference's vocabulary, and it is *read back* out of the factory keymaps: a
+  // tool is a keymap name here, and the operator its button invokes is whatever that keymap's
+  // `MouseLeft` row says. Nothing in `tools.cc` spells `view3d.select_box` a second time.
+  CHECK(tool_count() == 2);
+  CHECK(std::string_view(tool_info(Tool::kSelectBox)->name) == "Select Box");
+  CHECK(std::string_view(tool_info(Tool::kSelectBox)->id) == "builtin.select_box");
+  CHECK(std::string_view(tool_info(Tool::kTweak)->id) == "builtin.select");
+  CHECK(tool_keymap(Tool::kSelectBox) != nullptr);
+  CHECK(std::string_view(tool_keymap(Tool::kTweak)->name()) == "3D View Tool: Tweak");
+  CHECK(tool_operator(Tool::kSelectBox) == "view3d.select_box");
+  CHECK(tool_operator(Tool::kTweak) == "view3d.select");
+  // Both operators are this build's, which is what makes the tool arming possible at all: `set_tool`
+  // refuses a tool whose button it could not honour.
+  CHECK(sculper::app::find_operator(tool_operator(Tool::kSelectBox)) ==
+        sculper::app::Operator::kSelectBox);
+  CHECK(sculper::app::find_operator(tool_operator(Tool::kTweak)) == sculper::app::Operator::kSelect);
+  // And which *instant* makes the tool a tool: the box starts on a drag, the tweak on a click.
+  CHECK(tool_button_row(Tool::kSelectBox)->value == sculper::shell::input::KeyValue::ClickDrag);
+  CHECK(tool_button_row(Tool::kTweak)->value == sculper::shell::input::KeyValue::Click);
+  CHECK(tool_button_row(Tool::kSelectBox)->key == Key::MouseLeft);
+
+  // Names are compared exactly, and all three spellings of a tool are the same tool.
+  Tool named = Tool::kTweak;
+  CHECK(tool_from_name("Select Box", &named));
+  CHECK(named == Tool::kSelectBox);
+  CHECK(tool_from_name("builtin.select", &named));
+  CHECK(named == Tool::kTweak);
+  CHECK(tool_from_name("3D View Tool: Select Box", &named));
+  CHECK(named == Tool::kSelectBox);
+  CHECK(!tool_from_name("select box", &named));   // a vocabulary entry, not a fuzzy match
+  CHECK(!tool_from_name("builtin.select_lasso", &named));  // the reference has it, this build does not
+
+  // The verb comes out of the arguments, which is the point of the step: `mode="SUB"` *is* the
+  // subtraction, and no modifier bit is consulted anywhere in the path.
+  BoxSelection how;
+  CHECK(read_select_verb("[[\"mode\",\"SUB\"]]", &how) && how.op == BoxOp::kSubtract);
+  CHECK(read_select_verb("[[\"mode\",\"ADD\"]]", &how) && how.op == BoxOp::kAdd);
+  CHECK(read_select_verb("[[\"mode\",\"NEW\"]]", &how) && how.op == BoxOp::kReplace);
+  CHECK(read_select_verb("[[\"toggle\",true]]", &how) && how.op == BoxOp::kAdd);
+  CHECK(read_select_verb("[[\"deselect_all\",true],[\"select_passthrough\",true]]", &how) &&
+        how.op == BoxOp::kReplace);
+  CHECK(read_select_verb("[[\"deselect_all\",false],[\"toggle\",true]]", &how) && how.op == BoxOp::kAdd);
+  CHECK(read_select_verb("", &how) && how.op == BoxOp::kReplace);  // a script call names the verb
+  // ... and what is not a verb here is a refusal: intersection is a fourth operation this build's
+  // marquee does not have, and a half-sentence (`deselect_all=false` alone) is not one either.
+  CHECK(!read_select_verb("[[\"mode\",\"AND\"]]", &how));
+  CHECK(!read_select_verb("[[\"mode\",\"XOR\"]]", &how));
+  CHECK(!read_select_verb("[[\"deselect_all\",false]]", &how));
+
+  // Now the button itself. The same window as the navigation test: two objects, a picture, and the
+  // default tool, which is the box - Blender's default and the one whose rows are the four verbs.
+  sculper::app::Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1200, 700), &reason));
+  sculper::render::Scene scene;
+  CHECK(add_cube(scene, &reason));
+  CHECK(scene.add_primitive(sculper::render::Primitive::kSphere, 1.0f,
+                            sculper::render::Vec3{2.5f, 0.0f, 0.0f}, Rgba{190, 120, 90, 255}, &reason));
+  app.set_scene(&scene);
+  app.render();
+  const sculper::shell::Rect picture = app.viewport_rect();
+  const std::int32_t centre_x = picture.x + picture.w / 2;
+  const std::int32_t centre_y = picture.y + picture.h / 2;
+  CHECK(app.tool() == Tool::kSelectBox);
+
+  const auto pointer = [](EventKind kind, Key key, std::int32_t x, std::int32_t y,
+                          sculper::shell::input::ModifierMask mods) {
+    Event event;
+    event.kind = kind;
+    event.key = key;
+    event.x = x;
+    event.y = y;
+    event.mods = mods;
+    return event;
+  };
+
+  // A plain press is the tool keymap's `LMB(CLICK_DRAG)`, which no *press* row claims: the second
+  // question (is this a drag?) is what starts the band, and it starts it with `NEW`.
+  CHECK(app.handle(pointer(EventKind::PointerPress, Key::MouseLeft, picture.x, picture.y, 0u)).operators == 1);
+  CHECK(app.marquee_active());
+  CHECK(app.marquee_how().op == BoxOp::kReplace);
+  CHECK(app.handle(pointer(EventKind::PointerMove, Key::None, picture.right() - 1, picture.bottom() - 1, 0u))
+            .unhandled == 0);
+  const sculper::app::InputOutcome band =
+      app.handle(pointer(EventKind::PointerRelease, Key::MouseLeft, picture.right() - 1,
+                         picture.bottom() - 1, 0u));
+  CHECK(band.bands == 1);
+  CHECK(band.found == 2);
+  CHECK(app.selection_count() == 2);
+
+  // Ctrl is `mode="SUB"` in that same keymap: the *row* subtracts, and it subtracts a whole band.
+  CHECK(app.handle(pointer(EventKind::PointerPress, Key::MouseLeft, centre_x, centre_y, kCtrl)).operators == 1);
+  CHECK(app.marquee_how().op == BoxOp::kSubtract);
+  app.pointer_cancel();
+
+  // Ctrl+Shift is `mode="AND"` - intersection, a verb this build's marquee does not have: the row
+  // still resolves (the name is the reference's) and the *operator* refuses it, so the report says
+  // `view3d.select_box` and not "nothing happened".
+  const sculper::app::InputOutcome intersect =
+      app.handle(pointer(EventKind::PointerPress, Key::MouseLeft, centre_x, centre_y, kCtrl | kShift));
+  CHECK(intersect.refused == 1);
+  CHECK(app.last_operator() == "view3d.select_box");
+  CHECK(!app.marquee_active());
+
+  // Switching tools is switching keymaps, and nothing else changes: the tool layer moves, the shell's
+  // own rows stay in front of it, and the editor's keymap stays behind it.
+  CHECK(app.set_tool(Tool::kTweak));
+  CHECK(app.tool() == Tool::kTweak);
+  CHECK(app.keymaps().size() == 6);
+  CHECK(app.keymaps().at(0).name() == "Sculper");
+  CHECK(app.keymaps().at(1).name() == "3D View Tool: Tweak");
+  CHECK(app.keymaps().at(2).name() == "3D View");
+
+  // Under Tweak a plain press is `view3d.select(deselect_all=true, select_passthrough=true)` - the row
+  // this build refused by name until now.
+  CHECK(app.handle(pointer(EventKind::PointerPress, Key::MouseLeft, centre_x, centre_y, 0u)).operators == 1);
+  CHECK(app.last_operator() == "view3d.select");
+  CHECK(app.marquee_how().op == BoxOp::kReplace);
+  app.pointer_cancel();
+  // Shift is the row that says `toggle`: no modifier arithmetic anywhere, just the arguments.
+  CHECK(app.handle(pointer(EventKind::PointerPress, Key::MouseLeft, centre_x, centre_y, kShift)).operators == 1);
+  CHECK(app.marquee_how().op == BoxOp::kAdd);
+  app.pointer_cancel();
+  // ... and Ctrl+LMB under Tweak is not a select at all: it falls through the tool keymap to the
+  // editor's `Ctrl+LMB -> view3d.select_lasso`, which this build does not have. Refused by name, which
+  // is the difference between "the reference says lasso here" and "the button is broken".
+  const sculper::app::InputOutcome lasso =
+      app.handle(pointer(EventKind::PointerPress, Key::MouseLeft, centre_x, centre_y, kCtrl));
+  CHECK(lasso.refused == 1);
+  CHECK(app.last_operator() == "view3d.select_lasso");
+  CHECK(!app.marquee_active());
+
+  // Back to the box: the old layer is gone, not hidden behind the new one.
+  CHECK(app.set_tool(Tool::kSelectBox));
+  CHECK(app.keymaps().size() == 6);
+  CHECK(app.keymaps().at(1).name() == "3D View Tool: Select Box");
+  CHECK(app.keymaps().at(2).name() == "3D View");
 }
 
 void run_all() {
@@ -1334,6 +1643,8 @@ void run_all() {
   test_events_become_the_same_gesture_a_script_can_make();
   test_the_keyboard_is_data_not_a_switch();
   test_the_viewport_can_be_orbited_panned_and_zoomed();
+  test_the_standard_views_are_the_reference_rows();
+  test_the_left_button_is_a_row_in_the_tool_keymap();
   test_a_scene_too_expensive_for_the_viewport_is_not_a_frame_failure();
   test_a_frame_can_be_written_for_a_human();
   test_closed_is_closed();

@@ -41,6 +41,7 @@
 #include "../shell/input/event_queue.h"
 #include "../shell/input/keymap.h"
 #include "operators.h"
+#include "tools.h"
 #include "view_nav.h"
 #include "../shell/editors/viewport_draw.h"
 #include "../shell/text/ttf_font.h"
@@ -79,11 +80,6 @@ struct FrameReport {
   bool marquee = false;                  ///< a drag was open while this frame was built
   std::uint32_t marquee_edges = 0;       ///< edges the rubber band listed in the overlay
 };
-
-/// The tool the pointer is in. `kBox` is what `B` (`view3d.select_box`) arms: a drag from anywhere -
-/// the outliner included - draws a band that is clipped to the picture, and ends when it is released.
-/// One shot, because a modal that survives you looking away is a mode you cannot see.
-enum class Tool : std::uint8_t { kSelect, kBox };
 
 /// What one batch of events did. Every field is a count, so "the click worked" is a number a test can
 /// compare instead of a claim.
@@ -226,7 +222,16 @@ class Application {
   /// The name of the last operator a key resolved to, whether this build has it or not. Empty until
   /// the first key that matched something.
   const std::string& last_operator() const { return last_operator_; }
+  /// The active tool - whose keymap owns the left button. Set by `set_tool`; `open` starts in the box
+  /// tool, which is the reference's default and the one whose four rows are the four band verbs.
   Tool tool() const { return tool_; }
+  /// Hands the pointer to another tool. False (and nothing changed) when this build cannot honour it:
+  /// the tool's keymap is not in the factory table, or its button names an operator that is not here.
+  bool set_tool(Tool tool);
+  /// True while `B`'s one-shot box is armed: the next press starts a band *anywhere* on the window -
+  /// the outliner included - and the band is clipped to the picture when it is applied. One shot,
+  /// because a modal that survives you looking away is a mode you cannot see and cannot leave.
+  bool box_armed() const { return box_armed_; }
 
   /// The window lost focus: a drag in flight is cancelled, because the release that would have ended
   /// it went to another window. True when there was one.
@@ -315,6 +320,12 @@ class Application {
   bool setup_keymaps(std::string* reason);
   /// One key event through the stack. Fills in `outcome`'s key fields.
   void key_event(const shell::input::Event& event, InputOutcome* outcome);
+  /// A press that a tool's row turned into `view3d.select`/`view3d.select_box`: begins the gesture with
+  /// the verb the row asked for. False when there is nothing to begin in (no picture, or a press
+  /// outside it in a tool that is not armed for one shot).
+  bool begin_select_gesture(const shell::input::Event& event, const BoxSelection& how);
+  /// The tool's keymap, out of the stack and back in at the front, behind the shell's own rows.
+  bool push_tool_layer(Tool tool, std::string* reason);
   /// `object.select_all`, in one of its four flavours.
   void apply_select_all(SelectAction action);
   /// Starts one of the three view drags from the event's pixel. False when there is no picture to turn.
@@ -355,8 +366,9 @@ class Application {
   std::vector<std::int32_t> selection_;
   /// The gesture in flight, or one that is not: a press, some motion and a release.
   Marquee marquee_;
-  /// The tool the pointer is in - `kBox` while `B`'s one-shot band tool is armed.
-  Tool tool_ = Tool::kSelect;
+  /// The tool the pointer is in, and whether `B` armed a box for one gesture on top of it.
+  Tool tool_ = Tool::kSelectBox;
+  bool box_armed_ = false;
   /// The view, once a hand has moved it. `optional` and not a camera: "unchanged" and "changed back to
   /// where it started" are different answers, and only the first one may claim the scene's camera.
   std::optional<render::Camera> camera_{};

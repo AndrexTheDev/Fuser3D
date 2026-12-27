@@ -16,11 +16,15 @@ namespace {
 constexpr OperatorEntry kOperators[] = {
     {"object.select_all", Operator::kSelectAll},
     {"sculper.gesture_cancel", Operator::kGestureCancel},
-    {"sculper.view_reset", Operator::kViewReset},
     {"view3d.move", Operator::kViewMove},
     {"view3d.rotate", Operator::kViewRotate},
+    {"view3d.select", Operator::kSelect},
     {"view3d.select_box", Operator::kSelectBox},
+    {"view3d.view_all", Operator::kViewAll},
+    {"view3d.view_axis", Operator::kViewAxis},
+    {"view3d.view_camera", Operator::kViewCamera},
     {"view3d.view_pan", Operator::kViewPan},
+    {"view3d.view_selected", Operator::kViewSelected},
     {"view3d.zoom", Operator::kViewZoom},
 };
 
@@ -85,6 +89,101 @@ bool read_select_action(std::string_view args, SelectAction* out) {
     return true;
   }
   return false;
+}
+
+bool read_view_axis(std::string_view args, ViewAxis* out) {
+  if (out == nullptr) return false;
+  const std::size_t key = args.find("\"type\"");
+  if (key == std::string_view::npos) return false;
+  std::string_view value;
+  std::size_t cursor = key + std::string_view("\"type\"").size();
+  while (cursor < args.size() && (args[cursor] == ',' || args[cursor] == ' ')) ++cursor;
+  cursor = read_quoted(args, cursor, &value);
+  if (cursor == std::string_view::npos) return false;
+  return view_axis_from_name(value, out);
+}
+
+bool has_arg(std::string_view args, std::string_view key) {
+  if (key.empty()) return false;
+  std::string pattern;
+  pattern.reserve(key.size() + 2);
+  pattern.push_back('"');
+  pattern.append(key);
+  pattern.push_back('"');
+  return args.find(pattern) != std::string_view::npos;
+}
+
+bool read_bool_arg(std::string_view args, std::string_view key, bool* out) {
+  if (out == nullptr || key.empty()) return false;
+  std::string pattern;
+  pattern.reserve(key.size() + 2);
+  pattern.push_back('"');
+  pattern.append(key);
+  pattern.push_back('"');
+  const std::size_t at = args.find(pattern);
+  if (at == std::string_view::npos) return false;
+  std::size_t cursor = at + pattern.size();
+  while (cursor < args.size() && (args[cursor] == ',' || args[cursor] == ' ')) ++cursor;
+  // The value is an unquoted `true` or `false` - the generator writes booleans bare, and any other
+  // spelling is not this shape.
+  const std::string_view rest = args.substr(cursor);
+  if (rest.substr(0, 4) == "true") {
+    *out = true;
+    return true;
+  }
+  if (rest.substr(0, 5) == "false") {
+    *out = false;
+    return true;
+  }
+  return false;
+}
+
+bool read_select_verb(std::string_view args, BoxSelection* out) {
+  if (out == nullptr) return false;
+  // `select_box` says it with `mode`, in Blender's spelling: NEW / ADD / SUB / AND. Anything else is
+  // not this build's vocabulary, and AND (intersection) is a verb the marquee does not have - refused
+  // rather than quietly rounded to ADD.
+  std::string_view mode;
+  const std::size_t key_at = args.find("\"mode\"");
+  if (key_at != std::string_view::npos) {
+    std::size_t cursor = key_at + std::string_view("\"mode\"").size();
+    while (cursor < args.size() && (args[cursor] == ',' || args[cursor] == ' ')) ++cursor;
+    if (read_quoted(args, cursor, &mode) == std::string_view::npos) return false;
+    if (mode == "NEW") {
+      out->op = BoxOp::kReplace;
+      return true;
+    }
+    if (mode == "ADD") {
+      out->op = BoxOp::kAdd;
+      return true;
+    }
+    if (mode == "SUB") {
+      out->op = BoxOp::kSubtract;
+      return true;
+    }
+    return false;  // AND, and every name that is not one of Blender's four
+  }
+  // `select` says it with the two booleans its rows carry. `toggle` wins when both are set, because a
+  // row that says `deselect_all=false, toggle=true` is a row that adds.
+  bool toggle = false;
+  if (read_bool_arg(args, "toggle", &toggle) && toggle) {
+    out->op = BoxOp::kAdd;
+    return true;
+  }
+  bool deselect_all = false;
+  if (has_arg(args, "deselect_all")) {
+    if (!read_bool_arg(args, "deselect_all", &deselect_all)) return false;
+    // `deselect_all=false` without `toggle` is a row that says "do not clear" and does not say what to
+    // do instead. The reference has no such row; guessing `add` for it would be this build inventing a
+    // verb from a half-sentence.
+    if (!deselect_all) return false;
+    out->op = BoxOp::kReplace;
+    return true;
+  }
+  // Neither spelling: a script call with no arguments is "select what is under the point, replacing" -
+  // the one default that is also the operator's name.
+  out->op = BoxOp::kReplace;
+  return true;
 }
 
 const char* select_action_name(SelectAction action) {

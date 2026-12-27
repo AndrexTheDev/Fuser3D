@@ -36,6 +36,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string_view>
 
 #include "../render/cpu_raster.h"
 
@@ -118,5 +119,30 @@ class ViewNav {
 
 /// The name of a mode, for a report: "none", "orbit", "pan", "zoom".
 const char* view_mode_name(ViewMode mode);
+
+/// The six standard views. Blender's `3D View` keymap binds all of them: `Numpad1` is FRONT,
+/// `Ctrl+Numpad1` BACK, `Numpad3` RIGHT, `Ctrl+Numpad3` LEFT, `Numpad7` TOP, `Ctrl+Numpad7` BOTTOM.
+enum class ViewAxis : std::uint8_t { kFront, kBack, kRight, kLeft, kTop, kBottom };
+
+/// Places `camera` on a standard axis at the same distance, looking at `target`.
+///
+/// Not through `Camera::orbit`: TOP and BOTTOM are exactly at the pole, where a camera with the usual
+/// up vector `(0,0,1)` has no defined picture - the view direction and the up vector are parallel. The
+/// two pole views therefore get their own up vector `(0,1,0)`, which is what makes them well-posed
+/// instead of a clamp at 89.9 degrees that is visibly not a top view.
+void view_axis(render::Camera& camera, ViewAxis axis, const render::Vec3& target, float distance);
+
+/// "FRONT", "BACK", ... in Blender's spelling, because it comes out of a keymap argument.
+const char* view_axis_name(ViewAxis axis);
+/// The inverse, for the argument scanner. False for anything that is not one of the six.
+bool view_axis_from_name(std::string_view name, ViewAxis* out);
+
+/// The distance at which a sphere of `radius` around the target fits into a picture with a vertical
+/// field of view of `fov_y_degrees`, with a tenth of margin.
+///
+/// The vertical field of view and the *sphere* (not the box) on purpose: a sphere is rotation invariant,
+/// so `view_all` frames the same way from every angle, and a framing that changes when the user orbits
+/// is a framing that has to be re-done.
+float frame_distance(float radius, float fov_y_degrees);
 
 }  // namespace sculper::app

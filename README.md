@@ -12,7 +12,7 @@
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
 > SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files, Blenders eigene
 > Python-Testsuite und der Keymap-Abgleich — zusammen ein Performance-Vertrag mit 880
-> Python-Tests, 45.819 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
+> Python-Tests, 46.032 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
 > ASan+UBSan+LSan, ein zweiter Compiler (clang), die Pyflakes-Regeln für Python, mypy über alle
 > Werkzeuge (Produktionscode bei null Fehlern), die
 > SDNA-Parität gegen die Referenz und ein Gate, das die **hier genannten Zahlen** mit dem
@@ -485,9 +485,94 @@ Bericht, weil „es hat sich gedreht" keine Prüfung ist. Vier Entscheidungen:
   erfinden wäre die eine Bindung neben vier, die wir nicht erfunden haben — also steht `unhandled` im
   Bericht, und der Zoom liegt auf Strg+MMB, wo die Referenz ihn hat.
 
-`Home` ist die zweite eigene Zeile der Shell (`sculper.view_reset`): zurück auf die Kamera der Szene.
-Ein Blick, aus dem man nicht zurückkommt, ist eine Falle — und Blenders Weg zurück (`Home →
-view3d.view_center_camera`) zentriert auf ein Kamera-*Objekt*, das dieser Build nicht hat.
+### Die Standardansichten sind auch nur Zeilen
+
+Seit dem neunundvierzigsten Schritt kommt der Rest der Ansichten aus derselben Tabelle — und die
+Shell hat **wieder genau eine eigene Zeile**, weil der Weg zurück in der Referenz steht:
+
+| Taste | Zeile in der Referenz | Wirkung |
+| --- | --- | --- |
+| `Numpad 1` / `Strg` | `view3d.view_axis type=FRONT` / `BACK` | von vorn, von hinten |
+| `Numpad 3` / `Strg` | `…=RIGHT` / `LEFT` | von rechts, von links |
+| `Numpad 7` / `Strg` | `…=TOP` / `BOTTOM` | von oben, von unten |
+| `Numpad 5` | `view3d.view_persportho` | orthografisch — **abgelehnt**, s.u. |
+| `Home` | `view3d.view_all` | alles ins Bild |
+| `Numpad .` | `view3d.view_selected` | die Auswahl ins Bild |
+| `Numpad 0` | `view3d.view_camera` | durch die Kamera der Szene |
+
+```
+$ printf '%s\n' '{"op":"window","width":900,"height":600}' \
+               '{"op":"scene.add","primitive":"cube","size":1}' \
+               '{"op":"frame.render"}' \
+               '{"op":"input.event","kind":"key","key":"numpad1"}' \
+               '{"op":"input.drain"}' | sculper --headless
+# … "operator":"view3d.view_axis","view_yaw":-90.000,"view_pitch":0.000,"view_distance":6.403
+```
+
+Drei Details, die man sonst erst am Bild merkt:
+
+* **Die Polansichten gehen nicht durch `orbit`.** Bei genau 90° sind Blickrichtung und Hochachse
+  parallel, und das Bild ist undefiniert; `view_axis(TOP)` setzt darum die Hochachse auf `+Y` und den
+  Pitch exakt auf 90 — kein Clamp bei 89,9°, der sichtbar keine Draufsicht ist.
+* **`Home` zentriert auf eine Kugel, nicht auf eine Kiste.** Eine Kugel ist drehinvariant, also rahmt
+  `view_all` aus jeder Richtung gleich ein; die Richtung, aus der man schaut, bleibt dabei erhalten
+  (Rahmen ist Zoom plus Zielpunkt, kein Sprung auf eine Achse).
+* **`Numpad 5` wird abgelehnt, nicht ignoriert.** Dieser Rasteriser ist perspektivisch; ein
+  Orthografie-Schalter, der nichts tut, wäre schlimmer als ein „kann ich nicht" mit Namen
+  (`view3d.view_persportho` im `refused`-Zähler).
+
+Die eigene `sculper.view_reset`-Zeile aus dem achtundvierzigsten Schritt ist damit wieder weg: sie war
+der Weg zurück, solange es `Numpad 0` nicht gab. Eine eigene Bindung, die die Referenz ausdrücken kann,
+ist eine eigene Bindung zu viel.
+
+### Die linke Maustaste ist eine Zeile
+
+Bis zum neunundvierzigsten Schritt galt im Handler die Sonderregel „die linke Taste gehört der
+Anwendung, alles andere der Keymap". Sie war ehrlich, aber falsch: die Referenz bindet die linke Taste
+in einer **Werkzeug**-Keymap (`3D View Tool: …`), und ein Werkzeug ist eine Keymap, die vor der des
+Editors liegt. Seit dem fünfzigsten Schritt ist sie genau das:
+
+| Zeile in der Referenz | Argumente | Wirkung |
+| --- | --- | --- |
+| `3D View Tool: Select Box` — `LMB(CLICK_DRAG)` | — | Band, das die Auswahl **ersetzt** |
+| `…` — `Shift+LMB(CLICK_DRAG)` | `mode="ADD"` | Band, das **hinzufügt** |
+| `…` — `Ctrl+LMB(CLICK_DRAG)` | `mode="SUB"` | Band, das **wegnimmt** |
+| `…` — `Ctrl+Shift+LMB(CLICK_DRAG)` | `mode="AND"` | Schnittmenge — **abgelehnt**, s.u. |
+| `3D View Tool: Tweak` — `LMB` | `deselect_all`, `select_passthrough` | Klick/Band, das ersetzt |
+| `…` — `Shift+LMB` | `deselect_all=false`, `toggle` | Klick/Band, das umschaltet |
+| `3D View` — `RMB` | `deselect_all`, `select_passthrough` | derselbe Operator, rechte Taste |
+
+```
+$ printf '%s\n' '{"op":"window","width":900,"height":600}' \
+               '{"op":"scene.add","primitive":"cube","size":1,"at_z":0}' \
+               '{"op":"scene.add","primitive":"cube","size":1,"at_z":2.2}' \
+               '{"op":"frame.render"}' \
+               '{"op":"input.event","kind":"key","key":"a"}' '{"op":"input.drain"}' \
+               '{"op":"input.event","kind":"press","x":440,"y":320,"ctrl":true}' \
+               '{"op":"input.drain"}' | sculper --headless
+# … "operator":"view3d.select_box","tool":"builtin.select_box","box_armed":false,"selection_count":2
+```
+
+Drei Dinge, die damit anders sind als vorher:
+
+* **Das Verb steht in den Argumenten, nicht in unseren Modifier-Bits.** Vorher hat der Code aus
+  `Shift`/`Alt` „hinzufügen/wegnehmen" gerechnet; jetzt liest `read_select_verb` die Zeile. `Ctrl`
+  nimmt weg, weil `mode="SUB"` dort steht — und `Alt+Klick` tut **nichts mehr**, weil die Referenz
+  diese Bindung nie hatte. Eine Regel, die wir erfunden haben, ist keine Kompatibilität.
+* **Eine Presse, die kein `PRESS` will, ist der Anfang eines Zugs.** Beide Werkzeug-Keymaps binden die
+  linke Taste als `CLICK_DRAG`, weil erst die Freigabe weiß, ob es ein Klick war. Der Handler fragt
+  darum zweimal: erst `PRESS`/`ANY`, und nur wenn das schweigt, noch einmal als `Drag`. Ein Klick
+  landet so in derselben Zeile wie ein Band, und `view3d.select_box` entscheidet beim Loslassen.
+* **`Ctrl+Shift` (Schnittmenge) und `Strg+Ziehen` unter Tweak werden abgelehnt, nicht umgedeutet.**
+  `mode="AND"` ist ein vierter Band-Verb, den dieser Marquee nicht hat, und unter Tweak fällt
+  `Ctrl+LMB` auf die Editor-Zeile `view3d.select_lasso` durch. Beides steht mit Namen im
+  `refused`-Zähler (`view3d.select_box` bzw. `view3d.select_lasso`) statt still etwas anderes zu tun.
+
+`B` schaltet das Werkzeug **nicht** um: es bewaffnet ein Band für einen Zug (`box_armed`), das auch
+außerhalb des Bildes beginnen darf und beim Anwenden auf das Bild geklippt wird. Das Werkzeug selbst
+wechselt `set_tool` — der Aufruf, den das Werkzeug-Popup im nächsten Schritt benutzt. Ein Werkzeug ist
+dort keine Flagge, sondern eine Keymap: `set_tool(Tool::kTweak)` nimmt die eine Ebene heraus und legt
+die andere an die Front, hinter die eigene Zeile der Shell.
 
 ### Ein Bild, das ein Agent lesen kann
 
