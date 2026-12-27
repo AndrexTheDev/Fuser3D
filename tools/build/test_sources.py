@@ -50,6 +50,7 @@ class CmakeListTest(unittest.TestCase):
         listed = {path.relative_to(ROOT).as_posix() for path in _sources()}
         for known in (
             "sculper/app/application.cc",
+            "sculper/app/modal.cc",
             "sculper/app/tools.cc",
             "sculper/app/view_nav.cc",
             "sculper/shell/input/keymap.cc",

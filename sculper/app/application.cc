@@ -177,6 +177,7 @@ bool Application::setup_keymaps(std::string* reason) {
     }
     return false;
   }
+  if (!build_modal_keymap(reason)) return false;
   const std::uint32_t dropped = factory.dropped();
   if (dropped != 0) {
     if (reason != nullptr) {
@@ -225,6 +226,12 @@ bool Application::push_tool_layer(Tool tool, std::string* reason) {
   }
   if (user_keymap_.has_value() && !keymaps_.raise(user_keymap_->name())) {
     if (reason != nullptr) *reason = "the keymap stack lost the shell's own keymap";
+    return false;
+  }
+  // ... and the modal map in front of even that while a drag is open: `Esc` during a band is the modal's
+  // `CANCEL`, and it has to be the first answer the stack gives.
+  if (modal_active_ && modal_keymap_.has_value() && !keymaps_.raise(modal_keymap_->name())) {
+    if (reason != nullptr) *reason = "the keymap stack lost the modal keymap";
     return false;
   }
   return true;
@@ -311,6 +318,65 @@ bool Application::close_toolbar() {
   return true;
 }
 
+bool Application::build_modal_keymap(std::string* reason) {
+  using shell::input::Binding;
+  using shell::input::Keymap;
+  const Keymap* standard = shell::input::default_keymaps().find("Standard Modal Map");
+  if (standard == nullptr) {
+    if (reason != nullptr) *reason = "the factory keymaps have no `Standard Modal Map` to copy";
+    return false;
+  }
+  modal_keymap_.emplace("Sculper Modal", modal_bindings_.data(),
+                        static_cast<std::uint32_t>(modal_bindings_.size()));
+  modal_keymap_->set_scope("EMPTY", "WINDOW");
+  modal_rows_skipped_ = 0;
+  for (std::uint32_t index = 0; index < standard->size(); ++index) {
+    const Binding& row = standard->at(index);
+    const ModalVerb verb = modal_verb_from_name(row.op);
+    // A verb this build does not have is not pushed and is counted: snapping is four of the eight rows,
+    // and a Ctrl press that answered "refused" mid-drag would be noise about a feature.
+    if (verb == ModalVerb::kNone || row.key == shell::input::Key::MouseLeft) {
+      ++modal_rows_skipped_;
+      continue;
+    }
+    Binding copy = row;
+    copy.op = verb == ModalVerb::kCancel ? operator_name(Operator::kGestureCancel)
+                                         : operator_name(Operator::kGestureConfirm);
+    copy.args = {};
+    if (!modal_keymap_->add(copy)) {
+      if (reason != nullptr) *reason = "the modal keymap's storage is too small for the reference's rows";
+      return false;
+    }
+  }
+  if (static_cast<std::uint32_t>(modal_keymap_->size()) + modal_rows_skipped_ != kStandardModalRows) {
+    if (reason != nullptr) {
+      *reason = "the reference's `Standard Modal Map` has " +
+                std::to_string(standard->size()) + " rows, not " +
+                std::to_string(kStandardModalRows);
+    }
+    return false;
+  }
+  return true;
+}
+
+bool Application::push_modal_layer() {
+  if (!modal_keymap_.has_value()) return false;
+  if (modal_active_) return true;
+  if (!keymaps_.push(*modal_keymap_)) return false;
+  if (!keymaps_.raise(modal_keymap_->name())) return false;
+  modal_active_ = true;
+  return true;
+}
+
+bool Application::pop_modal_layer() {
+  if (!modal_active_) return false;
+  keymaps_.remove("Sculper Modal");
+  modal_active_ = false;
+  // The shell's own rows go back to the front, because they were in front before the drag.
+  if (user_keymap_.has_value()) keymaps_.raise(user_keymap_->name());
+  return true;
+}
+
 bool Application::set_tool(Tool tool) {
   std::string reason;
   if (!push_tool_layer(tool, &reason)) return false;
@@ -330,7 +396,11 @@ bool Application::begin_select_gesture(const shell::input::Event& event, const B
       return false;
     }
   }
-  return marquee_.begin(event.x, event.y, how);
+  if (!marquee_.begin(event.x, event.y, how)) return false;
+  // The drag's own keymap on top of everything: `Esc` is `CANCEL`, `Enter` is `APPLY`, and both are rows
+  // in a keymap instead of a branch in the event handler.
+  push_modal_layer();
+  return true;
 }
 
 bool Application::open(const ApplicationSettings& settings, std::string* reason) {
@@ -453,6 +523,9 @@ void Application::close() {
   box_armed_ = false;
   toolbar_open_ = false;
   toolbar_row_count_ = 0;
+  modal_active_ = false;
+  modal_rows_skipped_ = 0;
+  has_confirmed_ = false;
   camera_.reset();
   view_moved_ = false;
   view_nav_ = ViewNav{};
@@ -1110,12 +1183,18 @@ bool Application::pointer_press(std::int32_t x, std::int32_t y, PointerModifiers
   // ... unless the box is armed. `B` is a modal: *anywhere* starts the rectangle, and the rectangle is
   // clipped to the picture when it is applied. That is the difference between "a drag began in the
   // viewport" and "the user asked for a rectangular selection".
-  if (box_armed_) return marquee_.begin(x, y, modifiers);
+  if (box_armed_) {
+    if (!marquee_.begin(x, y, modifiers)) return false;
+    push_modal_layer();
+    return true;
+  }
   if (x < viewport_rect_.x || y < viewport_rect_.y || x >= viewport_rect_.right() ||
       y >= viewport_rect_.bottom()) {
     return false;
   }
-  return marquee_.begin(x, y, modifiers);
+  if (!marquee_.begin(x, y, modifiers)) return false;
+  push_modal_layer();
+  return true;
 }
 
 void Application::pointer_move(std::int32_t x, std::int32_t y) { marquee_.move(x, y); }
@@ -1124,6 +1203,8 @@ GestureAnswer Application::pointer_release(std::int32_t x, std::int32_t y) {
   GestureAnswer answer = marquee_.release(x, y);
   // The armed box is one shot: the drag it armed has been applied, so the pointer is back to the tool.
   box_armed_ = false;
+  // ... and the modal layer leaves with the gesture it belonged to, whoever ended it.
+  pop_modal_layer();
   if (answer.kind == GestureKind::kNone) return answer;
   if (answer.kind == GestureKind::kClick) {
     const std::int32_t px = answer.band.x;
@@ -1154,6 +1235,7 @@ GestureAnswer Application::pointer_release(std::int32_t x, std::int32_t y) {
 
 bool Application::pointer_cancel() {
   const bool dropped = marquee_.cancel();
+  pop_modal_layer();
   // A modal that survives the gesture it armed is a mode you cannot see and cannot leave: cancelling
   // the band ends the armed tool as well.
   box_armed_ = false;
@@ -1359,6 +1441,15 @@ OperatorResult Application::run_operator(std::string_view name, std::string_view
       if (!known || !set_tool(tool)) return OperatorResult::kUnknown;
       return OperatorResult::kDone;
     }
+    case Operator::kGestureConfirm: {
+      // `APPLY` while a band is open: the same verb as letting go of the button, applied where the
+      // pointer stands. With nothing in flight it is a modal entry with no modal - it ran, and there was
+      // nothing to confirm, which is an answer and not a refusal.
+      if (!marquee_.active()) return OperatorResult::kDone;
+      confirmed_ = pointer_release(marquee_.pointer_x(), marquee_.pointer_y());
+      has_confirmed_ = true;
+      return OperatorResult::kDone;
+    }
     case Operator::kGestureCancel: {
       const bool had_toolbar = close_toolbar();
       const bool had_band = pointer_cancel();
@@ -1391,6 +1482,7 @@ void Application::key_event(const shell::input::Event& event, InputOutcome* outc
   const shell::input::Match match = keymaps_.resolve(event);
   switch (match.kind) {
     case MatchKind::Invoked: {
+      last_keymap_.assign(match.keymap);
       const OperatorResult result = run_operator(match.op, match.args, &event);
       if (result == OperatorResult::kUnknown) {
         ++outcome->refused;
@@ -1398,6 +1490,14 @@ void Application::key_event(const shell::input::Event& event, InputOutcome* outc
       }
       ++outcome->operators;
       if (result == OperatorResult::kCancelled) ++outcome->cancelled;
+      // A modal `APPLY` ended a gesture, so it is counted the way the release that ends one is: one
+      // band or one click, and the objects it found.
+      if (has_confirmed_) {
+        if (confirmed_.kind == GestureKind::kClick) ++outcome->clicks;
+        if (confirmed_.kind == GestureKind::kBand) ++outcome->bands;
+        outcome->found += confirmed_.found;
+        has_confirmed_ = false;
+      }
       return;
     }
     case MatchKind::Swallowed:

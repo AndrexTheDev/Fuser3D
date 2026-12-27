@@ -12,7 +12,7 @@
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
 > SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files, Blenders eigene
 > Python-Testsuite und der Keymap-Abgleich — zusammen ein Performance-Vertrag mit 880
-> Python-Tests, 46.130 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
+> Python-Tests, 46.219 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
 > ASan+UBSan+LSan, ein zweiter Compiler (clang), die Pyflakes-Regeln für Python, mypy über alle
 > Werkzeuge (Produktionscode bei null Fehlern), die
 > SDNA-Parität gegen die Referenz und ein Gate, das die **hier genannten Zahlen** mit dem
@@ -615,6 +615,48 @@ Vier Details:
   öffnet (`Window`), `W` wählt (`Toolbar Popup`), und danach ist die linke Taste die des neuen
   Werkzeugs (`3D View Tool: Tweak` → `view3d.select`). Die Kette hat dann sieben Ebenen statt sechs,
   und keine davon ist eine Sonderregel im Code.
+
+### Der Zug gehört sich selbst: das Modal-Keymap
+
+Seit dem zweiundfünfzigsten Schritt ist auch `Escape` keine Behauptung mehr. Während ein Band offen ist,
+liegt die Keymap der Geste **vor** allem anderen — gefüllt aus der Referenz:
+
+| Zeile in `Standard Modal Map` | Verb | Wirkung hier |
+| --- | --- | --- |
+| `Any+Esc` | `CANCEL` | `sculper.gesture_cancel` — Band verwerfen |
+| `Any+Enter` | `APPLY` | `sculper.gesture_confirm` — Band dort anwenden, wo der Zeiger steht |
+| `Any+NumpadEnter` | `APPLY` | dasselbe |
+| `Any+LMB(ANY)` | `APPLY` | **nicht übernommen**, s.u. |
+| `Any+LeftCtrl` / `RightCtrl` | `SNAP` / `SNAP_OFF` | **nicht übernommen** (kein Snapping) |
+
+```
+$ printf '%s\n' '{"op":"window","width":900,"height":600}' \
+               '{"op":"scene.add","primitive":"cube","size":1}' \
+               '{"op":"frame.render"}' \
+               '{"op":"input.event","kind":"press","x":304,"y":78}' \
+               '{"op":"input.event","kind":"move","x":579,"y":577}' \
+               '{"op":"input.drain"}' \
+               '{"op":"input.event","kind":"key","key":"enter"}' \
+               '{"op":"input.drain"}' | sculper --headless
+# … "operator":"view3d.select_box","keymap":"3D View Tool: Select Box","modal":true
+# … "operator":"sculper.gesture_confirm","keymap":"Sculper Modal","bands":1,"modal":false
+```
+
+Drei Details:
+
+* **Dieselbe Taste, zwei Antworten — und die Antwort sagt, woher sie kommt.** `escape` ohne offene
+  Geste fällt auf die eine eigene Zeile der Shell durch (`"keymap":"Sculper"`), mit offener Geste ist es
+  der `CANCEL`-Eintrag der Modalkarte (`"keymap":"Sculper Modal"`). Beides ist ein Name im Bericht und
+  keine Zeile im Handler.
+* **Ein Verb, das dieser Bau nicht hat, wird nicht übernommen, sondern gezählt.** Snapping sind vier
+  der acht Zeilen; eine Zeile zu übernehmen, deren Operator es nicht gibt, würde jeden `Strg`-Druck
+  während eines Zugs zu einem `refused` machen — Lärm über ein Feature statt einer Antwort über eine
+  Taste. `LMB(ANY) → APPLY` fehlt aus einem anderen Grund: das Band wird hier beim **Loslassen** der
+  Taste angewendet, und ein Druck, der das auch täte, würde ein Rechteck anwenden, das sich noch nicht
+  bewegt hat, und danach noch einmal beim Loslassen.
+* **Die Ebene kommt und geht mit der Geste.** Sie wird beim Beginn eines Bands (oder Klicks) angelegt
+  und beim Anwenden, Verwerfen oder Fokusverlust wieder entfernt; `modal` im Bericht sagt, ob sie
+  gerade liegt, und die Kette hat dann sieben Ebenen statt sechs — ganz vorn, vor der eigenen Zeile.
 
 ### Ein Bild, das ein Agent lesen kann
 

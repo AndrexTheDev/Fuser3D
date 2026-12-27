@@ -760,6 +760,13 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    Bildecke, eine Zeile pro Werkzeug, der aktive Eintrag mit Balken; Escape, eine Wahl oder Fokusverlust
    schließen ihn, weil ein Popup, das offen bleibt, ein Modus ist. Vierzehn Operatoren, 654 Checks in
    `test_application`, 844 in `test_headless`.
+   *Vorhanden (neu):* **die Modalkarte der Geste** — solange ein Band oder Klick offen ist, liegt die
+   aus der Referenz gelesene Keymap `Standard Modal Map` ganz vorn (acht Zeilen; übernommen werden
+   `Esc → CANCEL`, `Enter`/`NumpadEnter → APPLY`, die anderen fünf werden gezählt: Snapping und der
+   `LMB(ANY)`-Apply, den hier das Loslassen schon tut). `sculper.gesture_confirm` ist damit der
+   fünfzehnte Operator, und `Escape` hat zwei Antworten, die sich benennen lassen: `"keymap":"Sculper"`
+   ohne offene Geste, `"keymap":"Sculper Modal"` mit. Fünfzehn Operatoren, 710 Checks in
+   `test_application`, 877 in `test_headless`.
    Dazu `sculper/shell/input/ime.{h,cc}` für die Eingabemethoden. Die Regel, die zählt: **eine
    offene Komposition schluckt die Tastatur.** Enter schließt ab, Escape verwirft, alles andere
    gehört dem IME — sonst feuert das Tippen von „ni" in einer japanischen Komposition die Tasten N

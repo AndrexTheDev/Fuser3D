@@ -1449,9 +1449,11 @@ void test_the_keyboard_is_data_not_a_switch() {
   CHECK(app.selection_count() == 2);
   CHECK(app.last_operator() == "object.select_all");
 
-  // The operator table itself: fourteen names, and the one that is ours is namespaced so it cannot be
-  // mistaken for a Blender operator.
-  CHECK(sculper::app::operator_count() == 14);
+  // The operator table itself: fifteen names, and the ones that are ours are namespaced so they cannot
+  // be mistaken for Blender operators.
+  CHECK(sculper::app::operator_count() == 15);
+  CHECK(sculper::app::find_operator("sculper.gesture_confirm") ==
+        sculper::app::Operator::kGestureConfirm);
   CHECK(sculper::app::find_operator("wm.toolbar") == sculper::app::Operator::kToolbar);
   CHECK(sculper::app::find_operator("wm.tool_set_by_id") == sculper::app::Operator::kToolSet);
   CHECK(sculper::app::find_operator("view3d.select") == sculper::app::Operator::kSelect);
@@ -1745,6 +1747,133 @@ void test_space_opens_the_tools_as_a_keymap() {
   CHECK(!app.toolbar_open());
 }
 
+void test_a_drag_owns_the_keys_while_it_is_open() {
+  // The modal map is the third thing a gesture brings with it: a band, a rectangle to apply, and a
+  // keymap on top of the stack. `Esc` during a drag is the modal's `CANCEL` and `Enter` is its `APPLY`,
+  // read out of the reference's `Standard Modal Map` - which is why `last_keymap` is a name a test can
+  // read and not a claim in a comment.
+  using sculper::app::Application;
+  using sculper::app::ModalVerb;
+  using sculper::app::modal_verb_from_name;
+  using sculper::shell::input::Event;
+  using sculper::shell::input::EventKind;
+  using sculper::shell::input::Key;
+
+  // The vocabulary first: two of the reference's eight values are ours.
+  CHECK(modal_verb_from_name("CANCEL") == ModalVerb::kCancel);
+  CHECK(modal_verb_from_name("APPLY") == ModalVerb::kApply);
+  CHECK(modal_verb_from_name("SNAP") == ModalVerb::kNone);
+  CHECK(modal_verb_from_name("SNAP_OFF") == ModalVerb::kNone);
+  CHECK(modal_verb_from_name("cancel") == ModalVerb::kNone);  // exact, in Blender's spelling
+
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1200, 700), &reason));
+  sculper::render::Scene scene;
+  CHECK(add_cube(scene, &reason));
+  CHECK(scene.add_primitive(sculper::render::Primitive::kSphere, 1.0f,
+                            sculper::render::Vec3{2.5f, 0.0f, 0.0f}, Rgba{190, 120, 90, 255}, &reason));
+  app.set_scene(&scene);
+  app.render();
+  const sculper::shell::Rect picture = app.viewport_rect();
+  const std::int32_t centre_x = picture.x + picture.w / 2;
+  const std::int32_t centre_y = picture.y + picture.h / 2;
+
+  // The modal keymap itself: three rows out of the reference's eight, and the five that were not pushed
+  // are counted instead of pretending to be keys.
+  const sculper::shell::input::Keymap* modal = app.modal_keymap();
+  CHECK(modal != nullptr);
+  CHECK(modal->size() == 3);
+  CHECK(app.modal_rows_skipped() == 5);
+  CHECK(modal->size() + app.modal_rows_skipped() == sculper::app::kStandardModalRows);
+  CHECK(std::string_view(modal->name()) == "Sculper Modal");
+  CHECK(std::string_view(modal->at(0).op) == "sculper.gesture_cancel");
+  CHECK(modal->at(0).any_modifiers);  // `Any+Esc`: a modifier must not hide the way out
+  CHECK(!app.modal_active());
+  CHECK(app.keymaps().size() == 6);
+
+  const auto pointer = [](EventKind kind, Key key, std::int32_t x, std::int32_t y) {
+    Event event;
+    event.kind = kind;
+    event.key = key;
+    event.x = x;
+    event.y = y;
+    return event;
+  };
+  const auto press = [](Key key) {
+    Event event;
+    event.kind = EventKind::KeyPress;
+    event.key = key;
+    return event;
+  };
+
+  // A drag opens the layer, in front of everything - even the shell's own row.
+  CHECK(app.handle(pointer(EventKind::PointerPress, Key::MouseLeft, picture.x, picture.y)).operators == 1);
+  CHECK(app.modal_active());
+  CHECK(app.keymaps().size() == 7);
+  CHECK(app.keymaps().at(0).name() == "Sculper Modal");
+  CHECK(app.keymaps().at(1).name() == "Sculper");
+  CHECK(app.keymaps().at(2).name() == "3D View Tool: Select Box");
+  app.handle(pointer(EventKind::PointerMove, Key::None, picture.right() - 1, picture.bottom() - 1));
+
+  // `Enter` is `APPLY`: the band applies where it stands, counted like a release, and the layer goes.
+  const sculper::app::InputOutcome applied = app.handle(press(Key::Enter));
+  CHECK(applied.operators == 1);
+  CHECK(applied.bands == 1);
+  CHECK(applied.found == 2);
+  CHECK(app.last_operator() == "sculper.gesture_confirm");
+  CHECK(app.last_keymap() == "Sculper Modal");
+  CHECK(app.selection_count() == 2);
+  CHECK(!app.marquee_active());
+  CHECK(!app.modal_active());
+  CHECK(app.keymaps().size() == 6);
+
+  // `NumpadEnter` is the same verb - the reference has both rows, so this build has both keys.
+  app.clear_selection();
+  app.handle(pointer(EventKind::PointerPress, Key::MouseLeft, picture.x, picture.y));
+  app.handle(pointer(EventKind::PointerMove, Key::None, picture.right() - 1, picture.bottom() - 1));
+  const sculper::app::InputOutcome numpad = app.handle(press(Key::NumpadEnter));
+  CHECK(numpad.bands == 1);
+  CHECK(numpad.found == 2);
+  CHECK(app.last_keymap() == "Sculper Modal");
+
+  // `Esc` during a drag is the modal's `CANCEL`; with nothing in flight the same key falls through to
+  // the shell's one row, and the *name of the keymap that answered* is the difference.
+  app.selection_count();
+  app.handle(pointer(EventKind::PointerPress, Key::MouseLeft, picture.x, picture.y));
+  app.handle(pointer(EventKind::PointerMove, Key::None, picture.x + 40, picture.y + 40));
+  const sculper::app::InputOutcome cancelled = app.handle(press(Key::Escape));
+  CHECK(cancelled.cancelled == 1);
+  CHECK(cancelled.operators == 1);
+  CHECK(app.last_keymap() == "Sculper Modal");
+  CHECK(app.last_operator() == "sculper.gesture_cancel");
+  CHECK(!app.marquee_active());
+  CHECK(!app.modal_active());
+  CHECK(app.keymaps().size() == 6);
+  CHECK(app.keymaps().at(0).name() == "Sculper");  // the shell's row is back in front
+
+  const sculper::app::InputOutcome idle = app.handle(press(Key::Escape));
+  CHECK(idle.operators == 1);
+  CHECK(idle.cancelled == 0);   // nothing to drop
+  CHECK(app.last_keymap() == "Sculper");
+
+  // A click is a gesture too, and its modal goes away with it: the layer cannot outlive the drag that
+  // pushed it, or `Esc` would be a modal key for the rest of the session.
+  CHECK(app.handle(pointer(EventKind::PointerPress, Key::MouseLeft, centre_x, centre_y)).operators == 1);
+  CHECK(app.modal_active());
+  const sculper::app::InputOutcome click =
+      app.handle(pointer(EventKind::PointerRelease, Key::MouseLeft, centre_x, centre_y));
+  CHECK(click.clicks == 1);
+  CHECK(!app.modal_active());
+  CHECK(app.keymaps().size() == 6);
+
+  // And a cancelled drag takes it with it, including the one that a lost release would have left.
+  CHECK(app.handle(pointer(EventKind::PointerPress, Key::MouseLeft, centre_x, centre_y)).operators == 1);
+  CHECK(app.focus_lost());
+  CHECK(!app.modal_active());
+  CHECK(app.keymaps().size() == 6);
+}
+
 void run_all() {
   test_the_application_opens_and_draws_a_window();
   test_the_labels_reach_the_surface_when_a_font_is_there();
@@ -1766,6 +1895,7 @@ void run_all() {
   test_the_standard_views_are_the_reference_rows();
   test_the_left_button_is_a_row_in_the_tool_keymap();
   test_space_opens_the_tools_as_a_keymap();
+  test_a_drag_owns_the_keys_while_it_is_open();
   test_a_scene_too_expensive_for_the_viewport_is_not_a_frame_failure();
   test_a_frame_can_be_written_for_a_human();
   test_closed_is_closed();

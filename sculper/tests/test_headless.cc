@@ -1395,6 +1395,56 @@ void test_the_toolbar_popup_is_a_keymap_over_the_picture() {
   CHECK(contains(result, "\"toolbar\":false"));
 }
 
+void test_a_drag_owns_escape_while_it_is_open() {
+  // The modal layer over the text channel: while a band is open, `escape` is the modal map's `CANCEL`
+  // and `enter` is its `APPLY`; with nothing open, `escape` is the shell's own row. The report says which
+  // keymap answered, so the two are not the same event with the same result and a comment about it.
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"window\",\"width\":900,\"height\":600}", &result, &error));
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":1,\"at_z\":0}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+
+  // Nothing open: the shell's row answers, and there is no modal layer.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"escape\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operator\":\"sculper.gesture_cancel\""));
+  CHECK(contains(result, "\"keymap\":\"Sculper\""));
+  CHECK(contains(result, "\"modal\":false"));
+
+  // A drag pushes the modal map in front of everything.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"press\",\"x\":304,\"y\":78}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"modal\":true"));
+  CHECK(contains(result, "\"keymap\":\"3D View Tool: Select Box\""));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"move\",\"x\":579,\"y\":577}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"modal\":true"));
+
+  // `enter` is `APPLY`: the band applies where it stands and the layer goes with it.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"enter\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operator\":\"sculper.gesture_confirm\""));
+  CHECK(contains(result, "\"keymap\":\"Sculper Modal\""));
+  CHECK(contains(result, "\"bands\":1"));
+  CHECK(contains(result, "\"selection_count\":1"));
+  CHECK(contains(result, "\"modal\":false"));
+
+  // `escape` during a drag is the modal's `CANCEL`, and the pointer keeps its selection.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"press\",\"x\":304,\"y\":78}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"move\",\"x\":579,\"y\":577}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"escape\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"keymap\":\"Sculper Modal\""));
+  CHECK(contains(result, "\"cancelled\":1"));
+  CHECK(contains(result, "\"bands\":0"));
+  CHECK(contains(result, "\"selection_count\":1"));
+  CHECK(contains(result, "\"modal\":false"));
+}
+
 void test_the_viewport_navigates_through_the_keymap() {
   // Middle-button orbit, Shift+MMB pan, Ctrl+MMB zoom and the horizontal wheel: four rows out of
   // Blender's `3D View` keymap, none of them ours, and every one of them a different operator name.
@@ -1724,6 +1774,7 @@ int main() {
   test_keys_are_operators_and_a_missing_one_is_counted();
   test_the_left_button_is_a_row_with_arguments();
   test_the_toolbar_popup_is_a_keymap_over_the_picture();
+  test_a_drag_owns_escape_while_it_is_open();
   test_the_viewport_navigates_through_the_keymap();
   test_the_standard_views_are_keys_like_any_other();
   test_a_pick_without_a_window_is_a_sentence();
