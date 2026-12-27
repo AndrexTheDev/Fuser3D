@@ -41,6 +41,7 @@
 #include "../shell/input/event_queue.h"
 #include "../shell/input/keymap.h"
 #include "../geometry/vec3.h"
+#include "history.h"
 #include "modal.h"
 #include "operators.h"
 #include "tools.h"
@@ -84,6 +85,14 @@ struct FrameReport {
   std::uint32_t toolbar_rows = 0;        ///< rows the popup listed
   std::uint32_t marquee_edges = 0;       ///< edges the rubber band listed in the overlay
 };
+
+/// The reference's `Screen` keymap: the screen-wide rows (`Ctrl+Z` undo, `Ctrl+Shift+Z` redo, `F11`,
+/// `F12`, ...). It has twenty-six rows and this build answers two of them; the rest are counted rather
+/// than pushed, because a row whose operator does not exist turns the key into a refusal - and the
+/// reference binds `Ctrl+Z` twice (once for the asset system it does not have here), so a copy that was
+/// not filtered would answer "not built" to a key this build does build.
+constexpr std::uint32_t kScreenRows = 26;
+constexpr std::uint32_t kPushedScreenRows = 2;
 
 /// Which modal keymap is in the stack, if any. A modal is a keymap plus a state the operator keeps, and
 /// this is the name of both: `"gesture"` for a band, `"translate"` for the move.
@@ -155,17 +164,22 @@ class Application {
   /// Glyph coverage page the font rasterises into. One byte per pixel; the sink samples it.
   const std::uint8_t* glyph_page() const { return glyph_page_.data(); }
   std::int32_t glyph_page_stride() const { return kGlyphPageSize; }
-  /// The model the viewport shows. Borrowed, not owned: the headless session keeps the scene (it works
-  /// without a window) and hands it over for the frames it asks for. A null scene is a viewport with
-  /// no picture - which is what the application had until now.
-  void set_scene(const render::Scene* scene) {
-    // A new scene is a new document: the edited copy (and the move that made it) belongs to the old one.
-    // Without this, a session that resets its scene would keep showing the previous document's edits.
-    edited_.reset();
+  /// The document: the model the viewport shows, borrowed from whoever keeps it (the headless session
+  /// works without a window and hands its scene over for the frames it asks for). A null scene is a
+  /// viewport with no picture.
+  ///
+  /// It is borrowed *and written*: a move edits these vertices in place. That is the difference between
+  /// an edit and a picture of one - until now the transform worked on a private copy, so the session
+  /// that had handed the scene over never saw a vertex move, and nothing could be saved or undone. The
+  /// owner lends the document for editing and is told what happened through the undo stack.
+  void set_scene(render::Scene* scene) {
+    // A new scene is a new document: the history and any open move belong to the old one. Without this,
+    // `Ctrl+Z` after a `scene.reset` would undo somebody else's edits into the new document.
+    document_ = scene;
+    history_.clear();
     move_ = MoveModal{};
-    scene_ = scene;
   }
-  const render::Scene* scene() const { return scene_; }
+  const render::Scene* scene() const { return document_; }
   /// The last picture the viewport rendered, and what it cost. Empty until a frame with a scene ran.
   const shell::Surface& viewport_image() const { return viewport_image_; }
   const render::RasterStats& viewport_stats() const { return viewport_stats_; }
@@ -264,9 +278,25 @@ class Application {
     return transform_modal_keymap_.has_value() ? &*transform_modal_keymap_ : nullptr;
   }
   std::uint32_t transform_rows_skipped() const { return transform_rows_skipped_; }
-  /// The scene the picture is taken from: the borrowed one, or the edited copy a move made. `set_scene`
-  /// is what makes them one again, because a new document has no edits.
-  const render::Scene* editable_scene() const { return scene_; }
+  /// `Screen`, the layer behind `Window`: the reference's `Ctrl+Z` / `Ctrl+Shift+Z` rows, and how many
+  /// of its twenty-six rows this build does not answer.
+  const shell::input::Keymap* screen_keymap() const {
+    return screen_keymap_.has_value() ? &*screen_keymap_ : nullptr;
+  }
+  std::uint32_t screen_rows_skipped() const { return screen_rows_skipped_; }
+  /// The document the picture is taken from - the one the session lent, which a move edits in place.
+  const render::Scene* editable_scene() const { return document_; }
+
+  /// The undo stack: `Ctrl+Z` and `Ctrl+Shift+Z` reach it through the reference's `Screen` keymap, and
+  /// the depths are in the report so a script can read them instead of assuming. The label is the name
+  /// of the step `Ctrl+Z` would take ("Move"), or empty.
+  std::uint32_t undo_depth() const { return history_.undo_depth(); }
+  std::uint32_t redo_depth() const { return history_.redo_depth(); }
+  const std::string& undo_label() const { return history_.label(); }
+  /// The two verbs behind those keys. Public because a script wants them without inventing a keystroke;
+  /// `false` means there was nothing to undo, which is an answer and not an error.
+  bool undo();
+  bool redo();
   /// Rows of `Standard Modal Map` this build does not push (`SNAP`, `SNAP_OFF` and the `LMB(ANY)` apply).
   std::uint32_t modal_rows_skipped() const { return modal_rows_skipped_; }
   /// The active tool - whose keymap owns the left button. Set by `set_tool`; `open` starts in the box
@@ -394,6 +424,10 @@ class Application {
   /// Builds the modal keymap out of the reference's `Standard Modal Map`: the rows whose value is one of
   /// our two verbs become rows, the rest are counted. Built once, in `setup_keymaps`.
   bool build_modal_keymap(std::string* reason);
+  /// The `Screen` layer, copied row by row from the reference and filtered to the verbs this build has.
+  bool build_screen_keymap(std::string* reason);
+  /// Drops whatever modal is open before the history moves - see the note in `undo`.
+  void cancel_modal_for_history();
   /// Puts the modal layer in front of everything and takes it out again. Pushing twice is a no-op, so a
   /// second press while a band is open cannot pile the layer up.
   bool push_modal_layer(const shell::input::Keymap& keymap, ModalOp op);
@@ -401,8 +435,9 @@ class Application {
   /// Builds the move's keymap out of the reference's `Transform Modal Map`: the rows whose value is one
   /// of our two verbs become rows, the rest are counted.
   bool build_transform_modal(std::string* reason);
-  /// Starts a move of the selection: the copy-on-write scene, the originals of every moved object, and
-  /// the modal layer. False (nothing changed) when there is no scene, no selection or no modal keymap.
+  /// Starts a move of the selection: the snapshot the undo step will hold, the originals of every moved
+  /// object, and the modal layer. False (nothing changed) when there is no scene, no selection or no
+  /// modal keymap.
   bool begin_move(const shell::input::Event& event);
   /// The pointer moved while a move is open: rewrite the selection's vertices from the originals plus
   /// the offset the pointer now asks for. Absolute, not incremental, so a drag cannot drift.
@@ -442,7 +477,7 @@ class Application {
   sculper::shell::editors::OutlinerPalette outliner_palette_{};
   sculper::shell::editors::PropertiesPalette properties_palette_{};
   sculper::shell::editors::ViewportPalette viewport_palette_{};
-  const render::Scene* scene_ = nullptr;
+  render::Scene* document_ = nullptr;
   shell::Surface viewport_image_;
   render::RasterStats viewport_stats_{};
   shell::Rect viewport_rect_{};
@@ -468,17 +503,25 @@ class Application {
   /// the report at the end - the popup is drawn inside the pass, the report is filled after it.
   bool toolbar_drawn_ = false;
   std::uint32_t toolbar_listed_ = 0;
-  /// The edited copy of the scene a move works on, and the move itself: which objects it took, where
-  /// their vertices were, and how far the pointer has come. `scene_` points into `edited_` while the
-  /// copy exists, so every reader of the picture sees the moved geometry without knowing about it.
-  std::optional<render::Scene> edited_{};
+  /// The undo stack. Whole-scene snapshots - see `history.h` for why a move cannot be undone by a
+  /// command.
+  History history_{};
+  /// The move: which objects it took, where their vertices were, how far the pointer has come, and the
+  /// document as it stood before the first vertex moved. That last copy is the undo step; it is taken
+  /// once, when the move begins, and only becomes a step if the move ends with something moved.
   struct MoveModal {
     std::int32_t start_x = 0;
     std::int32_t start_y = 0;
     std::vector<std::int32_t> objects;
     std::vector<std::vector<geometry::Vec3>> originals;
     geometry::Vec3 offset{};
+    std::optional<render::Scene> before{};
   } move_{};
+  /// The `Screen` layer: two rows of the reference (`Ctrl+Z`, `Ctrl+Shift+Z`) and a count of the
+  /// twenty-four it also has and this build does not.
+  std::optional<shell::input::Keymap> screen_keymap_{};
+  std::array<shell::input::Binding, kPushedScreenRows + 2> screen_bindings_{};
+  std::uint32_t screen_rows_skipped_ = 0;
   std::optional<shell::input::Keymap> transform_modal_keymap_{};
   std::array<shell::input::Binding, kPushedTransformRows + 2> transform_bindings_{};
   std::uint32_t transform_rows_skipped_ = 0;

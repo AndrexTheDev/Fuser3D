@@ -55,6 +55,11 @@ enum class Operator : std::uint8_t {
   /// `sculper.gesture_confirm`: apply the gesture where the pointer stands. It is the `APPLY` entry of
   /// the modal map (`Enter`, `NumpadEnter`), and it does exactly what the button's release does.
   kGestureConfirm,
+  /// `ed.undo`: take the top step of the undo stack. `Ctrl+Z` in the reference's `Screen` keymap - the
+  /// row that makes this the first operator whose effect outlives the frame it happened in.
+  kUndo,
+  /// `ed.redo`: put back what `ed.undo` took. `Ctrl+Shift+Z`.
+  kRedo,
   /// `transform.translate`: the first modal operator in the narrow sense - it does not end with the
   /// button that started it, but waits for a key of its own modal map (`Enter` confirms, `Esc` cancels)
   /// while the pointer carries the selection. `G` in the reference's `Object Mode` keymap.

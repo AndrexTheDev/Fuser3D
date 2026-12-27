@@ -189,6 +189,15 @@ bool Application::setup_keymaps(std::string* reason) {
     }
     return false;
   }
+  // ... and the reference's `Screen` layer *behind* `Window`, which is where its own hierarchy puts it
+  // (`KM_HIERARCHY` in `bpy_extras/keyconfig_utils.py` lists `Window` above `Screen`): the screen-wide
+  // commands - undo, redo, fullscreen, render - are the last thing asked, and nothing this build binds
+  // in `Sculper`, `3D View`, `Object Mode` or `Window` shares a chord with them.
+  if (!build_screen_keymap(reason)) return false;
+  if (!keymaps_.push(*screen_keymap_)) {
+    if (reason != nullptr) *reason = "the keymap stack is full before `Screen` is in it";
+    return false;
+  }
   if (!build_modal_keymap(reason)) return false;
   if (!build_transform_modal(reason)) return false;
   const std::uint32_t dropped = factory.dropped();
@@ -374,6 +383,58 @@ bool Application::build_modal_keymap(std::string* reason) {
   return true;
 }
 
+bool Application::build_screen_keymap(std::string* reason) {
+  using shell::input::Binding;
+  using shell::input::Keymap;
+  const Keymap* source = shell::input::default_keymaps().find("Screen");
+  if (source == nullptr) {
+    if (reason != nullptr) *reason = "the factory keymaps have no `Screen` keymap to copy";
+    return false;
+  }
+  screen_keymap_.emplace("Sculper Screen", screen_bindings_.data(),
+                         static_cast<std::uint32_t>(screen_bindings_.size()));
+  screen_keymap_->set_scope("EMPTY", "WINDOW");
+  screen_rows_skipped_ = 0;
+  for (std::uint32_t index = 0; index < source->size(); ++index) {
+    const Binding& row = source->at(index);
+    // Kept only if this build has the operator *and* there is no row yet that answers the same chord:
+    // the reference binds `Ctrl+Z` twice (asset catalog undo, then `ed.undo`), and a copy that pushed
+    // both would answer the first one - "not built" - to a key that is built.
+    bool shadowed = false;
+    for (std::uint32_t kept = 0; kept < screen_keymap_->size(); ++kept) {
+      const Binding& other = screen_keymap_->at(kept);
+      if (other.key == row.key && other.value == row.value && other.mods == row.mods &&
+          other.any_modifiers == row.any_modifiers) {
+        shadowed = true;
+        break;
+      }
+    }
+    if (find_operator(row.op) == Operator::kNone || shadowed) {
+      ++screen_rows_skipped_;
+      continue;
+    }
+    if (!screen_keymap_->add(row)) {
+      if (reason != nullptr) *reason = "the `Screen` keymap storage is too small for its two verbs";
+      return false;
+    }
+  }
+  if (static_cast<std::uint32_t>(screen_keymap_->size()) + screen_rows_skipped_ != kScreenRows) {
+    if (reason != nullptr) {
+      *reason = "the reference's `Screen` keymap has " + std::to_string(source->size()) +
+                " rows, not " + std::to_string(kScreenRows);
+    }
+    return false;
+  }
+  if (static_cast<std::uint32_t>(screen_keymap_->size()) != kPushedScreenRows) {
+    if (reason != nullptr) {
+      *reason = "the `Screen` keymap kept " + std::to_string(screen_keymap_->size()) +
+                " rows, and this build has two verbs for it";
+    }
+    return false;
+  }
+  return true;
+}
+
 bool Application::build_transform_modal(std::string* reason) {
   using shell::input::Binding;
   using shell::input::Keymap;
@@ -416,16 +477,17 @@ bool Application::build_transform_modal(std::string* reason) {
 }
 
 bool Application::begin_move(const shell::input::Event& event) {
-  if (scene_ == nullptr || selection_.empty()) return false;
+  if (document_ == nullptr || selection_.empty()) return false;
   if (!transform_modal_keymap_.has_value()) return false;
-  // Copy-on-write: the borrowed scene belongs to whoever handed it over (the headless session keeps it),
-  // so a move edits a copy and points the picture at that copy. `set_scene` throws the copy away, because
-  // a new scene is a new document.
-  if (!edited_.has_value()) {
-    edited_ = *scene_;
-    scene_ = &*edited_;
-  }
-  auto* scene = &*edited_;
+  // The document itself, not a copy: an edit in a private copy is an edit the session that lent the
+  // scene never sees, and nothing can be saved or undone from it. What makes this safe is the snapshot
+  // below - the vertices are remembered as they were, every step is computed from that memory, and the
+  // snapshot is what the undo step will hold if the move is confirmed.
+  auto* scene = document_;
+  // One snapshot per move, not per press: `G` while a move is open re-anchors it (the pointer starts
+  // again from where it is), and the step `Ctrl+Z` takes must still be the state from *before* the
+  // whole move, not from the middle of it.
+  if (!move_.before.has_value()) move_.before = *document_;
   move_.objects.clear();
   move_.originals.clear();
   move_.offset = geometry::Vec3{};
@@ -477,7 +539,7 @@ geometry::Vec3 Application::offset_for(std::int32_t dx, std::int32_t dy) const {
 void Application::move_pointer(std::int32_t x, std::int32_t y) {
   if (modal_ != ModalOp::kTranslate) return;
   move_.offset = offset_for(x - move_.start_x, y - move_.start_y);
-  auto* scene = &*edited_;
+  auto* scene = document_;
   for (std::size_t index = 0; index < move_.objects.size(); ++index) {
     const std::vector<geometry::Vec3>& originals = move_.originals[index];
     std::vector<geometry::Vec3> moved;
@@ -492,11 +554,17 @@ void Application::move_pointer(std::int32_t x, std::int32_t y) {
 bool Application::end_move(bool apply) {
   if (modal_ != ModalOp::kTranslate) return false;
   if (!apply) {
-    auto* scene = &*edited_;
     for (std::size_t index = 0; index < move_.objects.size(); ++index) {
-      scene->set_positions(static_cast<std::size_t>(move_.objects[index]), move_.originals[index]);
+      document_->set_positions(static_cast<std::size_t>(move_.objects[index]),
+                               move_.originals[index]);
     }
+  } else if (move_.before.has_value() && geometry::length(move_.offset) > 0.0f) {
+    // One step, taken once, at the end: `Ctrl+Z` after a move goes back to before it, and not to the
+    // step in the middle. A move that never moved anything leaves no step - an undo that undoes nothing
+    // is an undo the user has to press twice before anything happens.
+    history_.record("Move", *move_.before);
   }
+  move_.before.reset();
   pop_modal_layer();
   // The offset belongs to the move, not to the last picture it made: with the move over, a script that
   // asks where it stands gets zero, and a confirmed move is read off the scene.
@@ -505,6 +573,33 @@ bool Application::end_move(bool apply) {
   move_.originals.clear();
   viewport_key_ = 0;
   return true;
+}
+
+bool Application::undo() {
+  if (document_ == nullptr) return false;
+  cancel_modal_for_history();
+  // No `viewport_key_ = 0` here: `Scene::copy_from` bumps the scene's revision, and the picture key
+  // carries it - the same door the move walks through, for the same reason.
+  return history_.undo(*document_);
+}
+
+bool Application::redo() {
+  if (document_ == nullptr) return false;
+  cancel_modal_for_history();
+  return history_.redo(*document_);
+}
+
+void Application::cancel_modal_for_history() {
+  // A modal in flight is not in the document: an unconfirmed move is a picture, and a band is a
+  // selection. Undo has to drop it first, because a move that is still open holds the vertices as they
+  // were when it began - replacing the document under it would leave it re-applying an offset to a
+  // geometry that no longer exists. Cancelling is free: cancelling a move puts back exactly the bytes
+  // the undo is about to look at anyway.
+  if (modal_ == ModalOp::kTranslate) {
+    end_move(false);
+  } else if (marquee_.active()) {
+    pointer_cancel();
+  }
 }
 
 bool Application::push_modal_layer(const shell::input::Keymap& keymap, ModalOp op) {
@@ -540,7 +635,7 @@ bool Application::begin_select_gesture(const shell::input::Event& event, const B
   // A gesture needs a picture to happen in, and a press on the panel belongs to the panel: this build
   // must not invent a band that starts outside the thing it selects in. The exception is the armed box,
   // because `B` already said what the next press means.
-  if (scene_ == nullptr || !viewport_image_.valid() || viewport_rect_.empty()) return false;
+  if (document_ == nullptr || !viewport_image_.valid() || viewport_rect_.empty()) return false;
   if (!box_armed_) {
     if (event.x < viewport_rect_.x || event.y < viewport_rect_.y || event.x >= viewport_rect_.right() ||
         event.y >= viewport_rect_.bottom()) {
@@ -675,9 +770,10 @@ void Application::close() {
   toolbar_open_ = false;
   toolbar_row_count_ = 0;
   modal_ = ModalOp::kNone;
-  edited_.reset();
+  history_.clear();
   move_ = MoveModal{};
   modal_rows_skipped_ = 0;
+  screen_rows_skipped_ = 0;
   has_confirmed_ = false;
   camera_.reset();
   view_moved_ = false;
@@ -868,11 +964,11 @@ void Application::draw_editor_content() {
     std::vector<sculper::shell::editors::ViewportHandle> handles;
     viewport_handles_ = 0;
     viewport_handles_selected_ = 0;
-    if (has_image && scene_ != nullptr) {
+    if (has_image && document_ != nullptr) {
       // The view the handles are projected with: the same one the picture was taken with, or a handle
       // would sit next to the object it names after a single orbit.
       const render::Camera view = view_camera();
-      const auto& objects = scene_->objects();
+      const auto& objects = document_->objects();
       handles.reserve(objects.size());
       for (std::size_t index = 0; index < objects.size(); ++index) {
         geometry::Box box;
@@ -941,7 +1037,7 @@ std::uint64_t Application::picture_key(const shell::Rect& rect) const {
   feed(static_cast<std::uint64_t>(static_cast<std::uint32_t>(rect.y)));
   feed(static_cast<std::uint64_t>(static_cast<std::uint32_t>(rect.w)));
   feed(static_cast<std::uint64_t>(static_cast<std::uint32_t>(rect.h)));
-  if (scene_ == nullptr) return key + 1;  // a key no scene can produce: "there is nothing to draw"
+  if (document_ == nullptr) return key + 1;  // a key no scene can produce: "there is nothing to draw"
 
   const render::Camera camera = view_camera();
   for (const render::Vec3 v : {camera.eye, camera.target, camera.up}) {
@@ -951,21 +1047,21 @@ std::uint64_t Application::picture_key(const shell::Rect& rect) const {
   }
   feed_real(camera.fov_y_degrees);
   feed_real(camera.near_plane);
-  const render::Light& light = scene_->light();
+  const render::Light& light = document_->light();
   feed_real(light.direction.x);
   feed_real(light.direction.y);
   feed_real(light.direction.z);
   feed_real(light.ambient);
-  feed_colour(scene_->background());
+  feed_colour(document_->background());
   // The revision and not only the sizes: a moved cube has the same vertex count before and after, and a
   // picture keyed on that would keep the picture from before the drag.
-  feed(scene_->revision());
-  feed(static_cast<std::uint64_t>(scene_->objects().size()));
-  feed(static_cast<std::uint64_t>(scene_->triangles()));
-  feed(static_cast<std::uint64_t>(scene_->vertices()));
+  feed(document_->revision());
+  feed(static_cast<std::uint64_t>(document_->objects().size()));
+  feed(static_cast<std::uint64_t>(document_->triangles()));
+  feed(static_cast<std::uint64_t>(document_->vertices()));
   // The objects' own colours and their geometry sizes: a scene can only gain and lose objects through
   // `add_*`, which changes these numbers, so a picture is never kept for geometry that went away.
-  for (const render::SceneObject& object : scene_->objects()) {
+  for (const render::SceneObject& object : document_->objects()) {
     feed_colour(object.base);
     feed(static_cast<std::uint64_t>(object.mesh.positions.size()));
     feed(static_cast<std::uint64_t>(object.mesh.indices.size()));
@@ -990,7 +1086,7 @@ bool Application::render_viewport_image() {
     viewport_rendered_ = false;
   };
   viewport_rendered_ = false;
-  if (scene_ == nullptr || scene_->objects().empty()) {
+  if (document_ == nullptr || document_->objects().empty()) {
     drop();
     return false;
   }
@@ -1029,7 +1125,7 @@ bool Application::render_viewport_image() {
   render::Highlight highlight;
   highlight.colour = kSelectionColour;
   for (std::int32_t object : selection_) {
-    if (object >= 0 && static_cast<std::size_t>(object) < scene_->objects().size()) {
+    if (object >= 0 && static_cast<std::size_t>(object) < document_->objects().size()) {
       highlight.objects.push_back(object);
     }
   }
@@ -1038,12 +1134,12 @@ bool Application::render_viewport_image() {
   // The view, not the scene's camera: an orbit the user made must reach the picture, and the scene's
   // camera must not learn about it.
   const render::Camera view = view_camera();
-  if (!scene_->render(width, height, 1, &viewport_image_, &viewport_stats_, &reason, highlight,
+  if (!document_->render(width, height, 1, &viewport_image_, &viewport_stats_, &reason, highlight,
                       view)) {
     // A highlight that names an object the scene does not have is a stale selection, not a broken
     // picture: drop the mark, keep the picture.
     highlight.objects.clear();
-    if (!scene_->render(width, height, 1, &viewport_image_, &viewport_stats_, &reason, highlight,
+    if (!document_->render(width, height, 1, &viewport_image_, &viewport_stats_, &reason, highlight,
                         view)) {
       drop();
       return false;
@@ -1209,7 +1305,7 @@ void Application::compose_display_list() {
 }
 
 std::int32_t Application::object_at(std::int32_t x, std::int32_t y) const {
-  if (scene_ == nullptr || !viewport_image_.valid() || viewport_rect_.empty()) return -1;
+  if (document_ == nullptr || !viewport_image_.valid() || viewport_rect_.empty()) return -1;
   if (x < viewport_rect_.x || y < viewport_rect_.y || x >= viewport_rect_.right() ||
       y >= viewport_rect_.bottom()) {
     return -1;
@@ -1222,7 +1318,7 @@ std::int32_t Application::object_at(std::int32_t x, std::int32_t y) const {
                        static_cast<float>(viewport_image_.height()) /
                        static_cast<float>(viewport_rect_.h) - 0.5f;
   const render::PickHit hit =
-      scene_->pick(view_camera(), viewport_image_.width(), viewport_image_.height(), px, py);
+      document_->pick(view_camera(), viewport_image_.width(), viewport_image_.height(), px, py);
   return hit.valid() ? hit.object : -1;
 }
 
@@ -1266,7 +1362,7 @@ bool Application::toggle_pick(std::int32_t x, std::int32_t y) {
 
 std::uint32_t Application::box_pick(std::int32_t x0, std::int32_t y0, std::int32_t x1,
                                     std::int32_t y1, BoxSelection how) {
-  if (scene_ == nullptr || !viewport_image_.valid() || viewport_rect_.empty()) {
+  if (document_ == nullptr || !viewport_image_.valid() || viewport_rect_.empty()) {
     if (how.op == BoxOp::kReplace) clear_selection();
     return 0;
   }
@@ -1305,7 +1401,7 @@ std::uint32_t Application::box_pick(std::int32_t x0, std::int32_t y0, std::int32
     if (how.op == BoxOp::kReplace) clear_selection();
     return 0;
   }
-  const std::vector<std::int32_t> found = scene_->objects_in_rect(
+  const std::vector<std::int32_t> found = document_->objects_in_rect(
       view_camera(), viewport_image_.width(), viewport_image_.height(), band, how.band);
   if (how.op == BoxOp::kReplace) clear_selection();
   if (how.op == BoxOp::kSubtract) {
@@ -1335,7 +1431,7 @@ std::uint32_t Application::box_pick(std::int32_t x0, std::int32_t y0, std::int32
 bool Application::pointer_press(std::int32_t x, std::int32_t y, PointerModifiers modifiers) {
   // A gesture needs a picture to happen in. A press on the panel, the header or the outliner belongs to
   // those editors - the application must not invent a band that starts outside the thing it selects in.
-  if (scene_ == nullptr || !viewport_image_.valid() || viewport_rect_.empty()) return false;
+  if (document_ == nullptr || !viewport_image_.valid() || viewport_rect_.empty()) return false;
   // ... unless the box is armed. `B` is a modal: *anywhere* starts the rectangle, and the rectangle is
   // clipped to the picture when it is applied. That is the difference between "a drag began in the
   // viewport" and "the user asked for a rectangular selection".
@@ -1418,7 +1514,7 @@ bool Application::escape() { return pointer_cancel(); }
 
 render::Camera Application::view_camera() const {
   if (camera_.has_value()) return *camera_;
-  if (scene_ != nullptr) return scene_->camera();
+  if (document_ != nullptr) return document_->camera();
   return render::Camera{};
 }
 
@@ -1431,7 +1527,7 @@ void Application::view_reset() {
 }
 
 bool Application::begin_navigation(ViewMode mode, const shell::input::Event& event) {
-  if (scene_ == nullptr || viewport_rect_.empty()) return false;
+  if (document_ == nullptr || viewport_rect_.empty()) return false;
   const std::int32_t height = viewport_image_.valid() ? viewport_image_.height() : viewport_rect_.h;
   render::Camera start = view_camera();
   if (!view_nav_.begin(mode, start, event.x, event.y, height)) return false;
@@ -1440,7 +1536,7 @@ bool Application::begin_navigation(ViewMode mode, const shell::input::Event& eve
 }
 
 void Application::apply_select_all(SelectAction action) {
-  const std::size_t count = scene_ == nullptr ? 0 : scene_->objects().size();
+  const std::size_t count = document_ == nullptr ? 0 : document_->objects().size();
   const bool everything = count != 0 && selection_.size() == count;
   switch (action) {
     case SelectAction::kDeselect:
@@ -1518,7 +1614,7 @@ OperatorResult Application::run_operator(std::string_view name, std::string_view
     case Operator::kViewPan: {
       // `WheelLeft`/`WheelRight` -> `view_pan(type="PANLEFT"/"PANRIGHT")`. The row already says which
       // way; the event's key says the same thing without a parser for it.
-      if (event == nullptr || scene_ == nullptr) return OperatorResult::kUnknown;
+      if (event == nullptr || document_ == nullptr) return OperatorResult::kUnknown;
       const std::int32_t notches = event->key == shell::input::Key::WheelLeft   ? -1
                                    : event->key == shell::input::Key::WheelRight ? 1
                                                                                 : 0;
@@ -1534,7 +1630,7 @@ OperatorResult Application::run_operator(std::string_view name, std::string_view
     case Operator::kViewAxis: {
       ViewAxis axis = ViewAxis::kFront;
       if (!read_view_axis(args, &axis)) return OperatorResult::kUnknown;
-      if (scene_ == nullptr) return OperatorResult::kUnknown;
+      if (document_ == nullptr) return OperatorResult::kUnknown;
       const ViewAngles angles = view_angles(view_camera());
       render::Camera camera = view_camera();
       view_axis(camera, axis, camera.target, angles.distance > 0.0f ? angles.distance : 1.0f);
@@ -1545,21 +1641,21 @@ OperatorResult Application::run_operator(std::string_view name, std::string_view
     }
     case Operator::kViewAll:
     case Operator::kViewSelected: {
-      if (scene_ == nullptr) return OperatorResult::kUnknown;
+      if (document_ == nullptr) return OperatorResult::kUnknown;
       const bool only_selected = find_operator(name) == Operator::kViewSelected && !selection_.empty();
       // An empty selection falls back to everything, which is what Blender does: `NumpadDecimal` with
       // nothing selected must not put the camera at the origin of nothing.
       geometry::Box box;
       if (only_selected) {
         for (const std::int32_t object : selection_) {
-          if (object < 0 || static_cast<std::size_t>(object) >= scene_->objects().size()) continue;
-          for (const geometry::Vec3& position : scene_->objects()[static_cast<std::size_t>(object)]
+          if (object < 0 || static_cast<std::size_t>(object) >= document_->objects().size()) continue;
+          for (const geometry::Vec3& position : document_->objects()[static_cast<std::size_t>(object)]
                                                   .mesh.positions) {
             box.grow(position);
           }
         }
       } else {
-        box = scene_->bounds();
+        box = document_->bounds();
       }
       if (box.empty) return OperatorResult::kUnknown;
       const render::Vec3 centre = (box.min + box.max) * 0.5f;
@@ -1597,6 +1693,19 @@ OperatorResult Application::run_operator(std::string_view name, std::string_view
       // mode. A tool this build does not have leaves the pointer where it was and says so by name.
       close_toolbar();
       if (!known || !set_tool(tool)) return OperatorResult::kUnknown;
+      return OperatorResult::kDone;
+    }
+    case Operator::kUndo:
+    case Operator::kRedo: {
+      // Both exist and both ran; whether there was a step to take is the *stack's* answer, and the stack
+      // is in the report (`undo`/`redo` depths, and the label of the step `Ctrl+Z` would take). An empty
+      // stack is therefore not a refusal: "nothing happened" and "the thing bound to this key is not
+      // built" stay two different sentences, which is the rule this whole table is built on.
+      if (find_operator(name) == Operator::kUndo) {
+        undo();
+      } else {
+        redo();
+      }
       return OperatorResult::kDone;
     }
     case Operator::kTranslate:
@@ -1794,14 +1903,14 @@ InputOutcome Application::drain(shell::input::EventQueue& queue) {
 }
 
 bool Application::select(std::int32_t object, bool add, std::string* error) {
-  if (scene_ == nullptr) {
+  if (document_ == nullptr) {
     if (error != nullptr) *error = "there is no scene to select from";
     return false;
   }
-  if (object < 0 || static_cast<std::size_t>(object) >= scene_->objects().size()) {
+  if (object < 0 || static_cast<std::size_t>(object) >= document_->objects().size()) {
     if (error != nullptr) {
       *error = "object " + std::to_string(object) + " is not in the scene, which has " +
-               std::to_string(scene_->objects().size());
+               std::to_string(document_->objects().size());
     }
     return false;
   }
@@ -1885,7 +1994,7 @@ FrameReport Application::render() {
       has_picture ? static_cast<std::uint32_t>(viewport_stats_.outline) : 0u;
   // A selection that no longer exists is not a selection: a scene that was reset while objects were
   // selected must not leave indices pointing past the end of the list.
-  const std::size_t objects = scene_ == nullptr ? 0u : scene_->objects().size();
+  const std::size_t objects = document_ == nullptr ? 0u : document_->objects().size();
   std::vector<std::int32_t> alive;
   alive.reserve(selection_.size());
   for (std::int32_t selected : selection_) {

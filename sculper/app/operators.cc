@@ -14,6 +14,8 @@ namespace {
 // operator goes here *and* into the `switch` in `Application::run_operator`, which does not compile
 // when it misses one - the enum has no default in that switch on purpose.
 constexpr OperatorEntry kOperators[] = {
+    {"ed.redo", Operator::kRedo},
+    {"ed.undo", Operator::kUndo},
     {"object.select_all", Operator::kSelectAll},
     {"sculper.gesture_cancel", Operator::kGestureCancel},
     {"sculper.gesture_confirm", Operator::kGestureConfirm},

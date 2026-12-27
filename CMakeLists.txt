@@ -198,6 +198,7 @@ add_library(sculper_core STATIC
   # Orbit, pan and zoom: what a middle-button drag does to a camera. Pure arithmetic over a camera and
   # two pixels, so a test can check that ninety pixels are exactly thirty-six degrees - no window.
   sculper/app/modal.cc
+  sculper/app/history.cc
   sculper/app/tools.cc
   sculper/app/view_nav.cc
   # The queue between the platform and the loop: motion is state (it coalesces), a full queue drops the
