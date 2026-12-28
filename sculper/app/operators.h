@@ -33,6 +33,7 @@
 #include <string_view>
 
 #include "gesture.h"
+#include "modal.h"
 #include "view_nav.h"
 
 namespace sculper::app {
@@ -65,6 +66,11 @@ enum class Operator : std::uint8_t {
   /// here it re-opens the last move with its numbers live - what it adjusted is one step in the undo
   /// stack either way, so an adjustment is not a second operation.
   kRedoLast,
+  /// `sculper.transform_axis`: the six axis rows of the transform modal map, as one operator with an
+  /// `axis` argument. It is ours by name because the reference expresses them as *enum entries* of the
+  /// transform operator (`AXIS_X`, `PLANE_X`), not as an operator - and a vocabulary that cannot say
+  /// "the same operator, one axis" would need six operators.
+  kTransformAxis,
   /// `transform.translate`: the first modal operator in the narrow sense - it does not end with the
   /// button that started it, but waits for a key of its own modal map (`Enter` confirms, `Esc` cancels)
   /// while the pointer carries the selection. `G` in the reference's `Object Mode` keymap.
@@ -150,6 +156,12 @@ bool read_string_arg(std::string_view args, std::string_view key, std::string_vi
 /// Returns false for a verb this build's marquee does not have (`mode="AND"`, intersection) and for an
 /// operation name it does not know - the caller refuses with the operator's name.
 bool read_select_verb(std::string_view args, BoxSelection* out);
+
+/// Reads the axis out of a `sculper.transform_axis` argument list (`[["axis","X"]]`,
+/// `[["axis","X"],["plane",true]]`). False when the shape is not that one or the axis is not X, Y or
+/// Z - a typo must not land on "no constraint", which would move the model in three dimensions while the
+/// user believes one.
+bool read_transform_axis(std::string_view args, TransformAxis* out);
 
 /// Reads `type` out of a `view3d.view_axis` argument list (`[["type","TOP"]]`). Same rule as
 /// `read_select_action`: the shape our generator emits or nothing - a default here would turn "top

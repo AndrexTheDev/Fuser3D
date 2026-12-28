@@ -271,6 +271,15 @@ class Application {
   /// The offset the open move has travelled from where it began, in world units. Zero when no move is
   /// open - and it is the *live* value, which is also what the picture shows.
   const geometry::Vec3& move_offset() const { return move_.offset; }
+  /// The constraint in effect: the open move's (or the panel's), and otherwise the last operation's - so a
+  /// report can say "this operation moves along X" while it runs and after it ended. `kNone` when nothing
+  /// was constrained and nothing was moved.
+  TransformAxis transform_constraint() const {
+    if (modal_ == ModalOp::kTranslate) return move_.constraint;
+    if (modal_ == ModalOp::kRedoLast) return last_op_.constraint;
+    if (last_op_.valid) return last_op_.constraint;
+    return TransformAxis::kNone;
+  }
   /// The modal map this build pushes: three rows out of the reference's eight. Exposed for the report
   /// and for a test that wants to watch the layer appear and go away.
   const shell::input::Keymap* modal_keymap() const {
@@ -567,6 +576,8 @@ class Application {
     std::vector<std::int32_t> objects;
     std::vector<std::vector<geometry::Vec3>> originals;
     geometry::Vec3 offset{};
+    /// Which components the pointer may write: (1,1,1) while free, one axis or one plane after `X`/`Y`/`Z`.
+    TransformAxis constraint = TransformAxis::kNone;
     std::optional<std::vector<std::vector<geometry::Vec3>>> before{};
   } move_{};
   /// The `Screen` layer: two rows of the reference (`Ctrl+Z`, `Ctrl+Shift+Z`) and a count of the
@@ -580,6 +591,9 @@ class Application {
     std::vector<std::int32_t> objects;
     std::vector<std::vector<geometry::Vec3>> originals;
     geometry::Vec3 offset{};
+    /// The constraint the operation was performed with: the adjust panel keeps adjusting along the same
+    /// axis, because the constraint is part of the operation and not of the hand that made it.
+    TransformAxis constraint = TransformAxis::kNone;
   } last_op_{};
   /// The adjust panel: open or not, where the pointer stood when it opened, and the offset it started
   /// from - the number `Esc` returns to, which is not zero: the panel adjusts a move, it does not undo it.

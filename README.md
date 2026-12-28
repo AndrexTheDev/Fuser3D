@@ -12,7 +12,7 @@
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
 > SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files, Blenders eigene
 > Python-Testsuite und der Keymap-Abgleich — zusammen ein Performance-Vertrag mit 880
-> Python-Tests, 46.921 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
+> Python-Tests, 47.106 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
 > ASan+UBSan+LSan, ein zweiter Compiler (clang), die Pyflakes-Regeln für Python, mypy über alle
 > Werkzeuge (Produktionscode bei null Fehlern), die
 > SDNA-Parität gegen die Referenz und ein Gate, das die **hier genannten Zahlen** mit dem
@@ -402,7 +402,7 @@ wäre. Die Tasten sind inzwischen Daten — der Abschnitt darunter.
 Im Shell-Code steht kein `if (ctrl && key == 'S')`. Eine Taste ist ein Ereignis, das Ereignis geht
 durch einen **Stapel von Keymaps**, und was herauskommt, ist ein Operatorname. Die Keymaps sind
 Blenders eigene, aus `sdna/keymap-5.2.json` generiert: 280 Keymaps, 3.095 Bindings. Die Anwendung hatte
-damit drei Operatoren (heute neunzehn, siehe die nächsten Abschnitte). Der Abstand zwischen 3.095 und drei
+damit drei Operatoren (heute zwanzig, siehe die nächsten Abschnitte). Der Abstand zwischen 3.095 und drei
 ist der Punkt dieses Schritts — er wird **gezählt**, nicht überspielt.
 
 ```
@@ -670,12 +670,15 @@ die während des Zugs ganz oben liegt, heißt in der Referenz `Transform Modal M
 | --- | --- | --- |
 | `Any+Esc`, `Any+RMB` | `CANCEL` | **übernommen** — die Vertices gehen exakt zurück |
 | `Any+LMB`, `Any+Enter`, `Any+NumpadEnter`, `Any+Space` | `CONFIRM` | **übernommen** — die Bewegung bleibt |
-| `Any+Ctrl`, `Any+Shift+Ctrl`, Achsen (`X`/`Y`/`Z`, `Shift+X`…) | `SNAP`, Constraints | **nicht übernommen** (gezählt) |
+| `X`, `Y`, `Z` sowie `Shift+X`, `Shift+Y`, `Shift+Z` | `AXIS_X…`, `PLANE_X…` | **übernommen** — `sculper.transform_axis` maskiert den Offset (s. „Eine Achse ist eine Maske") |
+| `Any+Ctrl`, `Any+Shift+Ctrl` | `SNAP`, `SNAP_OFF` | **nicht übernommen** (kein Snapping) |
 | `G`, `R`, `S` während des Zugs | Wechsel der Transformation | **nicht übernommen** (gezählt) |
 
-Sechs der 56 Zeilen werden gepusht, die anderen fünfzig **gezählt** — dieselbe Regel wie bei der
-Geste: eine Zeile zu übernehmen, deren Operator fehlt, macht aus jedem `Strg`-Druck während eines
-Zugs ein `refused`, also Lärm über ein Feature statt einer Antwort über eine Taste.
+Zwölf der 56 Zeilen werden gepusht, die anderen 44 **gezählt** — dieselbe Regel wie bei der Geste: eine
+Zeile zu übernehmen, deren Operator fehlt, macht aus jedem `Strg`-Druck während eines Zugs ein
+`refused`, also Lärm über ein Feature statt einer Antwort über eine Taste. Die sechs Achsenzeilen sind
+erst dazugekommen, als es den Operator gab, den sie rufen; die Geschichte steht unter „Eine Achse ist
+eine Maske, kein Modus".
 
 ```
 $ printf '%s\n' '{"op":"window","width":900,"height":600}' \
@@ -835,6 +838,70 @@ sich bewegt (`Ctrl+Z`, ein neues Dokument, ein neuer Move), ist er weg — `last
 und der Bericht sagt das, statt einen Kasten über eine Operation zu öffnen, die nicht mehr im Bild ist.
 Ein Move, der nichts bewegt hat, hinterlässt ebenfalls keine einstellbare Operation: drei Nullen sind
 keine Zahlen, an denen jemand dreht.
+
+### Eine Achse ist eine Maske, kein Modus
+
+`X` während eines Moves ist in Blender keine zweite Bewegung, sondern eine Frage an die, die schon
+läuft: nur die x-Komponente zählt. Sechs Zeilen der `Transform Modal Map` stellen diese Frage —
+`X`, `Shift+X`, `Y`, `Shift+Y`, `Z`, `Shift+Z` —, und bis zu diesem Schritt waren sie **gezählt**, weil
+der Operator fehlte, den sie rufen. Jetzt gibt es ihn: `sculper.transform_axis` liest
+`[["axis","X"]]` und optional `[["plane",true]]`, und der Bericht jedes Moves trägt den Zustand in
+einem Feld `constraint` (`none`, `x`, `plane_x`, …).
+
+```
+$ printf '%s\n' '{"op":"window","width":900,"height":600}' \
+               '{"op":"scene.add","primitive":"cube","size":1}' \
+               '{"op":"frame.render"}' \
+               '{"op":"frame.select","index":0}' \
+               '{"op":"input.event","kind":"key","key":"g"}' \
+               '{"op":"input.drain"}' \
+               '{"op":"input.event","kind":"move","x":560,"y":330}' \
+               '{"op":"input.drain"}' \
+               '{"op":"input.event","kind":"key","key":"x"}' \
+               '{"op":"input.drain"}' \
+               '{"op":"input.event","kind":"move","x":620,"y":360}' \
+               '{"op":"input.drain"}' \
+               '{"op":"input.event","kind":"key","key":"x","shift":true}' \
+               '{"op":"input.drain"}' \
+               '{"op":"input.event","kind":"key","key":"enter"}' \
+               '{"op":"input.drain"}' | sculper --headless
+# … "operator":"transform.translate","keymap":"Object Mode","constraint":"none",
+#    "offset":{"x":0.784,"y":0.772,"z":-0.016}
+# … "operator":"sculper.transform_axis","keymap":"Sculper Transform","constraint":"x",
+#    "offset":{"x":0.784,"y":0.000,"z":0.000}
+# … "operator":"sculper.transform_axis","keymap":"Sculper Transform","constraint":"x",
+#    "offset":{"x":1.272,"y":0.000,"z":0.000}
+# … "operator":"sculper.transform_axis","keymap":"Sculper Transform","constraint":"plane_x",
+#    "offset":{"x":0.000,"y":1.075,"z":-0.264}
+# … "operator":"sculper.gesture_confirm","keymap":"Sculper Transform","constraint":"plane_x","undo":1
+```
+
+Vier Entscheidungen:
+
+* **Eine Maske, kein Zweig.** Ein `TransformAxis` ist ein Wert, den `transform_axis_mask` in einen
+  Vektor übersetzt — `kX` → (1,0,0), `kPlaneX` → (0,1,1) —, und der Offset ist das Produkt aus der
+  Zeigerbewegung und dieser Maske. Der Move, der Justier-Kasten und der Bericht rechnen mit demselben
+  Produkt, also gibt es auf die Frage „welche Komponenten zählen?" **eine** Antwort im Code statt drei
+  Stellen, die sich einig sein müssen. Ein `switch` an jeder Stelle wäre die Einladung, an einer davon
+  den Fall zu vergessen.
+* **Dieselbe Taste lässt wieder los.** `X` zweimal heißt „frei", `X` dann `Y` heißt „y statt x" — die
+  Regel der Referenz, und die einzige, unter der ein zweiter Druck auf dieselbe Taste nicht eine
+  zweite, unsichtbare Einschränkung ist. Der Offset wird dabei **neu aus dem Zeiger** gerechnet, nicht
+  aus dem alten Offset beschnitten: ein diagonal gezogener Move, der auf `X` ging, muss beim
+  Zurücknehmen den diagonalen Weg wiederfinden, nicht zwei Nullen geerbt haben.
+* **Die Einschränkung gehört zum Schritt.** Sie wird beim Bestätigen in die letzte Operation
+  übernommen, `F9` öffnet den Kasten deshalb auf derselben Achse, und was der Zeiger dort justiert,
+  bleibt in der Ebene von vorhin. Ein **neuer** Move startet frei: die Achse war die des Schritts, nicht
+  ein Modus, den man irgendwo ausschalten muss.
+* **Die Null ist eine Null.** `-0.016 * 0` ist in IEEE-754 `-0.0`, und das steht als `-0.000` im
+  Bericht und als negative Null im Modell. Eine maskierte Komponente wird deshalb auf `+0.0` gesetzt,
+  nicht multipliziert — die Prüfung im Headless-Test sucht ausdrücklich nach dem fehlenden Minus, weil
+  ein Bericht, der `-0.000` zeigt, wie ein Rechenfehler aussieht.
+
+Was **nicht** passiert: ausserhalb eines Moves ist `X` nicht unsere Taste, sondern die der Referenz
+(`object.delete` in `Object Mode`), und ein `refused` mit Namen ist die ehrliche Antwort darauf. Die
+Achsenzeilen sind nur in der Ebene aktiv, die der Move selbst auflegt — dieselbe Karte, aus der sie
+stammen.
 
 ### Was man verschiebt, kann man auch wegschreiben
 
