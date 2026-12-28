@@ -1454,10 +1454,11 @@ void test_the_keyboard_is_data_not_a_switch() {
   CHECK(app.selection_count() == 2);
   CHECK(app.last_operator() == "object.select_all");
 
-  // The operator table itself: twenty-three names, and the ones that are ours are namespaced so they
+  // The operator table itself: twenty-four names, and the ones that are ours are namespaced so they
   // cannot be mistaken for Blender operators.
-  CHECK(sculper::app::operator_count() == 23);
+  CHECK(sculper::app::operator_count() == 24);
   CHECK(sculper::app::find_operator("sculper.precision") == sculper::app::Operator::kPrecision);
+  CHECK(sculper::app::find_operator("transform.rotate") == sculper::app::Operator::kRotate);
   CHECK(sculper::app::find_operator("screen.redo_last") == sculper::app::Operator::kRedoLast);
   CHECK(sculper::app::find_operator("sculper.transform_axis") ==
         sculper::app::Operator::kTransformAxis);
@@ -3044,6 +3045,215 @@ void test_shift_halts_the_pointer() {
   CHECK(!app.precision());
 }
 
+void test_r_turns_the_selection_about_its_own_centre() {
+  // `R` is `transform.rotate` in the reference's `Object Mode` - a row that has been in the data since
+  // the keymaps became data, and until this step the answer to it was `refused`. It is the second
+  // transformation on the *same* modal map: what the pointer writes differs, what the hand does not.
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1200, 700), &reason));
+  sculper::render::Scene scene;
+  CHECK(add_cube(scene, &reason));
+  CHECK(scene.add_primitive(sculper::render::Primitive::kCube, 1.0f,
+                            sculper::render::Vec3{1.5f, 0.0f, 0.0f}, Rgba{200, 120, 120, 255},
+                            &reason));
+  app.set_scene(&scene);
+  app.render();
+  // The picture the viewport blitted, not the editor's whole rect: the two differ by the header, and a
+  // pointer placed against the wrong one would be twenty-four pixels above the pivot it names.
+  const sculper::shell::Rect rect = app.viewport_rect();
+  const std::int32_t centre_x = rect.x + rect.w / 2;
+  const std::int32_t centre_y = rect.y + rect.h / 2;
+  const auto key = [](EventKind kind, Key code) {
+    Event event;
+    event.kind = kind;
+    event.key = code;
+    return event;
+  };
+  const auto press = [&key](Key code) { return key(EventKind::KeyPress, code); };
+  const auto release = [&key](Key code) { return key(EventKind::KeyRelease, code); };
+  const auto move_to = [](std::int32_t x, std::int32_t y) {
+    Event event;
+    event.kind = EventKind::PointerMove;
+    event.key = Key::None;
+    event.x = x;
+    event.y = y;
+    return event;
+  };
+
+  CHECK(app.pick(centre_x, centre_y));
+  CHECK(app.selection_count() == 1);
+  const std::vector<Vec3> before = scene.objects()[0].mesh.positions;
+  const std::vector<Vec3> neighbour_before = scene.objects()[1].mesh.positions;
+
+  // The pivot is the mean of the selection's vertices - the cube's own centre, here - and the hand's
+  // angle is measured at that point. The test projects it with the same camera the window uses, so the
+  // pointer can be put a quarter turn away from it and the number that comes back can be checked.
+  Vec3 pivot{};
+  for (const Vec3& position : before) pivot = pivot + position;
+  pivot = pivot * (1.0f / static_cast<float>(before.size()));
+  const sculper::render::Camera camera = app.view_camera();
+  const sculper::shell::Surface& image = app.viewport_image();
+  float pivot_px = 0.0f;
+  float pivot_py = 0.0f;
+  CHECK(sculper::render::project_point(camera, image.width(), image.height(), pivot, &pivot_px,
+                                       &pivot_py));
+  const auto to_window = [&rect, &image](float px, float py) {
+    return std::pair<std::int32_t, std::int32_t>{
+        static_cast<std::int32_t>(std::lround((px + 0.5f) * static_cast<float>(rect.w) /
+                                                  static_cast<float>(image.width()) +
+                                              static_cast<float>(rect.x) - 0.5f)),
+        static_cast<std::int32_t>(std::lround((py + 0.5f) * static_cast<float>(rect.h) /
+                                                  static_cast<float>(image.height()) +
+                                              static_cast<float>(rect.y) - 0.5f))};
+  };
+  const auto [pivot_x, pivot_y] = to_window(pivot_px, pivot_py);
+  // A hand a quarter turn away: three hundred pixels along +x, then three hundred along +y.
+  const std::int32_t start_x = pivot_x + 300;
+  const std::int32_t start_y = pivot_y;
+  const std::int32_t quarter_x = pivot_x;
+  const std::int32_t quarter_y = pivot_y + 300;
+  const Vec3 axis = sculper::geometry::normalized(camera.target - camera.eye);
+  const auto turn = [](const Vec3& point, const Vec3& pivot_point, const Vec3& axis_vector,
+                       float radians) {
+    const Vec3 arm = point - pivot_point;
+    const float cosine = std::cos(radians);
+    const float sine = std::sin(radians);
+    return pivot_point + arm * cosine + sculper::geometry::cross(axis_vector, arm) * sine +
+           axis_vector * (sculper::geometry::dot(axis_vector, arm) * (1.0f - cosine));
+  };
+  // Where the hand rests is the reference: `R` reads the pointer at the press, like the reference's
+  // transform reads its state at invoke.
+  const auto rotate_from = [&](std::int32_t x, std::int32_t y) {
+    app.handle(move_to(x, y));
+    CHECK(app.handle(press(Key::R)).operators == 1);
+  };
+
+  // The key opens a transform, and the report says which one: a rotation, on the transform map.
+  rotate_from(start_x, start_y);
+  CHECK(app.last_operator() == "transform.rotate");
+  CHECK(app.last_keymap() == "Object Mode");
+  CHECK(app.modal_active());
+  CHECK(std::string(app.modal_name()) == "rotate");
+  CHECK(app.rotation_degrees() == 0.0f);
+
+  // A quarter turn of the hand is a quarter turn of the model, and the report says so. A pointer that
+  // had not moved yet would be zero degrees and an unchanged picture.
+  app.handle(move_to(quarter_x, quarter_y));
+  const float degrees = app.rotation_degrees();
+  CHECK(std::abs(degrees - 90.0f) < 1.0f);
+  // The pivot is the selection's own centre, so every vertex keeps its distance from it: a rotation
+  // that pulled a vertex closer would be a scale.
+  const float radians = degrees * 3.14159265358979323846f / 180.0f;
+  for (std::size_t index = 0; index < before.size(); ++index) {
+    const Vec3 turned = scene.objects()[0].mesh.positions[index];
+    CHECK(turned != before[index]);
+    CHECK(std::abs(sculper::geometry::length(turned - pivot) -
+                   sculper::geometry::length(before[index] - pivot)) < 1e-4f);
+    // The axis is the view's, and Rodrigues is what the code under test claims to do: the same
+    // formula, written out a second time in the test, on the same angle the report prints.
+    CHECK(sculper::geometry::length(turned - turn(before[index], pivot, axis, radians)) < 1e-3f);
+  }
+  // The neighbour is not part of the selection and proportional editing is off: it does not turn.
+  CHECK(scene.objects()[1].mesh.positions == neighbour_before);
+
+  // `X` turns the axis into a world axis instead of the view's, and the turn is re-applied with it: a
+  // rotation about x leaves x alone and sends (x, y, z) to (x, y cos - z sin, y sin + z cos).
+  CHECK(app.handle(press(Key::X)).operators == 1);
+  CHECK(app.last_operator() == "sculper.transform_axis");
+  CHECK(app.transform_constraint() == sculper::app::TransformAxis::kX);
+  CHECK(std::abs(app.rotation_degrees() - degrees) < 1e-3f);
+  const Vec3 world_x{1.0f, 0.0f, 0.0f};
+  for (std::size_t index = 0; index < before.size(); ++index) {
+    const Vec3 turned = scene.objects()[0].mesh.positions[index];
+    CHECK(std::abs(turned.x - before[index].x) < 1e-4f);
+    CHECK(sculper::geometry::length(turned - turn(before[index], pivot, world_x, radians)) < 1e-3f);
+  }
+
+  // `Esc` is the modal map's `CANCEL`, and it puts every vertex back to the bit.
+  CHECK(app.handle(press(Key::Escape)).cancelled == 1);
+  CHECK(!app.modal_active());
+  CHECK(app.transform_constraint() == sculper::app::TransformAxis::kNone);
+  CHECK(scene.objects()[0].mesh.positions == before);
+  CHECK(scene.objects()[1].mesh.positions == neighbour_before);
+  CHECK(app.undo_depth() == 0);
+  CHECK(app.rotation_degrees() == 0.0f);
+
+  // A confirmed turn is one step - and it is *not* `F9`-adjustable, because the panel's three numbers
+  // are a translation: the honest answer to `F9` after a rotation is "nothing to adjust".
+  rotate_from(start_x, start_y);
+  app.handle(move_to(quarter_x, quarter_y));
+  CHECK(app.handle(press(Key::Enter)).operators == 1);
+  CHECK(app.undo_depth() == 1);
+  CHECK(app.undo_label() == "Rotate");
+  CHECK(app.last_operation().empty());
+  const std::vector<Vec3> turned_once = scene.objects()[0].mesh.positions;
+  CHECK(turned_once != before);
+  CHECK(app.handle(press(Key::F9)).operators == 1);
+  CHECK(!app.redo_panel_open());
+
+  // `Ctrl+Z` takes the whole turn back: the snapshot is the scene, not a matrix.
+  CHECK(app.undo());
+  CHECK(scene.objects()[0].mesh.positions == before);
+
+  // `Shift` is the map's `PRECISION` and it divides the turn as it divides a move: a tenth of ninety -
+  // and letting go puts the whole turn back, from the same pointer position.
+  rotate_from(start_x, start_y);
+  app.handle(move_to(quarter_x, quarter_y));
+  CHECK(std::abs(app.rotation_degrees() - 90.0f) < 1.0f);
+  CHECK(app.handle(press(Key::LeftShift)).operators == 1);
+  CHECK(app.precision());
+  CHECK(std::abs(app.rotation_degrees() - 9.0f) < 0.2f);
+  CHECK(app.handle(release(Key::LeftShift)).operators == 1);
+  CHECK(!app.precision());
+  CHECK(std::abs(app.rotation_degrees() - 90.0f) < 1.0f);
+  CHECK(app.handle(press(Key::Escape)).cancelled == 1);
+  CHECK(app.undo_depth() == 0);
+  CHECK(app.redo_depth() == 1);
+
+  // Proportional editing turns the neighbours by *their share of the angle*, and it keeps their
+  // distance from the pivot: a neighbour dragged towards the pivot by a small weight would be a scale.
+  CHECK(app.handle(press(Key::O)).operators == 1);
+  CHECK(app.proportional_edit());
+  app.set_falloff_size(3.0f);
+  rotate_from(start_x, start_y);
+  CHECK(app.proportional_active());
+  CHECK(app.falloff_in_effect() == 3.0f);
+  app.handle(move_to(quarter_x, quarter_y));
+  CHECK(std::abs(app.rotation_degrees() - 90.0f) < 1.0f);
+  const std::vector<Vec3> neighbour_turned = scene.objects()[1].mesh.positions;
+  CHECK(neighbour_turned != neighbour_before);
+  float smallest = 360.0f;
+  float largest = 0.0f;
+  for (std::size_t index = 0; index < neighbour_before.size(); ++index) {
+    CHECK(std::abs(sculper::geometry::length(neighbour_turned[index] - pivot) -
+                   sculper::geometry::length(neighbour_before[index] - pivot)) < 1e-4f);
+    const Vec3 from = neighbour_before[index] - axis * sculper::geometry::dot(axis, neighbour_before[index]);
+    const Vec3 to = neighbour_turned[index] - axis * sculper::geometry::dot(axis, neighbour_turned[index]);
+    float angle = std::atan2(sculper::geometry::length(sculper::geometry::cross(from, to)),
+                             sculper::geometry::dot(from, to)) *
+                  57.2957795f;
+    if (angle > 180.0f) angle = 360.0f - angle;
+    if (angle < smallest) smallest = angle;
+    if (angle > largest) largest = angle;
+  }
+  // Every vertex of the neighbour turned by *some* of the angle, none by all of it: the falloff is a
+  // weight per vertex, not a switch per object.
+  CHECK(smallest > 0.0f);
+  CHECK(largest < 90.0f);
+  CHECK(smallest != largest);
+  CHECK(app.handle(press(Key::Escape)).cancelled == 1);
+  CHECK(scene.objects()[1].mesh.positions == neighbour_before);
+  CHECK(app.undo_depth() == 0);
+
+  // `R` with nothing selected is refused, not a modal that turns nothing: the key ran, and there was no
+  // selection for it to turn.
+  app.clear_selection();
+  CHECK(app.handle(press(Key::R)).refused == 1);
+  CHECK(app.last_operator() == "transform.rotate");
+  CHECK(!app.modal_active());
+}
+
 void test_a_move_that_moved_nothing_is_not_adjustable() {
   Application app;
   std::string reason;
@@ -3357,6 +3567,7 @@ void run_all() {
   test_the_falloff_reaches_past_the_selection();
   test_the_falloff_size_is_the_reference_key_and_its_bounds();
   test_shift_halts_the_pointer();
+  test_r_turns_the_selection_about_its_own_centre();
   test_a_cancelled_move_leaves_no_step();
   test_the_history_is_bounded_and_a_new_edit_forgets_the_future();
   test_a_new_document_forgets_the_history();

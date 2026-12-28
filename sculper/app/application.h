@@ -114,7 +114,7 @@ constexpr std::uint32_t kPushedScreenRows = 3;
 /// Which modal keymap is in the stack, if any. A modal is a keymap plus a state the operator keeps, and
 /// this is the name of both: `"gesture"` for a band, `"translate"` for the move, `"redo_last"` for
 /// the adjust panel.
-enum class ModalOp : std::uint8_t { kNone = 0, kGesture, kTranslate, kRedoLast };
+enum class ModalOp : std::uint8_t { kNone = 0, kGesture, kTranslate, kRotate, kRedoLast };
 
 const char* modal_op_name(ModalOp op);
 
@@ -286,11 +286,16 @@ class Application {
   /// The offset the open move has travelled from where it began, in world units. Zero when no move is
   /// open - and it is the *live* value, which is also what the picture shows.
   const geometry::Vec3& move_offset() const { return move_.offset; }
+  /// How far the open rotation has turned, in degrees, with `Shift` applied - zero when nothing is
+  /// turning. The angle is what the picture shows; `move_offset` stays zero for a rotation, because a
+  /// rotation is not a translation and a report that printed both as "the offset" would be lying about
+  /// one of them.
+  float rotation_degrees() const;
   /// The constraint in effect: the open move's (or the panel's), and otherwise the last operation's - so a
   /// report can say "this operation moves along X" while it runs and after it ended. `kNone` when nothing
   /// was constrained and nothing was moved.
   TransformAxis transform_constraint() const {
-    if (modal_ == ModalOp::kTranslate) return move_.constraint;
+    if (modal_ == ModalOp::kTranslate || modal_ == ModalOp::kRotate) return move_.constraint;
     if (modal_ == ModalOp::kRedoLast) return last_op_.constraint;
     if (last_op_.valid) return last_op_.constraint;
     return TransformAxis::kNone;
@@ -312,13 +317,13 @@ class Application {
   /// Whether the operation in flight - or the one the panel adjusts, or else the tool setting - is
   /// proportional. One accessor for the report, so "is it on?" has one answer at every moment.
   bool proportional_active() const {
-    if (modal_ == ModalOp::kTranslate) return move_.proportional;
+    if (modal_ == ModalOp::kTranslate || modal_ == ModalOp::kRotate) return move_.proportional;
     if (modal_ == ModalOp::kRedoLast) return last_op_.proportional;
     return proportional_edit_;
   }
   /// The falloff in effect, on the same rule: the move's, the panel's operation's, else the setting.
   float falloff_in_effect() const {
-    if (modal_ == ModalOp::kTranslate) return move_.falloff;
+    if (modal_ == ModalOp::kTranslate || modal_ == ModalOp::kRotate) return move_.falloff;
     if (modal_ == ModalOp::kRedoLast) return last_op_.falloff;
     return proportional_size_;
   }
@@ -525,7 +530,7 @@ class Application {
   /// Starts a move of the selection: the snapshot the undo step will hold, the originals of every moved
   /// object, and the modal layer. False (nothing changed) when there is no scene, no selection or no
   /// modal keymap.
-  bool begin_move(const shell::input::Event& event);
+  bool begin_move(const shell::input::Event& event, ModalOp op);
   /// The pointer moved while a move is open: rewrite the selection's vertices from the originals plus
   /// the offset the pointer now asks for. Absolute, not incremental, so a drag cannot drift.
   /// Write the move's current numbers into the document: the selected objects by the whole offset, the
@@ -533,6 +538,20 @@ class Application {
   /// move does, so the pointer, a resized falloff and the panel cannot disagree.
   void reapply_move();
   void move_pointer(std::int32_t x, std::int32_t y);
+  /// The pointer moved while a rotation is open: the angle between the pivot and the hand, less the
+  /// angle it had at the previous event, accumulated. The step *is* the difference, because a hand that
+  /// let go and grabbed again at the same place has still turned the model as far as it turned.
+  void rotate_pointer(std::int32_t x, std::int32_t y);
+  /// The live angle of the open rotation in radians, `Shift` applied.
+  float rotation_radians() const;
+  /// The pivot as a pixel of the picture the camera made - the point the hand's angle is measured at.
+  /// False when the pivot is not in front of the camera (or there is no picture yet).
+  bool pivot_on_picture(float* px, float* py) const;
+  /// The hand's angle around the pivot, in radians, for a window pixel: zero along +x of the picture and
+  /// growing towards +y (downwards, like every other angle in this build). Zero when it cannot be told -
+  /// a pivot off the picture is a rotation with nothing to measure against, and the caller keeps what
+  /// it has.
+  float pointer_angle(std::int32_t x, std::int32_t y) const;
   /// Ends the open move: `apply` keeps the picture, otherwise the originals go back.
   bool end_move(bool apply);
   /// Rewrites the last operation's objects from its originals plus `offset` - the one line the move and
@@ -634,6 +653,13 @@ class Application {
     std::vector<std::int32_t> dragged;
     std::vector<std::vector<geometry::Vec3>> dragged_originals;
     std::optional<std::vector<std::vector<geometry::Vec3>>> before{};
+    /// How far `R` has turned the selection, in radians, *unwrapped*: the hand's angle grows as it
+    /// goes round, because a rotation that stopped at half a turn would be a rotation nobody could
+    /// drive. `angle_started` says whether the reference direction is known yet, and `last_angle` is
+    /// the pointer's angle at the previous event - the difference between the two is the step.
+    float angle = 0.0f;
+    float last_angle = 0.0f;
+    bool angle_started = false;
   } move_{};
   /// The `Screen` layer: two rows of the reference (`Ctrl+Z`, `Ctrl+Shift+Z`) and a count of the
   /// twenty-four it also has and this build does not.

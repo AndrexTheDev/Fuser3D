@@ -861,6 +861,26 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    Test dieser Zeilen hätte sonst die Taste für immer unten). Zweiundzwanzig der 56 Zeilen sind damit
    übernommen, 34 gezählt. Ein neuer Operator (dreiundzwanzig) und zwei neue Tastnamen; 1553 Checks in
    `test_application`, 1283 in `test_headless`, 47.587 insgesamt.
+   *Vorhanden (neu):* **`R` dreht um die eigene Mitte** — `transform.rotate` ist die Referenzzeile aus
+   `Object Mode` (Zeile 45), die bis hierher als `refused` im Bericht stand, und sie ist die **zweite
+   Transformation auf derselben Modalkarte**: `Esc`, `Enter`, `X`/`Y`/`Z`, `Shift` und das Rad bedeuten
+   dasselbe, nur was der Zeiger schreibt, ist ein Winkel statt eines Offsets. Vier Entscheidungen: **die
+   Mitte ist die Auswahl** (Mittelwert der gewählten Vertices — derselbe Punkt wie beim Falloff —, mit
+   derselben Kamera auf die Bildebene projiziert, mit der der Viewport zeichnet; ohne diese Projektion
+   wäre „der Winkel der Hand" eine Behauptung, und der Test legt den Zeiger mit `render::project_point`
+   ein Viertel Umdrehung entfernt hin); **der Winkel wird in Schritten gezählt** (die Differenz zweier
+   Ereignisse ist die kurze Richtung, aufsummiert zur Umdrehung — deshalb darf eine Hand zweimal im
+   Kreis gehen und nichts springt an der Naht); **erst der Blick, dann `X`/`Y`/`Z`** (ohne Taste dreht
+   `R` um die Blickachse, `X`/`Y`/`Z` nennen eine Weltachse, die `Shift`-Zwillinge für eine Drehung
+   dieselbe Achse — eine Drehung *in* einer Ebene ist eine um ihre Normale; die Achse steht im Bericht
+   als `constraint`); und **`Shift` teilt den Winkel, `F9` schweigt** (ein Zehntel wie beim Verschieben,
+   weil der Winkel aus dem aufsummierten Handwinkel neu gerechnet wird; `Enter` legt **eine** Stufe
+   (`Rotate`) in den Undo-Stapel, `Esc` stellt bitgenau zurück, und `F9` öffnet nichts, weil die drei
+   Zahlen des Kastens eine Verschiebung sind — eine Drehung ist damit als *nächste* Lücke benannt statt
+   falsch justiert). Mit Proportional Editing skaliert das Falloff-Gewicht den **Winkel**, nicht den
+   Abstand: jeder Nachbar behält seinen Abstand zur Mitte, sonst wäre es eine Skalierung. Ein neuer
+   Operator (vierundzwanzig), ein neues Berichtsfeld (`angle` in `input.drain`), 1760 Checks in
+   `test_application`, 1336 in `test_headless`, 47.847 insgesamt.
    *Vorhanden (neu):* **der OBJ-Schreiber** — `scene.export` schreibt die Szene als Wavefront OBJ, die
    andere Hälfte des Lesers, den es seit dem OBJ-Import gibt. Der Test ist ein **Round-Trip**:
    exportieren, Szene leeren, zurücklesen, rendern — derselbe `viewport_hash` (und derselbe
