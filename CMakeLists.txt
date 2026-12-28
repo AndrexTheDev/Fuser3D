@@ -94,6 +94,7 @@ add_library(sculper_core STATIC
   # A scene on top of it: primitives with the normals their shape has, a camera, a light, and the
   # supersampling that turns a 320-pixel preview into something a human recognises.
   sculper/render/scene.cc
+  sculper/render/obj_write.cc
   # OBJ in: the format every tool writes and a script can print. The reader refuses by name - a bad
   # index drops a face and counts it, a NaN vertex keeps its slot.
   sculper/geometry/obj.cc

@@ -795,6 +795,16 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    Moves verwirft zuerst den Move; `set_scene` ist ein neues Dokument und löscht die Historie. Zwei
    neue Operatoren (`ed.undo`, `ed.redo`) und zwei neue Befehle im Textkanal (`edit.undo`,
    `edit.redo`) — achtzehn Operatoren, 1011 Checks in `test_application`, 978 in `test_headless`.
+   *Vorhanden (neu):* **der OBJ-Schreiber** — `scene.export` schreibt die Szene als Wavefront OBJ, die
+   andere Hälfte des Lesers, den es seit dem OBJ-Import gibt. Der Test ist ein **Round-Trip**:
+   exportieren, Szene leeren, zurücklesen, rendern — derselbe `viewport_hash` (und derselbe
+   `Surface::hash` im Szene-Test). Drei Entscheidungen: **neun signifikante Stellen** (`%.9g`; `%f`
+   bewegt jedes Vertex und lässt Bounding-Box-Tests davon nichts merken), **Normalen werden
+   geschrieben** (eine Fläche mit `vn` speichert der Leser pro Ecke — 561 Vertices werden 2880, dafür
+   bleibt die Kugel glatt statt facettiert), und **`o` pro Objekt bei einer globalen Vertexliste**
+   (unser Importeur baut ein Objekt pro Datei, also überlebt die Geometrie und nicht die Gruppierung —
+   eine Grenze des Lesers, nicht der Datei). Farbe bleibt Sache des Aufrufers, weil OBJ sie über eine
+   zweite Datei trägt. 250 Checks in `test_scene`, 1008 in `test_headless`.
    Dazu `sculper/shell/input/ime.{h,cc}` für die Eingabemethoden. Die Regel, die zählt: **eine
    offene Komposition schluckt die Tastatur.** Enter schließt ab, Escape verwirft, alles andere
    gehört dem IME — sonst feuert das Tippen von „ni" in einer japanischen Komposition die Tasten N

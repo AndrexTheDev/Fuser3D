@@ -23,6 +23,7 @@
 //
 // Run: make -C sculper/tests test
 
+#include "../render/obj_write.h"
 #include "../render/scene.h"
 
 #include <cmath>
@@ -706,12 +707,100 @@ void test_a_rectangle_is_a_spatial_query_not_a_visibility_one() {
   CHECK(at_cube.size() == 2);
 }
 
+void test_a_scene_survives_a_trip_through_its_own_writer() {
+  // The claim this rests on: what comes out of the writer and goes back in through the reader is the
+  // same model - the same triangles, the same numbers, and the same picture. Without it "the move is
+  // saved" is a sentence with nothing behind it.
+  Scene scene;
+  std::string error;
+  CHECK(scene.add_primitive(sculper::render::Primitive::kCube, 2.0f, Vec3{0.0f, 0.0f, 0.0f},
+                            Rgba{200, 200, 205, 255}, &error));
+  // The same colour on both, because OBJ carries geometry and shading and not colour (see the note in
+  // `obj_write.h`): the importer takes its base colour from the caller, and a round trip that changed
+  // it would be comparing two different pictures on purpose.
+  CHECK(scene.add_primitive(sculper::render::Primitive::kSphere, 1.0f, Vec3{2.5f, 0.0f, 0.0f},
+                            Rgba{200, 200, 205, 255}, &error));
+
+  std::string text;
+  const sculper::render::ObjWriteReport written = sculper::render::write_obj_text(scene, &text);
+  CHECK(written.ok);
+  CHECK(written.error.empty());
+  CHECK(written.objects == 2);
+  CHECK(written.faces == scene.triangles());
+  CHECK(written.triangles == scene.triangles());
+  CHECK(written.vertices == scene.vertices());
+  CHECK(written.normals == scene.vertices());  // both primitives carry a normal per vertex
+  CHECK(written.bytes == text.size());
+  CHECK(written.skipped_objects == 0);
+
+  // The text is what it says it is: a header, one `o` per object, and faces that name a normal.
+  CHECK(text.rfind("# Sculper wavefront OBJ\n", 0) == 0);
+  CHECK(text.find("\no cube 2\n") != std::string::npos);
+  CHECK(text.find("\no sphere 1\n") != std::string::npos);
+  CHECK(text.find("\nf 1//1 ") != std::string::npos);  // 1-based, and the normal is the vertex's
+  CHECK(text.find("\nf 0") == std::string::npos);     // OBJ is not 0-based
+
+  // Determinism: the same document writes the same bytes. A writer with a clock, an address or an
+  // unordered container in it produces a file that changes for no reason, and a diff of two exports
+  // would stop meaning anything.
+  std::string again;
+  CHECK(sculper::render::write_obj_text(scene, &again).ok);
+  CHECK(again == text);
+
+  // ... and back in. One `o` per object does not survive: this build's importer builds one object per
+  // file, so the two objects become one with both meshes. The triangles, the bounds and every number
+  // do survive, and those are what the picture is made of.
+  Scene reimported;
+  sculper::geometry::ObjReport parsed;
+  CHECK(reimported.add_obj_text(text.data(), text.size(), "round trip", Rgba{200, 200, 205, 255},
+                                &parsed, &error));
+  CHECK(parsed.ok);
+  CHECK(parsed.bad_faces == 0);
+  CHECK(parsed.bad_vertices == 0);
+  CHECK(parsed.skipped_lines == 0);  // nothing in our own file is a keyword we do not know
+  CHECK(parsed.triangles == scene.triangles());
+  CHECK(reimported.triangles() == scene.triangles());
+  const sculper::geometry::Box before = scene.bounds();
+  const sculper::geometry::Box after = reimported.bounds();
+  CHECK(before.min.x == after.min.x);  // exact, not close: nine digits are enough for a float
+  CHECK(before.min.y == after.min.y);
+  CHECK(before.min.z == after.min.z);
+  CHECK(before.max.x == after.max.x);
+  CHECK(before.max.y == after.max.y);
+  CHECK(before.max.z == after.max.z);
+  // A face that names a normal is stored per corner, which is the format's rule and not a loss: the
+  // vertices are three per triangle, each with the normal its corner had.
+  CHECK(parsed.vertices == scene.vertices());
+  CHECK(reimported.vertices() == scene.triangles() * 3);
+
+  // The strongest form of the claim: the picture is the same bytes. Same camera, same geometry, same
+  // shading - only the way the vertices are stored differs.
+  sculper::shell::Surface a;
+  sculper::shell::Surface b;
+  sculper::render::RasterStats stats_a;
+  sculper::render::RasterStats stats_b;
+  CHECK(scene.render(120, 90, 1, &a, &stats_a, &error));
+  CHECK(reimported.render(120, 90, 1, &b, &stats_b, &error));
+  CHECK(a.hash() == b.hash());
+  CHECK(stats_a.triangles == stats_b.triangles);
+
+  // A scene with nothing drawable is refused with a sentence instead of an empty file, which would look
+  // exactly like success to a script that only checks the exit code.
+  Scene empty;
+  std::string nothing = "stale";
+  const sculper::render::ObjWriteReport refused = sculper::render::write_obj_text(empty, &nothing);
+  CHECK(!refused.ok);
+  CHECK(!refused.error.empty());
+  CHECK(nothing.empty());  // a refused write leaves nothing behind
+}
+
 void run_all() {
   test_a_cube_is_twelve_triangles_with_edges();
   test_a_sphere_is_smooth_and_closed();
   test_a_plane_faces_up();
   test_the_scene_refuses_instead_of_truncating();
   test_an_obj_file_reaches_the_scene();
+  test_a_scene_survives_a_trip_through_its_own_writer();
   test_the_picture_is_stable_and_samples_change_it();
   test_a_bad_camera_is_refused_by_the_render();
   test_reset_is_the_default_state();
