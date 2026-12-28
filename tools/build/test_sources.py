@@ -56,6 +56,7 @@ class CmakeListTest(unittest.TestCase):
             "sculper/app/view_nav.cc",
             "sculper/shell/input/keymap.cc",
             "sculper/render/scene.cc",
+            "sculper/render/obj_write.cc",
         ):
             self.assertIn(known, listed)
 

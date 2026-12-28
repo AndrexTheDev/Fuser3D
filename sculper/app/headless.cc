@@ -18,6 +18,7 @@
 #include "../shell/editors/reflow_draw.h"
 #include "../shell/inspect.h"
 #include "../shell/renderer.h"
+#include "../render/obj_write.h"
 #include "self_check.h"
 #include "sculper/theme_tokens.h"
 
@@ -354,6 +355,8 @@ constexpr OpInfo kOps[] = {
     {"scene.add", "primitive (cube|sphere|plane), size (number), at_x, at_y, at_z (number), r, g, b (integer)",
      "object, object_triangles, objects, scene_triangles, scene_vertices"},
     {"scene.import", "path (string), r, g, b (integer)", "object, vertices, triangles, quads, ngons, bad_faces, skipped, bytes"},
+    {"scene.export", "path (string)",
+     "path, bytes, objects, vertices, normals, faces, triangles, skipped_objects"},
     {"scene.info", "", "objects[{name,triangles,vertices,vertex_normals,r,g,b}], count, triangles, vertices, bounds, camera, light, background"},
     {"view.render", "width, height (integer), samples (1|2|4)", "width, height, samples, triangles, drawn, culled, clipped, pixels, hash"},
     {"view.write", "path (string, .png or .ppm)", "path, format, width, height, samples, file_bytes, surface_bytes, hash"},
@@ -1734,6 +1737,48 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
                      ",\"bytes\":" + integer_text(static_cast<std::int64_t>(bytes.size())) +
                      ",\"objects\":" + integer_text(static_cast<std::int64_t>(scene_.objects().size())) +
                      ",\"scene_triangles\":" + integer_text(scene_.triangles());
+          }
+        }
+      }
+    }
+  } else if (ok && command.op == "scene.export") {
+    // The other half of `scene.import`: what the document is, written as OBJ. A path, because the file
+    // *is* the deliverable - a 400 000-triangle scene is tens of megabytes of text, and a report that
+    // carried it would be a report nobody can read.
+    std::string path;
+    bool present = false;
+    if (!optional_string("path", &path, &present)) {
+      ok = false;
+    } else if (!present || path.empty()) {
+      failure = "\"path\" is required: the OBJ file to write";
+      ok = false;
+    } else {
+      std::string text;
+      const render::ObjWriteReport written = render::write_obj_text(scene_, &text);
+      if (!written.ok) {
+        failure = written.error;
+        ok = false;
+      } else {
+        std::ofstream file(path, std::ios::binary | std::ios::trunc);
+        if (!file) {
+          failure = "cannot write " + path;
+          ok = false;
+        } else {
+          file.write(text.data(), static_cast<std::streamsize>(text.size()));
+          file.close();
+          if (!file) {
+            failure = "writing " + path + " failed after " + std::to_string(text.size()) +
+                      " bytes - is the disk full?";
+            ok = false;
+          } else {
+            fields = "\"path\":" + quote(path) +
+                     ",\"bytes\":" + integer_text(static_cast<std::int64_t>(written.bytes)) +
+                     ",\"objects\":" + integer_text(written.objects) +
+                     ",\"vertices\":" + integer_text(written.vertices) +
+                     ",\"normals\":" + integer_text(written.normals) +
+                     ",\"faces\":" + integer_text(written.faces) +
+                     ",\"triangles\":" + integer_text(written.triangles) +
+                     ",\"skipped_objects\":" + integer_text(written.skipped_objects);
           }
         }
       }

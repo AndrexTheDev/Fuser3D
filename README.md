@@ -12,7 +12,7 @@
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
 > SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files, Blenders eigene
 > Python-Testsuite und der Keymap-Abgleich — zusammen ein Performance-Vertrag mit 880
-> Python-Tests, 46.621 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
+> Python-Tests, 46.691 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
 > ASan+UBSan+LSan, ein zweiter Compiler (clang), die Pyflakes-Regeln für Python, mypy über alle
 > Werkzeuge (Produktionscode bei null Fehlern), die
 > SDNA-Parität gegen die Referenz und ein Gate, das die **hier genannten Zahlen** mit dem
@@ -785,6 +785,48 @@ Fünf Entscheidungen:
   gleichzeitig bedeuten. Was `set_scene` ankommt, ist ein **neues Dokument** — und mit ihm geht die
   Historie, weil eine Historie, die ihr Dokument überlebt, die Änderungen von jemand anderem
   rückgängig macht.
+
+### Was man verschiebt, kann man auch wegschreiben
+
+Ein Dokument, das den Prozess nicht verlassen kann, ist ein Bildschirmfoto. Der **Leser** war da
+(`scene.import`, OBJ), der **Schreiber** fehlte — und damit war „der Move ist gespeichert" ein Satz ohne
+Substanz. `scene.export` schreibt die Szene als Wavefront OBJ, und der Test, der zählt, ist ein
+Round-Trip: exportieren, die Szene leeren, zurücklesen, rendern — **derselbe Hash**.
+
+```
+$ printf '%s\n' '{"op":"window","width":900,"height":600}' \
+               '{"op":"scene.add","primitive":"sphere","size":2}' \
+               '{"op":"frame.render"}' \
+               '{"op":"scene.export","path":"sphere.obj"}' \
+               '{"op":"scene.reset"}' \
+               '{"op":"scene.import","path":"sphere.obj"}' \
+               '{"op":"frame.render"}' | sculper --headless
+# … "viewport_triangles":960,"viewport_hash":"60542f9a1550cd01"
+# … "path":"sphere.obj","bytes":70422,"objects":1,"vertices":561,"normals":561,"faces":960,"triangles":960
+# … "objects":0 … "triangles":960
+# … "viewport_triangles":960,"viewport_hash":"60542f9a1550cd01"     <- derselbe Hash, vorher und nachher
+```
+
+Vier Entscheidungen:
+
+* **Neun signifikante Stellen.** Eine `float`-Zahl überlebt sechs Dezimalstellen nicht: `%f` bewegt
+  jedes Vertex um bis zu ein Tausendstel seiner Größe, und ein Test, der Bounding-Boxen vergleicht,
+  sieht davon nichts, während das Bild langsam wandert. `%.9g` ist die kürzeste Form, die `strtof`
+  exakt zurückliest — und der Test vergleicht deshalb **Zahlen**, nicht Bilder (und dann auch Bilder).
+* **Normalen werden geschrieben, und das kostet den Index-Puffer.** Eine Fläche, die eine Normale
+  nennt, speichert der Leser **pro Ecke** — ein Vertex mit zwei Normalen ist zwei Vertices. Aus 561
+  Vertices werden 2880 (960 Dreiecke × 3), und das ist die Regel des Formats, kein Rundungsfehler. Was
+  es kauft, ist die **Schattierung**: ohne `vn` käme die Kugel facettiert zurück. Der Bericht nennt
+  beide Zahlen, damit niemand die falsche vergleicht.
+* **Eine Datei, eine Vertexliste, ein `o` pro Objekt.** OBJ nummeriert Vertices über die ganze Datei;
+  ein Exporteur, der bei jedem Objekt neu bei 1 anfängt, schreibt eine Datei, deren zweites Objekt eine
+  Kopie des ersten ist. Unser **Leser** baut heute ein Objekt pro Datei (er ignoriert `o`), also kommt
+  eine Zwei-Objekt-Szene als **ein** Objekt mit beiden Meshes zurück: die Geometrie überlebt, die
+  Gruppierung nicht. Das ist eine Grenze des Importeurs, nicht der Datei.
+* **Keine Farbe, kein erfundenes Schlüsselwort.** OBJ trägt Farbe über `mtllib`/`usemtl` und eine
+  zweite Datei; der Importeur nimmt seine Basisfarbe wie bisher vom Aufrufer. Der Round-Trip ist damit
+  „Geometrie und Schattierung", und die Doku sagt das, statt `# colour` zu schreiben und zu hoffen, dass
+  ein anderes Programm es versteht.
 
 ### Ein Bild, das ein Agent lesen kann
 

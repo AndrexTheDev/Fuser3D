@@ -1843,6 +1843,67 @@ void test_the_same_scene_twice_is_the_same_picture() {
   CHECK(result != before);
 }
 
+void test_a_document_can_leave_the_process() {
+  // The other half of `scene.import`: the document is written as OBJ, and reading it back gives the
+  // same picture - byte for byte, not "similar". A relative file name next to the suite for the reason
+  // the import test gives: a Windows path inside a JSON command is a row of escapes.
+  const std::filesystem::path path = "sculper-test-export.obj";
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"window\",\"width\":900,\"height\":600}", &result, &error));
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"sphere\",\"size\":2}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  const std::string before = string_field(result, "viewport_hash");
+  CHECK(!before.empty());
+
+  // Nothing to write yet: an empty scene is a sentence, not an empty file that looks like success.
+  CHECK(run(session, "{\"op\":\"scene.export\"}", &result, &error) == false);
+  CHECK(contains(error, "path"));
+
+  CHECK(run(session, "{\"op\":\"scene.export\",\"path\":\"" + path.string() + "\"}", &result, &error));
+  CHECK(contains(result, "\"objects\":1"));
+  CHECK(contains(result, "\"triangles\":960"));
+  CHECK(contains(result, "\"vertices\":561"));
+  CHECK(contains(result, "\"normals\":561"));
+  CHECK(contains(result, "\"faces\":960"));
+  CHECK(contains(result, "\"skipped_objects\":0"));
+  {
+    std::ifstream file(path.string(), std::ios::binary);
+    CHECK(file.good());
+    if (file) {
+      std::string first;
+      std::getline(file, first);
+      CHECK(first == "# Sculper wavefront OBJ");
+    }
+  }
+  std::error_code ignored;
+  const std::uintmax_t size = std::filesystem::file_size(path, ignored);
+  CHECK(!ignored && size > 0);
+  CHECK(contains(result, "\"bytes\":" + std::to_string(size)));
+
+  // Empty the document, read the file back, draw: the same picture. The vertices are stored per corner
+  // now (a face names a normal), which is a different index buffer and the same surface.
+  CHECK(run(session, "{\"op\":\"scene.reset\"}", &result, &error));
+  CHECK(contains(result, "\"objects\":0"));
+  CHECK(run(session, "{\"op\":\"scene.import\",\"path\":\"" + path.string() + "\"}", &result, &error));
+  CHECK(contains(result, "\"triangles\":960"));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(string_field(result, "viewport_hash") == before);
+  CHECK(contains(result, "\"viewport_triangles\":960"));
+
+  // The vertices are per corner after the trip, and `scene.info` says so instead of pretending the
+  // counts match: 960 triangles x 3 corners, each with the normal its corner had.
+  CHECK(run(session, "{\"op\":\"scene.info\"}", &result, &error));
+  CHECK(contains(result, "\"count\":1"));
+  CHECK(contains(result, "\"vertex_normals\":true"));
+  CHECK(contains(result, "\"vertices\":2880"));
+  CHECK(contains(result, "\"min\":{\"x\":-1.000,\"y\":-1.000,\"z\":-1.000}"));
+  CHECK(contains(result, "\"max\":{\"x\":1.000,\"y\":1.000,\"z\":1.000}"));
+
+  std::filesystem::remove(path, ignored);
+}
+
 void test_an_obj_file_from_disk_reaches_the_picture() {
   // A tetrahedron written the way a script would write it, next to the suite. A relative name and not
   // `temp_directory_path()`: a Windows path is `C:\\Users\\...`, and inside a JSON command every one of
@@ -1960,6 +2021,7 @@ int main() {
   test_a_render_before_geometry_is_an_empty_picture_not_an_error();
   test_the_same_scene_twice_is_the_same_picture();
   test_an_obj_file_from_disk_reaches_the_picture();
+  test_a_document_can_leave_the_process();
   test_a_bad_3d_command_is_a_sentence_and_changes_nothing();
   test_the_environment_lists_the_scene();
 
