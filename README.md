@@ -12,7 +12,7 @@
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
 > SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files, Blenders eigene
 > Python-Testsuite und der Keymap-Abgleich — zusammen ein Performance-Vertrag mit 880
-> Python-Tests, 47.106 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
+> Python-Tests, 47.469 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
 > ASan+UBSan+LSan, ein zweiter Compiler (clang), die Pyflakes-Regeln für Python, mypy über alle
 > Werkzeuge (Produktionscode bei null Fehlern), die
 > SDNA-Parität gegen die Referenz und ein Gate, das die **hier genannten Zahlen** mit dem
@@ -402,7 +402,7 @@ wäre. Die Tasten sind inzwischen Daten — der Abschnitt darunter.
 Im Shell-Code steht kein `if (ctrl && key == 'S')`. Eine Taste ist ein Ereignis, das Ereignis geht
 durch einen **Stapel von Keymaps**, und was herauskommt, ist ein Operatorname. Die Keymaps sind
 Blenders eigene, aus `sdna/keymap-5.2.json` generiert: 280 Keymaps, 3.095 Bindings. Die Anwendung hatte
-damit drei Operatoren (heute zwanzig, siehe die nächsten Abschnitte). Der Abstand zwischen 3.095 und drei
+damit drei Operatoren (heute zweiundzwanzig, siehe die nächsten Abschnitte). Der Abstand zwischen 3.095 und drei
 ist der Punkt dieses Schritts — er wird **gezählt**, nicht überspielt.
 
 ```
@@ -671,14 +671,19 @@ die während des Zugs ganz oben liegt, heißt in der Referenz `Transform Modal M
 | `Any+Esc`, `Any+RMB` | `CANCEL` | **übernommen** — die Vertices gehen exakt zurück |
 | `Any+LMB`, `Any+Enter`, `Any+NumpadEnter`, `Any+Space` | `CONFIRM` | **übernommen** — die Bewegung bleibt |
 | `X`, `Y`, `Z` sowie `Shift+X`, `Shift+Y`, `Shift+Z` | `AXIS_X…`, `PLANE_X…` | **übernommen** — `sculper.transform_axis` maskiert den Offset (s. „Eine Achse ist eine Maske") |
+| `PageUp` / `PageDown`, Rad, je mit `Shift` | `PROPORTIONAL_SIZE_UP/DOWN` | **übernommen** — `sculper.falloff` vergrößert/verkleinert die Falloff-Weite (s. „Der Falloff zieht die Nachbarn mit") |
 | `Any+Ctrl`, `Any+Shift+Ctrl` | `SNAP`, `SNAP_OFF` | **nicht übernommen** (kein Snapping) |
+| `PageUp`/`PageDown`/Rad, je mit `Shift` (zweite Zeile) | `AUTOIK_CHAIN_LEN_UP/DOWN` | **nicht übernommen** (keine IK-Ketten) |
 | `G`, `R`, `S` während des Zugs | Wechsel der Transformation | **nicht übernommen** (gezählt) |
 
-Zwölf der 56 Zeilen werden gepusht, die anderen 44 **gezählt** — dieselbe Regel wie bei der Geste: eine
-Zeile zu übernehmen, deren Operator fehlt, macht aus jedem `Strg`-Druck während eines Zugs ein
-`refused`, also Lärm über ein Feature statt einer Antwort über eine Taste. Die sechs Achsenzeilen sind
-erst dazugekommen, als es den Operator gab, den sie rufen; die Geschichte steht unter „Eine Achse ist
-eine Maske, kein Modus".
+Zwanzig der 56 Zeilen werden gepusht, die anderen 36 **gezählt** — dieselbe Regel wie bei der Geste:
+eine Zeile zu übernehmen, deren Operator fehlt, macht aus jedem `Strg`-Druck während eines Zugs ein
+`refused`, also Lärm über ein Feature statt einer Antwort über eine Taste. Zwei Besonderheiten der
+Karte: die sechs Achsenzeilen sind erst dazugekommen, als es den Operator gab, den sie rufen (s. „Eine
+Achse ist eine Maske, kein Modus"), und die acht Falloff-Zeilen sind **acht**, weil die Referenz auf
+jede `PageUp`-Taste *zwei* Zeilen legt (`AUTOIK_CHAIN_LEN_UP` und `PROPORTIONAL_SIZE_UP`). Beide zu
+kopieren hiesse, die zweite unerreichbar zu machen — in einer Keymap gewinnt die erste Zeile mit
+demselben Akkord —, also wird die IK-Zeile gezählt und nicht gepusht.
 
 ```
 $ printf '%s\n' '{"op":"window","width":900,"height":600}' \
@@ -902,6 +907,65 @@ Was **nicht** passiert: ausserhalb eines Moves ist `X` nicht unsere Taste, sonde
 (`object.delete` in `Object Mode`), und ein `refused` mit Namen ist die ehrliche Antwort darauf. Die
 Achsenzeilen sind nur in der Ebene aktiv, die der Move selbst auflegt — dieselbe Karte, aus der sie
 stammen.
+
+### Der Falloff zieht die Nachbarn mit
+
+Bis hierher bewegte ein Move die gewählten Objekte und sonst nichts. In Blender zieht Proportional
+Editing die **Umgebung** mit: was nahe am Griff liegt, kommt fast ganz mit, was am Rand des Radius
+liegt, gar nicht, und dazwischen fällt das Gewicht nach einer Kurve. `O` in `Object Mode` schaltet das
+ein — `wm.context_toggle` mit `tool_settings.use_proportional_edit_objects`, eine Referenzzeile, die es
+in der Keymap schon gab und hinter der bis jetzt nichts stand —, und acht Zeilen der
+`Transform Modal Map` stellen den Radius ein: `PageUp`/`PageDown` und das Rad, jede mit und ohne
+`Shift`.
+
+```
+$ printf '%s\n' '{"op":"window","width":900,"height":600}' \
+               '{"op":"scene.add","primitive":"cube","size":2}' \
+               '{"op":"scene.add","primitive":"cube","size":1,"at_x":1.5}' \
+               '{"op":"frame.select","index":0}' \
+               '{"op":"frame.render"}' \
+               '{"op":"tool.proportional","enabled":true,"size":3}' \
+               '{"op":"input.event","kind":"key","key":"g"}' \
+               '{"op":"input.drain"}' \
+               '{"op":"input.event","kind":"move","x":560,"y":330}' \
+               '{"op":"input.drain"}' \
+               '{"op":"input.event","kind":"key","key":"pageup"}' \
+               '{"op":"input.drain"}' \
+               '{"op":"input.event","kind":"key","key":"enter"}' \
+               '{"op":"input.drain"}' \
+               '{"op":"edit.redo_last"}' | sculper --headless
+# … "proportional":true,"falloff":3.000
+# … "operator":"transform.translate","keymap":"Object Mode","proportional":true,"falloff":3.000,
+#    "offset":{"x":0.784,"y":0.772,"z":-0.016}
+# … "operator":"sculper.falloff","keymap":"Sculper Transform","falloff":3.300
+# … "operator":"sculper.gesture_confirm","keymap":"Sculper Transform","undo":1
+# … "adjustable":true,"proportional":true,"falloff":3.300,"offset":{"x":0.784,"y":0.772,"z":-0.016}
+```
+
+Vier Entscheidungen:
+
+* **Das Gewicht gehört zum Vertex, nicht zum Objekt.** Der zweite Würfel wird nicht als Ganzes
+  mitgeschoben — seine nahe Seite kommt weiter mit als seine ferne, und der Test misst genau das: die
+  Reiselänge jedes Vertex ist `|Offset| · weight(Abstand)`, und sie fällt monoton. Eine Falloff, die ein
+  Objekt starr verschiebt, wäre eine zweite Auswahl statt einer Kurve.
+* **`O` ist ein Werkzeugzustand, kein Modus des Moves.** Der Move kopiert beim Start, was `O` gesetzt
+  hat, und behält es: `O` mitten im Zug gehört dem nächsten. Das ist die Referenz — ihr Transform liest
+  seinen Zustand beim Invoke —, und es ist die einzige Lesart, unter der ein Tastendruck während des
+  Ziehens nicht rückwirkend die Geometrie umformt.
+* **Eine Stufe, auch mit Falloff.** Der Undo-Schnappschuss ist die ganze Szene, also nimmt `Ctrl+Z` die
+  Nachbarn mit zurück — geprüft über den Bild-Hash: derselbe Hash vor dem Zug, nach dem Zug mit Falloff
+  ein anderer, nach `edit.undo` wieder der erste. `F9` öffnet den Kasten mit demselben Radius, und
+  `Esc` nimmt die im Kasten gedrehte Weite **mit** dem Offset zurück.
+* **Das Rad läuft rückwärts.** Die Referenz bindet `WHEELDOWNMOUSE` an `PROPORTIONAL_SIZE_UP` und
+  `WHEELUPMOUSE` an `PROPORTIONAL_SIZE_DOWN`; das ist keine Verwechslung, die man glattbügeln dürfte,
+  sondern die Zeile, die im Bericht als `up`/`down` ankommt. Der Schritt ist multiplikativ (×1,1) und
+  an beiden Enden geklemmt (0,01 bis 100 Einheiten) — eine gehaltene Taste läuft ins Minimum, nicht in
+  die Unendlichkeit.
+
+Was dieser Schritt **nicht** tut: er verschiebt keine Vertices *innerhalb* eines gewählten Objekts
+gegeneinander, weil eine Auswahl in diesem Bau ein Objekt ist und kein Vertex-Set. Was er tut, ist die
+eine Aussage, die daraus folgt: alles ausserhalb der Auswahl, das in Reichweite liegt, bewegt sich
+anteilig — und `pageup`/`pagedown` sowie das Rad ändern genau diese Reichweite.
 
 ### Was man verschiebt, kann man auch wegschreiben
 

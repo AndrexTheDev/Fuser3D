@@ -72,6 +72,38 @@ geometry::Vec3 transform_axis_mask(TransformAxis axis) {
   return geometry::Vec3{1.0f, 1.0f, 1.0f};
 }
 
+FalloffStep falloff_step_from_value(std::string_view value) {
+  if (value == "PROPORTIONAL_SIZE_UP") return FalloffStep::kUp;
+  if (value == "PROPORTIONAL_SIZE_DOWN") return FalloffStep::kDown;
+  return FalloffStep::kNone;
+}
+
+const char* falloff_step_name(FalloffStep step) {
+  switch (step) {
+    case FalloffStep::kUp:
+      return "up";
+    case FalloffStep::kDown:
+      return "down";
+    case FalloffStep::kNone:
+      break;
+  }
+  return "";
+}
+
+float falloff_weight(float distance, float radius) {
+  if (radius <= 0.0f) return 0.0f;
+  // Written as `>=` and not as `>`, so a NaN distance lands here: it is not a place that has a weight,
+  // and returning one would drag a vertex by the whole offset because of a broken number.
+  if (!(distance >= 0.0f)) return 0.0f;
+  if (distance == 0.0f) return 1.0f;  // the pivot itself
+  if (distance >= radius) return 0.0f;
+  // `t` runs from 0 at the pivot to 1 at the radius; the weight is the *complement* of the smoothstep,
+  // so the curve leaves the pivot flat and lands on the radius flat - a linear cone would make a visible
+  // crease where the drag meets the still vertices.
+  const float t = distance / radius;
+  return 1.0f - (t * t * (3.0f - 2.0f * t));
+}
+
 TransformAxis transform_axis_from_value(std::string_view value) {
   if (value == "AXIS_X") return TransformAxis::kX;
   if (value == "AXIS_Y") return TransformAxis::kY;

@@ -57,6 +57,17 @@
 
 namespace sculper::app {
 
+/// The bounds of the falloff's size: below a hundredth of a unit it reaches the pivot and nothing else,
+/// and above a hundred units the whole document is inside it - a number past either end would only make
+/// the report read like a typo. The keys multiply by 1.1 and divide by 1.1, so the clamp is what keeps a
+/// held-down `PageUp` from walking into infinity.
+constexpr float kMinFalloff = 0.01f;
+constexpr float kMaxFalloff = 100.0f;
+inline float clamp_falloff(float size) {
+  if (!(size > kMinFalloff)) return kMinFalloff;
+  return size > kMaxFalloff ? kMaxFalloff : size;
+}
+
 /// The one frame number the application reports back. Every field is measured during `render`.
 struct FrameReport {
   std::uint32_t frame = 0;         ///< the frame's index, from 0
@@ -280,6 +291,29 @@ class Application {
     if (last_op_.valid) return last_op_.constraint;
     return TransformAxis::kNone;
   }
+  /// Proportional editing, as a *tool setting* and not as a mode of the move: `O` in the reference's
+  /// `Object Mode` toggles it (`wm.context_toggle`), a move copies it when it begins, and a setting
+  /// flipped while a move runs belongs to the next one - exactly as the reference's transform reads its
+  /// own state at the start and then keeps it.
+  bool proportional_edit() const { return proportional_edit_; }
+  /// The size of the falloff, in world units at the target plane: one at the pivot, nothing at this
+  /// distance. Grown and shrunk by the eight `PROPORTIONAL_SIZE_*` rows of the transform map.
+  float falloff_size() const { return proportional_size_; }
+  void set_proportional_edit(bool on) { proportional_edit_ = on; }
+  void set_falloff_size(float size) { proportional_size_ = clamp_falloff(size); }
+  /// Whether the operation in flight - or the one the panel adjusts, or else the tool setting - is
+  /// proportional. One accessor for the report, so "is it on?" has one answer at every moment.
+  bool proportional_active() const {
+    if (modal_ == ModalOp::kTranslate) return move_.proportional;
+    if (modal_ == ModalOp::kRedoLast) return last_op_.proportional;
+    return proportional_edit_;
+  }
+  /// The falloff in effect, on the same rule: the move's, the panel's operation's, else the setting.
+  float falloff_in_effect() const {
+    if (modal_ == ModalOp::kTranslate) return move_.falloff;
+    if (modal_ == ModalOp::kRedoLast) return last_op_.falloff;
+    return proportional_size_;
+  }
   /// The modal map this build pushes: three rows out of the reference's eight. Exposed for the report
   /// and for a test that wants to watch the layer appear and go away.
   const shell::input::Keymap* modal_keymap() const {
@@ -486,6 +520,10 @@ class Application {
   bool begin_move(const shell::input::Event& event);
   /// The pointer moved while a move is open: rewrite the selection's vertices from the originals plus
   /// the offset the pointer now asks for. Absolute, not incremental, so a drag cannot drift.
+  /// Write the move's current numbers into the document: the selected objects by the whole offset, the
+  /// objects the falloff reaches by `offset * weight`. The one place that knows what a proportional
+  /// move does, so the pointer, a resized falloff and the panel cannot disagree.
+  void reapply_move();
   void move_pointer(std::int32_t x, std::int32_t y);
   /// Ends the open move: `apply` keeps the picture, otherwise the originals go back.
   bool end_move(bool apply);
@@ -578,6 +616,15 @@ class Application {
     geometry::Vec3 offset{};
     /// Which components the pointer may write: (1,1,1) while free, one axis or one plane after `X`/`Y`/`Z`.
     TransformAxis constraint = TransformAxis::kNone;
+    /// Proportional editing, copied from the tool setting when the move begins: every vertex outside
+    /// the selection within `falloff` of `pivot` is dragged by `offset` scaled by the falloff's weight.
+    /// The objects it could reach are all the unselected ones - the radius can grow while the move
+    /// runs, and an object that was not remembered at the start could never be reached afterwards.
+    bool proportional = false;
+    geometry::Vec3 pivot{};
+    float falloff = 0.0f;
+    std::vector<std::int32_t> dragged;
+    std::vector<std::vector<geometry::Vec3>> dragged_originals;
     std::optional<std::vector<std::vector<geometry::Vec3>>> before{};
   } move_{};
   /// The `Screen` layer: two rows of the reference (`Ctrl+Z`, `Ctrl+Shift+Z`) and a count of the
@@ -594,6 +641,13 @@ class Application {
     /// The constraint the operation was performed with: the adjust panel keeps adjusting along the same
     /// axis, because the constraint is part of the operation and not of the hand that made it.
     TransformAxis constraint = TransformAxis::kNone;
+    /// ... and the same for the falloff: pivot, radius and the unselected vertices it reached, so an
+    /// adjustment in the panel reproduces the operation's own shape instead of moving objects rigidly.
+    bool proportional = false;
+    geometry::Vec3 pivot{};
+    float falloff = 0.0f;
+    std::vector<std::int32_t> dragged;
+    std::vector<std::vector<geometry::Vec3>> dragged_originals;
   } last_op_{};
   /// The adjust panel: open or not, where the pointer stood when it opened, and the offset it started
   /// from - the number `Esc` returns to, which is not zero: the panel adjusts a move, it does not undo it.
@@ -601,11 +655,19 @@ class Application {
   std::int32_t redo_start_x_ = 0;
   std::int32_t redo_start_y_ = 0;
   geometry::Vec3 redo_base_{};
+  /// The falloff the panel opened with: `Esc` puts it back with the offset, because a falloff grown in
+  /// the panel is an adjustment of the step and not a setting that outlives it.
+  float redo_base_falloff_ = 0.0f;
   std::array<std::array<char, 40>, kRedoRows> redo_rows_{};
   std::array<const char*, kRedoRows> redo_rows_text_{};
   std::optional<shell::input::Keymap> screen_keymap_{};
   std::array<shell::input::Binding, kPushedScreenRows + 2> screen_bindings_{};
   std::uint32_t screen_rows_skipped_ = 0;
+  /// The tool settings proportional editing reads: off by default (the reference's own default), and a
+  /// falloff of one world unit - this build's number, chosen so a drag reaches the neighbours of a
+  /// one-unit cube and is legible in a report.
+  bool proportional_edit_ = false;
+  float proportional_size_ = 1.0f;
   std::optional<shell::input::Keymap> transform_modal_keymap_{};
   std::array<shell::input::Binding, kPushedTransformRows + 2> transform_bindings_{};
   std::uint32_t transform_rows_skipped_ = 0;

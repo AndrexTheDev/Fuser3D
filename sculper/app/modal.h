@@ -52,13 +52,15 @@ enum class ModalVerb : std::uint8_t { kNone = 0, kCancel, kApply };
 constexpr std::uint32_t kStandardModalRows = 8;
 constexpr std::uint32_t kPushedModalRows = 3;
 
-/// The same for the move's map, `Transform Modal Map`: fifty-six rows, of which twelve are pushed - the
+/// The same for the move's map, `Transform Modal Map`: fifty-six rows, of which twenty are pushed - the
 /// two verbs (`Any+Esc` and `Any+RMB` cancel, `Any+LMB`, `Any+Enter`, `Any+NumpadEnter` and `Any+Space`
-/// confirm) and the six axis rows (`X`/`Y`/`Z` constrain one axis, `Shift+X`/`Shift+Y`/`Shift+Z` the
-/// plane perpendicular to it). The rest is the transform tool's own vocabulary - snapping, proportional
-/// editing, the `G`/`R`/`S` switch - and is counted rather than pushed.
+/// confirm), the six axis rows (`X`/`Y`/`Z` constrain one axis, `Shift+X`/`Shift+Y`/`Shift+Z` the plane
+/// perpendicular to it) and the eight falloff rows (`PageUp`/`PageDown` and the wheel, each with and
+/// without `Shift`, for the size of proportional editing). The rest is the transform tool's own
+/// vocabulary - snapping, precision, the `G`/`R`/`S` switch, the IK chain length - and is counted rather
+/// than pushed.
 constexpr std::uint32_t kTransformModalRows = 56;
-constexpr std::uint32_t kPushedTransformRows = 12;
+constexpr std::uint32_t kPushedTransformRows = 20;
 
 /// `"CANCEL"` -> `kCancel`, `"APPLY"` or `"CONFIRM"` -> `kApply`, everything else `kNone`. Exact, in
 /// Blender's spelling, because the value comes out of the reference's table and a fuzzy match would make
@@ -87,5 +89,22 @@ geometry::Vec3 transform_axis_mask(TransformAxis axis);
 /// The value a keymap row names (`"AXIS_X"`, `"PLANE_X"`, ...) as an axis; `kNone` for everything
 /// else, in Blender's exact spelling.
 TransformAxis transform_axis_from_value(std::string_view value);
+
+/// `PROPORTIONAL_SIZE_UP` and `PROPORTIONAL_SIZE_DOWN`: the two directions the reference lets a hand
+/// resize the falloff in. Eight rows name them (`PageUp`/`PageDown` and the wheel, each with and
+/// without `Shift`), and the wheel is the reason the mapping is not "up means bigger": the reference
+/// binds `WHEELDOWNMOUSE` to `PROPORTIONAL_SIZE_UP` and `WHEELUPMOUSE` to `PROPORTIONAL_SIZE_DOWN`.
+enum class FalloffStep : std::uint8_t { kNone = 0, kUp, kDown };
+
+/// `"PROPORTIONAL_SIZE_UP"` -> `kUp`, `"PROPORTIONAL_SIZE_DOWN"` -> `kDown`, everything else `kNone`.
+FalloffStep falloff_step_from_value(std::string_view value);
+
+/// `"up"`, `"down"`, `""` - for a report and for a test that wants to read the step back.
+const char* falloff_step_name(FalloffStep step);
+
+/// How much of an offset a vertex outside the selection receives: one at the pivot, zero at the radius
+/// and beyond, and Blender's *smooth* curve in between (`3t^2 - 2t^3`, mirrored to fall). A radius of
+/// zero or less reaches nothing, which is the answer that keeps a zero-sized falloff from dividing.
+float falloff_weight(float distance, float radius);
 
 }  // namespace sculper::app
