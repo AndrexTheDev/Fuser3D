@@ -135,6 +135,8 @@ const char* modal_op_name(ModalOp op) {
       return "translate";
     case ModalOp::kRotate:
       return "rotate";
+    case ModalOp::kScale:
+      return "scale";
     case ModalOp::kRedoLast:
       return "redo_last";
     case ModalOp::kNone:
@@ -259,7 +261,8 @@ bool Application::push_tool_layer(Tool tool, std::string* reason) {
   // The adjust panel rides on the same six rows as the move - it *is* a transform the user is
   // adjusting - while a band has its own map.
   const bool transform_modal =
-      modal_ == ModalOp::kTranslate || modal_ == ModalOp::kRotate || modal_ == ModalOp::kRedoLast;
+      modal_ == ModalOp::kTranslate || modal_ == ModalOp::kRotate || modal_ == ModalOp::kScale ||
+      modal_ == ModalOp::kRedoLast;
   if (modal_ != ModalOp::kNone && !keymaps_.raise(transform_modal
                                                     ? std::string_view("Sculper Transform")
                                                     : std::string_view("Sculper Modal"))) {
@@ -562,7 +565,7 @@ bool Application::build_transform_modal(std::string* reason) {
 
 bool Application::begin_move(const shell::input::Event& event, ModalOp op) {
   if (document_ == nullptr || selection_.empty()) return false;
-  if (op != ModalOp::kTranslate && op != ModalOp::kRotate) return false;
+  if (op != ModalOp::kTranslate && op != ModalOp::kRotate && op != ModalOp::kScale) return false;
   if (!transform_modal_keymap_.has_value()) return false;
   // The panel closes on the way in, keeping its numbers - the same rule the rest of the shell follows:
   // starting a new operation ends the old one's adjustment, and it ends it *where it stands* rather than
@@ -574,7 +577,9 @@ bool Application::begin_move(const shell::input::Event& event, ModalOp op) {
   // sees the *press* of a modifier, not its state, and a move that started in the middle of one starts
   // free - the same rule the reference's transform follows when it reads its state at invoke. A `G` that
   // re-anchors a move already in flight is not a new move, so the held key survives it.
-  if (modal_ != ModalOp::kTranslate && modal_ != ModalOp::kRotate) precision_ = false;
+  if (modal_ != ModalOp::kTranslate && modal_ != ModalOp::kRotate && modal_ != ModalOp::kScale) {
+    precision_ = false;
+  }
   // The document itself, not a copy: an edit in a private copy is an edit the session that lent the
   // scene never sees, and nothing can be saved or undone from it. What makes this safe is the snapshot
   // below - the vertices are remembered as they were, every step is computed from that memory, and the
@@ -621,6 +626,10 @@ bool Application::begin_move(const shell::input::Event& event, ModalOp op) {
   move_.angle = 0.0f;
   move_.last_angle = 0.0f;
   move_.angle_started = false;
+  move_.start_radius = 0.0f;
+  move_.last_radius = 0.0f;
+  move_.factor = 1.0f;
+  move_.radius_started = false;
   // The pivot is the mean of the selected vertices: a point a hand can predict, and one the operation
   // carries into `F9` so the panel's weights are the same weights. A rotation *always* needs it - it is
   // the point the selection turns about - and a move needs it only when the falloff reaches past the
@@ -656,6 +665,13 @@ bool Application::begin_move(const shell::input::Event& event, ModalOp op) {
     if (pivot_on_picture(nullptr, nullptr)) {
       move_.last_angle = pointer_angle(pointer_at_.x, pointer_at_.y);
       move_.angle_started = true;
+    }
+  }
+  if (op == ModalOp::kScale && pointer_seen_) {
+    // ... and `S` measures *how far* the hand is from the pivot, for the same reason.
+    if (pivot_on_picture(nullptr, nullptr)) {
+      move_.start_radius = pointer_radius(pointer_at_.x, pointer_at_.y);
+      move_.radius_started = true;
     }
   }
   viewport_key_ = 0;  // a move has to be able to redraw even before the pointer has travelled
@@ -805,6 +821,64 @@ void apply_rotation(render::Scene* scene, const WeightedRotation& rotation) {
   }
 }
 
+/// A scale's numbers: one factor, a mask that says which components may follow it, and the falloff's
+/// weights for the neighbours. A scale is the operation the axis mask was written for - a component the
+/// mask zeroes is not scaled at all, which is what `1` in the mask's place means.
+struct WeightedScale {
+  const std::vector<std::int32_t>* objects = nullptr;
+  const std::vector<std::vector<geometry::Vec3>>* originals = nullptr;
+  const std::vector<std::int32_t>* dragged = nullptr;
+  const std::vector<std::vector<geometry::Vec3>>* dragged_originals = nullptr;
+  geometry::Vec3 pivot{};
+  geometry::Vec3 mask{1.0f, 1.0f, 1.0f};
+  float factor = 1.0f;
+  float falloff = 0.0f;
+  bool proportional = false;
+};
+
+/// One vertex scaled about `pivot` by `factor`, in the components `mask` allows: the arm from the pivot
+/// is multiplied per component, and a masked-out component keeps its length exactly.
+geometry::Vec3 scaled_around(const geometry::Vec3& pivot, const geometry::Vec3& mask, float factor,
+                             const geometry::Vec3& point) {
+  const geometry::Vec3 arm = point - pivot;
+  const auto scaled = [factor](float component, float allowed) {
+    return allowed != 0.0f ? component * factor : component;
+  };
+  return geometry::Vec3{pivot.x + scaled(arm.x, mask.x), pivot.y + scaled(arm.y, mask.y),
+                        pivot.z + scaled(arm.z, mask.z)};
+}
+
+void apply_scale(render::Scene* scene, const WeightedScale& scale) {
+  if (scene == nullptr || scale.objects == nullptr || scale.originals == nullptr) return;
+  for (std::size_t index = 0; index < scale.objects->size(); ++index) {
+    const std::vector<geometry::Vec3>& originals = (*scale.originals)[index];
+    std::vector<geometry::Vec3> scaled;
+    scaled.reserve(originals.size());
+    for (const geometry::Vec3& position : originals) {
+      scaled.push_back(scaled_around(scale.pivot, scale.mask, scale.factor, position));
+    }
+    scene->set_positions(static_cast<std::size_t>((*scale.objects)[index]), scaled);
+  }
+  if (!scale.proportional || scale.dragged == nullptr || scale.dragged_originals == nullptr) return;
+  for (std::size_t index = 0; index < scale.dragged->size(); ++index) {
+    const std::vector<geometry::Vec3>& originals = (*scale.dragged_originals)[index];
+    std::vector<geometry::Vec3> scaled;
+    scaled.reserve(originals.size());
+    for (const geometry::Vec3& position : originals) {
+      const float weight =
+          falloff_weight(geometry::length(position - scale.pivot), scale.falloff);
+      // The weight scales the *factor*, not the arm: a neighbour at the edge of the falloff keeps the
+      // size it had, one at the pivot takes the whole factor. Scaling the arm instead would be a second
+      // pivot, and a vertex at the pivot would never move at all.
+      scaled.push_back(weight > 0.0f
+                           ? scaled_around(scale.pivot, scale.mask, 1.0f + (scale.factor - 1.0f) * weight,
+                                           position)
+                           : position);
+    }
+    scene->set_positions(static_cast<std::size_t>((*scale.dragged)[index]), scaled);
+  }
+}
+
 /// The axis `R` turns about: the view direction while the hand is free, a world axis after `X`/`Y`/`Z`.
 /// The plane rows name the same axis, because a rotation *in* a plane is a rotation about its normal -
 /// the reference's flag changes what a translation may write, and a rotation has only one thing to write.
@@ -866,6 +940,53 @@ float Application::pointer_angle(std::int32_t x, std::int32_t y) const {
   return std::atan2(py - pivot_y, px - pivot_x);
 }
 
+float Application::scale_factor() const {
+  if (modal_ != ModalOp::kScale) return 1.0f;
+  const float raw = move_.factor;
+  // `Shift` divides the *deviation from one*: half a turn of the hand is half the change, and the
+  // selection cannot cross zero or turn inside out by holding a key.
+  return precision_ ? 1.0f + (raw - 1.0f) * kPrecisionScale : raw;
+}
+
+float Application::scale_factor_raw() const {
+  if (modal_ != ModalOp::kScale || !move_.radius_started) return 1.0f;
+  // A hand that went down on the pivot has no distance to divide by; the reference is then one pixel of
+  // the picture, which is the smallest distance the window can express rather than a division by zero.
+  const float reference = std::max(move_.start_radius, 1.0f);
+  return move_.last_radius / reference;
+}
+
+float Application::pointer_radius(std::int32_t x, std::int32_t y) const {
+  float pivot_x = 0.0f;
+  float pivot_y = 0.0f;
+  if (!pivot_on_picture(&pivot_x, &pivot_y)) return 0.0f;
+  const float px = (static_cast<float>(x - viewport_rect_.x) + 0.5f) *
+                       static_cast<float>(viewport_image_.width()) /
+                       static_cast<float>(viewport_rect_.w) -
+                   0.5f;
+  const float py = (static_cast<float>(y - viewport_rect_.y) + 0.5f) *
+                       static_cast<float>(viewport_image_.height()) /
+                       static_cast<float>(viewport_rect_.h) -
+                   0.5f;
+  return std::sqrt((px - pivot_x) * (px - pivot_x) + (py - pivot_y) * (py - pivot_y));
+}
+
+void Application::scale_pointer(std::int32_t x, std::int32_t y) {
+  if (modal_ != ModalOp::kScale) return;
+  const float radius = pointer_radius(x, y);
+  if (!move_.radius_started) {
+    // The first event that finds the pivot on the picture is the reference length: the scale starts at
+    // one, not at whatever ratio the hand happened to be at.
+    move_.start_radius = radius;
+    move_.radius_started = true;
+    move_.last_radius = radius;
+    return;
+  }
+  move_.last_radius = radius;
+  move_.factor = scale_factor_raw();
+  reapply_move();
+}
+
 void Application::reapply_move() {
   if (document_ == nullptr) return;
   if (modal_ == ModalOp::kRotate) {
@@ -881,6 +1002,20 @@ void Application::reapply_move() {
                                     move_.falloff,
                                     move_.proportional};
     apply_rotation(document_, rotation);
+    viewport_key_ = 0;
+    return;
+  }
+  if (modal_ == ModalOp::kScale) {
+    const WeightedScale scale{&move_.objects,
+                              &move_.originals,
+                              &move_.dragged,
+                              &move_.dragged_originals,
+                              move_.pivot,
+                              transform_axis_mask(move_.constraint),
+                              scale_factor(),
+                              move_.falloff,
+                              move_.proportional};
+    apply_scale(document_, scale);
     viewport_key_ = 0;
     return;
   }
@@ -923,12 +1058,16 @@ void Application::rotate_pointer(std::int32_t x, std::int32_t y) {
 }
 
 bool Application::end_move(bool apply) {
-  if (modal_ != ModalOp::kTranslate && modal_ != ModalOp::kRotate) return false;
+  if (modal_ != ModalOp::kTranslate && modal_ != ModalOp::kRotate && modal_ != ModalOp::kScale) {
+    return false;
+  }
   const bool rotating = modal_ == ModalOp::kRotate;
-  // A turn of zero is not an operation, in the same way a move of zero is not one: an undo that undoes
-  // nothing has to be pressed twice before anything happens.
-  const bool changed =
-      rotating ? std::abs(move_.angle) > 1e-6f : geometry::length(move_.offset) > 0.0f;
+  const bool scaling = modal_ == ModalOp::kScale;
+  // A turn or a factor of one is not an operation, in the same way a move of zero is not one: an undo
+  // that undoes nothing has to be pressed twice before anything happens.
+  const bool changed = rotating ? std::abs(move_.angle) > 1e-6f
+                       : scaling ? std::abs(scale_factor() - 1.0f) > 1e-6f
+                                 : geometry::length(move_.offset) > 0.0f;
   if (!apply) {
     for (std::size_t index = 0; index < move_.objects.size(); ++index) {
       document_->set_positions(static_cast<std::size_t>(move_.objects[index]),
@@ -940,7 +1079,7 @@ bool Application::end_move(bool apply) {
       document_->set_positions(static_cast<std::size_t>(move_.dragged[index]),
                                move_.dragged_originals[index]);
     }
-  } else if (move_.before.has_value() && changed && !rotating) {
+  } else if (move_.before.has_value() && changed && !rotating && !scaling) {
     // One step, taken once, at the end: `Ctrl+Z` after a move goes back to before it, and not to the
     // step in the middle. A move that never moved anything leaves no step - an undo that undoes nothing
     // is an undo the user has to press twice before anything happens.
@@ -959,10 +1098,10 @@ bool Application::end_move(bool apply) {
     last_op_.dragged = move_.dragged;
     last_op_.dragged_originals = move_.dragged_originals;
   } else if (move_.before.has_value() && changed) {
-    // A rotation is one step too - and it is *not* `F9`-adjustable yet: the panel's three numbers are a
-    // translation, and a panel that adjusted an angle through three boxes named X, Y and Z would be a
-    // panel about the wrong operation. It is dropped rather than shown wrong.
-    history_.record("Rotate", std::move(*move_.before));
+    // A rotation and a scale are one step each - and neither is `F9`-adjustable yet: the panel's three
+    // numbers are a translation, and a panel that adjusted an angle or a factor through three boxes
+    // named X, Y and Z would be a panel about the wrong operation. It is dropped rather than shown wrong.
+    history_.record(rotating ? "Rotate" : "Scale", std::move(*move_.before));
     last_op_ = LastOperation{};
   } else {
     // A move that ended where it started is not an operation `F9` could adjust: there are no numbers in
@@ -985,6 +1124,10 @@ bool Application::end_move(bool apply) {
   move_.angle = 0.0f;
   move_.last_angle = 0.0f;
   move_.angle_started = false;
+  move_.start_radius = 0.0f;
+  move_.last_radius = 0.0f;
+  move_.factor = 1.0f;
+  move_.radius_started = false;
   // The key state does not outlive the transform it belonged to: `Enter` while Shift is still down is a
   // move that ended, not a session that is now permanently fine.
   precision_ = false;
@@ -1127,7 +1270,7 @@ void Application::cancel_modal_for_history() {
   // were when it began - replacing the document under it would leave it re-applying an offset to a
   // geometry that no longer exists. Cancelling is free: cancelling a move puts back exactly the bytes
   // the undo is about to look at anyway.
-  if (modal_ == ModalOp::kTranslate || modal_ == ModalOp::kRotate) {
+  if (modal_ == ModalOp::kTranslate || modal_ == ModalOp::kRotate || modal_ == ModalOp::kScale) {
     end_move(false);
   } else if (modal_ == ModalOp::kRedoLast) {
     close_redo_last(false);
@@ -1150,7 +1293,8 @@ bool Application::pop_modal_layer() {
   // Both modal keymaps are ours and both carry their own name; removing the one that is up is enough,
   // and removing by name cannot take out a layer that belongs to somebody else.
   const bool transform_modal =
-      modal_ == ModalOp::kTranslate || modal_ == ModalOp::kRotate || modal_ == ModalOp::kRedoLast;
+      modal_ == ModalOp::kTranslate || modal_ == ModalOp::kRotate || modal_ == ModalOp::kScale ||
+      modal_ == ModalOp::kRedoLast;
   keymaps_.remove(transform_modal ? "Sculper Transform" : "Sculper Modal");
   modal_ = ModalOp::kNone;
   // The shell's own rows go back to the front, because they were in front before the drag.
@@ -2290,6 +2434,14 @@ OperatorResult Application::run_operator(std::string_view name, std::string_view
         reapply_move();
         return OperatorResult::kDone;
       }
+      if (modal_ == ModalOp::kScale) {
+        // For a scale the mask *is* the answer: `X` scales one component, `Shift+X` the plane's two, and
+        // the factor stays - it is a ratio of distances and does not depend on which components are
+        // allowed to follow it.
+        move_.constraint = move_.constraint == axis ? TransformAxis::kNone : axis;
+        reapply_move();
+        return OperatorResult::kDone;
+      }
       if (modal_ == ModalOp::kRedoLast) {
         last_op_.constraint = last_op_.constraint == axis ? TransformAxis::kNone : axis;
         // The same rule as the move's: the number is re-derived from the pointer, not cut down from the
@@ -2337,9 +2489,9 @@ OperatorResult Application::run_operator(std::string_view name, std::string_view
         if (pointer_seen_) move_pointer(pointer_at_.x, pointer_at_.y);
         return OperatorResult::kDone;
       }
-      if (modal_ == ModalOp::kRotate) {
-        // The turn is derived from the accumulated hand angle, so the factor is simply re-applied: the
-        // model jumps to a tenth of the turn and back, the same rule as the move's offset.
+      if (modal_ == ModalOp::kRotate || modal_ == ModalOp::kScale) {
+        // Both are derived numbers, so the new factor is simply re-applied: the model jumps to a tenth of
+        // the turn - or of the change in size - and back, the same rule as the move's offset.
         reapply_move();
         return OperatorResult::kDone;
       }
@@ -2398,10 +2550,15 @@ OperatorResult Application::run_operator(std::string_view name, std::string_view
       // what the hand does: the map's verbs, axes and precision apply to a turn as they do to a move.
       if (event == nullptr) return OperatorResult::kUnknown;
       return begin_move(*event, ModalOp::kRotate) ? OperatorResult::kDone : OperatorResult::kUnknown;
+    case Operator::kScale:
+      // `S` is `transform.resize`, the third of the three transformations the transform tool owns.
+      if (event == nullptr) return OperatorResult::kUnknown;
+      return begin_move(*event, ModalOp::kScale) ? OperatorResult::kDone : OperatorResult::kUnknown;
     case Operator::kGestureConfirm: {
       // `APPLY` belongs to whichever modal is open: the move keeps the picture it has dragged into
       // place, a band applies where it stands.
-      if (modal_ == ModalOp::kTranslate || modal_ == ModalOp::kRotate) {
+      if (modal_ == ModalOp::kTranslate || modal_ == ModalOp::kRotate ||
+          modal_ == ModalOp::kScale) {
         end_move(true);
         return OperatorResult::kDone;
       }
@@ -2544,6 +2701,10 @@ InputOutcome Application::handle(const shell::input::Event& event) {
         rotate_pointer(event.x, event.y);
         return outcome;
       }
+      if (modal_ == ModalOp::kScale) {
+        scale_pointer(event.x, event.y);
+        return outcome;
+      }
       if (view_nav_.active()) {
         view_nav_.move(event.x, event.y, *camera_);
         view_moved_ = view_moved_ || view_nav_.moved();
@@ -2553,7 +2714,8 @@ InputOutcome Application::handle(const shell::input::Event& event) {
       return outcome;
     case EventKind::PointerRelease: {
       if (modal_ == ModalOp::kRedoLast) return outcome;
-      if (modal_ == ModalOp::kTranslate || modal_ == ModalOp::kRotate) {
+      if (modal_ == ModalOp::kTranslate || modal_ == ModalOp::kRotate ||
+          modal_ == ModalOp::kScale) {
         // The button that started the move is not what ends it: `Enter`/`LMB` confirm and `Esc` cancels,
         // and this release has nothing to do with either. It is understood, not unhandled.
         return outcome;

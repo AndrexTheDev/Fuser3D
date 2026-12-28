@@ -114,7 +114,7 @@ constexpr std::uint32_t kPushedScreenRows = 3;
 /// Which modal keymap is in the stack, if any. A modal is a keymap plus a state the operator keeps, and
 /// this is the name of both: `"gesture"` for a band, `"translate"` for the move, `"redo_last"` for
 /// the adjust panel.
-enum class ModalOp : std::uint8_t { kNone = 0, kGesture, kTranslate, kRotate, kRedoLast };
+enum class ModalOp : std::uint8_t { kNone = 0, kGesture, kTranslate, kRotate, kScale, kRedoLast };
 
 const char* modal_op_name(ModalOp op);
 
@@ -291,11 +291,16 @@ class Application {
   /// rotation is not a translation and a report that printed both as "the offset" would be lying about
   /// one of them.
   float rotation_degrees() const;
+  /// How far the open scale has grown or shrunk the selection - one when nothing is being scaled, with
+  /// `Shift` applied. Derived from the hand's distance to the pivot, exactly as the turn is derived from
+  /// its angle: a factor of two is twice as far from the middle as where the scale began.
+  float scale_factor() const;
   /// The constraint in effect: the open move's (or the panel's), and otherwise the last operation's - so a
   /// report can say "this operation moves along X" while it runs and after it ended. `kNone` when nothing
   /// was constrained and nothing was moved.
   TransformAxis transform_constraint() const {
-    if (modal_ == ModalOp::kTranslate || modal_ == ModalOp::kRotate) return move_.constraint;
+    if (modal_ == ModalOp::kTranslate || modal_ == ModalOp::kRotate || modal_ == ModalOp::kScale)
+      return move_.constraint;
     if (modal_ == ModalOp::kRedoLast) return last_op_.constraint;
     if (last_op_.valid) return last_op_.constraint;
     return TransformAxis::kNone;
@@ -317,13 +322,15 @@ class Application {
   /// Whether the operation in flight - or the one the panel adjusts, or else the tool setting - is
   /// proportional. One accessor for the report, so "is it on?" has one answer at every moment.
   bool proportional_active() const {
-    if (modal_ == ModalOp::kTranslate || modal_ == ModalOp::kRotate) return move_.proportional;
+    if (modal_ == ModalOp::kTranslate || modal_ == ModalOp::kRotate || modal_ == ModalOp::kScale)
+      return move_.proportional;
     if (modal_ == ModalOp::kRedoLast) return last_op_.proportional;
     return proportional_edit_;
   }
   /// The falloff in effect, on the same rule: the move's, the panel's operation's, else the setting.
   float falloff_in_effect() const {
-    if (modal_ == ModalOp::kTranslate || modal_ == ModalOp::kRotate) return move_.falloff;
+    if (modal_ == ModalOp::kTranslate || modal_ == ModalOp::kRotate || modal_ == ModalOp::kScale)
+      return move_.falloff;
     if (modal_ == ModalOp::kRedoLast) return last_op_.falloff;
     return proportional_size_;
   }
@@ -544,6 +551,9 @@ class Application {
   void rotate_pointer(std::int32_t x, std::int32_t y);
   /// The live angle of the open rotation in radians, `Shift` applied.
   float rotation_radians() const;
+  /// The pointer moved while a scale is open: the factor is the hand's distance to the pivot over the
+  /// distance it had when `S` went down.
+  void scale_pointer(std::int32_t x, std::int32_t y);
   /// The pivot as a pixel of the picture the camera made - the point the hand's angle is measured at.
   /// False when the pivot is not in front of the camera (or there is no picture yet).
   bool pivot_on_picture(float* px, float* py) const;
@@ -552,6 +562,12 @@ class Application {
   /// a pivot off the picture is a rotation with nothing to measure against, and the caller keeps what
   /// it has.
   float pointer_angle(std::int32_t x, std::int32_t y) const;
+  /// How far a window pixel is from the pivot, in pixels of the picture. Zero when the pivot cannot be
+  /// projected - the same answer as "the hand is on the pivot", and for the same reason: nothing to
+  /// measure against.
+  float pointer_radius(std::int32_t x, std::int32_t y) const;
+  /// The raw factor the pointer asks for, before `Shift`: the hand's distance over the reference one.
+  float scale_factor_raw() const;
   /// Ends the open move: `apply` keeps the picture, otherwise the originals go back.
   bool end_move(bool apply);
   /// Rewrites the last operation's objects from its originals plus `offset` - the one line the move and
@@ -660,6 +676,12 @@ class Application {
     float angle = 0.0f;
     float last_angle = 0.0f;
     bool angle_started = false;
+    /// The scale: the hand's distance to the pivot where `S` went down, and the factor the pointer now
+    /// asks for. Absolute like the offset - the factor is a ratio of two distances, not a sum of steps.
+    float start_radius = 0.0f;
+    float last_radius = 0.0f;
+    float factor = 1.0f;
+    bool radius_started = false;
   } move_{};
   /// The `Screen` layer: two rows of the reference (`Ctrl+Z`, `Ctrl+Shift+Z`) and a count of the
   /// twenty-four it also has and this build does not.

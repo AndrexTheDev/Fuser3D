@@ -74,6 +74,9 @@ enum class Operator : std::uint8_t {
   /// `transform.rotate`: `R` in the reference's `Object Mode`, the second transformation on the same
   /// modal map. Not ours by name, because the reference has exactly this operator and exactly this key.
   kRotate,
+  /// `transform.resize`: `S` in the reference's `Object Mode`, the third transformation on the same
+  /// modal map. The reference's own name and its own key, like `transform.rotate`.
+  kScale,
   /// `sculper.precision`: the two `PRECISION` rows of the transform map (`LeftShift`, `RightShift`),
   /// one per key and bound as `ANY`. The reference names the *state* of the key rather than a press, so
   /// this operator does what a modal operator does in Blender: it reads the event kind and treats press

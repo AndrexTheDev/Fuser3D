@@ -12,7 +12,7 @@
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
 > SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files, Blenders eigene
 > Python-Testsuite und der Keymap-Abgleich — zusammen ein Performance-Vertrag mit 880
-> Python-Tests, 47.847 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
+> Python-Tests, 48.201 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
 > ASan+UBSan+LSan, ein zweiter Compiler (clang), die Pyflakes-Regeln für Python, mypy über alle
 > Werkzeuge (Produktionscode bei null Fehlern), die
 > SDNA-Parität gegen die Referenz und ein Gate, das die **hier genannten Zahlen** mit dem
@@ -402,7 +402,7 @@ wäre. Die Tasten sind inzwischen Daten — der Abschnitt darunter.
 Im Shell-Code steht kein `if (ctrl && key == 'S')`. Eine Taste ist ein Ereignis, das Ereignis geht
 durch einen **Stapel von Keymaps**, und was herauskommt, ist ein Operatorname. Die Keymaps sind
 Blenders eigene, aus `sdna/keymap-5.2.json` generiert: 280 Keymaps, 3.095 Bindings. Die Anwendung hatte
-damit drei Operatoren (heute vierundzwanzig, siehe die nächsten Abschnitte). Der Abstand zwischen 3.095 und drei
+damit drei Operatoren (heute fünfundzwanzig, siehe die nächsten Abschnitte). Der Abstand zwischen 3.095 und drei
 ist der Punkt dieses Schritts — er wird **gezählt**, nicht überspielt.
 
 ```
@@ -675,7 +675,7 @@ die während des Zugs ganz oben liegt, heißt in der Referenz `Transform Modal M
 | `PageUp` / `PageDown`, Rad, je mit `Shift` | `PROPORTIONAL_SIZE_UP/DOWN` | **übernommen** — `sculper.falloff` vergrößert/verkleinert die Falloff-Weite (s. „Der Falloff zieht die Nachbarn mit") |
 | `Any+Ctrl`, `Any+Shift+Ctrl` | `SNAP`, `SNAP_OFF` | **nicht übernommen** (kein Snapping) |
 | `PageUp`/`PageDown`/Rad, je mit `Shift` (zweite Zeile) | `AUTOIK_CHAIN_LEN_UP/DOWN` | **nicht übernommen** (keine IK-Ketten) |
-| `G`, `R`, `S` während des Zugs | Wechsel der Transformation | **nicht übernommen** (gezählt) — `R` aus `Object Mode` ist inzwischen die zweite Transformation (s. „`R` dreht um die eigene Mitte"), aber ein Wechsel *mitten* im Zug müsste den Offset in einen Winkel übersetzen |
+| `G`, `R`, `S` während des Zugs | Wechsel der Transformation | **nicht übernommen** (gezählt) — `G`, `R` und `S` aus `Object Mode` sind inzwischen alle drei Transformationen (s. „`R` dreht um die eigene Mitte" und „`S` skaliert um die eigene Mitte"), aber ein Wechsel *mitten* im Zug müsste einen Offset in einen Winkel oder Faktor übersetzen |
 
 Zweiundzwanzig der 56 Zeilen werden gepusht, die anderen 34 **gezählt** — dieselbe Regel wie bei der
 Geste: eine Zeile zu übernehmen, deren Operator fehlt, macht aus jedem `Strg`-Druck während eines Zugs
@@ -1084,6 +1084,63 @@ Mit Proportional Editing dreht sich die Umgebung anteilig mit: das Gewicht des F
 um alles, und alle behalten ihren Abstand zur Mitte - ein Nachbar, der näher käme, wäre eine Skalierung
 und keine Drehung. Der Bericht trägt den Winkel als `angle` in `input.drain`; `offset` bleibt bei einer
 Drehung null, weil eine Drehung keine Verschiebung ist.
+
+### `S` skaliert um die eigene Mitte
+
+Die dritte Transformation ist die, für die die Achsenmaske geschrieben wurde: `S` → `transform.resize`
+in `Object Mode`. Ihre Zahl ist ein **Verhältnis** — wie weit die Hand jetzt vom Drehpunkt entfernt ist,
+geteilt durch die Entfernung, in der sie war, als die Taste runterging. Absolut wie der Offset und
+nicht aufsummiert wie der Winkel: ein Verhältnis zweier Abstände hat keine Naht, an der etwas springen
+könnte.
+
+```
+$ printf '%s\n' '{"op":"window","width":900,"height":600}' \
+               '{"op":"scene.add","primitive":"cube","size":2}' \
+               '{"op":"frame.select","index":0}' \
+               '{"op":"frame.render"}' \
+               '{"op":"input.event","kind":"key","key":"s"}' \
+               '{"op":"input.drain"}' \
+               '{"op":"input.event","kind":"move","x":560,"y":300}' \
+               '{"op":"input.drain"}' \
+               '{"op":"input.event","kind":"move","x":560,"y":420}' \
+               '{"op":"input.drain"}' \
+               '{"op":"input.event","kind":"key","key":"leftshift"}' \
+               '{"op":"input.drain"}' \
+               '{"op":"input.event","kind":"keyup","key":"leftshift"}' \
+               '{"op":"input.drain"}' \
+               '{"op":"input.event","kind":"key","key":"enter"}' \
+               '{"op":"input.drain"}' | sculper --headless
+# … "operator":"transform.resize","keymap":"Object Mode","modal_name":"scale","factor":1.000
+# … "operator":"transform.resize","keymap":"Object Mode","modal_name":"scale","factor":1.000
+# … "operator":"transform.resize","keymap":"Object Mode","modal_name":"scale","factor":1.236
+# … "operator":"sculper.precision","keymap":"Sculper Transform","factor":1.024,"precision":true
+# … "operator":"sculper.precision","keymap":"Sculper Transform","factor":1.236,"precision":false
+# … "operator":"sculper.gesture_confirm","keymap":"Sculper Transform","undo":1,"factor":1.000
+```
+
+Vier Entscheidungen:
+
+* **Ein Verhältnis, kein Zuwachs.** Der Faktor ist `radius / start_radius`, beides in Pixeln des
+  Bildes gemessen (dieselbe Projektion wie bei der Drehung). Ein Handgriff, der auf dem Drehpunkt
+  beginnt, hätte nichts zu teilen — dann ist der Bezug ein Pixel des Bildes, die kleinste Distanz, die
+  das Fenster ausdrücken kann, statt einer Division durch null.
+* **Die Maske ist hier die ganze Antwort.** `X` skaliert eine Komponente, `Shift+X` die zwei der Ebene
+  (`transform_axis_mask` liefert genau den Vektor, den `scaled_around` pro Komponente liest), und der
+  Faktor bleibt — er hängt nicht davon ab, welche Komponenten ihm folgen dürfen. Das ist die Stelle, an
+  der die Achsenzeilen der Modalkarte am wenigsten überraschen.
+* **`Shift` teilt den Abstand zur Eins, nicht den Faktor.** Aus zweifacher Größe wird 1,1 — nicht 0,2.
+  Die Auswahl kann damit nicht durch eine gehaltene Taste auf null schrumpfen oder sich umstülpen, und
+  die Regel ist dieselbe wie beim Verschieben (ein Zehntel) und beim Drehen (ein Zehntel).
+* **Eine Stufe, kein `F9`.** `Enter` legt eine Stufe `Scale` in den Undo-Stapel, `Esc` stellt jeden
+  Vertex bitgenau zurück — und der Justier-Kasten bleibt zu, weil seine drei Zahlen eine Verschiebung
+  sind. Skalierung und Drehung teilen sich diese Lücke, und sie steht im Bericht als leere
+  `last_operation` statt hinter einem Kasten, der die falsche Operation justiert.
+
+Mit Proportional Editing skaliert das Falloff-Gewicht den **Faktor** pro Vertex: `1 + (f−1)·weight`.
+Der Nachbar am Drehpunkt wächst mit, der am Rand bleibt, wie er ist, und die Richtung vom Drehpunkt
+bleibt für jedes Vertex dieselbe — skaliert würde sonst der Abstandsvektor selbst, und ein Vertex im
+Drehpunkt bewegte sich nie. Der Bericht trägt den Faktor als `factor` in `input.drain`; `offset` und
+`angle` bleiben bei einer Skalierung null.
 
 ### Was man verschiebt, kann man auch wegschreiben
 

@@ -881,6 +881,24 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    Abstand: jeder Nachbar behält seinen Abstand zur Mitte, sonst wäre es eine Skalierung. Ein neuer
    Operator (vierundzwanzig), ein neues Berichtsfeld (`angle` in `input.drain`), 1760 Checks in
    `test_application`, 1336 in `test_headless`, 47.847 insgesamt.
+   *Vorhanden (neu):* **`S` skaliert um die eigene Mitte** — `transform.resize` (`Object Mode`, Zeile 50)
+   ist die dritte Transformation auf derselben Modalkarte, und sie ist die, für die die Achsenmaske
+   geschrieben wurde. Vier Entscheidungen: **ein Verhältnis, kein Zuwachs** (der Faktor ist
+   `radius / start_radius`, beides in Pixeln des Bildes über dieselbe Projektion wie bei der Drehung;
+   ein Griff, der auf dem Drehpunkt beginnt, hat nichts zu teilen — dann ist der Bezug ein Pixel, die
+   kleinste Distanz, die das Fenster ausdrücken kann, statt einer Division durch null); **die Maske ist
+   die ganze Antwort** (`X` skaliert eine Komponente, `Shift+X` die zwei der Ebene — `transform_axis_mask`
+   liefert genau den Vektor, den der Schreiber pro Komponente liest —, und der Faktor bleibt, weil er
+   nicht davon abhängt, welche Komponenten ihm folgen dürfen); **`Shift` teilt den Abstand zur Eins**
+   (aus zweifacher Größe wird 1,1, nicht 0,2: die Auswahl kann nicht durch eine gehaltene Taste auf null
+   schrumpfen oder sich umstülpen, und die Regel ist dieselbe wie beim Verschieben und Drehen); und
+   **eine Stufe, kein `F9`** (`Enter` legt `Scale` in den Undo-Stapel, `Esc` stellt bitgenau zurück, und
+   der Kasten bleibt zu, weil seine drei Zahlen eine Verschiebung sind — Skalierung und Drehung teilen
+   sich diese Lücke, sichtbar als leere `last_operation`). Mit Proportional Editing skaliert das
+   Falloff-Gewicht den **Faktor** pro Vertex (`1 + (f−1)·weight`), sodass die Richtung vom Drehpunkt für
+   jedes Vertex dieselbe bleibt — sonst würde der Abstandsvektor selbst skaliert und ein Vertex im
+   Drehpunkt bewegte sich nie. Ein neuer Operator (fünfundzwanzig), ein neues Berichtsfeld (`factor` in
+   `input.drain`), 2063 Checks in `test_application`, 1387 in `test_headless`, 48.201 insgesamt.
    *Vorhanden (neu):* **der OBJ-Schreiber** — `scene.export` schreibt die Szene als Wavefront OBJ, die
    andere Hälfte des Lesers, den es seit dem OBJ-Import gibt. Der Test ist ein **Round-Trip**:
    exportieren, Szene leeren, zurücklesen, rendern — derselbe `viewport_hash` (und derselbe

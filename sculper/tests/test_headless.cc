@@ -2448,6 +2448,86 @@ void test_r_turns_the_selection_and_the_report_carries_the_angle() {
   CHECK(contains(result, "\"modal\":false"));
 }
 
+void test_s_scales_the_selection_and_the_report_carries_the_factor() {
+  // The third transformation on the same map, from the text channel: `s` opens it, the hand's distance to
+  // the pivot is the factor, `Shift` divides the change, `x` keeps one component, `enter` is one step.
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"window\",\"width\":900,\"height\":600}", &result, &error));
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":2}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.select\",\"index\":0}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  const std::string flat = string_field(result, "viewport_hash");
+
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"s\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operator\":\"transform.resize\""));
+  CHECK(contains(result, "\"keymap\":\"Object Mode\""));
+  CHECK(contains(result, "\"modal\":true"));
+  CHECK(contains(result, "\"modal_name\":\"scale\""));
+  CHECK(contains(result, "\"factor\":1.000"));
+
+  // The first pointer event is the reference length: the factor is one and the picture is untouched.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"move\",\"x\":560,\"y\":300}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(std::abs(real_field(result, "factor") - 1.0) < 1e-3);
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(string_field(result, "viewport_hash") == flat);
+
+  // Further from the pivot is another size, and the picture follows the number.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"move\",\"x\":560,\"y\":420}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  const double grown = real_field(result, "factor");
+  CHECK(std::abs(grown - 1.0) > 0.05);
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(string_field(result, "viewport_hash") != flat);
+
+  // `Shift` divides the deviation from one, not the factor itself: twice the size would be 1.1.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"leftshift\"}", &result,
+            &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"precision\":true"));
+  CHECK(std::abs(real_field(result, "factor") - (1.0 + (grown - 1.0) * 0.1)) < 1e-2);
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"keyup\",\"key\":\"leftshift\"}", &result,
+            &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(std::abs(real_field(result, "factor") - grown) < 1e-3);
+
+  // `x` scales one component; the factor is a ratio and does not change with the mask.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"x\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operator\":\"sculper.transform_axis\""));
+  CHECK(contains(result, "\"constraint\":\"x\""));
+  CHECK(std::abs(real_field(result, "factor") - grown) < 1e-3);
+
+  // `enter` confirms one step, and the report goes back to the neutral numbers: a scale is not a
+  // translation and not a turn, so `offset` and `angle` stay zero and `factor` is where the number lives.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"enter\"}", &result,
+            &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"modal\":false"));
+  CHECK(contains(result, "\"undo\":1"));
+  CHECK(contains(result, "\"factor\":1.000"));
+  CHECK(contains(result, "\"angle\":0.000"));
+  CHECK(offset_field(result) == "\"x\":0.000,\"y\":0.000,\"z\":0.000");
+  CHECK(run(session, "{\"op\":\"edit.redo_last\"}", &result, &error));
+  CHECK(contains(result, "\"adjustable\":false"));
+
+  // `edit.undo` puts the cube back to the size it had: the same picture, byte for byte.
+  CHECK(run(session, "{\"op\":\"edit.undo\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(string_field(result, "viewport_hash") == flat);
+
+  // `s` with nothing selected is refused by name, and no modal opens.
+  CHECK(run(session, "{\"op\":\"frame.select\",\"clear\":true}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"s\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operator\":\"transform.resize\""));
+  CHECK(contains(result, "\"refused\":1"));
+  CHECK(contains(result, "\"modal\":false"));
+}
+
 void test_an_obj_file_from_disk_reaches_the_picture() {
   // A tetrahedron written the way a script would write it, next to the suite. A relative name and not
   // `temp_directory_path()`: a Windows path is `C:\\Users\\...`, and inside a JSON command every one of
@@ -2571,6 +2651,7 @@ int main() {
   test_o_and_the_falloff_keys_are_the_reference_rows();
   test_shift_is_fine_control_and_its_release_is_a_key_up();
   test_r_turns_the_selection_and_the_report_carries_the_angle();
+  test_s_scales_the_selection_and_the_report_carries_the_factor();
   test_an_obj_file_from_disk_reaches_the_picture();
   test_a_document_can_leave_the_process();
   test_a_document_of_two_objects_keeps_its_parts();

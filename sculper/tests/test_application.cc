@@ -1454,11 +1454,12 @@ void test_the_keyboard_is_data_not_a_switch() {
   CHECK(app.selection_count() == 2);
   CHECK(app.last_operator() == "object.select_all");
 
-  // The operator table itself: twenty-four names, and the ones that are ours are namespaced so they
+  // The operator table itself: twenty-five names, and the ones that are ours are namespaced so they
   // cannot be mistaken for Blender operators.
-  CHECK(sculper::app::operator_count() == 24);
+  CHECK(sculper::app::operator_count() == 25);
   CHECK(sculper::app::find_operator("sculper.precision") == sculper::app::Operator::kPrecision);
   CHECK(sculper::app::find_operator("transform.rotate") == sculper::app::Operator::kRotate);
+  CHECK(sculper::app::find_operator("transform.resize") == sculper::app::Operator::kScale);
   CHECK(sculper::app::find_operator("screen.redo_last") == sculper::app::Operator::kRedoLast);
   CHECK(sculper::app::find_operator("sculper.transform_axis") ==
         sculper::app::Operator::kTransformAxis);
@@ -3254,6 +3255,213 @@ void test_r_turns_the_selection_about_its_own_centre() {
   CHECK(!app.modal_active());
 }
 
+void test_s_scales_the_selection_about_its_own_centre() {
+  // `S` is `transform.resize` in the reference's `Object Mode`, the third transformation on the same
+  // modal map. Its number is a *ratio*: how far the hand is from the pivot now, over how far it was when
+  // the key went down. Absolute like the move's offset and unlike the turn's accumulation - a ratio of
+  // two distances has no seam to cross.
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1200, 700), &reason));
+  sculper::render::Scene scene;
+  CHECK(add_cube(scene, &reason));
+  CHECK(scene.add_primitive(sculper::render::Primitive::kCube, 1.0f,
+                            sculper::render::Vec3{1.5f, 0.0f, 0.0f}, Rgba{200, 120, 120, 255},
+                            &reason));
+  app.set_scene(&scene);
+  app.render();
+  const sculper::shell::Rect rect = app.viewport_rect();
+  const std::int32_t centre_x = rect.x + rect.w / 2;
+  const std::int32_t centre_y = rect.y + rect.h / 2;
+  const auto key = [](Key code) {
+    Event event;
+    event.kind = EventKind::KeyPress;
+    event.key = code;
+    return event;
+  };
+  const auto key_with = [](Key code, sculper::shell::input::ModifierMask mods) {
+    Event event;
+    event.kind = EventKind::KeyPress;
+    event.key = code;
+    event.mods = mods;
+    return event;
+  };
+  const auto release = [](Key code) {
+    Event event;
+    event.kind = EventKind::KeyRelease;
+    event.key = code;
+    return event;
+  };
+  const auto move_to = [](std::int32_t x, std::int32_t y) {
+    Event event;
+    event.kind = EventKind::PointerMove;
+    event.key = Key::None;
+    event.x = x;
+    event.y = y;
+    return event;
+  };
+
+  CHECK(app.pick(centre_x, centre_y));
+  CHECK(app.selection_count() == 1);
+  const std::vector<Vec3> before = scene.objects()[0].mesh.positions;
+  const std::vector<Vec3> neighbour_before = scene.objects()[1].mesh.positions;
+
+  Vec3 pivot{};
+  for (const Vec3& position : before) pivot = pivot + position;
+  pivot = pivot * (1.0f / static_cast<float>(before.size()));
+  const sculper::render::Camera camera = app.view_camera();
+  const sculper::shell::Surface& image = app.viewport_image();
+  float pivot_px = 0.0f;
+  float pivot_py = 0.0f;
+  CHECK(sculper::render::project_point(camera, image.width(), image.height(), pivot, &pivot_px,
+                                       &pivot_py));
+  const auto to_window = [&rect, &image](float px, float py) {
+    return std::pair<std::int32_t, std::int32_t>{
+        static_cast<std::int32_t>(std::lround((px + 0.5f) * static_cast<float>(rect.w) /
+                                                  static_cast<float>(image.width()) +
+                                              static_cast<float>(rect.x) - 0.5f)),
+        static_cast<std::int32_t>(std::lround((py + 0.5f) * static_cast<float>(rect.h) /
+                                                  static_cast<float>(image.height()) +
+                                              static_cast<float>(rect.y) - 0.5f))};
+  };
+  const auto [pivot_x, pivot_y] = to_window(pivot_px, pivot_py);
+  const std::int32_t near_x = pivot_x + 120;
+  const std::int32_t far_x = pivot_x + 240;  // twice as far from the pivot: a factor of two
+
+  // The key opens a transform, and the report names it: a scale on the transform map, starting at one.
+  app.handle(move_to(near_x, pivot_y));
+  CHECK(app.handle(key(Key::S)).operators == 1);
+  CHECK(app.last_operator() == "transform.resize");
+  CHECK(app.last_keymap() == "Object Mode");
+  CHECK(app.modal_active());
+  CHECK(std::string(app.modal_name()) == "scale");
+  CHECK(app.scale_factor() == 1.0f);
+  app.handle(move_to(near_x, pivot_y));
+  CHECK(scene.objects()[0].mesh.positions == before);
+
+  // Twice the distance is twice the size, and every vertex keeps its direction from the pivot: a scale
+  // that also moved something would be a move, not a scale.
+  app.handle(move_to(far_x, pivot_y));
+  // The factor is a ratio of *pixels*, so it lands a few thousandths away from the two the geometry
+  // asks for; the expected picture is therefore computed from the number the report prints.
+  const float doubled = app.scale_factor();
+  CHECK(std::abs(doubled - 2.0f) < 0.01f);
+  for (std::size_t index = 0; index < before.size(); ++index) {
+    const Vec3 scaled = scene.objects()[0].mesh.positions[index];
+    const Vec3 expected{pivot.x + (before[index].x - pivot.x) * doubled,
+                        pivot.y + (before[index].y - pivot.y) * doubled,
+                        pivot.z + (before[index].z - pivot.z) * doubled};
+    CHECK(sculper::geometry::length(scaled - expected) < 1e-3f);
+    CHECK(sculper::geometry::length(scaled - pivot) >
+          sculper::geometry::length(before[index] - pivot));
+  }
+  // The neighbour is not selected and proportional editing is off: its size does not change.
+  CHECK(scene.objects()[1].mesh.positions == neighbour_before);
+
+  // `X` scales one component: the arm's y and z keep the length they had, and the factor stays.
+  CHECK(app.handle(key(Key::X)).operators == 1);
+  CHECK(app.last_operator() == "sculper.transform_axis");
+  CHECK(app.transform_constraint() == sculper::app::TransformAxis::kX);
+  CHECK(app.scale_factor() == doubled);
+  for (std::size_t index = 0; index < before.size(); ++index) {
+    const Vec3 scaled = scene.objects()[0].mesh.positions[index];
+    CHECK(std::abs(scaled.x - (pivot.x + (before[index].x - pivot.x) * doubled)) < 1e-3f);
+    CHECK(std::abs(scaled.y - before[index].y) < 1e-4f);
+    CHECK(std::abs(scaled.z - before[index].z) < 1e-4f);
+  }
+  // `Shift+X` is the plane: the two components the plane holds follow the factor, x does not.
+  CHECK(app.handle(key_with(Key::X, sculper::shell::input::kShift)).operators == 1);
+  CHECK(app.transform_constraint() == sculper::app::TransformAxis::kPlaneX);
+  for (std::size_t index = 0; index < before.size(); ++index) {
+    const Vec3 scaled = scene.objects()[0].mesh.positions[index];
+    CHECK(std::abs(scaled.x - before[index].x) < 1e-4f);
+    CHECK(std::abs(scaled.y - (pivot.y + (before[index].y - pivot.y) * doubled)) < 1e-3f);
+    CHECK(std::abs(scaled.z - (pivot.z + (before[index].z - pivot.z) * doubled)) < 1e-3f);
+  }
+
+  // `Esc` puts every vertex back to the bit, and the factor with it.
+  CHECK(app.handle(key(Key::Escape)).cancelled == 1);
+  CHECK(!app.modal_active());
+  CHECK(app.scale_factor() == 1.0f);
+  CHECK(app.transform_constraint() == sculper::app::TransformAxis::kNone);
+  CHECK(scene.objects()[0].mesh.positions == before);
+  CHECK(scene.objects()[1].mesh.positions == neighbour_before);
+  CHECK(app.undo_depth() == 0);
+
+  // A confirmed scale is one step, and like a turn it is *not* `F9`-adjustable: the panel's numbers are a
+  // translation, so the honest answer to `F9` is "nothing to adjust".
+  app.handle(move_to(near_x, pivot_y));
+  CHECK(app.handle(key(Key::S)).operators == 1);
+  app.handle(move_to(far_x, pivot_y));
+  CHECK(app.handle(key(Key::Enter)).operators == 1);
+  CHECK(app.undo_depth() == 1);
+  CHECK(app.undo_label() == "Scale");
+  CHECK(app.last_operation().empty());
+  const std::vector<Vec3> scaled_once = scene.objects()[0].mesh.positions;
+  CHECK(scaled_once != before);
+  CHECK(app.handle(key(Key::F9)).operators == 1);
+  CHECK(!app.redo_panel_open());
+  CHECK(app.undo());
+  CHECK(scene.objects()[0].mesh.positions == before);
+
+  // `Shift` divides the deviation from one, not the factor: twice the size becomes 1.1, and letting go
+  // puts the whole factor back from the same pointer position.
+  app.handle(move_to(near_x, pivot_y));
+  CHECK(app.handle(key(Key::S)).operators == 1);
+  app.handle(move_to(far_x, pivot_y));
+  CHECK(std::abs(app.scale_factor() - 2.0f) < 0.01f);
+  CHECK(app.handle(key(Key::LeftShift)).operators == 1);
+  CHECK(app.precision());
+  CHECK(std::abs(app.scale_factor() - 1.1f) < 0.001f);
+  CHECK(app.handle(release(Key::LeftShift)).operators == 1);
+  CHECK(!app.precision());
+  CHECK(std::abs(app.scale_factor() - 2.0f) < 0.01f);
+  CHECK(app.handle(key(Key::Escape)).cancelled == 1);
+  CHECK(app.undo_depth() == 0);
+
+  // Proportional editing scales the neighbours by *their share of the factor*: the vertex nearest the
+  // pivot grows more than the farthest, and nothing turns.
+  CHECK(app.handle(key(Key::O)).operators == 1);
+  app.set_falloff_size(3.0f);
+  app.handle(move_to(near_x, pivot_y));
+  CHECK(app.handle(key(Key::S)).operators == 1);
+  CHECK(app.proportional_active());
+  CHECK(app.falloff_in_effect() == 3.0f);
+  app.handle(move_to(far_x, pivot_y));
+  const float factor = app.scale_factor();
+  CHECK(std::abs(factor - 2.0f) < 0.01f);
+  const std::vector<Vec3> neighbour_scaled = scene.objects()[1].mesh.positions;
+  CHECK(neighbour_scaled != neighbour_before);
+  float nearest = 1.0f;
+  float farthest = factor;
+  for (std::size_t index = 0; index < neighbour_before.size(); ++index) {
+    const float weight = sculper::app::falloff_weight(
+        sculper::geometry::length(neighbour_before[index] - pivot), 3.0f);
+    const float expected = 1.0f + (factor - 1.0f) * weight;
+    const float grown = sculper::geometry::length(neighbour_scaled[index] - pivot) /
+                        sculper::geometry::length(neighbour_before[index] - pivot);
+    CHECK(std::abs(grown - expected) < 1e-3f);
+    // The direction from the pivot is the one it had: a scale, not a move along the arm.
+    const Vec3 arm = neighbour_before[index] - pivot;
+    const Vec3 scaled_arm = neighbour_scaled[index] - pivot;
+    CHECK(sculper::geometry::length(sculper::geometry::normalized(arm) -
+                                    sculper::geometry::normalized(scaled_arm)) < 1e-4f);
+    if (grown > nearest) nearest = grown;
+    if (grown < farthest) farthest = grown;
+  }
+  CHECK(nearest > farthest);
+  CHECK(app.handle(key(Key::Escape)).cancelled == 1);
+  CHECK(scene.objects()[1].mesh.positions == neighbour_before);
+  CHECK(app.undo_depth() == 0);
+
+  // `S` with nothing selected is refused, not a modal that scales nothing.
+  app.clear_selection();
+  CHECK(app.handle(key(Key::S)).refused == 1);
+  CHECK(app.last_operator() == "transform.resize");
+  CHECK(!app.modal_active());
+  CHECK(app.scale_factor() == 1.0f);
+}
+
 void test_a_move_that_moved_nothing_is_not_adjustable() {
   Application app;
   std::string reason;
@@ -3568,6 +3776,7 @@ void run_all() {
   test_the_falloff_size_is_the_reference_key_and_its_bounds();
   test_shift_halts_the_pointer();
   test_r_turns_the_selection_about_its_own_centre();
+  test_s_scales_the_selection_about_its_own_centre();
   test_a_cancelled_move_leaves_no_step();
   test_the_history_is_bounded_and_a_new_edit_forgets_the_future();
   test_a_new_document_forgets_the_history();
