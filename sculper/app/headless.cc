@@ -1718,15 +1718,26 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
                                  static_cast<std::uint8_t>(b), 255};
           std::string reason;
           geometry::ObjReport report;
-          const std::string name = path;
-          if (!scene_.add_obj_text(bytes.data(), bytes.size(), name, base, &report, &reason)) {
+          // The document door, not the merged one: a file this session wrote carries one `o` per
+          // object, and reading it back as a single mesh would undo the split the export just made.
+          const std::size_t objects_before = scene_.objects().size();
+          if (!scene_.add_obj_objects(bytes.data(), bytes.size(), path, base, &report, &reason)) {
             failure = reason;
             ok = false;
           } else {
             // Imported geometry has a shape of its own; a step from before it describes another document.
             if (application_) application_->forget_history();  // no window yet: nothing to forget
             view_valid_ = false;
-            fields = "\"object\":" + quote(name) +
+            // What arrived is as many objects as the file declared; `part_names` says which, so a
+            // caller does not have to re-read `scene.info` to find out what it just imported.
+            std::string part_names;
+            for (std::size_t index = objects_before; index < scene_.objects().size(); ++index) {
+              if (index != objects_before) part_names += ",";
+              part_names += quote(scene_.objects()[index].name);
+            }
+            fields = "\"object\":" + quote(path) +
+                     ",\"parts\":" + integer_text(static_cast<std::int64_t>(scene_.objects().size() - objects_before)) +
+                     ",\"part_names\":[" + part_names + "]" +
                      ",\"vertices\":" + integer_text(report.vertices) +
                      ",\"triangles\":" + integer_text(report.triangles) +
                      ",\"quads\":" + integer_text(report.quads) +

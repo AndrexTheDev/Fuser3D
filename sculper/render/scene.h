@@ -121,8 +121,20 @@ class Scene {
 
   /// Geometry from elsewhere: an OBJ file's text, already parsed or not.
   bool add_mesh(ObjMesh mesh, std::string name, const shell::Rgba& base, std::string* error);
+
+  /// The merged door: one object, whatever the file declares. For a caller that wants *geometry* -
+  /// a solver, a test, a measurement - and does not care how the file divided it.
   bool add_obj_text(const char* text, std::size_t size, std::string name, const shell::Rgba& base,
                     geometry::ObjReport* report, std::string* error);
+
+  /// The document door: one object per `o` block, named as the file named it (an unnamed block after
+  /// the `fallback_name`). This is what an import means when the file came from a scene like this one.
+  ///
+  /// All of it or none of it: the limits are checked against the total before the first object is
+  /// added, because a file that arrived halfway is a document the user would have to guess about, and
+  /// the guess would be wrong - nothing in the report says which half.
+  bool add_obj_objects(const char* text, std::size_t size, std::string fallback_name,
+                       const shell::Rgba& base, geometry::ObjReport* report, std::string* error);
 
   const std::vector<SceneObject>& objects() const { return objects_; }
 
@@ -193,6 +205,10 @@ class Scene {
               const Camera& camera) const;
 
  private:
+  /// Adds objects whose meshes are already valid, or none of them: the one place the limits are
+  /// compared against a total instead of against one mesh.
+  bool add_objects(std::vector<SceneObject> objects, std::string* error);
+
   std::vector<SceneObject> objects_;
   std::uint64_t revision_ = 0;
   Camera camera_;

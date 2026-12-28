@@ -1904,6 +1904,51 @@ void test_a_document_can_leave_the_process() {
   std::filesystem::remove(path, ignored);
 }
 
+void test_a_document_of_two_objects_keeps_its_parts() {
+  // Step 55 could write a document but not read it back: the reader built one object per file, so two
+  // objects came home as one. This is the loop closed - `parts` says how many arrived, `part_names`
+  // which, and the picture is the same bytes as before the trip.
+  const std::filesystem::path path = "sculper-test-parts.obj";
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"window\",\"width\":900,\"height\":600}", &result, &error));
+  CHECK(run(session,
+            "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":2,\"at_x\":-3}", &result,
+            &error));
+  CHECK(run(session,
+            "{\"op\":\"scene.add\",\"primitive\":\"sphere\",\"size\":2,\"at_x\":3}", &result,
+            &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  const std::string before = string_field(result, "viewport_hash");
+  CHECK(!before.empty());
+
+  CHECK(run(session, "{\"op\":\"scene.export\",\"path\":\"" + path.string() + "\"}", &result,
+            &error));
+  CHECK(contains(result, "\"objects\":2"));
+  CHECK(contains(result, "\"faces\":972"));  // the cube's 12 and the sphere's 960
+
+  CHECK(run(session, "{\"op\":\"scene.reset\"}", &result, &error));
+  CHECK(contains(result, "\"objects\":0"));
+  CHECK(run(session, "{\"op\":\"scene.import\",\"path\":\"" + path.string() + "\"}", &result,
+            &error));
+  CHECK(contains(result, "\"parts\":2"));
+  CHECK(contains(result, "\"part_names\":[\"cube 2\",\"sphere 2\"]"));
+  CHECK(contains(result, "\"objects\":2"));
+  CHECK(contains(result, "\"scene_triangles\":972"));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(string_field(result, "viewport_hash") == before);
+
+  // Two objects, not one: `scene.info` counts them, and the parts still have their own names.
+  CHECK(run(session, "{\"op\":\"scene.info\"}", &result, &error));
+  CHECK(contains(result, "\"count\":2"));
+  CHECK(contains(result, "\"cube 2\""));
+  CHECK(contains(result, "\"sphere 2\""));
+
+  std::error_code ignored;
+  std::filesystem::remove(path, ignored);
+}
+
 void test_an_obj_file_from_disk_reaches_the_picture() {
   // A tetrahedron written the way a script would write it, next to the suite. A relative name and not
   // `temp_directory_path()`: a Windows path is `C:\\Users\\...`, and inside a JSON command every one of
@@ -2022,6 +2067,7 @@ int main() {
   test_the_same_scene_twice_is_the_same_picture();
   test_an_obj_file_from_disk_reaches_the_picture();
   test_a_document_can_leave_the_process();
+  test_a_document_of_two_objects_keeps_its_parts();
   test_a_bad_3d_command_is_a_sentence_and_changes_nothing();
   test_the_environment_lists_the_scene();
 

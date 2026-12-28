@@ -268,6 +268,80 @@ bool Scene::add_primitive(Primitive primitive, float size, const Vec3& at, const
   return add_mesh(std::move(mesh), name, base, error);
 }
 
+bool Scene::add_objects(std::vector<SceneObject> objects, std::string* error) {
+  if (objects.empty()) {
+    if (error != nullptr) *error = "no objects to add";
+    return false;
+  }
+  for (const SceneObject& object : objects) {
+    if (object.mesh.indices.empty()) {
+      if (error != nullptr) {
+        *error = "object \"" + object.name + "\": the mesh has no triangles - a face needs three corners";
+      }
+      return false;
+    }
+  }
+  const std::uint64_t object_after = static_cast<std::uint64_t>(objects_.size()) + objects.size();
+  if (object_after > limits_.max_objects) {
+    if (error != nullptr) {
+      *error = "the scene would hold " + std::to_string(object_after) + " objects, more than the " +
+               std::to_string(limits_.max_objects) + " it allows - remove one or start a new scene";
+    }
+    return false;
+  }
+  std::uint64_t triangles_after = triangles();
+  std::uint64_t vertices_after = vertices();
+  for (const SceneObject& object : objects) {
+    triangles_after += object.mesh.triangles();
+    vertices_after += object.mesh.positions.size();
+  }
+  if (triangles_after > limits_.max_triangles) {
+    if (error != nullptr) {
+      *error = "the scene would hold " + std::to_string(triangles_after) + " triangles, more than " +
+               std::to_string(limits_.max_triangles) + " - import a coarser mesh";
+    }
+    return false;
+  }
+  if (vertices_after > limits_.max_vertices) {
+    if (error != nullptr) {
+      *error = "the scene would hold " + std::to_string(vertices_after) + " vertices, more than " +
+               std::to_string(limits_.max_vertices);
+    }
+    return false;
+  }
+  for (SceneObject& object : objects) objects_.push_back(std::move(object));
+  return true;
+}
+
+bool Scene::add_obj_objects(const char* text, std::size_t size, std::string fallback_name,
+                            const shell::Rgba& base, geometry::ObjReport* report,
+                            std::string* error) {
+  std::vector<geometry::ObjObject> parsed_objects;
+  const geometry::ObjReport parsed = geometry::read_obj_objects(text, size, &parsed_objects);
+  if (report != nullptr) *report = parsed;
+  if (!parsed.ok) {
+    if (error != nullptr) *error = "the OBJ file could not be read: " + parsed.error;
+    return false;
+  }
+  std::vector<SceneObject> objects;
+  objects.reserve(parsed_objects.size());
+  for (geometry::ObjObject& parsed_object : parsed_objects) {
+    SceneObject object;
+    object.name = parsed_object.name.empty() ? fallback_name : std::move(parsed_object.name);
+    object.mesh = std::move(parsed_object.mesh);
+    object.base = base;
+    objects.push_back(std::move(object));
+  }
+  if (objects.empty()) {
+    if (error != nullptr) {
+      *error = "the OBJ file holds no faces (" + std::to_string(parsed.vertices) +
+               " vertices, 0 triangles) - a point cloud is not drawable here";
+    }
+    return false;
+  }
+  return add_objects(std::move(objects), error);
+}
+
 bool Scene::add_obj_text(const char* text, std::size_t size, std::string name,
                          const shell::Rgba& base, geometry::ObjReport* report,
                          std::string* error) {
@@ -285,6 +359,8 @@ bool Scene::add_obj_text(const char* text, std::size_t size, std::string name,
     }
     return false;
   }
+  // Deliberately not `add_objects`: the merged door is one mesh, and `add_mesh` is the door every
+  // single mesh already takes - a second path would be a second set of messages to keep in sync.
   return add_mesh(std::move(mesh), std::move(name), base, error);
 }
 

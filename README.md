@@ -12,7 +12,7 @@
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
 > SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files, Blenders eigene
 > Python-Testsuite und der Keymap-Abgleich — zusammen ein Performance-Vertrag mit 880
-> Python-Tests, 46.691 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
+> Python-Tests, 46.776 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
 > ASan+UBSan+LSan, ein zweiter Compiler (clang), die Pyflakes-Regeln für Python, mypy über alle
 > Werkzeuge (Produktionscode bei null Fehlern), die
 > SDNA-Parität gegen die Referenz und ein Gate, das die **hier genannten Zahlen** mit dem
@@ -820,13 +820,55 @@ Vier Entscheidungen:
   beide Zahlen, damit niemand die falsche vergleicht.
 * **Eine Datei, eine Vertexliste, ein `o` pro Objekt.** OBJ nummeriert Vertices über die ganze Datei;
   ein Exporteur, der bei jedem Objekt neu bei 1 anfängt, schreibt eine Datei, deren zweites Objekt eine
-  Kopie des ersten ist. Unser **Leser** baut heute ein Objekt pro Datei (er ignoriert `o`), also kommt
-  eine Zwei-Objekt-Szene als **ein** Objekt mit beiden Meshes zurück: die Geometrie überlebt, die
-  Gruppierung nicht. Das ist eine Grenze des Importeurs, nicht der Datei.
+  Kopie des ersten ist. Und `o` ist die Grenze, die der Leser seit dem nächsten Abschnitt auch liest —
+  ohne sie wäre die Datei ein Mesh mit zwei Hälften und das Dokument ein Objekt mit beiden.
 * **Keine Farbe, kein erfundenes Schlüsselwort.** OBJ trägt Farbe über `mtllib`/`usemtl` und eine
   zweite Datei; der Importeur nimmt seine Basisfarbe wie bisher vom Aufrufer. Der Round-Trip ist damit
   „Geometrie und Schattierung", und die Doku sagt das, statt `# colour` zu schreiben und zu hoffen, dass
   ein anderes Programm es versteht.
+
+### Zwei Objekte bleiben zwei
+
+Der Schreiber war die halbe Antwort: eine Datei mit einem `o` pro Objekt, die der eigene Leser als
+**ein** Mesh zurückbrachte. Damit war „das Dokument ist gespeichert" wahr und „das Dokument ist
+*wiederhergestellt*" falsch — die Geometrie kam zurück, die Aufteilung nicht. Der Leser versteht `o`
+jetzt, und der Test ist derselbe wie beim Schreiber: exportieren, leeren, zurücklesen, rendern.
+
+```
+$ printf '%s\n' '{"op":"window","width":900,"height":600}' \
+               '{"op":"scene.add","primitive":"cube","size":2,"at_x":-3}' \
+               '{"op":"scene.add","primitive":"sphere","size":2,"at_x":3}' \
+               '{"op":"frame.render"}' \
+               '{"op":"scene.export","path":"zwei.obj"}' \
+               '{"op":"scene.reset"}' \
+               '{"op":"scene.import","path":"zwei.obj"}' \
+               '{"op":"frame.render"}' | sculper --headless
+# … "viewport_hash":"82d49cdf96012a4b"
+# … "path":"zwei.obj","bytes":69449,"objects":2,"vertices":585,"normals":585,"faces":972,"triangles":972
+# … "objects":0 …
+# … "object":"zwei.obj","parts":2,"part_names":["cube 2","sphere 2"],"objects":2,"scene_triangles":972
+# … "viewport_hash":"82d49cdf96012a4b"          <- derselbe Hash, und diesmal mit beiden Teilen
+```
+
+Drei Entscheidungen:
+
+* **`o` trennt, `g` nicht.** `o` ist ein Objekt, `g` eine Gruppe — und eine Gruppe kann mehrere Objekte
+  enthalten. Wer `g` als Objektgrenze liest, verschmilzt, was die Datei auseinanderhält; wer es
+  ignoriert, verliert nur eine Gliederung, die niemand sieht. Deshalb steht `g` weiter in der Liste der
+  bekannten und folgenlosen Zeilen, `o` nicht mehr.
+* **Jedes Objekt bekommt seine eigene, kompakte Vertexliste.** In der Datei ist ein Vertex global
+  nummeriert; im Dokument gehört er einem Objekt. Ein geteilter Vertex wird also **zweimal** abgelegt —
+  sonst würde ein Move an einem Teil den anderen mitziehen, und der Fehler wäre erst bei der zweiten
+  Bewegung sichtbar. Was es kostet, steht im Bericht: derselbe Vertex doppelt, ein paar Bytes.
+* **Ein Dokument kommt ganz oder gar nicht.** Die Limits (Objekte, Dreiecke, Vertices) werden gegen die
+  **Summe** geprüft, bevor das erste Objekt dazukommt. Eine halb importierte Datei ist ein Dokument, über
+  das der Nutzer raten müsste, und der Bericht sagt nicht, welche Hälfte fehlt.
+
+`scene.import` nennt in seinem Bericht `parts` und `part_names` — wie viele Objekte angekommen sind und
+wie sie heißen —, damit ein Aufrufer nicht `scene.info` nachschlagen muss, um zu wissen, was er gerade
+importiert hat. Die alte, **verschmolzene** Tür (`add_obj_text`) bleibt: sie ist für Aufrufer, die
+Geometrie und kein Dokument wollen, und sie liest denselben Parser. Zwei Parser würden irgendwann
+verschieden urteilen; ein Parser für zwei Formen kann das nicht.
 
 ### Ein Bild, das ein Agent lesen kann
 

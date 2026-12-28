@@ -802,9 +802,19 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    bewegt jedes Vertex und lässt Bounding-Box-Tests davon nichts merken), **Normalen werden
    geschrieben** (eine Fläche mit `vn` speichert der Leser pro Ecke — 561 Vertices werden 2880, dafür
    bleibt die Kugel glatt statt facettiert), und **`o` pro Objekt bei einer globalen Vertexliste**
-   (unser Importeur baut ein Objekt pro Datei, also überlebt die Geometrie und nicht die Gruppierung —
-   eine Grenze des Lesers, nicht der Datei). Farbe bleibt Sache des Aufrufers, weil OBJ sie über eine
-   zweite Datei trägt. 250 Checks in `test_scene`, 1008 in `test_headless`.
+   (der Leser baute damals ein Objekt pro Datei, also überlebte die Geometrie und nicht die
+   Gruppierung). Farbe bleibt Sache des Aufrufers, weil OBJ sie über eine zweite Datei trägt.
+   *Vorhanden (neu):* **der Leser versteht `o`** — „zwei Objekte bleiben zwei": eine Datei mit zwei
+   `o`-Blöcken kommt als zwei Objekte zurück, mit den Namen aus der Datei, und derselbe
+   `viewport_hash` vor und nach dem Trip. Drei Entscheidungen: **`o` trennt, `g` nicht** (eine Gruppe
+   kann mehrere Objekte halten — sie als Grenze zu lesen würde verschmelzen, was die Datei trennt);
+   **jedes Objekt bekommt seine eigene, kompakte Vertexliste** (ein in der Datei geteilter Vertex ist
+   im Dokument zwei, sonst zieht ein Move das andere Objekt mit — ein Fehler, der erst bei der zweiten
+   Bewegung auffällt); und **ein Dokument kommt ganz oder gar nicht** (die Limits werden gegen die
+   Summe geprüft, bevor das erste Objekt dazukommt — eine halb importierte Datei ist ein Dokument, über
+   das der Nutzer raten müsste, und `parts`/`part_names` im Bericht sagen nur, was ganz da ist). Ein
+   Parser für beide Formen, weil zwei Parser irgendwann verschieden urteilen. 281 Checks in
+   `test_scene`, 1029 in `test_headless`.
    Dazu `sculper/shell/input/ime.{h,cc}` für die Eingabemethoden. Die Regel, die zählt: **eine
    offene Komposition schluckt die Tastatur.** Enter schließt ab, Escape verwirft, alles andere
    gehört dem IME — sonst feuert das Tippen von „ni" in einer japanischen Komposition die Tasten N
