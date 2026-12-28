@@ -828,6 +828,24 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    aussieht). Ausserhalb eines Moves bleibt `X` die Taste der Referenz (`object.delete` in
    `Object Mode`) und wird als `refused` mit Namen beantwortet. Ein neuer Operator (zwanzig),
    1232 Checks in `test_application`, 1123 in `test_headless`, 47.106 insgesamt.
+   *Vorhanden (neu):* **Proportional Editing** — `O` in `Object Mode` ist die Referenzzeile
+   `wm.context_toggle` mit `tool_settings.use_proportional_edit_objects` (bis hierher der Grund, warum
+   `O` als `refused` im Bericht stand), und acht Zeilen der `Transform Modal Map` stellen den Radius
+   ein: `PageUp`/`PageDown` und das Rad, jede mit und ohne `Shift`, als ein Operator `sculper.falloff`
+   mit einem `step`-Argument. Vier Entscheidungen: **das Gewicht gehört zum Vertex, nicht zum Objekt**
+   (der Nachbar wird nicht starr mitgeschoben — seine nahe Seite kommt weiter mit als seine ferne, und
+   der Test misst `|Offset| · weight(Abstand)` für jedes Vertex, monoton fallend); **`O` ist ein
+   Werkzeugzustand, kein Modus des Moves** (der Move kopiert ihn beim Start und behält ihn, wie die
+   Referenz ihren Transform-Zustand beim Invoke liest); **eine Stufe, auch mit Falloff** (der
+   Undo-Schnappschuss ist die ganze Szene, also nimmt `Ctrl+Z` die Nachbarn mit, geprüft über den
+   Bild-Hash; `F9` öffnet mit demselben Radius, und `Esc` nimmt eine im Kasten gedrehte Weite mit dem
+   Offset zurück); und **das Rad läuft rückwärts** (`WHEELDOWNMOUSE` → `PROPORTIONAL_SIZE_UP`, wie die
+   Referenz es bindet; der Schritt ist ×1,1 und auf 0,01…100 geklemmt). Die Referenz legt auf jede
+   `PageUp`-Taste *zwei* Zeilen (IK-Kette und Falloff); gepusht wird die Falloff-Zeile, die IK-Zeile
+   gezählt — zwei Zeilen auf einem Akkord hiessen, dass eine davon nie antwortet. Zwanzig der 56 Zeilen
+   sind damit übernommen, 36 gezählt. Zwei neue Operatoren (zweiundzwanzig), ein neuer Befehl
+   (`tool.proportional`, 37 Befehle) und zwei neue Tastnamen (`pageup`, `pagedown`); 1482 Checks in
+   `test_application`, 1236 in `test_headless`, 47.469 insgesamt.
    *Vorhanden (neu):* **der OBJ-Schreiber** — `scene.export` schreibt die Szene als Wavefront OBJ, die
    andere Hälfte des Lesers, den es seit dem OBJ-Import gibt. Der Test ist ein **Round-Trip**:
    exportieren, Szene leeren, zurücklesen, rendern — derselbe `viewport_hash` (und derselbe

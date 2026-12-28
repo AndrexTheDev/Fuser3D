@@ -71,6 +71,17 @@ enum class Operator : std::uint8_t {
   /// transform operator (`AXIS_X`, `PLANE_X`), not as an operator - and a vocabulary that cannot say
   /// "the same operator, one axis" would need six operators.
   kTransformAxis,
+  /// `sculper.falloff`: the eight rows that resize proportional editing (`PROPORTIONAL_SIZE_UP` and
+  /// `PROPORTIONAL_SIZE_DOWN`), as one operator with a `step` argument. Same reasoning as the axes: the
+  /// reference names a direction, not an operator, and two operators for two directions of one number
+  /// would be two names for one verb.
+  kFalloff,
+  /// `wm.context_toggle`: the reference's own operator for flipping a boolean in the context. The row
+  /// this build answers is `O` in `Object Mode`, whose `data_path` is
+  /// `tool_settings.use_proportional_edit_objects` - so the key is the reference's, the path is the
+  /// reference's, and what is new is only that there is something behind it now. A path this build has
+  /// no property for is a refusal with the operator's name, not a silent hole in the keymap.
+  kContextToggle,
   /// `transform.translate`: the first modal operator in the narrow sense - it does not end with the
   /// button that started it, but waits for a key of its own modal map (`Enter` confirms, `Esc` cancels)
   /// while the pointer carries the selection. `G` in the reference's `Object Mode` keymap.
@@ -162,6 +173,10 @@ bool read_select_verb(std::string_view args, BoxSelection* out);
 /// Z - a typo must not land on "no constraint", which would move the model in three dimensions while the
 /// user believes one.
 bool read_transform_axis(std::string_view args, TransformAxis* out);
+
+/// Reads the direction out of a `sculper.falloff` argument list (`[["step","UP"]]`). False when the
+/// shape is not that one or the step is neither UP nor DOWN - a typo must not quietly resize nothing.
+bool read_falloff_step(std::string_view args, FalloffStep* out);
 
 /// Reads `type` out of a `view3d.view_axis` argument list (`[["type","TOP"]]`). Same rule as
 /// `read_select_action`: the shape our generator emits or nothing - a default here would turn "top

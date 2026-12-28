@@ -19,6 +19,7 @@ constexpr OperatorEntry kOperators[] = {
     {"object.select_all", Operator::kSelectAll},
     {"screen.redo_last", Operator::kRedoLast},
     {"sculper.gesture_cancel", Operator::kGestureCancel},
+    {"sculper.falloff", Operator::kFalloff},
     {"sculper.gesture_confirm", Operator::kGestureConfirm},
     {"sculper.transform_axis", Operator::kTransformAxis},
     {"transform.translate", Operator::kTranslate},
@@ -32,6 +33,7 @@ constexpr OperatorEntry kOperators[] = {
     {"view3d.view_pan", Operator::kViewPan},
     {"view3d.view_selected", Operator::kViewSelected},
     {"view3d.zoom", Operator::kViewZoom},
+    {"wm.context_toggle", Operator::kContextToggle},
     {"wm.tool_set_by_id", Operator::kToolSet},
     {"wm.toolbar", Operator::kToolbar},
 };
@@ -115,6 +117,21 @@ bool read_transform_axis(std::string_view args, TransformAxis* out) {
   }
   if (axis == "Z") {
     *out = plane ? TransformAxis::kPlaneZ : TransformAxis::kZ;
+    return true;
+  }
+  return false;
+}
+
+bool read_falloff_step(std::string_view args, FalloffStep* out) {
+  if (out == nullptr) return false;
+  std::string_view step;
+  if (!read_string_arg(args, "step", &step)) return false;
+  if (step == "UP") {
+    *out = FalloffStep::kUp;
+    return true;
+  }
+  if (step == "DOWN") {
+    *out = FalloffStep::kDown;
     return true;
   }
   return false;

@@ -2098,6 +2098,165 @@ void test_an_axis_key_narrows_the_move() {
   CHECK(contains(result, "\"constraint\":\"none\""));
 }
 
+void test_proportional_editing_drags_the_neighbours_by_a_weight() {
+  // The falloff is the first thing in this build that moves a vertex *nobody selected*: the selection
+  // travels by the whole offset, the rest of the document by a part of it that depends on the distance.
+  // Read off the picture, because that is where a weight shows: the same drag twice, once with the
+  // falloff off and once with it on, cannot produce the same hash.
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"window\",\"width\":900,\"height\":600}", &result, &error));
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":2}", &result, &error));
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":1,\"at_x\":1.5}",
+            &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.select\",\"index\":0}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  const std::string untouched = string_field(result, "viewport_hash");
+  CHECK(!untouched.empty());
+  CHECK(contains(result, "\"viewport_triangles\":24"));  // two cubes in the picture
+
+  // The setting, by command: off and one unit by default, which is the number this build starts with.
+  CHECK(run(session, "{\"op\":\"tool.proportional\",\"enabled\":false}", &result, &error));
+  CHECK(contains(result, "\"proportional\":false"));
+  CHECK(contains(result, "\"falloff\":1.000"));
+
+  // The same drag, three times: off, wide, and wide-then-zero. The first and the last have to produce
+  // the same picture - a falloff that reaches nothing is exactly the same as no falloff - and the wide
+  // one a different one, because the neighbour's near face came along.
+  // Every drag starts from the same anchor and ends on the same pixel: the pointer *is* the move's
+  // origin, so a drag that began where the last one ended would travel nothing at all - and the test
+  // would compare two pictures of a move that never happened.
+  const auto drag_and_confirm = [&]() {
+    CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"move\",\"x\":450,\"y\":300}",
+              &result, &error));
+    CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"g\"}", &result, &error));
+    CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+    CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"move\",\"x\":560,\"y\":330}", &result,
+              &error));
+    CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+    CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"enter\"}", &result,
+              &error));
+    CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+    CHECK(contains(result, "\"undo\":1"));
+    CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+    return string_field(result, "viewport_hash");
+  };
+  CHECK(run(session, "{\"op\":\"tool.proportional\",\"enabled\":false}", &result, &error));
+  const std::string without_falloff = drag_and_confirm();
+  CHECK(without_falloff != untouched);
+  CHECK(run(session, "{\"op\":\"edit.undo\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(string_field(result, "viewport_hash") == untouched);  // back to the number it started from
+
+  CHECK(run(session, "{\"op\":\"tool.proportional\",\"enabled\":true,\"size\":3}", &result, &error));
+  CHECK(contains(result, "\"proportional\":true"));
+  CHECK(contains(result, "\"falloff\":3.000"));
+  const std::string with_falloff = drag_and_confirm();
+  CHECK(with_falloff != without_falloff);
+  CHECK(with_falloff != untouched);
+  CHECK(run(session, "{\"op\":\"edit.undo\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  // One step, and the step is the whole thing: `edit.undo` put the neighbour back too, not just the
+  // selection - which is what a falloff written as a second operation would have failed to do.
+  CHECK(string_field(result, "viewport_hash") == untouched);
+
+  CHECK(run(session, "{\"op\":\"tool.proportional\",\"size\":0.01}", &result, &error));
+  CHECK(contains(result, "\"proportional\":true"));
+  CHECK(contains(result, "\"falloff\":0.010"));
+  CHECK(drag_and_confirm() == without_falloff);  // a falloff that reaches nothing is no falloff
+  CHECK(run(session, "{\"op\":\"edit.undo\"}", &result, &error));
+
+  // The refusals name their parameter, and a size past the clamp is a sentence rather than a number
+  // nobody meant.
+  CHECK(!run(session, "{\"op\":\"tool.proportional\"}", &result, &error));
+  CHECK(contains(result, "one of"));
+  CHECK(!run(session, "{\"op\":\"tool.proportional\",\"size\":0}", &result, &error));
+  CHECK(contains(result, "greater than zero"));
+  CHECK(!run(session, "{\"op\":\"tool.proportional\",\"size\":2000}", &result, &error));
+  CHECK(!run(session, "{\"op\":\"tool.proportional\",\"enabled\":1}", &result, &error));
+  CHECK(contains(result, "true or false"));
+}
+
+void test_o_and_the_falloff_keys_are_the_reference_rows() {
+  // `O` is a row that has been in `Object Mode` since the keymaps became data, and until this step the
+  // answer to it was `refused`: `wm.context_toggle` had nothing behind it. The eight falloff rows are
+  // the other half - `PageUp`/`PageDown` and the wheel, each with and without `Shift` - and the wheel
+  // runs *backwards*: `WheelDown` grows the falloff, because that is what the reference binds.
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"window\",\"width\":900,\"height\":600}", &result, &error));
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":2}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.select\",\"index\":0}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+
+  // `O`: the operator is the reference's, the keymap is the reference's, and the report says the
+  // setting flipped.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"o\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operator\":\"wm.context_toggle\""));
+  CHECK(contains(result, "\"keymap\":\"Object Mode\""));
+  CHECK(contains(result, "\"refused\":0"));
+  CHECK(contains(result, "\"proportional\":true"));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"o\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"proportional\":false"));
+
+  // A move carries the setting it started with, and the falloff keys resize *that* number.
+  CHECK(run(session, "{\"op\":\"tool.proportional\",\"enabled\":true,\"size\":2}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"g\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"proportional\":true"));
+  CHECK(contains(result, "\"falloff\":2.000"));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"pageup\"}", &result,
+            &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operator\":\"sculper.falloff\""));
+  CHECK(contains(result, "\"keymap\":\"Sculper Transform\""));
+  CHECK(contains(result, "\"falloff\":2.200"));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"pagedown\"}", &result,
+            &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"falloff\":2.000"));
+  // ... and the wheel: `WheelDown` is `PROPORTIONAL_SIZE_UP`, `WheelUp` is `PROPORTIONAL_SIZE_DOWN`.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"wheel\",\"wheel\":-1}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operator\":\"sculper.falloff\""));
+  CHECK(contains(result, "\"falloff\":2.200"));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"wheel\",\"wheel\":1}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"falloff\":2.000"));
+  // `Shift` is a row of its own in the reference, and it does the same thing.
+  CHECK(run(session,
+             "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"pageup\",\"shift\":true}", &result,
+             &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"falloff\":2.200"));
+
+  // The step carries the number into `edit.redo_last`, so a script can read what the picture was
+  // constrained by after the move is over.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"move\",\"x\":560,\"y\":330}", &result,
+            &error));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"enter\"}", &result,
+            &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"undo\":1"));
+  CHECK(contains(result, "\"last_operation\":\"translate\""));
+  CHECK(run(session, "{\"op\":\"edit.redo_last\"}", &result, &error));
+  CHECK(contains(result, "\"adjustable\":true"));
+  CHECK(contains(result, "\"proportional\":true"));
+  CHECK(contains(result, "\"falloff\":2.200"));
+  // ... and once the step is gone, the report is about the tool setting again: 1.0 by default, because
+  // the keys during the move resized the operation and not the setting.
+  CHECK(run(session, "{\"op\":\"edit.redo_last\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"edit.undo\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"edit.redo_last\"}", &result, &error));
+  CHECK(contains(result, "\"adjustable\":false"));
+  CHECK(contains(result, "\"proportional\":true"));  // the setting is still on
+  CHECK(contains(result, "\"falloff\":2.000"));      // and still the number the command set
+}
+
 void test_an_obj_file_from_disk_reaches_the_picture() {
   // A tetrahedron written the way a script would write it, next to the suite. A relative name and not
   // `temp_directory_path()`: a Windows path is `C:\\Users\\...`, and inside a JSON command every one of
@@ -2217,6 +2376,8 @@ int main() {
   test_the_same_scene_twice_is_the_same_picture();
   test_f9_keeps_the_last_move_adjustable();
   test_an_axis_key_narrows_the_move();
+  test_proportional_editing_drags_the_neighbours_by_a_weight();
+  test_o_and_the_falloff_keys_are_the_reference_rows();
   test_an_obj_file_from_disk_reaches_the_picture();
   test_a_document_can_leave_the_process();
   test_a_document_of_two_objects_keeps_its_parts();

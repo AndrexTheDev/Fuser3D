@@ -461,13 +461,21 @@ bool Application::build_transform_modal(std::string* reason) {
   static constexpr const char* kPlaneX = "[[\"axis\",\"X\"],[\"plane\",true]]";
   static constexpr const char* kPlaneY = "[[\"axis\",\"Y\"],[\"plane\",true]]";
   static constexpr const char* kPlaneZ = "[[\"axis\",\"Z\"],[\"plane\",true]]";
+  // ... and the two argument lists of the falloff rows, with static storage for the same reason.
+  static constexpr const char* kSizeUp = "[[\"step\",\"UP\"]]";
+  static constexpr const char* kSizeDown = "[[\"step\",\"DOWN\"]]";
   for (std::uint32_t index = 0; index < source->size(); ++index) {
     const Binding& row = source->at(index);
     const ModalVerb verb = modal_verb_from_name(row.op);
     // The axis rows are the reference's own `AXIS_X`/`PLANE_X` enums; they become one operator with an
     // argument, because six operators for six rows would be six names for one verb.
     const TransformAxis axis = transform_axis_from_value(row.op);
-    if (verb == ModalVerb::kNone && axis == TransformAxis::kNone) {
+    // The falloff rows are enum entries too, and here the reference puts *two* rows on one chord: every
+    // `PageUp` also carries an `AUTOIK_CHAIN_LEN_UP`, and the second of two bindings for the same key
+    // and modifier is unreachable in a keymap. The one this build answers is the proportional size; the
+    // IK row is counted, like the rest of the transform tool it belongs to.
+    const FalloffStep step = falloff_step_from_value(row.op);
+    if (verb == ModalVerb::kNone && axis == TransformAxis::kNone && step == FalloffStep::kNone) {
       ++transform_rows_skipped_;
       continue;
     }
@@ -498,6 +506,17 @@ bool Application::build_transform_modal(std::string* reason) {
       }
       if (!transform_modal_keymap_->add(copy)) {
         if (reason != nullptr) *reason = "the move's keymap storage is too small for the axis rows";
+        return false;
+      }
+      continue;
+    }
+    if (step != FalloffStep::kNone) {
+      copy.op = operator_name(Operator::kFalloff);
+      copy.args = step == FalloffStep::kUp ? kSizeUp : kSizeDown;
+      if (!transform_modal_keymap_->add(copy)) {
+        if (reason != nullptr) {
+          *reason = "the move's keymap storage is too small for the falloff rows";
+        }
         return false;
       }
       continue;
@@ -567,6 +586,40 @@ bool Application::begin_move(const shell::input::Event& event) {
     move_.originals.push_back(scene->objects()[static_cast<std::size_t>(object)].mesh.positions);
   }
   if (move_.objects.empty()) return false;
+  // Proportional editing, copied from the tool setting: `O` toggles that setting, and a key pressed
+  // while this move runs belongs to the next one - the reference's transform reads its state once, at
+  // the start, and keeps it.
+  move_.proportional = proportional_edit_;
+  move_.falloff = proportional_size_;
+  move_.pivot = geometry::Vec3{};
+  move_.dragged.clear();
+  move_.dragged_originals.clear();
+  if (move_.proportional) {
+    // The pivot is the mean of the selected vertices: a point a hand can predict, and one the operation
+    // carries into `F9` so the panel's weights are the same weights.
+    geometry::Vec3 sum{};
+    float count = 0.0f;
+    for (const std::vector<geometry::Vec3>& originals : move_.originals) {
+      for (const geometry::Vec3& position : originals) {
+        sum = sum + position;
+        count += 1.0f;
+      }
+    }
+    if (count > 0.0f) move_.pivot = sum * (1.0f / count);
+    // Every unselected object, not the ones inside the radius as it stands: the radius can grow while
+    // the move runs, and an object nobody remembered could never be reached afterwards.
+    std::vector<bool> selected(scene->objects().size(), false);
+    for (std::int32_t object : move_.objects) {
+      if (object >= 0 && static_cast<std::size_t>(object) < selected.size()) {
+        selected[static_cast<std::size_t>(object)] = true;
+      }
+    }
+    for (std::size_t index = 0; index < scene->objects().size(); ++index) {
+      if (selected[index]) continue;
+      move_.dragged.push_back(static_cast<std::int32_t>(index));
+      move_.dragged_originals.push_back(scene->objects()[index].mesh.positions);
+    }
+  }
   if (!push_modal_layer(*transform_modal_keymap_, ModalOp::kTranslate)) return false;
   viewport_key_ = 0;  // a move has to be able to redraw even before the pointer has travelled
   return true;
@@ -603,21 +656,67 @@ geometry::Vec3 masked(const geometry::Vec3& value, TransformAxis constraint) {
                         mask.z != 0.0f ? value.z * mask.z : 0.0f};
 }
 
+/// A move's numbers, ready to be written into a document: the selected objects by the whole offset,
+/// and - when the falloff is on - every remembered neighbour by `offset` scaled by its weight. One
+/// description for the move and for the panel, so the two cannot drift apart in what "proportional"
+/// means.
+struct WeightedMove {
+  const std::vector<std::int32_t>* objects = nullptr;
+  const std::vector<std::vector<geometry::Vec3>>* originals = nullptr;
+  const std::vector<std::int32_t>* dragged = nullptr;
+  const std::vector<std::vector<geometry::Vec3>>* dragged_originals = nullptr;
+  geometry::Vec3 offset{};
+  geometry::Vec3 pivot{};
+  float falloff = 0.0f;
+  bool proportional = false;
+};
+
+void apply_weighted(render::Scene* scene, const WeightedMove& weighted) {
+  if (scene == nullptr || weighted.objects == nullptr || weighted.originals == nullptr) return;
+  // From the originals, every time: an incremental move would accumulate rounding, and a cancelled one
+  // would leave a scene a few thousandths away from where it started.
+  for (std::size_t index = 0; index < weighted.objects->size(); ++index) {
+    const std::vector<geometry::Vec3>& originals = (*weighted.originals)[index];
+    std::vector<geometry::Vec3> moved;
+    moved.reserve(originals.size());
+    for (const geometry::Vec3& position : originals) moved.push_back(position + weighted.offset);
+    scene->set_positions(static_cast<std::size_t>((*weighted.objects)[index]), moved);
+  }
+  if (!weighted.proportional || weighted.dragged == nullptr ||
+      weighted.dragged_originals == nullptr) {
+    return;
+  }
+  for (std::size_t index = 0; index < weighted.dragged->size(); ++index) {
+    const std::vector<geometry::Vec3>& originals = (*weighted.dragged_originals)[index];
+    std::vector<geometry::Vec3> moved;
+    moved.reserve(originals.size());
+    for (const geometry::Vec3& position : originals) {
+      const float weight = falloff_weight(geometry::length(position - weighted.pivot),
+                                          weighted.falloff);
+      // A vertex out of reach keeps the number it has, bit for bit - and no `-0.0` from a zero weight.
+      moved.push_back(weight > 0.0f ? position + weighted.offset * weight : position);
+    }
+    scene->set_positions(static_cast<std::size_t>((*weighted.dragged)[index]), moved);
+  }
+}
+
 }  // namespace
+
+void Application::reapply_move() {
+  if (document_ == nullptr || modal_ != ModalOp::kTranslate) return;
+  const WeightedMove weighted{&move_.objects,    &move_.originals,         &move_.dragged,
+                              &move_.dragged_originals, move_.offset,     move_.pivot,
+                              move_.falloff,     move_.proportional};
+  apply_weighted(document_, weighted);
+  // A move has to be able to redraw even before the pointer has travelled, and a resized falloff is a
+  // new picture with the same camera - the viewport key is what says so.
+  viewport_key_ = 0;
+}
 
 void Application::move_pointer(std::int32_t x, std::int32_t y) {
   if (modal_ != ModalOp::kTranslate) return;
   move_.offset = masked(offset_for(x - move_.start_x, y - move_.start_y), move_.constraint);
-  auto* scene = document_;
-  for (std::size_t index = 0; index < move_.objects.size(); ++index) {
-    const std::vector<geometry::Vec3>& originals = move_.originals[index];
-    std::vector<geometry::Vec3> moved;
-    moved.reserve(originals.size());
-    for (const geometry::Vec3& position : originals) moved.push_back(position + move_.offset);
-    // From the originals, every time: an incremental move would accumulate rounding, and a cancelled one
-    // would leave a scene a few thousandths away from where it started.
-    scene->set_positions(static_cast<std::size_t>(move_.objects[index]), moved);
-  }
+  reapply_move();
 }
 
 bool Application::end_move(bool apply) {
@@ -626,6 +725,12 @@ bool Application::end_move(bool apply) {
     for (std::size_t index = 0; index < move_.objects.size(); ++index) {
       document_->set_positions(static_cast<std::size_t>(move_.objects[index]),
                                move_.originals[index]);
+    }
+    // The neighbours the falloff dragged go back with the selection: a cancel that left a dent behind
+    // in the object next door is not a cancel.
+    for (std::size_t index = 0; index < move_.dragged.size(); ++index) {
+      document_->set_positions(static_cast<std::size_t>(move_.dragged[index]),
+                               move_.dragged_originals[index]);
     }
   } else if (move_.before.has_value() && geometry::length(move_.offset) > 0.0f) {
     // One step, taken once, at the end: `Ctrl+Z` after a move goes back to before it, and not to the
@@ -640,6 +745,11 @@ bool Application::end_move(bool apply) {
     last_op_.originals = move_.originals;
     last_op_.offset = move_.offset;
     last_op_.constraint = move_.constraint;
+    last_op_.proportional = move_.proportional;
+    last_op_.pivot = move_.pivot;
+    last_op_.falloff = move_.falloff;
+    last_op_.dragged = move_.dragged;
+    last_op_.dragged_originals = move_.dragged_originals;
   } else {
     // A move that ended where it started is not an operation `F9` could adjust: there are no numbers in
     // it, and a panel showing three zeros over a picture that did not change is a panel about nothing.
@@ -653,6 +763,11 @@ bool Application::end_move(bool apply) {
   move_.objects.clear();
   move_.originals.clear();
   move_.constraint = TransformAxis::kNone;
+  move_.proportional = false;
+  move_.pivot = geometry::Vec3{};
+  move_.falloff = 0.0f;
+  move_.dragged.clear();
+  move_.dragged_originals.clear();
   viewport_key_ = 0;
   return true;
 }
@@ -686,15 +801,18 @@ void Application::refresh_redo_rows() {
 
 void Application::apply_last_offset(const geometry::Vec3& offset) {
   if (document_ == nullptr || !last_op_.valid) return;
-  for (std::size_t index = 0; index < last_op_.objects.size(); ++index) {
-    const std::vector<geometry::Vec3>& originals = last_op_.originals[index];
-    std::vector<geometry::Vec3> moved;
-    moved.reserve(originals.size());
-    for (const geometry::Vec3& position : originals) moved.push_back(position + offset);
-    // From the originals, every time - the same reason the move does it: an incremental adjustment
-    // accumulates rounding, and `Esc` has to land on the number it started from, exactly.
-    document_->set_positions(static_cast<std::size_t>(last_op_.objects[index]), moved);
-  }
+  // The same writer the move uses, with the operation's own falloff - which is why an adjustment in the
+  // panel reproduces the step's shape and not just its translation: from the originals, every time, so
+  // `Esc` lands on the number it started from, exactly.
+  const WeightedMove weighted{&last_op_.objects,
+                              &last_op_.originals,
+                              &last_op_.dragged,
+                              &last_op_.dragged_originals,
+                              offset,
+                              last_op_.pivot,
+                              last_op_.falloff,
+                              last_op_.proportional};
+  apply_weighted(document_, weighted);
 }
 
 bool Application::open_redo_last() {
@@ -707,6 +825,7 @@ bool Application::open_redo_last() {
   if (!transform_modal_keymap_.has_value()) return false;
   redo_open_ = true;
   redo_base_ = last_op_.offset;
+  redo_base_falloff_ = last_op_.falloff;
   // The anchor is the pointer as it stands: the panel does not jump the model, and the first movement
   // is a movement from zero. `G` has the same rule, for the same reason.
   if (pointer_seen_) {
@@ -732,6 +851,10 @@ bool Application::close_redo_last(bool apply) {
   if (!apply) {
     // Back to the number the panel opened with - not to zero, and not to the state before the move: an
     // adjust panel that throws the move away when you close it would be a second undo button.
+    // The number *and* the falloff the panel opened with: a radius grown while the panel was open is an
+    // adjustment of the step, so `Esc` takes it back with the offset - otherwise the shape would stay
+    // and only the translation would return.
+    last_op_.falloff = redo_base_falloff_;
     apply_last_offset(redo_base_);
     last_op_.offset = redo_base_;
   } else {
@@ -1955,6 +2078,40 @@ OperatorResult Application::run_operator(std::string_view name, std::string_view
         return OperatorResult::kDone;
       }
       return OperatorResult::kDone;
+    }
+    case Operator::kFalloff: {
+      FalloffStep step = FalloffStep::kNone;
+      if (!read_falloff_step(args, &step)) return OperatorResult::kUnknown;
+      // The eight rows only exist in the transform's own keymap, so the honest order is: the move in
+      // flight, then the step the panel adjusts, then the tool setting the next move will read. All
+      // three are "the size of the falloff", seen from three sides.
+      const float factor = step == FalloffStep::kUp ? 1.1f : 1.0f / 1.1f;
+      if (modal_ == ModalOp::kTranslate) {
+        move_.falloff = clamp_falloff(move_.falloff * factor);
+        reapply_move();
+        return OperatorResult::kDone;
+      }
+      if (modal_ == ModalOp::kRedoLast && last_op_.proportional) {
+        last_op_.falloff = clamp_falloff(last_op_.falloff * factor);
+        apply_last_offset(last_op_.offset);
+        viewport_key_ = 0;
+        return OperatorResult::kDone;
+      }
+      proportional_size_ = clamp_falloff(proportional_size_ * factor);
+      return OperatorResult::kDone;
+    }
+    case Operator::kContextToggle: {
+      // `wm.context_toggle` is the reference's own operator for flipping a boolean somewhere in the
+      // context, and the row this build answers is `O` in `Object Mode`:
+      // `tool_settings.use_proportional_edit_objects`. Any other path reaches the operator and stops
+      // there, with the operator's name in the report - the key was answered, the property was not.
+      std::string_view path;
+      if (!read_string_arg(args, "data_path", &path)) return OperatorResult::kUnknown;
+      if (path == "tool_settings.use_proportional_edit_objects") {
+        proportional_edit_ = !proportional_edit_;
+        return OperatorResult::kDone;
+      }
+      return OperatorResult::kUnknown;
     }
     case Operator::kTranslate:
       // A script that calls this has no pointer to start from, and guessing one would move the selection

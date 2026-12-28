@@ -26,6 +26,7 @@
 
 #include <cstdio>
 #include <cstdint>
+#include <limits>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -1453,12 +1454,16 @@ void test_the_keyboard_is_data_not_a_switch() {
   CHECK(app.selection_count() == 2);
   CHECK(app.last_operator() == "object.select_all");
 
-  // The operator table itself: twenty names, and the ones that are ours are namespaced so they cannot
-  // be mistaken for Blender operators.
-  CHECK(sculper::app::operator_count() == 20);
+  // The operator table itself: twenty-two names, and the ones that are ours are namespaced so they
+  // cannot be mistaken for Blender operators.
+  CHECK(sculper::app::operator_count() == 22);
   CHECK(sculper::app::find_operator("screen.redo_last") == sculper::app::Operator::kRedoLast);
   CHECK(sculper::app::find_operator("sculper.transform_axis") ==
         sculper::app::Operator::kTransformAxis);
+  CHECK(sculper::app::find_operator("sculper.falloff") == sculper::app::Operator::kFalloff);
+  // `wm.context_toggle` is the reference's own name, and the row that reaches it is `O` in `Object
+  // Mode` - a name this build answers for exactly one `data_path`, and refuses for the others.
+  CHECK(sculper::app::find_operator("wm.context_toggle") == sculper::app::Operator::kContextToggle);
   CHECK(sculper::app::find_operator("transform.translate") == sculper::app::Operator::kTranslate);
   CHECK(sculper::app::find_operator("sculper.gesture_confirm") ==
         sculper::app::Operator::kGestureConfirm);
@@ -2622,6 +2627,305 @@ void test_the_axes_of_the_transform_map_mask_the_move() {
   CHECK(app.keymaps().size() == 7);
 }
 
+void test_the_falloff_reaches_past_the_selection() {
+  // Proportional editing: the selection moves by the whole offset, and the rest of the document - as far
+  // as the falloff reaches - by a part of it. Off by default (the reference's own default), toggled by
+  // `O` from `Object Mode` (`wm.context_toggle`), and the size is a tool setting the transform copies
+  // when it begins.
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1200, 700), &reason));
+  sculper::render::Scene scene;
+  CHECK(add_cube(scene, &reason));
+  CHECK(scene.add_primitive(sculper::render::Primitive::kCube, 1.0f,
+                            sculper::render::Vec3{1.5f, 0.0f, 0.0f}, Rgba{200, 120, 120, 255},
+                            &reason));
+  app.set_scene(&scene);
+  app.render();
+  CHECK(scene.objects().size() == 2);
+  const sculper::shell::Rect picture = app.layout().at(1).main.rect;
+  const std::int32_t centre_x = picture.x + picture.w / 2;
+  const std::int32_t centre_y = picture.y + picture.h / 2;
+  const auto pointer = [](EventKind kind, std::int32_t x, std::int32_t y) {
+    Event event;
+    event.kind = kind;
+    event.key = Key::None;
+    event.x = x;
+    event.y = y;
+    return event;
+  };
+  const auto press = [](Key key) {
+    Event event;
+    event.kind = EventKind::KeyPress;
+    event.key = key;
+    return event;
+  };
+  const auto wheel = [](Key key) {
+    Event event;
+    event.kind = EventKind::Wheel;
+    event.key = key;
+    event.wheel = -1;
+    return event;
+  };
+
+  // `O` is the reference's row, and the operator behind it is the reference's too: the key was bound
+  // long before there was anything behind it, which is what `refused` said until this step.
+  CHECK(!app.proportional_edit());
+  CHECK(app.falloff_size() == 1.0f);
+  CHECK(app.handle(press(Key::O)).operators == 1);
+  CHECK(app.last_operator() == "wm.context_toggle");
+  CHECK(app.last_keymap() == "Object Mode");
+  CHECK(app.proportional_edit());
+  CHECK(app.proportional_active());
+  // A second `O` says what it said the first time, flipped - a toggle, not a mode switch.
+  CHECK(app.handle(press(Key::O)).operators == 1);
+  CHECK(!app.proportional_edit());
+  CHECK(app.handle(press(Key::O)).operators == 1);
+  CHECK(app.proportional_edit());
+
+  // Only the first cube is selected, so only it moves without the falloff.
+  CHECK(app.pick(centre_x, centre_y));
+  CHECK(app.selection_count() == 1);
+  const std::vector<Vec3> neighbour_before = scene.objects()[1].mesh.positions;
+  const std::vector<Vec3> selected_before = scene.objects()[0].mesh.positions;
+  const auto neighbour = [&scene]() { return scene.objects()[1].mesh.positions; };
+  const auto selected = [&scene]() { return scene.objects()[0].mesh.positions; };
+
+  // Off again: the neighbour does not move at all, which is the state every earlier step was in.
+  CHECK(app.handle(press(Key::O)).operators == 1);
+  CHECK(!app.proportional_edit());
+  CHECK(app.handle(press(Key::G)).operators == 1);
+  app.handle(pointer(EventKind::PointerMove, centre_x + 60, centre_y + 20));
+  CHECK(app.handle(press(Key::Escape)).cancelled == 1);
+  CHECK(neighbour() == neighbour_before);
+  CHECK(selected() == selected_before);
+  CHECK(app.undo_depth() == 0);
+
+  // On, with a falloff wide enough to reach the neighbour's near face: 3 units from a pivot in the
+  // middle of the first cube covers the second one entirely.
+  CHECK(app.handle(press(Key::O)).operators == 1);
+  app.set_falloff_size(3.0f);
+  CHECK(app.falloff_size() == 3.0f);
+  CHECK(app.handle(press(Key::G)).operators == 1);
+  CHECK(app.falloff_in_effect() == 3.0f);
+  app.handle(pointer(EventKind::PointerMove, centre_x + 120, centre_y + 30));
+  const Vec3 offset = app.move_offset();
+  CHECK(sculper::geometry::length(offset) > 0.0f);
+
+  // The selected cube moved by the whole offset; the neighbour did not, but each vertex moved by a
+  // *part* of it - the nearest by more than the farthest. A rigid translation of the neighbour would be
+  // the bug this test exists for: it would mean the falloff was applied to the object, not the vertex.
+  const std::vector<Vec3> neighbour_during = neighbour();
+  CHECK(neighbour_during != neighbour_before);
+  CHECK(neighbour_during.size() == neighbour_before.size());
+  const float scale = sculper::geometry::length(offset);
+  for (std::size_t index = 0; index < neighbour_before.size(); ++index) {
+    const Vec3 delta = neighbour_during[index] - neighbour_before[index];
+    const float travelled = sculper::geometry::length(delta);
+    // The direction is the offset's, the length is a fraction of it: `0 < travelled < |offset|`.
+    CHECK(travelled > 0.0f);
+    CHECK(travelled < scale);
+    CHECK(sculper::geometry::length(delta - offset * (travelled / scale)) < 1e-3f);
+  }
+  // ... and the weight falls with the distance: the vertex nearest to the pivot travels further than
+  // the farthest one. Both ends of that claim are read out of the picture, not out of a formula.
+  const auto weight_of = [](const Vec3& position) {
+    return sculper::app::falloff_weight(sculper::geometry::length(position), 3.0f);
+  };
+  float nearest_weight = 0.0f;
+  float farthest_weight = 1.0f;
+  for (const Vec3& position : neighbour_before) {
+    const float weight = weight_of(position);
+    if (weight > nearest_weight) nearest_weight = weight;
+    if (weight < farthest_weight) farthest_weight = weight;
+  }
+  CHECK(nearest_weight > farthest_weight);
+  for (std::size_t index = 0; index < neighbour_before.size(); ++index) {
+    const float travelled = sculper::geometry::length(neighbour_during[index] - neighbour_before[index]);
+    CHECK(std::abs(travelled - scale * weight_of(neighbour_before[index])) < 1e-3f);
+  }
+  // The selected cube is rigid: every vertex travelled the whole offset.
+  for (std::size_t index = 0; index < selected_before.size(); ++index) {
+    CHECK(sculper::geometry::length((selected()[index] - selected_before[index]) - offset) < 1e-4f);
+  }
+
+  // `Esc` puts both back, exactly: the neighbours the falloff dragged are part of the cancel.
+  CHECK(app.handle(press(Key::Escape)).cancelled == 1);
+  CHECK(neighbour() == neighbour_before);
+  CHECK(selected() == selected_before);
+  CHECK(app.undo_depth() == 0);
+
+  // A confirmed proportional move is one step, and the step carries its falloff: `F9` re-opens the panel
+  // that adjusts the same shape.
+  CHECK(app.handle(press(Key::G)).operators == 1);
+  app.handle(pointer(EventKind::PointerMove, centre_x + 40, centre_y + 70));
+  const std::vector<Vec3> neighbour_moved = neighbour();
+  const std::vector<Vec3> selected_moved = selected();
+  CHECK(app.handle(press(Key::Enter)).operators == 1);
+  CHECK(app.undo_depth() == 1);
+  CHECK(app.last_operation() == "translate");
+  CHECK(app.proportional_active());
+  CHECK(app.falloff_in_effect() == 3.0f);
+  CHECK(app.handle(press(Key::F9)).operators == 1);
+  CHECK(app.redo_panel_open());
+  CHECK(app.proportional_active());
+  CHECK(app.falloff_in_effect() == 3.0f);
+
+  // `PageUp` in the panel widens the falloff: the neighbour's near side comes further along, the step
+  // stays one step, and `Esc` takes back the number *and* the shape.
+  const float opened_with = app.falloff_in_effect();
+  CHECK(app.handle(press(Key::PageUp)).operators == 1);
+  CHECK(app.last_operator() == "sculper.falloff");
+  CHECK(app.last_keymap() == "Sculper Transform");
+  CHECK(app.falloff_in_effect() > opened_with);
+  CHECK(neighbour() != neighbour_moved);
+  CHECK(selected() == selected_moved);  // the selection's own vertices do not care about the radius
+  CHECK(app.undo_depth() == 1);
+  CHECK(app.handle(press(Key::Escape)).cancelled == 1);
+  CHECK(neighbour() == neighbour_moved);
+  CHECK(app.falloff_in_effect() == opened_with);
+  CHECK(app.undo_depth() == 1);
+
+  // And the wheel is the modal map's own row: `WheelDown` grows the falloff and `WheelUp` shrinks it,
+  // because that is how the reference spells the two directions.
+  CHECK(app.handle(press(Key::F9)).operators == 1);
+  const float before_wheel = app.falloff_in_effect();
+  CHECK(app.handle(wheel(Key::WheelDown)).operators == 1);
+  CHECK(app.falloff_in_effect() > before_wheel);
+  const float grown = app.falloff_in_effect();
+  CHECK(app.handle(wheel(Key::WheelUp)).operators == 1);
+  CHECK(std::abs(app.falloff_in_effect() - before_wheel) < 1e-4f);
+  CHECK(grown > app.falloff_in_effect());
+  CHECK(app.handle(press(Key::Escape)).cancelled == 1);
+  CHECK(app.undo_depth() == 1);
+}
+
+void test_the_falloff_size_is_the_reference_key_and_its_bounds() {
+  // Eight rows, two directions: `PageUp`/`PageDown` and the wheel, each with and without `Shift`. The
+  // step is multiplicative (x1.1), the clamp is what a held key cannot walk past, and `Shift` is a
+  // separate row that does the same thing - the reference binds both.
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1200, 700), &reason));
+  sculper::render::Scene scene;
+  CHECK(add_cube(scene, &reason));
+  app.set_scene(&scene);
+  app.render();
+  const auto press_with = [](Key key, sculper::shell::input::ModifierMask mods) {
+    Event event;
+    event.kind = EventKind::KeyPress;
+    event.key = key;
+    event.mods = mods;
+    return event;
+  };
+
+  // The map itself: twenty of its fifty-six rows are pushed, thirty-six counted - and no two of the
+  // pushed ones share a chord. The reference puts *two* rows on every `PageUp` (an IK chain length and
+  // the proportional size); a copy that took both would answer with the first and leave the second as
+  // dead data in a keymap that looks complete.
+  CHECK(app.transform_modal_keymap() != nullptr);
+  CHECK(app.transform_modal_keymap()->size() == 20);
+  CHECK(app.transform_modal_keymap()->duplicates() == 0);
+  CHECK(app.transform_rows_skipped() == 36);
+
+  using sculper::app::OperatorResult;
+  using sculper::app::FalloffStep;
+  using sculper::app::falloff_step_from_value;
+  using sculper::app::falloff_step_name;
+  using sculper::app::falloff_weight;
+  using sculper::app::read_falloff_step;
+
+  CHECK(std::string_view(falloff_step_name(FalloffStep::kUp)) == "up");
+  CHECK(std::string_view(falloff_step_name(FalloffStep::kDown)) == "down");
+  CHECK(std::string_view(falloff_step_name(FalloffStep::kNone)).empty());
+  CHECK(falloff_step_from_value("PROPORTIONAL_SIZE_UP") == FalloffStep::kUp);
+  CHECK(falloff_step_from_value("PROPORTIONAL_SIZE_DOWN") == FalloffStep::kDown);
+  CHECK(falloff_step_from_value("PROPORTIONAL_SIZE") == FalloffStep::kNone);
+  CHECK(falloff_step_from_value("") == FalloffStep::kNone);
+
+  FalloffStep step = FalloffStep::kNone;
+  CHECK(!read_falloff_step("", &step));
+  CHECK(!read_falloff_step("", nullptr));
+  CHECK(read_falloff_step("[[\"step\",\"UP\"]]", &step));
+  CHECK(step == FalloffStep::kUp);
+  CHECK(read_falloff_step("[[\"step\",\"DOWN\"]]", &step));
+  CHECK(step == FalloffStep::kDown);
+  CHECK(!read_falloff_step("[[\"step\",\"SIDEWAYS\"]]", &step));
+  CHECK(!read_falloff_step("[[\"step\",1]]", &step));
+  CHECK(!read_falloff_step("[[\"size\",\"UP\"]]", &step));
+
+  // The curve itself: one at the pivot, nothing at the radius and beyond, half way at half way - and a
+  // radius of zero reaches nothing, which is the answer that keeps a division out of it.
+  CHECK(falloff_weight(0.0f, 1.0f) == 1.0f);
+  CHECK(falloff_weight(0.5f, 1.0f) > 0.49f);
+  CHECK(falloff_weight(0.5f, 1.0f) < 0.51f);
+  CHECK(falloff_weight(1.0f, 1.0f) == 0.0f);
+  CHECK(falloff_weight(2.0f, 1.0f) == 0.0f);
+  CHECK(falloff_weight(0.0f, 0.0f) == 0.0f);
+  CHECK(falloff_weight(0.5f, -1.0f) == 0.0f);
+  CHECK(falloff_weight(0.5f, 1.0f) > falloff_weight(0.8f, 1.0f));  // monotone
+  // A NaN distance is not a place that has a weight; without the comparison order it would come back as
+  // one and drag a vertex by the whole offset.
+  CHECK(falloff_weight(std::numeric_limits<float>::quiet_NaN(), 1.0f) == 0.0f);
+
+  // The keys live in the transform's own map, so they need a transform in flight: the eight rows are
+  // only in the stack while the move is - which is what the reference says by putting them there.
+  CHECK(app.pick(app.layout().at(1).main.rect.x + app.layout().at(1).main.rect.w / 2,
+                 app.layout().at(1).main.rect.y + app.layout().at(1).main.rect.h / 2));
+  CHECK(app.handle(press_with(Key::G, 0u)).operators == 1);
+  CHECK(app.falloff_in_effect() == 1.0f);
+  CHECK(app.handle(press_with(Key::PageUp, 0u)).operators == 1);
+  CHECK(app.last_operator() == "sculper.falloff");
+  CHECK(app.last_keymap() == "Sculper Transform");
+  CHECK(std::abs(app.falloff_in_effect() - 1.1f) < 1e-5f);
+  CHECK(app.handle(press_with(Key::PageUp, 0u)).operators == 1);
+  CHECK(std::abs(app.falloff_in_effect() - 1.21f) < 1e-5f);
+  CHECK(app.handle(press_with(Key::PageDown, 0u)).operators == 1);
+  CHECK(std::abs(app.falloff_in_effect() - 1.1f) < 1e-5f);
+  // `Shift` is its own row in the reference, and it does the same thing.
+  CHECK(app.handle(press_with(Key::PageUp, sculper::shell::input::kShift)).operators == 1);
+  CHECK(std::abs(app.falloff_in_effect() - 1.21f) < 1e-5f);
+  // The tool setting is untouched: a key during a move resizes *this* operation, and the next move
+  // starts from the setting it copied.
+  CHECK(app.falloff_size() == 1.0f);
+  // Held down: the clamp is where it stops, not where it overflows.
+  for (std::uint32_t index = 0; index < 120; ++index) {
+    app.handle(press_with(Key::PageUp, 0u));
+  }
+  CHECK(app.falloff_in_effect() == sculper::app::kMaxFalloff);
+  for (std::uint32_t index = 0; index < 300; ++index) {
+    app.handle(press_with(Key::PageDown, 0u));
+  }
+  CHECK(app.falloff_in_effect() == sculper::app::kMinFalloff);
+  CHECK(app.handle(press_with(Key::Escape, sculper::shell::input::kShift)).cancelled == 1);
+  CHECK(!app.modal_active());
+  // ... and outside a transform the same operator resizes the setting the next move will read, because
+  // that is the only falloff there is to resize; the setter clamps, because a script has the same power
+  // as a key.
+  CHECK(app.falloff_size() == 1.0f);
+  CHECK(app.run_operator("sculper.falloff", "[[\"step\",\"UP\"]]") == OperatorResult::kDone);
+  CHECK(std::abs(app.falloff_size() - 1.1f) < 1e-5f);
+  CHECK(app.run_operator("sculper.falloff", "[[\"step\",\"DOWN\"]]") == OperatorResult::kDone);
+  CHECK(std::abs(app.falloff_size() - 1.0f) < 1e-5f);
+  CHECK(app.run_operator("sculper.falloff", "") == OperatorResult::kUnknown);
+  CHECK(app.run_operator("sculper.falloff", "[[\"step\",\"SIDEWAYS\"]]") ==
+        OperatorResult::kUnknown);
+  app.set_falloff_size(1000.0f);
+  CHECK(app.falloff_size() == sculper::app::kMaxFalloff);
+  app.set_falloff_size(0.0f);
+  CHECK(app.falloff_size() == sculper::app::kMinFalloff);
+
+  // `wm.context_toggle` answers exactly one property: the one the reference's `O` row names.
+  CHECK(app.run_operator("wm.context_toggle", "") == OperatorResult::kUnknown);
+  CHECK(app.run_operator("wm.context_toggle", "[[\"data_path\",\"space_data.show_gizmo\"]]") ==
+        OperatorResult::kUnknown);
+  CHECK(!app.proportional_edit());
+  CHECK(app.run_operator("wm.context_toggle",
+                         "[[\"data_path\",\"tool_settings.use_proportional_edit_objects\"]]") ==
+        OperatorResult::kDone);
+  CHECK(app.proportional_edit());
+}
+
 void test_a_move_that_moved_nothing_is_not_adjustable() {
   Application app;
   std::string reason;
@@ -2932,6 +3236,8 @@ void run_all() {
   test_a_move_that_moved_nothing_is_not_adjustable();
   test_the_panel_never_sits_on_a_move_in_flight();
   test_the_axes_of_the_transform_map_mask_the_move();
+  test_the_falloff_reaches_past_the_selection();
+  test_the_falloff_size_is_the_reference_key_and_its_bounds();
   test_a_cancelled_move_leaves_no_step();
   test_the_history_is_bounded_and_a_new_edit_forgets_the_future();
   test_a_new_document_forgets_the_history();
