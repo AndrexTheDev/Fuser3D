@@ -49,6 +49,8 @@ using sculper::shell::editors::ViewportHandle;
 using sculper::shell::editors::ViewportHit;
 using sculper::shell::editors::ViewportLabels;
 using sculper::shell::editors::draw_marquee;
+using sculper::shell::editors::draw_redo_panel;
+using sculper::shell::editors::RedoPanelDraw;
 using sculper::shell::editors::ViewportPalette;
 using sculper::shell::editors::ViewportPart;
 using sculper::shell::editors::viewport_part_name;
@@ -611,6 +613,51 @@ void test_the_rubber_band_is_a_frame_inside_the_picture() {
   CHECK(doubled.item(0).rect.h >= 2);
 }
 
+void test_the_adjust_panel_hangs_in_the_bottom_left_corner() {
+  // The panel is the *other* corner: the tool popup asks which tool you want next and sits top-left, the
+  // adjust panel says what the thing you just did was and sits bottom-left, where Blender puts it. Two
+  // boxes in one corner would be two boxes on top of each other the moment both are open.
+  const char* rows[4] = {"Adjust Last Operation", "X  0.250", "Y  -1.000", "Z  0.000"};
+  const Rect region{40, 20, 320, 240};
+  const Rect image = image_rect(region, default_viewport_style(), Scaler(1.0f));
+  Recorder recorder;
+  const RedoPanelDraw drawn =
+      draw_redo_panel(region, rows, 4, default_viewport_style(), Scaler(1.0f), ViewportPalette{}, nullptr,
+                      recorder.list);
+  CHECK(drawn.drawn);
+  CHECK(drawn.rows == 4);
+  CHECK(drawn.dropped == 0);
+  // Its bottom edge is at the picture's bottom edge (minus half a padding of air), not its top.
+  const std::int32_t bottom = static_cast<std::int32_t>(drawn.y + drawn.height);
+  CHECK(bottom <= image.bottom());
+  CHECK(bottom > image.bottom() - 8);
+  CHECK(static_cast<std::int32_t>(drawn.y) > image.y + image.h / 2);
+  // Half a padding of air from the left edge - inside the picture, hard against the corner it belongs to.
+  CHECK(static_cast<std::int32_t>(drawn.x) >= image.x);
+  CHECK(static_cast<std::int32_t>(drawn.x) <= image.x + 8);
+  for (std::uint32_t index = 0; index < recorder.count(); ++index) {
+    CHECK(contains(image, recorder.item(index).rect));
+  }
+
+  // Without a font the box is still drawn - a panel without numbers is still a panel, and the frame does
+  // not fail over a missing font (the same rule the rest of the shell follows).
+  CHECK(recorder.count() >= 2);  // the fill and the frame line
+
+  // A region too short to hold a row lists none and draws nothing, instead of a box with no content.
+  Recorder tiny;
+  const RedoPanelDraw small = draw_redo_panel(Rect{40, 20, 60, 20}, rows, 4, default_viewport_style(),
+                                              Scaler(1.0f), ViewportPalette{}, nullptr, tiny.list);
+  CHECK(!small.drawn);
+  CHECK(small.rows == 0);
+  CHECK(tiny.count() == 0);
+
+  // No rows, no panel.
+  Recorder nothing;
+  CHECK(!draw_redo_panel(region, nullptr, 0, default_viewport_style(), Scaler(1.0f), ViewportPalette{},
+                         nullptr, nothing.list)
+             .drawn);
+}
+
 void test_a_full_display_list_is_counted() {
   constexpr std::uint32_t kTiny = 6;
   Item items[kTiny]{};
@@ -681,6 +728,7 @@ void run_all() {
   test_the_overlay_draws_its_parts_and_stays_inside();
   test_a_full_display_list_is_counted();
   test_the_rubber_band_is_a_frame_inside_the_picture();
+  test_the_adjust_panel_hangs_in_the_bottom_left_corner();
   test_the_labels_sit_where_they_belong();
   test_every_scale_keeps_the_overlay_inside_the_region();
 }

@@ -60,6 +60,11 @@ enum class Operator : std::uint8_t {
   kUndo,
   /// `ed.redo`: put back what `ed.undo` took. `Ctrl+Shift+Z`.
   kRedo,
+  /// `screen.redo_last`: the reference's `F9` row in `Screen`, the one that keeps the last operation
+  /// adjustable after it has been confirmed. In Blender it opens the "Adjust Last Operation" panel;
+  /// here it re-opens the last move with its numbers live - what it adjusted is one step in the undo
+  /// stack either way, so an adjustment is not a second operation.
+  kRedoLast,
   /// `transform.translate`: the first modal operator in the narrow sense - it does not end with the
   /// button that started it, but waits for a key of its own modal map (`Enter` confirms, `Esc` cancels)
   /// while the pointer carries the selection. `G` in the reference's `Object Mode` keymap.

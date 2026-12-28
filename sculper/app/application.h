@@ -83,20 +83,23 @@ struct FrameReport {
   bool marquee = false;                  ///< a drag was open while this frame was built
   bool toolbar = false;                  ///< the tool popup was listed on this frame
   std::uint32_t toolbar_rows = 0;        ///< rows the popup listed
+  bool redo_panel = false;               ///< the adjust panel was listed on this frame
+  std::uint32_t redo_rows = 0;           ///< rows it listed
   std::uint32_t marquee_edges = 0;       ///< edges the rubber band listed in the overlay
 };
 
-/// The reference's `Screen` keymap: the screen-wide rows (`Ctrl+Z` undo, `Ctrl+Shift+Z` redo, `F11`,
-/// `F12`, ...). It has twenty-six rows and this build answers two of them; the rest are counted rather
-/// than pushed, because a row whose operator does not exist turns the key into a refusal - and the
-/// reference binds `Ctrl+Z` twice (once for the asset system it does not have here), so a copy that was
-/// not filtered would answer "not built" to a key this build does build.
+/// The reference's `Screen` keymap: the screen-wide rows (`Ctrl+Z` undo, `Ctrl+Shift+Z` redo, `F9`
+/// adjust-last, `F11`, `F12`, ...). It has twenty-six rows and this build answers three of them; the
+/// rest are counted rather than pushed, because a row whose operator does not exist turns the key into
+/// a refusal - and the reference binds `Ctrl+Z` twice (once for the asset system it does not have
+/// here), so a copy that was not filtered would answer "not built" to a key this build does build.
 constexpr std::uint32_t kScreenRows = 26;
-constexpr std::uint32_t kPushedScreenRows = 2;
+constexpr std::uint32_t kPushedScreenRows = 3;
 
 /// Which modal keymap is in the stack, if any. A modal is a keymap plus a state the operator keeps, and
-/// this is the name of both: `"gesture"` for a band, `"translate"` for the move.
-enum class ModalOp : std::uint8_t { kNone = 0, kGesture, kTranslate };
+/// this is the name of both: `"gesture"` for a band, `"translate"` for the move, `"redo_last"` for
+/// the adjust panel.
+enum class ModalOp : std::uint8_t { kNone = 0, kGesture, kTranslate, kRedoLast };
 
 const char* modal_op_name(ModalOp op);
 
@@ -178,6 +181,7 @@ class Application {
     document_ = scene;
     history_.clear();
     move_ = MoveModal{};
+    drop_last_operation();
   }
   const render::Scene* scene() const { return document_; }
   /// The last picture the viewport rendered, and what it cost. Empty until a frame with a scene ran.
@@ -290,7 +294,10 @@ class Application {
   /// Drops the history because the document changed *shape* (an object was added, removed or imported):
   /// a step records vertices, and vertices of a document that has gained an object describe nothing. The
   /// session that owns the document calls this, because it is the one that knows.
-  void forget_history() { history_.clear(); }
+  void forget_history() {
+    history_.clear();
+    drop_last_operation();
+  }
   /// The undo stack: `Ctrl+Z` and `Ctrl+Shift+Z` reach it through the reference's `Screen` keymap, and
   /// the depths are in the report so a script can read them instead of assuming. The label is the name
   /// of the step `Ctrl+Z` would take ("Move"), or empty.
@@ -301,6 +308,27 @@ class Application {
   /// `false` means there was nothing to undo, which is an answer and not an error.
   bool undo();
   bool redo();
+
+  /// The last confirmed operation, while it is still the top of the undo stack: `"translate"`, or an
+  /// empty string when there is nothing `F9` could adjust. A move that moved nothing is not an
+  /// operation - there are no numbers to adjust in it.
+  const std::string& last_operation() const { return last_op_.valid ? last_op_.name : empty_name(); }
+  /// True while the adjust panel is open. `F9` opens it, `Enter` keeps the numbers, `Esc` puts the
+  /// offset back to what it was when the panel opened.
+  bool redo_panel_open() const { return redo_open_; }
+  /// The rows the panel shows - the operation's name and its three numbers - for the report and for the
+  /// pass that draws them. Null when the panel is closed.
+  const char* const* redo_rows() const;
+  std::uint32_t redo_row_count() const { return redo_open_ ? kRedoRows : 0u; }
+  /// How many rows the panel has: a title and one per axis.
+  static constexpr std::uint32_t kRedoRows = 4;
+  /// Opens the adjust panel for the last operation. False when there is none (nothing was moved, or the
+  /// history moved since) or when there is no document - and false is an answer: `F9` before the first
+  /// move adjusts nothing, and saying so beats a panel over an operation that does not exist.
+  bool open_redo_last();
+  /// Closes it: `apply` keeps the numbers the pointer made, otherwise the offset from before the panel
+  /// goes back. False when no panel was open.
+  bool close_redo_last(bool apply);
   /// Rows of `Standard Modal Map` this build does not push (`SNAP`, `SNAP_OFF` and the `LMB(ANY)` apply).
   std::uint32_t modal_rows_skipped() const { return modal_rows_skipped_; }
   /// The active tool - whose keymap owns the left button. Set by `set_tool`; `open` starts in the box
@@ -432,6 +460,10 @@ class Application {
   bool build_screen_keymap(std::string* reason);
   /// Drops whatever modal is open before the history moves - see the note in `undo`.
   void cancel_modal_for_history();
+  /// Forgets the last operation and closes the panel *without* touching a vertex: the caller is a
+  /// document that changed shape, and putting an offset back into geometry that is no longer there is
+  /// how an undo becomes a bug. Different from `close_redo_last(false)`, which is a cancel.
+  void drop_last_operation();
   /// Puts the modal layer in front of everything and takes it out again. Pushing twice is a no-op, so a
   /// second press while a band is open cannot pile the layer up.
   bool push_modal_layer(const shell::input::Keymap& keymap, ModalOp op);
@@ -448,6 +480,12 @@ class Application {
   void move_pointer(std::int32_t x, std::int32_t y);
   /// Ends the open move: `apply` keeps the picture, otherwise the originals go back.
   bool end_move(bool apply);
+  /// Rewrites the last operation's objects from its originals plus `offset` - the one line the move and
+  /// the adjust panel share, so an adjusted move cannot land somewhere a dragged one would not.
+  void apply_last_offset(const geometry::Vec3& offset);
+  /// Builds the panel's four rows from the live offset. Called whenever the offset changes, because the
+  /// row text is the number and a row that lags the picture is a panel that lies.
+  void refresh_redo_rows();
   /// The world offset that a screen delta means at the target's distance: the camera's right and up
   /// vectors, scaled by world-units-per-pixel at the target plane.
   geometry::Vec3 offset_for(std::int32_t dx, std::int32_t dy) const;
@@ -455,6 +493,13 @@ class Application {
   void apply_select_all(SelectAction action);
   /// Starts one of the three view drags from the event's pixel. False when there is no picture to turn.
   bool begin_navigation(ViewMode mode, const shell::input::Event& event);
+
+  /// The empty name `last_operation()` hands out when there is none: a reference to a member and not to
+  /// a temporary, because a caller may hold it for as long as it likes.
+  static const std::string& empty_name() {
+    static const std::string none;
+    return none;
+  }
 
   /// One atlas page, in pixels: 512 by 512 is 40 lines of a 13 px UI font with room to spare, and a
   /// quarter of a megabyte - the size at which a second page would be a draw-call problem, not a
@@ -507,6 +552,8 @@ class Application {
   /// the report at the end - the popup is drawn inside the pass, the report is filled after it.
   bool toolbar_drawn_ = false;
   std::uint32_t toolbar_listed_ = 0;
+  bool redo_drawn_ = false;
+  std::uint32_t redo_listed_ = 0;
   /// The undo stack. Whole-scene snapshots - see `history.h` for why a move cannot be undone by a
   /// command.
   History history_{};
@@ -524,6 +571,24 @@ class Application {
   } move_{};
   /// The `Screen` layer: two rows of the reference (`Ctrl+Z`, `Ctrl+Shift+Z`) and a count of the
   /// twenty-four it also has and this build does not.
+  /// The last confirmed operation, kept for `F9`: which objects it moved, where they stood before it,
+  /// and the offset it applied. The undo stack holds *one* step for the whole move - including an
+  /// adjustment - so nothing here is a second history.
+  struct LastOperation {
+    bool valid = false;
+    std::string name;
+    std::vector<std::int32_t> objects;
+    std::vector<std::vector<geometry::Vec3>> originals;
+    geometry::Vec3 offset{};
+  } last_op_{};
+  /// The adjust panel: open or not, where the pointer stood when it opened, and the offset it started
+  /// from - the number `Esc` returns to, which is not zero: the panel adjusts a move, it does not undo it.
+  bool redo_open_ = false;
+  std::int32_t redo_start_x_ = 0;
+  std::int32_t redo_start_y_ = 0;
+  geometry::Vec3 redo_base_{};
+  std::array<std::array<char, 40>, kRedoRows> redo_rows_{};
+  std::array<const char*, kRedoRows> redo_rows_text_{};
   std::optional<shell::input::Keymap> screen_keymap_{};
   std::array<shell::input::Binding, kPushedScreenRows + 2> screen_bindings_{};
   std::uint32_t screen_rows_skipped_ = 0;

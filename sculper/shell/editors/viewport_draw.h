@@ -221,6 +221,33 @@ ToolPopupDraw draw_tool_popup(const Rect& region, const ToolPopupRow* rows, std:
                               const ViewportPalette& palette, const text::Font* font,
                               DisplayList& list);
 
+/// What one adjust-panel pass drew.
+struct RedoPanelDraw {
+  std::uint32_t rows = 0;      ///< rows listed
+  std::uint32_t glyphs = 0;    ///< glyphs that reached the display list
+  std::uint32_t dropped = 0;   ///< rows or glyphs the box could not hold
+  std::uint32_t width = 0;     ///< the box, in device pixels
+  std::uint32_t height = 0;
+  std::uint32_t x = 0;         ///< its top-left corner, so a test can see *where* it went
+  std::uint32_t y = 0;
+  bool drawn = false;
+};
+
+/// The "Adjust Last Operation" panel: a box over the **bottom-left** corner of the picture, one line
+/// per row, the first row a title and the rest the operation's numbers.
+///
+/// Bottom-left and not top-left like the tool popup, because that is where Blender's panel is and
+/// because the two are different sentences: the popup asks which tool you want *next*, the panel says
+/// what the thing you just did *was*. Two boxes in the same corner would also be two boxes on top of
+/// each other the moment a move is confirmed with `Space` still open.
+///
+/// The rows come from the caller for the same reason the popup's do: the numbers are the application's
+/// live offset, and a pass that formatted its own would be a second voice about the same state.
+RedoPanelDraw draw_redo_panel(const Rect& region, const char* const* rows, std::uint32_t count,
+                              const ViewportStyle& style, const Scaler& scaler,
+                              const ViewportPalette& palette, const text::Font* font,
+                              DisplayList& list);
+
 /// The rubber band a drag draws: a frame of one device pixel inside `band`, clipped to `image`.
 ///
 /// A frame and not a wash, for a reason the surface makes concrete rather than stylistic: a fully

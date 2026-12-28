@@ -782,8 +782,9 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    gelesen, nicht aus dem nächsten Bericht. Sechzehn Operatoren, 761 Checks in `test_application`,
    921 in `test_headless`.
    *Vorhanden (neu):* **der Undo-Stapel** — `Ctrl+Z`/`Ctrl+Shift+Z` sind `ed.undo`/`ed.redo` aus der
-   Referenz-Keymap `Screen`, die als gefilterte Kopie `Sculper Screen` hinter `Window` liegt (2 von 26
-   Zeilen übernommen, 24 gezählt — die Referenz bindet `Ctrl+Z` zweimal, einmal für das Asset-System).
+   Referenz-Keymap `Screen`, die als gefilterte Kopie `Sculper Screen` hinter `Window` liegt (damals 2
+   von 26 Zeilen übernommen, 24 gezählt — die Referenz bindet `Ctrl+Z` zweimal, einmal für das
+   Asset-System; seit dem Justier-Kasten sind es 3).
    `History` hält **Schnappschüsse der Vertices** statt Befehlsketten: das Rückwärts eines Moves müsste
    sonst genau dort richtig sein, wo das Vorwärts richtig ist — eine zweite Implementierung jedes
    Operators. Eine Stufe gilt nur für ein Dokument **gleicher Form**: hat die Szene seit der Stufe ein
@@ -795,6 +796,22 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    Moves verwirft zuerst den Move; `set_scene` ist ein neues Dokument und löscht die Historie. Zwei
    neue Operatoren (`ed.undo`, `ed.redo`) und zwei neue Befehle im Textkanal (`edit.undo`,
    `edit.redo`) — achtzehn Operatoren, 1011 Checks in `test_application`, 978 in `test_headless`.
+   *Vorhanden (neu):* **der Justier-Kasten** — `F9` ist die Referenzzeile `screen.redo_last` aus
+   `Screen` (Zeile 9 von 26; die Ebene antwortet damit auf drei ihrer Zeilen), und was sie öffnet, ist
+   die letzte Operation mit ihren Zahlen. Drei Entscheidungen: **ein Schritt bleibt ein Schritt** (der
+   Undo-Stapel hält die Vertices von vor dem Move, eine Justierung schreibt dieselben Objekte aus
+   denselben Originalen neu — `undo` bleibt 1, und `Ctrl+Z` nimmt das Ganze zurück statt der halben
+   Justierung); **`Esc` schließt den Kasten und nicht den Move** (der Wert, zu dem es zurückkehrt, ist
+   der Offset beim Öffnen, nicht null — ein Justier-Kasten, der beim Zumachen den Move wegwirft, wäre
+   ein zweiter Undo-Knopf); und **der Kasten steht unten links, der Werkzeug-Popup oben links** (zwei
+   Fragen, zwei Ecken — und zwei Kästen in einer Ecke sind zwei Kästen übereinander, sobald ein Move
+   bei offenem `Space` bestätigt wird). Das Bild darunter bleibt dasselbe: `viewport_hash` unverändert,
+   Frame-`hash` anders. Ein neuer Operator, ein neuer Befehl (`edit.redo_last`, damit ein Skript `F9`
+   ohne Tastatur sagen kann), ein neuer Tastname (`f9`) — neunzehn Operatoren, 36 Befehle, 1099 Checks
+   in `test_application`, 1071 in `test_headless`, 741 im Viewport-Pass. Und zwei Reihenfolgen, die
+   sonst einen halb offenen Modus hinterlassen: `F9` **während** eines Moves öffnet nichts (der Move
+   schreibt gerade die Stufe, die der Kasten anfassen würde), und ein neues `G` bei offenem Kasten
+   schließt ihn an Ort und Stelle — mit seinen Zahlen, nicht gegen sie.
    *Vorhanden (neu):* **der OBJ-Schreiber** — `scene.export` schreibt die Szene als Wavefront OBJ, die
    andere Hälfte des Lesers, den es seit dem OBJ-Import gibt. Der Test ist ein **Round-Trip**:
    exportieren, Szene leeren, zurücklesen, rendern — derselbe `viewport_hash` (und derselbe

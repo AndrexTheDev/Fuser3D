@@ -133,6 +133,8 @@ const char* modal_op_name(ModalOp op) {
       return "gesture";
     case ModalOp::kTranslate:
       return "translate";
+    case ModalOp::kRedoLast:
+      return "redo_last";
     case ModalOp::kNone:
       break;
   }
@@ -252,7 +254,10 @@ bool Application::push_tool_layer(Tool tool, std::string* reason) {
   }
   // ... and the modal map in front of even that while a drag is open: `Esc` during a band is the modal's
   // `CANCEL`, and it has to be the first answer the stack gives.
-  if (modal_ != ModalOp::kNone && !keymaps_.raise(modal_ == ModalOp::kTranslate
+  // The adjust panel rides on the same six rows as the move - it *is* a transform the user is
+  // adjusting - while a band has its own map.
+  const bool transform_modal = modal_ == ModalOp::kTranslate || modal_ == ModalOp::kRedoLast;
+  if (modal_ != ModalOp::kNone && !keymaps_.raise(transform_modal
                                                     ? std::string_view("Sculper Transform")
                                                     : std::string_view("Sculper Modal"))) {
     if (reason != nullptr) *reason = "the keymap stack lost the modal keymap";
@@ -479,6 +484,12 @@ bool Application::build_transform_modal(std::string* reason) {
 bool Application::begin_move(const shell::input::Event& event) {
   if (document_ == nullptr || selection_.empty()) return false;
   if (!transform_modal_keymap_.has_value()) return false;
+  // The panel closes on the way in, keeping its numbers - the same rule the rest of the shell follows:
+  // starting a new operation ends the old one's adjustment, and it ends it *where it stands* rather than
+  // throwing the adjustment away. The record is dropped after that, because a new move is the next
+  // candidate for `F9` and a panel over the old one would adjust a step the picture no longer shows.
+  if (redo_open_) close_redo_last(true);
+  last_op_ = LastOperation{};
   // The document itself, not a copy: an edit in a private copy is an edit the session that lent the
   // scene never sees, and nothing can be saved or undone from it. What makes this safe is the snapshot
   // below - the vertices are remembered as they were, every step is computed from that memory, and the
@@ -563,6 +574,17 @@ bool Application::end_move(bool apply) {
     // step in the middle. A move that never moved anything leaves no step - an undo that undoes nothing
     // is an undo the user has to press twice before anything happens.
     history_.record("Move", std::move(*move_.before));
+    // ... and the operation stays adjustable: `F9` re-reads these originals and this offset, and an
+    // adjustment rewrites the same objects - which is why it cannot produce a second undo step.
+    last_op_.valid = true;
+    last_op_.name = "translate";
+    last_op_.objects = move_.objects;
+    last_op_.originals = move_.originals;
+    last_op_.offset = move_.offset;
+  } else {
+    // A move that ended where it started is not an operation `F9` could adjust: there are no numbers in
+    // it, and a panel showing three zeros over a picture that did not change is a panel about nothing.
+    last_op_ = LastOperation{};
   }
   move_.before.reset();
   pop_modal_layer();
@@ -575,9 +597,104 @@ bool Application::end_move(bool apply) {
   return true;
 }
 
+const char* const* Application::redo_rows() const {
+  return redo_open_ ? redo_rows_text_.data() : nullptr;
+}
+
+void Application::refresh_redo_rows() {
+  // Three numbers and a title, and the numbers are the *live* offset: the panel is what makes an
+  // adjustment legible, so a row that lags the picture by a frame is a row that lies about the model.
+  const auto put = [this](std::uint32_t row, const char* text) {
+    const std::size_t length = std::min(std::strlen(text), redo_rows_[row].size() - 1);
+    std::memcpy(redo_rows_[row].data(), text, length);
+    redo_rows_[row][length] = '\0';
+  };
+  put(0, "Adjust Last Operation");
+  const char axes[3] = {'X', 'Y', 'Z'};
+  const float values[3] = {last_op_.offset.x, last_op_.offset.y, last_op_.offset.z};
+  for (std::uint32_t index = 0; index < 3; ++index) {
+    char line[40] = {};
+    std::snprintf(line, sizeof(line), "%c  %.3f", axes[index], static_cast<double>(values[index]));
+    put(index + 1, line);
+  }
+  // The pointers are refreshed with the text, because the storage does not move but the strings in it do:
+  // a cached pointer array would go on pointing at rows that were rewritten between two frames.
+  for (std::uint32_t index = 0; index < kRedoRows; ++index) {
+    redo_rows_text_[index] = redo_rows_[index].data();
+  }
+}
+
+void Application::apply_last_offset(const geometry::Vec3& offset) {
+  if (document_ == nullptr || !last_op_.valid) return;
+  for (std::size_t index = 0; index < last_op_.objects.size(); ++index) {
+    const std::vector<geometry::Vec3>& originals = last_op_.originals[index];
+    std::vector<geometry::Vec3> moved;
+    moved.reserve(originals.size());
+    for (const geometry::Vec3& position : originals) moved.push_back(position + offset);
+    // From the originals, every time - the same reason the move does it: an incremental adjustment
+    // accumulates rounding, and `Esc` has to land on the number it started from, exactly.
+    document_->set_positions(static_cast<std::size_t>(last_op_.objects[index]), moved);
+  }
+}
+
+bool Application::open_redo_last() {
+  if (document_ == nullptr || !last_op_.valid) return false;
+  if (redo_open_) return true;  // a second `F9` while the panel is open is the same panel
+  // Not over a move in flight: the panel adjusts the operation that is already in the stack, and a move
+  // that is still being written is not. Opening it would push the transform's keymap over that move's -
+  // the same layer twice, and the move left half-open underneath.
+  if (modal_ != ModalOp::kNone) return false;
+  if (!transform_modal_keymap_.has_value()) return false;
+  redo_open_ = true;
+  redo_base_ = last_op_.offset;
+  // The anchor is the pointer as it stands: the panel does not jump the model, and the first movement
+  // is a movement from zero. `G` has the same rule, for the same reason.
+  if (pointer_seen_) {
+    redo_start_x_ = pointer_at_.x;
+    redo_start_y_ = pointer_at_.y;
+  } else {
+    redo_start_x_ = viewport_rect_.x + viewport_rect_.w / 2;
+    redo_start_y_ = viewport_rect_.y + viewport_rect_.h / 2;
+  }
+  if (!push_modal_layer(*transform_modal_keymap_, ModalOp::kRedoLast)) {
+    redo_open_ = false;
+    return false;
+  }
+  move_.offset = last_op_.offset;  // the live number the report prints while the panel is open
+  refresh_redo_rows();
+  viewport_key_ = 0;  // the panel is drawn in the overlay, so the frame has to be rebuilt
+  return true;
+}
+
+bool Application::close_redo_last(bool apply) {
+  if (!redo_open_) return false;
+  redo_open_ = false;
+  if (!apply) {
+    // Back to the number the panel opened with - not to zero, and not to the state before the move: an
+    // adjust panel that throws the move away when you close it would be a second undo button.
+    apply_last_offset(redo_base_);
+    last_op_.offset = redo_base_;
+  } else {
+    last_op_.offset = move_.offset;
+    apply_last_offset(last_op_.offset);
+  }
+  // The undo step is *not* rewritten: it holds the vertices from before the move, and after an
+  // adjustment that is still the state `Ctrl+Z` has to return to. One move is one step, adjusted or not.
+  move_.offset = geometry::Vec3{};
+  move_.objects.clear();
+  move_.originals.clear();
+  pop_modal_layer();
+  refresh_redo_rows();
+  viewport_key_ = 0;
+  return true;
+}
+
 bool Application::undo() {
   if (document_ == nullptr) return false;
   cancel_modal_for_history();
+  // The last operation is the one on top of the stack. Once the stack moves, it is not: `F9` would
+  // adjust geometry that the undo just put back, and the step it would rewrite is in the redo stack.
+  last_op_ = LastOperation{};
   // No `viewport_key_ = 0` here: `Scene::set_positions` bumps the scene's revision, and the picture key
   // carries it - the same door the move walks through, for the same reason.
   return history_.undo(*document_);
@@ -586,7 +703,18 @@ bool Application::undo() {
 bool Application::redo() {
   if (document_ == nullptr) return false;
   cancel_modal_for_history();
+  last_op_ = LastOperation{};
   return history_.redo(*document_);
+}
+
+void Application::drop_last_operation() {
+  if (redo_open_) {
+    redo_open_ = false;
+    move_.offset = geometry::Vec3{};
+    pop_modal_layer();
+    refresh_redo_rows();
+  }
+  last_op_ = LastOperation{};
 }
 
 void Application::cancel_modal_for_history() {
@@ -597,6 +725,8 @@ void Application::cancel_modal_for_history() {
   // the undo is about to look at anyway.
   if (modal_ == ModalOp::kTranslate) {
     end_move(false);
+  } else if (modal_ == ModalOp::kRedoLast) {
+    close_redo_last(false);
   } else if (marquee_.active()) {
     pointer_cancel();
   }
@@ -615,8 +745,8 @@ bool Application::pop_modal_layer() {
   if (modal_ == ModalOp::kNone) return false;
   // Both modal keymaps are ours and both carry their own name; removing the one that is up is enough,
   // and removing by name cannot take out a layer that belongs to somebody else.
-  keymaps_.remove(modal_op_name(modal_) == std::string_view("translate") ? "Sculper Transform"
-                                                                        : "Sculper Modal");
+  const bool transform_modal = modal_ == ModalOp::kTranslate || modal_ == ModalOp::kRedoLast;
+  keymaps_.remove(transform_modal ? "Sculper Transform" : "Sculper Modal");
   modal_ = ModalOp::kNone;
   // The shell's own rows go back to the front, because they were in front before the drag.
   if (user_keymap_.has_value()) keymaps_.raise(user_keymap_->name());
@@ -1008,6 +1138,15 @@ void Application::draw_editor_content() {
           viewport_palette_, font(), overlay_);
       toolbar_drawn_ = popup.drawn;
       toolbar_listed_ = popup.rows;
+    }
+    // ... and the adjust panel after it, in the other corner: two boxes that talk about different
+    // questions never cover each other, and the panel outlives the move it belongs to.
+    if (redo_open_) {
+      const sculper::shell::editors::RedoPanelDraw panel = sculper::shell::editors::draw_redo_panel(
+          viewport->main.rect, redo_rows(), kRedoRows, style, scaler, viewport_palette_, font(),
+          overlay_);
+      redo_drawn_ = panel.drawn;
+      redo_listed_ = panel.rows;
     }
   }
 }
@@ -1708,6 +1847,16 @@ OperatorResult Application::run_operator(std::string_view name, std::string_view
       }
       return OperatorResult::kDone;
     }
+    case Operator::kRedoLast:
+      // `F9` with nothing to adjust is not a refusal - the key exists and the answer is "nothing to
+      // adjust", which the report carries as an empty `last_operation`. A key that answered "not
+      // built" for a feature this build has would be a lie in the other direction.
+      if (redo_open_) {
+        close_redo_last(true);
+        return OperatorResult::kDone;
+      }
+      open_redo_last();
+      return OperatorResult::kDone;
     case Operator::kTranslate:
       // A script that calls this has no pointer to start from, and guessing one would move the selection
       // by a number nobody asked for. A *key* has one: the mouse is wherever it already is.
@@ -1718,6 +1867,11 @@ OperatorResult Application::run_operator(std::string_view name, std::string_view
       // place, a band applies where it stands.
       if (modal_ == ModalOp::kTranslate) {
         end_move(true);
+        return OperatorResult::kDone;
+      }
+      // `APPLY` while the panel is open keeps the numbers the pointer made.
+      if (modal_ == ModalOp::kRedoLast) {
+        close_redo_last(true);
         return OperatorResult::kDone;
       }
       // `APPLY` while a band is open: the same verb as letting go of the button, applied where the
@@ -1733,6 +1887,7 @@ OperatorResult Application::run_operator(std::string_view name, std::string_view
       // `CANCEL` first for a move: it puts the vertices back where they were before anything else has a
       // chance to end a gesture that is not the one being cancelled.
       const bool had_move = end_move(false);
+      const bool had_panel = close_redo_last(false);
       const bool had_band = pointer_cancel();
       const bool had_drag = camera_.has_value() && view_nav_.cancel(*camera_);
       if (had_drag) {
@@ -1740,8 +1895,9 @@ OperatorResult Application::run_operator(std::string_view name, std::string_view
         camera_.reset();
         viewport_key_ = 0;
       }
-      return (had_toolbar || had_move || had_band || had_drag) ? OperatorResult::kCancelled
-                                                               : OperatorResult::kDone;
+      return (had_toolbar || had_move || had_panel || had_band || had_drag)
+                 ? OperatorResult::kCancelled
+                 : OperatorResult::kDone;
     }
     case Operator::kNone:
     case Operator::kCount:
@@ -1831,6 +1987,16 @@ InputOutcome Application::handle(const shell::input::Event& event) {
       break;
     }
     case EventKind::PointerMove:
+      if (modal_ == ModalOp::kRedoLast) {
+        // The panel's numbers follow the pointer, exactly as the number buttons in Blender's panel do:
+        // the offset is the value from before the panel plus the distance travelled since it opened.
+        // Absolute, so `Esc` can return to the value it started from to the last bit.
+        move_.offset = redo_base_ + offset_for(event.x - redo_start_x_, event.y - redo_start_y_);
+        last_op_.offset = move_.offset;
+        apply_last_offset(move_.offset);
+        refresh_redo_rows();
+        return outcome;
+      }
       if (modal_ == ModalOp::kTranslate) {
         // The move's pointer stream is the move's: a band cannot start under it, and the picture follows
         // because `move_pointer` bumps the scene's revision.
@@ -1845,6 +2011,7 @@ InputOutcome Application::handle(const shell::input::Event& event) {
       pointer_move(event.x, event.y);
       return outcome;
     case EventKind::PointerRelease: {
+      if (modal_ == ModalOp::kRedoLast) return outcome;
       if (modal_ == ModalOp::kTranslate) {
         // The button that started the move is not what ends it: `Enter`/`LMB` confirm and `Esc` cancels,
         // and this release has nothing to do with either. It is understood, not unhandled.
@@ -1943,6 +2110,8 @@ FrameReport Application::render() {
   marquee_edges_ = 0;
   toolbar_drawn_ = false;
   toolbar_listed_ = 0;
+  redo_drawn_ = false;
+  redo_listed_ = 0;
   compose_display_list();
 
   damage_.clear();
@@ -2007,6 +2176,8 @@ FrameReport Application::render() {
   report.marquee_edges = marquee_edges_;
   report.toolbar = toolbar_drawn_;
   report.toolbar_rows = toolbar_listed_;
+  report.redo_panel = redo_drawn_;
+  report.redo_rows = redo_listed_;
 
   last_ = report;
   ++frame_index_;

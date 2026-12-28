@@ -414,6 +414,65 @@ ToolPopupDraw draw_tool_popup(const Rect& region, const ToolPopupRow* rows, std:
   return drawn;
 }
 
+RedoPanelDraw draw_redo_panel(const Rect& region, const char* const* rows, std::uint32_t count,
+                             const ViewportStyle& style, const Scaler& scaler,
+                             const ViewportPalette& palette, const Font* font, DisplayList& list) {
+  RedoPanelDraw drawn;
+  if (rows == nullptr || count == 0) return drawn;
+  const Rect image = image_rect(region, style, scaler);
+  if (image.empty()) return drawn;
+  const std::int32_t padding = std::max(scaler.px(style.padding), 1);
+  const std::int32_t line =
+      font != nullptr ? std::max<std::int32_t>(static_cast<std::int32_t>(font->metrics().line_height()), 1) : 0;
+  const std::int32_t row_height = std::max(line, scaler.px(16.0f));
+  const std::int32_t width = std::min(scaler.px(150.0f), std::max(image.w - padding, 0));
+  if (width <= padding * 2) return drawn;
+  const std::int32_t room = std::max(image.h - padding, 0);
+  const std::uint32_t fit = row_height > 0 ? static_cast<std::uint32_t>(room / row_height) : 0u;
+  const std::uint32_t listed = std::min(count, fit);
+  if (listed == 0) return drawn;
+  const std::int32_t height = static_cast<std::int32_t>(listed) * row_height + padding;
+  // Bottom-left: the whole box sits inside the picture with half a padding of air, which keeps it off
+  // the gizmo's corner and off the header.
+  const Rect box{image.x + padding / 2, image.bottom() - height - padding / 2, width, height};
+  drawn.rows = listed;
+  drawn.dropped = count - listed;
+  drawn.width = static_cast<std::uint32_t>(box.w);
+  drawn.height = static_cast<std::uint32_t>(box.h);
+  drawn.x = static_cast<std::uint32_t>(box.x);
+  drawn.y = static_cast<std::uint32_t>(box.y);
+  const auto push = [&](const Rect& rect, const Rgba& colour) {
+    if (rect.empty()) return;
+    Item item;
+    item.rect = rect;
+    item.color = colour;
+    item.radius = 0;
+    item.layer = kLayer;
+    if (list.add(item) == kNoItem) {
+      ++drawn.dropped;
+      return;
+    }
+    drawn.drawn = true;
+  };
+  push(box, palette.header);
+  // The frame is on the bottom edge this time: the box hangs from the bottom of the picture, so that is
+  // the edge that would otherwise blend into the model.
+  push(Rect{box.x, box.bottom() - std::max(scaler.px_min1(style.hairline), 1), box.w,
+            std::max(scaler.px_min1(style.hairline), 1)},
+       palette.frame);
+  for (std::uint32_t index = 0; index < listed; ++index) {
+    const std::int32_t top = box.y + padding / 2 + static_cast<std::int32_t>(index) * row_height;
+    if (font == nullptr || line == 0) continue;
+    // The title is dimmer than the numbers: the numbers are what a user adjusts, the title is what the
+    // box is. Same two colours the popup uses, for the same reason.
+    const Rgba colour = index == 0 ? palette.text_dim : palette.text;
+    const Rect text_box{box.x + padding, top + (row_height - line) / 2,
+                        box.w - padding * 2 >= 0 ? box.w - padding * 2 : 0, line};
+    drawn.glyphs += emit_text(list, font, rows[index], text_box, box, TextStyle{}, colour, drawn.dropped);
+  }
+  return drawn;
+}
+
 std::uint32_t draw_marquee(const Rect& band, const Rect& image, const Scaler& scaler,
                            const Rgba& color, DisplayList& list) {
   const Rect area = intersect(band, image);

@@ -12,7 +12,7 @@
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
 > SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files, Blenders eigene
 > Python-Testsuite und der Keymap-Abgleich — zusammen ein Performance-Vertrag mit 880
-> Python-Tests, 46.776 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
+> Python-Tests, 46.921 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
 > ASan+UBSan+LSan, ein zweiter Compiler (clang), die Pyflakes-Regeln für Python, mypy über alle
 > Werkzeuge (Produktionscode bei null Fehlern), die
 > SDNA-Parität gegen die Referenz und ein Gate, das die **hier genannten Zahlen** mit dem
@@ -402,7 +402,7 @@ wäre. Die Tasten sind inzwischen Daten — der Abschnitt darunter.
 Im Shell-Code steht kein `if (ctrl && key == 'S')`. Eine Taste ist ein Ereignis, das Ereignis geht
 durch einen **Stapel von Keymaps**, und was herauskommt, ist ein Operatorname. Die Keymaps sind
 Blenders eigene, aus `sdna/keymap-5.2.json` generiert: 280 Keymaps, 3.095 Bindings. Die Anwendung hatte
-damit drei Operatoren (heute achtzehn, siehe die nächsten Abschnitte). Der Abstand zwischen 3.095 und drei
+damit drei Operatoren (heute neunzehn, siehe die nächsten Abschnitte). Der Abstand zwischen 3.095 und drei
 ist der Punkt dieses Schritts — er wird **gezählt**, nicht überspielt.
 
 ```
@@ -724,12 +724,13 @@ der Keymap `Screen`, die die Referenz hinter `Window` führt: die `KM_HIERARCHY`
 
 | Ebene | Zeilen | wovon übernommen |
 | --- | --- | --- |
-| `Screen` (unsere Kopie `Sculper Screen`) | 26 | **2**: `Ctrl+Z → ed.undo`, `Ctrl+Shift+Z → ed.redo` |
+| `Screen` (unsere Kopie `Sculper Screen`) | 26 | **3**: `Ctrl+Z → ed.undo`, `Ctrl+Shift+Z → ed.redo`, `F9 → screen.redo_last` |
 
-Vierundzwanzig Zeilen werden **gezählt**, nicht gepusht — und aus einem Grund, der erst beim Lesen der
+Dreiundzwanzig Zeilen werden **gezählt**, nicht gepusht — und aus einem Grund, der erst beim Lesen der
 Tabelle auffällt: die Referenz bindet `Ctrl+Z` **zweimal** (`asset.catalog_undo` für das Asset-System,
 danach `ed.undo`). Eine ungefilterte Kopie würde die erste Zeile antworten lassen und „nicht gebaut" auf
-eine Taste sagen, die gebaut ist.
+eine Taste sagen, die gebaut ist. (`F9` kam im Abschnitt „Was man gerade getan hat, bleibt einstellbar"
+dazu; die Zahl in der Tabelle ist der Stand von heute, nicht der dieses Schritts.)
 
 ```
 $ printf '%s\n' '{"op":"window","width":900,"height":600}' \
@@ -785,6 +786,55 @@ Fünf Entscheidungen:
   gleichzeitig bedeuten. Was `set_scene` ankommt, ist ein **neues Dokument** — und mit ihm geht die
   Historie, weil eine Historie, die ihr Dokument überlebt, die Änderungen von jemand anderem
   rückgängig macht.
+
+### Was man gerade getan hat, bleibt einstellbar
+
+Ein Move ist bestätigt, und dann fällt auf: er war zwei Pixel zu weit. In Blender drückt man `F9`, und
+die Zahlen der letzten Operation stehen in einem Kasten in der Ecke. `F9` ist hier die Referenzzeile
+`screen.redo_last` aus `Screen` (Zeile 9 von 26), und der Kasten ist **kein neuer Schritt**: er schreibt
+die Vertices der Operation aus ihren gemerkten Originalen plus einem Offset, den der Zeiger führt.
+
+```
+$ printf '%s\n' '{"op":"window","width":900,"height":600}' \
+               '{"op":"scene.add","primitive":"cube","size":2}' \
+               '{"op":"frame.select","index":0}' \
+               '{"op":"frame.render"}' \
+               '{"op":"input.event","kind":"key","key":"g"}' \
+               '{"op":"input.event","kind":"move","x":520,"y":330}' \
+               '{"op":"input.event","kind":"key","key":"enter"}' \
+               '{"op":"input.drain"}' \
+               '{"op":"frame.render"}' \
+               '{"op":"input.event","kind":"key","key":"f9"}' \
+               '{"op":"input.drain"}' \
+               '{"op":"frame.render"}' | sculper --headless
+# … "operator":"sculper.gesture_confirm","keymap":"Sculper Transform","undo":1,"last_operation":"translate"
+# … "hash":"3740250dac9bb329","viewport_hash":"50af899fcea92d3e","redo_panel":false
+# … "operator":"screen.redo_last","keymap":"Sculper Screen","modal_name":"redo_last","undo":1,
+#    "offset":{"x":0.520,"y":0.508,"z":-0.016}
+# … "hash":"7d9cb94a68ab75fd","viewport_hash":"50af899fcea92d3e","redo_panel":true,"redo_rows":4
+```
+
+Drei Entscheidungen:
+
+* **Ein Schritt bleibt ein Schritt.** Der Undo-Stapel hält die Vertices von *vor* dem Move; ein
+  einjustierter Move ist immer noch derselbe Move, also ist die Stufe nach dem Justieren immer noch
+  richtig — und `Ctrl+Z` nimmt das Ganze zurück, nicht die halbe Justierung. `undo` bleibt deshalb bei
+  `1`, während der Kasten offen ist. Eine Justierung, die eine zweite Stufe anlegte, würde `Ctrl+Z` zu
+  einem Werkzeug machen, das man zweimal drücken muss, um einmal rückgängig zu machen.
+* **`Esc` schließt den Kasten, nicht den Move.** Der Wert, zu dem `Esc` zurückkehrt, ist der Offset, mit
+  dem der Kasten geöffnet wurde — nicht null. Ein Justier-Kasten, der beim Zumachen den Move wegwirft,
+  wäre ein zweiter Undo-Knopf an einer Stelle, an der niemand einen erwartet.
+* **Der Kasten steht unten links, der Werkzeug-Popup oben links.** Beide sind Kästen mit Zeilen, aber sie
+  beantworten verschiedene Fragen („was war das?" gegen „was kommt als Nächstes?"), und zwei Kästen in
+  einer Ecke sind zwei Kästen übereinander, sobald ein Move mit offenem `Space` bestätigt wird. Das Bild
+  darunter bleibt dasselbe: `viewport_hash` ändert sich nicht, der Frame-`hash` schon — der Kasten ist im
+  Frame und nicht im Modell.
+
+Was `F9` **nicht** ist: ein zweiter Move. Der Kasten gehört dem letzten Move, und sobald die Historie
+sich bewegt (`Ctrl+Z`, ein neues Dokument, ein neuer Move), ist er weg — `last_operation` ist dann leer,
+und der Bericht sagt das, statt einen Kasten über eine Operation zu öffnen, die nicht mehr im Bild ist.
+Ein Move, der nichts bewegt hat, hinterlässt ebenfalls keine einstellbare Operation: drei Nullen sind
+keine Zahlen, an denen jemand dreht.
 
 ### Was man verschiebt, kann man auch wegschreiben
 
