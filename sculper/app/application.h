@@ -57,6 +57,10 @@
 
 namespace sculper::app {
 
+/// What holding `Shift` does to a drag: the same pixel travel moves the model by a tenth. It is the
+/// reference's `PRECISION` row, and the factor is Blender's.
+constexpr float kPrecisionScale = 0.1f;
+
 /// The bounds of the falloff's size: below a hundredth of a unit it reaches the pivot and nothing else,
 /// and above a hundred units the whole document is inside it - a number past either end would only make
 /// the report read like a typo. The keys multiply by 1.1 and divide by 1.1, so the clamp is what keeps a
@@ -291,6 +295,10 @@ class Application {
     if (last_op_.valid) return last_op_.constraint;
     return TransformAxis::kNone;
   }
+  /// Whether a Shift key is held down, as the transform's own map reports it (`PRECISION`). A live state
+  /// and not a property of the operation: it scales `offset_for`, so the move *and* the panel obey it,
+  /// and it is dropped when the operation ends.
+  bool precision() const { return precision_; }
   /// Proportional editing, as a *tool setting* and not as a mode of the move: `O` in the reference's
   /// `Object Mode` toggles it (`wm.context_toggle`), a move copies it when it begins, and a setting
   /// flipped while a move runs belongs to the next one - exactly as the reference's transform reads its
@@ -668,6 +676,9 @@ class Application {
   /// one-unit cube and is legible in a report.
   bool proportional_edit_ = false;
   float proportional_size_ = 1.0f;
+  /// Shift held: `sculper.precision` sets it from the key's own press and release, and `offset_for`
+  /// turns it into a tenth of the travel.
+  bool precision_ = false;
   std::optional<shell::input::Keymap> transform_modal_keymap_{};
   std::array<shell::input::Binding, kPushedTransformRows + 2> transform_bindings_{};
   std::uint32_t transform_rows_skipped_ = 0;

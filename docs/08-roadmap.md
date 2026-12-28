@@ -846,6 +846,21 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    sind damit übernommen, 36 gezählt. Zwei neue Operatoren (zweiundzwanzig), ein neuer Befehl
    (`tool.proportional`, 37 Befehle) und zwei neue Tastnamen (`pageup`, `pagedown`); 1482 Checks in
    `test_application`, 1236 in `test_headless`, 47.469 insgesamt.
+   *Vorhanden (neu):* **Präzision mit `Shift`** — die zwei `PRECISION`-Zeilen der `Transform Modal Map`
+   (`LEFT_SHIFT` und `RIGHT_SHIFT`, beide `any`) sind jetzt übernommen statt gezählt: ein Operator
+   `sculper.precision`, der kein Argument liest, sondern das Ereignis. Vier Entscheidungen: **der
+   Zustand, nicht der Druck** (Druck und Auto-Repeat heissen «an», Loslassen «aus»; ein Aufruf ohne
+   Ereignis wird abgelehnt, weil ein geratenes «an» den nächsten Zug zehnmal langsamer macht, ohne dass
+   jemand sieht warum); **der Offset wird neu gerechnet, nicht skaliert** (der Faktor sitzt in
+   `offset_for`, also springt das Objekt im Moment des Druck auf ein Zehntel und beim Loslassen zurück,
+   ohne die Maus loszulassen — dieselbe Stelle, die schon die Achsenmaske und den Falloff trägt);
+   **der Zustand stirbt mit der Operation** (`Enter`, `Esc` und das Schliessen des Kastens setzen ihn
+   zurück, und ein `G` bei gehaltenem `Shift` beginnt frei, weil die Karte den Druck eines Modifiers
+   sieht und nicht seinen Zustand); und **der Kanal kann jetzt loslassen** (`input.event` kennt `keyup`
+   und die Namen `leftshift`/`rightshift`, `input.drain` und `edit.redo_last` tragen `precision` — ein
+   Test dieser Zeilen hätte sonst die Taste für immer unten). Zweiundzwanzig der 56 Zeilen sind damit
+   übernommen, 34 gezählt. Ein neuer Operator (dreiundzwanzig) und zwei neue Tastnamen; 1553 Checks in
+   `test_application`, 1283 in `test_headless`, 47.587 insgesamt.
    *Vorhanden (neu):* **der OBJ-Schreiber** — `scene.export` schreibt die Szene als Wavefront OBJ, die
    andere Hälfte des Lesers, den es seit dem OBJ-Import gibt. Der Test ist ein **Round-Trip**:
    exportieren, Szene leeren, zurücklesen, rendern — derselbe `viewport_hash` (und derselbe

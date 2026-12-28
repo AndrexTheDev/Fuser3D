@@ -52,15 +52,16 @@ enum class ModalVerb : std::uint8_t { kNone = 0, kCancel, kApply };
 constexpr std::uint32_t kStandardModalRows = 8;
 constexpr std::uint32_t kPushedModalRows = 3;
 
-/// The same for the move's map, `Transform Modal Map`: fifty-six rows, of which twenty are pushed - the
-/// two verbs (`Any+Esc` and `Any+RMB` cancel, `Any+LMB`, `Any+Enter`, `Any+NumpadEnter` and `Any+Space`
-/// confirm), the six axis rows (`X`/`Y`/`Z` constrain one axis, `Shift+X`/`Shift+Y`/`Shift+Z` the plane
-/// perpendicular to it) and the eight falloff rows (`PageUp`/`PageDown` and the wheel, each with and
-/// without `Shift`, for the size of proportional editing). The rest is the transform tool's own
-/// vocabulary - snapping, precision, the `G`/`R`/`S` switch, the IK chain length - and is counted rather
-/// than pushed.
+/// The same for the move's map, `Transform Modal Map`: fifty-six rows, of which twenty-two are pushed -
+/// the two verbs (`Any+Esc` and `Any+RMB` cancel, `Any+LMB`, `Any+Enter`, `Any+NumpadEnter` and
+/// `Any+Space` confirm), the six axis rows (`X`/`Y`/`Z` constrain one axis, `Shift+X`/`Shift+Y`/`Shift+Z`
+/// the plane perpendicular to it), the eight falloff rows (`PageUp`/`PageDown` and the wheel, each with
+/// and without `Shift`, for the size of proportional editing) and the two precision rows (`LeftShift` and
+/// `RightShift`, bound as `ANY` - the reference names the *state* of the key, not a press). The rest is
+/// the transform tool's own vocabulary - snapping, the `G`/`R`/`S` switch, the IK chain length - and is
+/// counted rather than pushed.
 constexpr std::uint32_t kTransformModalRows = 56;
-constexpr std::uint32_t kPushedTransformRows = 20;
+constexpr std::uint32_t kPushedTransformRows = 22;
 
 /// `"CANCEL"` -> `kCancel`, `"APPLY"` or `"CONFIRM"` -> `kApply`, everything else `kNone`. Exact, in
 /// Blender's spelling, because the value comes out of the reference's table and a fuzzy match would make
@@ -101,6 +102,10 @@ FalloffStep falloff_step_from_value(std::string_view value);
 
 /// `"up"`, `"down"`, `""` - for a report and for a test that wants to read the step back.
 const char* falloff_step_name(FalloffStep step);
+
+/// `"PRECISION"` - the reference's name for "the hand is holding Shift": one verb, two rows
+/// (`LEFT_SHIFT` and `RIGHT_SHIFT`), and a key that is also a modifier everywhere else in the stack.
+bool transform_row_is_precision(std::string_view value);
 
 /// How much of an offset a vertex outside the selection receives: one at the pivot, zero at the radius
 /// and beyond, and Blender's *smooth* curve in between (`3t^2 - 2t^3`, mirrored to fall). A radius of

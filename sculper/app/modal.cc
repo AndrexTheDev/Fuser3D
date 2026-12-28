@@ -72,6 +72,8 @@ geometry::Vec3 transform_axis_mask(TransformAxis axis) {
   return geometry::Vec3{1.0f, 1.0f, 1.0f};
 }
 
+bool transform_row_is_precision(std::string_view value) { return value == "PRECISION"; }
+
 FalloffStep falloff_step_from_value(std::string_view value) {
   if (value == "PROPORTIONAL_SIZE_UP") return FalloffStep::kUp;
   if (value == "PROPORTIONAL_SIZE_DOWN") return FalloffStep::kDown;

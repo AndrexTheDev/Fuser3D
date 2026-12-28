@@ -1454,9 +1454,10 @@ void test_the_keyboard_is_data_not_a_switch() {
   CHECK(app.selection_count() == 2);
   CHECK(app.last_operator() == "object.select_all");
 
-  // The operator table itself: twenty-two names, and the ones that are ours are namespaced so they
+  // The operator table itself: twenty-three names, and the ones that are ours are namespaced so they
   // cannot be mistaken for Blender operators.
-  CHECK(sculper::app::operator_count() == 22);
+  CHECK(sculper::app::operator_count() == 23);
+  CHECK(sculper::app::find_operator("sculper.precision") == sculper::app::Operator::kPrecision);
   CHECK(sculper::app::find_operator("screen.redo_last") == sculper::app::Operator::kRedoLast);
   CHECK(sculper::app::find_operator("sculper.transform_axis") ==
         sculper::app::Operator::kTransformAxis);
@@ -2819,14 +2820,14 @@ void test_the_falloff_size_is_the_reference_key_and_its_bounds() {
     return event;
   };
 
-  // The map itself: twenty of its fifty-six rows are pushed, thirty-six counted - and no two of the
-  // pushed ones share a chord. The reference puts *two* rows on every `PageUp` (an IK chain length and
-  // the proportional size); a copy that took both would answer with the first and leave the second as
-  // dead data in a keymap that looks complete.
+  // The map itself: twenty-two of its fifty-six rows are pushed, thirty-four counted - and no two of
+  // the pushed ones share a chord. The reference puts *two* rows on every `PageUp` (an IK chain length
+  // and the proportional size); a copy that took both would answer with the first and leave the second
+  // as dead data in a keymap that looks complete.
   CHECK(app.transform_modal_keymap() != nullptr);
-  CHECK(app.transform_modal_keymap()->size() == 20);
+  CHECK(app.transform_modal_keymap()->size() == 22);
   CHECK(app.transform_modal_keymap()->duplicates() == 0);
-  CHECK(app.transform_rows_skipped() == 36);
+  CHECK(app.transform_rows_skipped() == 34);
 
   using sculper::app::OperatorResult;
   using sculper::app::FalloffStep;
@@ -2924,6 +2925,123 @@ void test_the_falloff_size_is_the_reference_key_and_its_bounds() {
                          "[[\"data_path\",\"tool_settings.use_proportional_edit_objects\"]]") ==
         OperatorResult::kDone);
   CHECK(app.proportional_edit());
+}
+
+void test_shift_halts_the_pointer() {
+  // `PRECISION`: the two `Shift` rows of the transform map. The reference binds the *state* of the key,
+  // not a press, and the state does one thing - the same travel of the hand moves the model by a tenth.
+  // This build keeps that as a factor inside `offset_for`, so the number is derived from the pointer and
+  // the jump happens the instant the key goes down or up, without letting go of the mouse.
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1200, 700), &reason));
+  sculper::render::Scene scene;
+  CHECK(add_cube(scene, &reason));
+  app.set_scene(&scene);
+  app.render();
+  const sculper::shell::Rect picture = app.layout().at(1).main.rect;
+  const std::int32_t centre_x = picture.x + picture.w / 2;
+  const std::int32_t centre_y = picture.y + picture.h / 2;
+  constexpr auto kShift = sculper::shell::input::kShift;
+  const auto key = [](EventKind kind, Key code, sculper::shell::input::ModifierMask mods) {
+    Event event;
+    event.kind = kind;
+    event.key = code;
+    event.mods = mods;
+    return event;
+  };
+  const auto move_to = [](std::int32_t x, std::int32_t y) {
+    Event event;
+    event.kind = EventKind::PointerMove;
+    event.key = Key::None;
+    event.x = x;
+    event.y = y;
+    return event;
+  };
+
+  // Outside the map, `Shift` is not this build's key: the reference binds it in the transform's own
+  // keymap and nowhere in `Object Mode`, so a bare press is refused and changes nothing.
+  CHECK(!app.precision());
+  CHECK(app.handle(key(EventKind::KeyPress, Key::LeftShift, kShift)).operators == 0);
+  CHECK(!app.precision());
+
+  CHECK(app.pick(centre_x, centre_y));
+  CHECK(app.selection_count() == 1);
+  const std::vector<Vec3> before = scene.objects()[0].mesh.positions;
+  CHECK(app.handle(key(EventKind::KeyPress, Key::G, 0)).operators == 1);
+  CHECK(app.modal_active());
+  app.handle(move_to(centre_x + 120, centre_y + 40));
+  const Vec3 free_offset = app.move_offset();
+  CHECK(sculper::geometry::length(free_offset) > 0.0f);
+
+  // The press turns fine control on, and the offset is re-derived on the spot: a tenth of the travel
+  // that is already on screen, not a tenth of the travel that arrives after this event.
+  CHECK(app.handle(key(EventKind::KeyPress, Key::LeftShift, kShift)).operators == 1);
+  CHECK(app.last_operator() == "sculper.precision");
+  CHECK(app.last_keymap() == "Sculper Transform");
+  CHECK(app.precision());
+  CHECK(sculper::geometry::length(app.move_offset() - free_offset * sculper::app::kPrecisionScale) < 1e-5f);
+
+  // Drag further with the key down: the fine offset is a tenth of the travel, and letting go at that
+  // new position puts the full travel back - the factor divides the same pointer position, it does not
+  // cap the drag or get lost on the way out.
+  app.handle(move_to(centre_x + 200, centre_y + 70));
+  const Vec3 fine_offset = app.move_offset();
+  CHECK(sculper::geometry::length(fine_offset) > sculper::geometry::length(free_offset) * 0.1f);
+  CHECK(app.handle(key(EventKind::KeyRelease, Key::LeftShift, 0)).operators == 1);
+  CHECK(!app.precision());
+  CHECK(sculper::geometry::length(app.move_offset() - fine_offset * 10.0f) < 1e-4f);
+
+  // The right `Shift` is the reference's second row and it says the same thing: down is fine again, from
+  // the same pointer position, so the offset returns to exactly where the left key had it.
+  CHECK(app.handle(key(EventKind::KeyPress, Key::RightShift, kShift)).operators == 1);
+  CHECK(app.precision());
+  CHECK(sculper::geometry::length(app.move_offset() - fine_offset) < 1e-6f);
+
+  // An auto-repeat of a key that is already down is the same state: the operator runs (a script can send
+  // one), the offset stands, and nothing is re-derived for a finger held still.
+  Event repeat = key(EventKind::KeyRepeat, Key::RightShift, kShift);
+  CHECK(app.run_operator("sculper.precision", "", &repeat) ==
+        sculper::app::OperatorResult::kDone);
+  CHECK(app.precision());
+  CHECK(sculper::geometry::length(app.move_offset() - fine_offset) < 1e-6f);
+  CHECK(app.run_operator("sculper.precision", "") == sculper::app::OperatorResult::kUnknown);
+  CHECK(app.precision());
+  CHECK(app.handle(key(EventKind::KeyRelease, Key::RightShift, 0)).operators == 1);
+  CHECK(!app.precision());
+  CHECK(app.handle(key(EventKind::KeyPress, Key::LeftShift, kShift)).operators == 1);
+
+  // A confirmed move is one step, and the scene holds the *fine* offset - the tenth, not the travel.
+  CHECK(app.handle(key(EventKind::KeyPress, Key::Enter, 0)).operators == 1);
+  CHECK(app.undo_depth() == 1);
+  CHECK(app.last_operation() == "translate");
+  // The key state does not outlive the operation it was held through: `Enter` while `Shift` is still
+  // down ends a move, it does not leave the next one permanently fine.
+  CHECK(!app.precision());
+  CHECK(scene.objects()[0].mesh.positions.size() == before.size());
+  for (std::size_t index = 0; index < before.size(); ++index) {
+    CHECK(sculper::geometry::length((scene.objects()[0].mesh.positions[index] - before[index]) -
+                                    fine_offset) < 1e-4f);
+  }
+
+  // `Esc` is the other way out: it takes back what the fine move made, and the key state with it.
+  const std::vector<Vec3> after_confirm = scene.objects()[0].mesh.positions;
+  CHECK(app.handle(key(EventKind::KeyPress, Key::G, 0)).operators == 1);
+  CHECK(app.handle(key(EventKind::KeyPress, Key::LeftShift, kShift)).operators == 1);
+  app.handle(move_to(centre_x + 300, centre_y + 300));
+  CHECK(app.precision());
+  CHECK(app.handle(key(EventKind::KeyPress, Key::Escape, 0)).cancelled == 1);
+  CHECK(!app.precision());
+  CHECK(scene.objects()[0].mesh.positions == after_confirm);
+  CHECK(app.undo_depth() == 1);
+
+  // The rows are `ANY` on `Shift` itself and nothing else: `Shift+G` is not a row of this map, so the
+  // move cannot be opened while the modifier is down - the reference needs its own `Shift+G` binding for
+  // that, and it does not have one.
+  CHECK(app.pick(centre_x, centre_y));
+  CHECK(app.handle(key(EventKind::KeyPress, Key::G, kShift)).operators == 0);
+  CHECK(!app.modal_active());
+  CHECK(!app.precision());
 }
 
 void test_a_move_that_moved_nothing_is_not_adjustable() {
@@ -3238,6 +3356,7 @@ void run_all() {
   test_the_axes_of_the_transform_map_mask_the_move();
   test_the_falloff_reaches_past_the_selection();
   test_the_falloff_size_is_the_reference_key_and_its_bounds();
+  test_shift_halts_the_pointer();
   test_a_cancelled_move_leaves_no_step();
   test_the_history_is_bounded_and_a_new_edit_forgets_the_future();
   test_a_new_document_forgets_the_history();

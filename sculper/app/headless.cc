@@ -371,12 +371,12 @@ constexpr OpInfo kOps[] = {
     {"edit.undo", "", "undone, undo, redo, label"},
     {"edit.redo", "", "redone, undo, redo, label"},
     {"edit.redo_last", "",
-     "adjustable, redo_panel, operation, constraint, offset{x,y,z}, proportional, falloff, undo, redo"},
+     "adjustable, redo_panel, operation, constraint, precision, offset{x,y,z}, proportional, falloff, undo, redo"},
     {"tool.proportional", "enabled (flag), size (number)", "proportional, falloff"},
-    {"input.event", "kind (press|move|release|key|wheel), x, y (integer, window pixels), button (left|right|middle), key (name), wheel (integer notches), axis (vertical|horizontal), shift, alt, ctrl (flags)",
+    {"input.event", "kind (press|move|release|key|keyup|wheel), x, y (integer, window pixels), button (left|right|middle), key (name), wheel (integer notches), axis (vertical|horizontal), shift, alt, ctrl (flags)",
      "queued, kind, pending, merged, dropped, cancelled"},
     {"input.drain", "",
-     "events, clicks, bands, cancelled, unhandled, keys, operators, refused, swallowed, operator, keymap, tool, box_armed, toolbar, modal, modal_name, undo, redo, undo_label, last_operation, redo_panel, constraint, proportional, falloff, offset{x,y,z}, nav, view_moved, view_yaw, view_pitch, view_distance, found, selection, selection_count, selection_names, pending"},
+     "events, clicks, bands, cancelled, unhandled, keys, operators, refused, swallowed, operator, keymap, tool, box_armed, toolbar, modal, modal_name, undo, redo, undo_label, last_operation, redo_panel, constraint, precision, proportional, falloff, offset{x,y,z}, nav, view_moved, view_yaw, view_pitch, view_distance, found, selection, selection_count, selection_names, pending"},
     {"frame.box", "x0, y0, x1, y1 (integer, window pixels), add, subtract, enclose (flags)", "objects, op, band, add, subtract, enclose, selection, selection_count, selection_names"},
     {"scene.box", "x0, y0, x1, y1 (number), width, height (integer, default 320x240), enclose (flag)", "objects, band, indices, names, x0, y0, x1, y1, width, height"},
     {"view.inspect", "columns (8..160), rows (0..120), colours (0..8)", "region, rect, columns, rows, pixels, mean_luma, distinct_colours, distinct_capped, colours[{rgba,permille}], ramp, hash, dhash, ahash, ascii"},
@@ -486,6 +486,16 @@ bool named_key(const std::string& name, sculper::shell::input::Key* key) {
   }
   if (name == "pagedown") {
     *key = Key::PageDown;
+    return true;
+  }
+  // The two `Shift` keys are one `PRECISION` row each: during a transform they are the fine control, and
+  // a stream that cannot say "down" and "up" cannot test a row the reference binds to the key's *state*.
+  if (name == "leftshift") {
+    *key = Key::LeftShift;
+    return true;
+  }
+  if (name == "rightshift") {
+    *key = Key::RightShift;
     return true;
   }
   // `F9` is the adjust-last key, and it is the only function key this layer can act on: the others in
@@ -1202,6 +1212,7 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
                ",\"was_open\":" + flag_text(was_open) +
                ",\"operation\":" + quote(application_->last_operation()) +
                ",\"constraint\":" + quote(app::transform_axis_name(application_->transform_constraint())) +
+               ",\"precision\":" + flag_text(application_->precision()) +
                ",\"offset\":" + vec_json(application_->move_offset()) +
                ",\"proportional\":" + flag_text(application_->proportional_active()) +
                ",\"falloff\":" +
@@ -1305,19 +1316,24 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
                           : (sign > 0 ? sculper::shell::input::Key::WheelUp
                                       : sculper::shell::input::Key::WheelDown);
         }
-      } else if (kind == "key") {
+      } else if (kind == "key" || kind == "keyup") {
         if (!key_present) {
           failure = "the parameter \"key\" is required for a key event";
           ok = false;
         } else if (!named_key(key_name, &event.key)) {
           failure = "\"key\" is not a name this layer knows: letters a-z, escape, space, enter, tab, "
-                    "backspace, home, numpad0, numpad1, numpad3, numpad5, numpad7, numpaddecimal";
+                    "backspace, home, pageup, pagedown, f9, leftshift, rightshift, numpad0, numpad1, "
+                    "numpad3, numpad5, numpad7, numpaddecimal";
           ok = false;
         } else {
-          event.kind = sculper::shell::input::EventKind::KeyPress;
+          // `key` is a press and `keyup` the release that ends it. The distinction exists because two
+          // rows of the reference's transform map (`PRECISION`) are about the key being *held*: a stream
+          // that could only press would leave every test of them with the key down forever.
+          event.kind = kind == "key" ? sculper::shell::input::EventKind::KeyPress
+                                     : sculper::shell::input::EventKind::KeyRelease;
         }
       } else {
-        failure = "\"kind\" is one of press, move, release, key";
+        failure = "\"kind\" is one of press, move, release, key, keyup, wheel";
         ok = false;
       }
       if (ok) {
@@ -1358,6 +1374,7 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
                ",\"last_operation\":" + quote(application_->last_operation()) +
                ",\"redo_panel\":" + flag_text(application_->redo_panel_open()) +
                ",\"constraint\":" + quote(app::transform_axis_name(application_->transform_constraint())) +
+               ",\"precision\":" + flag_text(application_->precision()) +
                ",\"proportional\":" + flag_text(application_->proportional_active()) +
                ",\"falloff\":" +
                real_text(static_cast<double>(application_->falloff_in_effect())) +
