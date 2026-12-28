@@ -1949,6 +1949,72 @@ void test_a_document_of_two_objects_keeps_its_parts() {
   std::filesystem::remove(path, ignored);
 }
 
+void test_f9_keeps_the_last_move_adjustable() {
+  // The same claim as the application's test, seen through the JSON channel: a move confirmed with a key
+  // stays adjustable with `F9`, the panel is drawn without moving the model, and the whole thing is one
+  // undo step - an adjustment is not a second operation.
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"window\",\"width\":900,\"height\":600}", &result, &error));
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":2}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.select\",\"index\":0}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  const std::uint64_t selection = 1;
+  CHECK(contains(result, "\"selection_count\":" + std::to_string(selection)));
+
+  // Nothing to adjust yet: the key runs, and the report says the panel stayed closed.
+  CHECK(run(session, "{\"op\":\"edit.redo_last\"}", &result, &error));
+  CHECK(contains(result, "\"adjustable\":false"));
+  CHECK(contains(result, "\"redo_panel\":false"));
+
+  // One move, through the keyboard and the pointer stream.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"g\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"modal_name\":\"translate\""));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"move\",\"x\":520,\"y\":340}",
+            &result, &error));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"enter\"}", &result,
+            &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"undo\":1"));
+  CHECK(contains(result, "\"last_operation\":\"translate\""));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  const std::string moved_view = string_field(result, "viewport_hash");
+  const std::string moved_frame = string_field(result, "hash");
+  CHECK(!moved_view.empty());
+  CHECK(contains(result, "\"redo_panel\":false"));
+
+  // `F9`: the panel opens through the reference's `Screen` row, the model does not move, and the frame is
+  // a different picture because the box is in it.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"f9\"}", &result,
+            &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operator\":\"screen.redo_last\""));
+  CHECK(contains(result, "\"keymap\":\"Sculper Screen\""));
+  CHECK(contains(result, "\"modal_name\":\"redo_last\""));
+  CHECK(contains(result, "\"redo_panel\":true"));
+  CHECK(contains(result, "\"undo\":1"));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(contains(result, "\"redo_panel\":true"));
+  CHECK(contains(result, "\"redo_rows\":4"));
+  CHECK(string_field(result, "viewport_hash") == moved_view);
+  CHECK(string_field(result, "hash") != moved_frame);
+
+  // The command without a keyboard: it closes the panel it finds open, and `edit.undo` afterwards takes
+  // back the whole move - one step, adjusted or not. Then there is nothing left to adjust.
+  CHECK(run(session, "{\"op\":\"edit.redo_last\"}", &result, &error));
+  CHECK(contains(result, "\"was_open\":true"));
+  CHECK(contains(result, "\"redo_panel\":false"));
+  CHECK(contains(result, "\"undo\":1"));
+  CHECK(run(session, "{\"op\":\"edit.undo\"}", &result, &error));
+  CHECK(contains(result, "\"undone\":true"));
+  CHECK(contains(result, "\"undo\":0"));
+  CHECK(run(session, "{\"op\":\"edit.redo_last\"}", &result, &error));
+  CHECK(contains(result, "\"adjustable\":false"));
+  CHECK(contains(result, "\"operation\":\"\""));
+}
+
 void test_an_obj_file_from_disk_reaches_the_picture() {
   // A tetrahedron written the way a script would write it, next to the suite. A relative name and not
   // `temp_directory_path()`: a Windows path is `C:\\Users\\...`, and inside a JSON command every one of
@@ -2016,6 +2082,7 @@ void test_the_environment_lists_the_scene() {
   CHECK(run(session, "{\"op\":\"env\"}", &result, &error));
   CHECK(contains(result, "\"op\":\"scene.add\""));
   CHECK(contains(result, "\"op\":\"scene.import\""));
+  CHECK(contains(result, "\"op\":\"edit.redo_last\""));
   CHECK(contains(result, "\"op\":\"view.render\""));
   CHECK(contains(result, "\"op\":\"view.write\""));
   CHECK(contains(result, "\"max_scene_triangles\":"));
@@ -2065,6 +2132,7 @@ int main() {
   test_the_scene_commands_build_a_model();
   test_a_render_before_geometry_is_an_empty_picture_not_an_error();
   test_the_same_scene_twice_is_the_same_picture();
+  test_f9_keeps_the_last_move_adjustable();
   test_an_obj_file_from_disk_reaches_the_picture();
   test_a_document_can_leave_the_process();
   test_a_document_of_two_objects_keeps_its_parts();

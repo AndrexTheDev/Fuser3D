@@ -17,6 +17,7 @@ constexpr OperatorEntry kOperators[] = {
     {"ed.redo", Operator::kRedo},
     {"ed.undo", Operator::kUndo},
     {"object.select_all", Operator::kSelectAll},
+    {"screen.redo_last", Operator::kRedoLast},
     {"sculper.gesture_cancel", Operator::kGestureCancel},
     {"sculper.gesture_confirm", Operator::kGestureConfirm},
     {"transform.translate", Operator::kTranslate},

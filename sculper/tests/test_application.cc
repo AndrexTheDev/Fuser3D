@@ -1453,9 +1453,10 @@ void test_the_keyboard_is_data_not_a_switch() {
   CHECK(app.selection_count() == 2);
   CHECK(app.last_operator() == "object.select_all");
 
-  // The operator table itself: sixteen names, and the ones that are ours are namespaced so they cannot
-  // be mistaken for Blender operators.
-  CHECK(sculper::app::operator_count() == 18);
+  // The operator table itself: nineteen names, and the ones that are ours are namespaced so they
+  // cannot be mistaken for Blender operators.
+  CHECK(sculper::app::operator_count() == 19);
+  CHECK(sculper::app::find_operator("screen.redo_last") == sculper::app::Operator::kRedoLast);
   CHECK(sculper::app::find_operator("transform.translate") == sculper::app::Operator::kTranslate);
   CHECK(sculper::app::find_operator("sculper.gesture_confirm") ==
         sculper::app::Operator::kGestureConfirm);
@@ -2093,18 +2094,22 @@ void test_an_edit_can_be_taken_back() {
     return event;
   };
 
-  // The reference's own layer: `Screen` has twenty-six rows, this build answers two of them, and the
-  // two are the reference's rows, not ours - `Ctrl+Z` and `Ctrl+Shift+Z`.
+  // The reference's own layer: `Screen` has twenty-six rows, this build answers three of them, and the
+  // three are the reference's rows, not ours - `F9`, `Ctrl+Z` and `Ctrl+Shift+Z`, in the order the
+  // reference lists them, because a copy that sorted them would be a copy that disagrees with the dump.
   const sculper::shell::input::Keymap* screen = app.screen_keymap();
   CHECK(screen != nullptr);
   CHECK(screen->size() == sculper::app::kPushedScreenRows);
   CHECK(app.screen_rows_skipped() == sculper::app::kScreenRows - sculper::app::kPushedScreenRows);
   CHECK(std::string_view(screen->name()) == "Sculper Screen");
-  CHECK(std::string_view(screen->at(0).op) == "ed.undo");
-  CHECK(screen->at(0).key == Key::Z);
-  CHECK(screen->at(0).mods == sculper::shell::input::kCtrl);
-  CHECK(std::string_view(screen->at(1).op) == "ed.redo");
-  CHECK(screen->at(1).mods == (sculper::shell::input::kCtrl | sculper::shell::input::kShift));
+  CHECK(std::string_view(screen->at(0).op) == "screen.redo_last");
+  CHECK(screen->at(0).key == Key::F9);
+  CHECK(screen->at(0).mods == 0u);
+  CHECK(std::string_view(screen->at(1).op) == "ed.undo");
+  CHECK(screen->at(1).key == Key::Z);
+  CHECK(screen->at(1).mods == sculper::shell::input::kCtrl);
+  CHECK(std::string_view(screen->at(2).op) == "ed.redo");
+  CHECK(screen->at(2).mods == (sculper::shell::input::kCtrl | sculper::shell::input::kShift));
 
   // One move, confirmed.
   CHECK(app.pick(centre_x, centre_y));
@@ -2150,6 +2155,217 @@ void test_an_edit_can_be_taken_back() {
   CHECK(app.redo_depth() == 1);  // the step that was undone is still redoable
   app.handle(press(Key::Z, sculper::shell::input::kCtrl | sculper::shell::input::kShift));
   CHECK(all_positions(scene) == after_move);
+}
+
+void test_the_last_move_stays_adjustable() {
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1200, 700), &reason));
+  sculper::render::Scene scene;
+  CHECK(add_cube(scene, &reason));
+  app.set_scene(&scene);
+  const sculper::app::FrameReport first_frame = app.render();
+  const sculper::shell::Rect picture = app.layout().at(1).main.rect;
+  const std::int32_t centre_x = picture.x + picture.w / 2;
+  const std::int32_t centre_y = picture.y + picture.h / 2;
+  const auto pointer = [](EventKind kind, std::int32_t x, std::int32_t y) {
+    Event event;
+    event.kind = kind;
+    event.key = Key::None;
+    event.x = x;
+    event.y = y;
+    return event;
+  };
+  const auto press = [](Key key) {
+    Event event;
+    event.kind = EventKind::KeyPress;
+    event.key = key;
+    return event;
+  };
+  const auto press_with = [](Key key, sculper::shell::input::ModifierMask mods) {
+    Event event;
+    event.kind = EventKind::KeyPress;
+    event.key = key;
+    event.mods = mods;
+    return event;
+  };
+
+  // `F9` before anything was moved: the key exists, and the answer is "there is nothing to adjust".
+  CHECK(app.last_operation().empty());
+  const sculper::app::InputOutcome early = app.handle(press(Key::F9));
+  CHECK(early.operators == 1);
+  CHECK(early.refused == 0);
+  CHECK(app.last_keymap() == "Sculper Screen");
+  CHECK(!app.redo_panel_open());
+  CHECK(!app.modal_active());
+
+  // One move, confirmed.
+  CHECK(app.pick(centre_x, centre_y));
+  const std::vector<float> before_move = all_positions(scene);
+  const auto centre_before = [&scene]() {
+    sculper::geometry::Box box;
+    for (const Vec3& position : scene.objects()[0].mesh.positions) box.grow(position);
+    return (box.min + box.max) * 0.5f;
+  };
+  const Vec3 start_centre = centre_before();
+  CHECK(app.handle(press(Key::G)).operators == 1);
+  app.handle(pointer(EventKind::PointerMove, centre_x + 70, centre_y + 30));
+  CHECK(app.handle(press(Key::Enter)).operators == 1);
+  CHECK(app.undo_depth() == 1);
+  CHECK(app.last_operation() == "translate");
+  const std::vector<float> after_move = all_positions(scene);
+  CHECK(after_move != before_move);
+  const sculper::app::FrameReport moved_frame = app.render();
+
+  // `F9` opens the panel: the modal layer is the transform's, the picture is untouched, and the frame
+  // reports the box - which is why the frame's hash changes while the *viewport* hash does not.
+  CHECK(app.handle(press(Key::F9)).operators == 1);
+  CHECK(app.redo_panel_open());
+  CHECK(app.modal_active());
+  CHECK(app.modal_name() == std::string_view("redo_last"));
+  CHECK(app.last_keymap() == "Sculper Screen");
+  CHECK(app.keymaps().size() == 8);  // the six-layer stack plus the modal layer on top
+  // The panel's live number is the *operation's* offset, not a delta from the panel's opening: it is what
+  // the picture shows, so the centre of the model sits exactly one offset from where the move started.
+  const auto centre_of = [&scene]() {
+    sculper::geometry::Box box;
+    for (const Vec3& position : scene.objects()[0].mesh.positions) box.grow(position);
+    return (box.min + box.max) * 0.5f;
+  };
+  CHECK(sculper::geometry::length(app.move_offset()) > 0.0f);
+  // To float precision and not to the last bit: the vertices are `original + offset` and the centre is
+  // the mean of the box, so the two orders of rounding differ by an ulp. The claim is the number, not the
+  // arithmetic that produced it.
+  CHECK(sculper::geometry::length(centre_of() - (start_centre + app.move_offset())) < 1e-4f);
+  CHECK(app.redo_row_count() == 4);
+  CHECK(app.redo_rows() != nullptr);
+  CHECK(all_positions(scene) == after_move);  // opening the panel moves nothing
+  const sculper::app::FrameReport panel_frame = app.render();
+  CHECK(panel_frame.redo_panel);
+  CHECK(panel_frame.redo_rows == 4);
+  CHECK(panel_frame.viewport_hash == moved_frame.viewport_hash);  // the model did not move
+  CHECK(panel_frame.hash != moved_frame.hash);                     // the panel is drawn
+  CHECK(first_frame.viewport_hash != 0);
+
+  // The pointer adjusts the numbers, live, and the panel is still the *same* step: one move, one undo.
+  app.handle(pointer(EventKind::PointerMove, centre_x + 120, centre_y + 30));
+  CHECK(all_positions(scene) != after_move);
+  CHECK(app.undo_depth() == 1);
+  const std::vector<float> adjusted = all_positions(scene);
+  CHECK(adjusted != before_move);
+
+  // `Esc` puts the number back to what the panel opened with - not to before the move.
+  CHECK(app.handle(press(Key::Escape)).cancelled == 1);
+  CHECK(!app.redo_panel_open());
+  CHECK(!app.modal_active());
+  CHECK(all_positions(scene) == after_move);
+  CHECK(app.undo_depth() == 1);
+  CHECK(app.last_operation() == "translate");  // still adjustable: `F9` again
+
+  // `Enter` keeps an adjustment, and `Ctrl+Z` still takes back the whole move - not half of it.
+  CHECK(app.handle(press(Key::F9)).operators == 1);
+  app.handle(pointer(EventKind::PointerMove, centre_x + 150, centre_y + 45));
+  const std::vector<float> kept = all_positions(scene);
+  CHECK(kept != after_move);
+  CHECK(app.handle(press(Key::Enter)).operators == 1);
+  CHECK(!app.redo_panel_open());
+  CHECK(all_positions(scene) == kept);
+  CHECK(app.undo_depth() == 1);
+  CHECK(app.handle(press_with(Key::Z, sculper::shell::input::kCtrl)).operators == 1);
+  CHECK(all_positions(scene) == before_move);
+
+  // ... and after the stack moved, there is nothing left to adjust: the operation `F9` would rewrite is
+  // in the redo stack, and a panel over it would adjust geometry that is not in the picture.
+  CHECK(app.last_operation().empty());
+  CHECK(app.handle(press(Key::F9)).operators == 1);
+  CHECK(!app.redo_panel_open());
+}
+
+void test_the_panel_never_sits_on_a_move_in_flight() {
+  // Two orders that would otherwise leave a half-open modal: `F9` while a move is open would push the
+  // transform's keymap over the move's own (the same layer twice), and a new `G` while the panel is open
+  // would start a second operation under a panel that belongs to the first. Both are refused, and the
+  // second one closes the panel where it stands.
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1200, 700), &reason));
+  sculper::render::Scene scene;
+  CHECK(add_cube(scene, &reason));
+  app.set_scene(&scene);
+  app.render();
+  const sculper::shell::Rect picture = app.layout().at(1).main.rect;
+  const std::int32_t centre_x = picture.x + picture.w / 2;
+  const std::int32_t centre_y = picture.y + picture.h / 2;
+  const auto pointer = [](EventKind kind, std::int32_t x, std::int32_t y) {
+    Event event;
+    event.kind = kind;
+    event.key = Key::None;
+    event.x = x;
+    event.y = y;
+    return event;
+  };
+  const auto press = [](Key key) {
+    Event event;
+    event.kind = EventKind::KeyPress;
+    event.key = key;
+    return event;
+  };
+
+  CHECK(app.pick(centre_x, centre_y));
+  CHECK(app.handle(press(Key::G)).operators == 1);
+  app.handle(pointer(EventKind::PointerMove, centre_x + 40, centre_y + 40));
+  // `F9` during the move: the key is answered, and nothing opens.
+  CHECK(app.handle(press(Key::F9)).operators == 1);
+  CHECK(!app.redo_panel_open());
+  CHECK(app.modal_name() == std::string_view("translate"));
+  CHECK(app.keymaps().size() == 8);
+  CHECK(app.handle(press(Key::Enter)).operators == 1);
+  CHECK(app.undo_depth() == 1);
+  const std::vector<float> after_first = all_positions(scene);
+
+  // `G` while the panel is open: the panel closes, keeping what it shows, and the new move starts from
+  // there - one step each, and the second one is the one `F9` would adjust afterwards.
+  CHECK(app.handle(press(Key::F9)).operators == 1);
+  CHECK(app.redo_panel_open());
+  CHECK(app.handle(press(Key::G)).operators == 1);
+  CHECK(!app.redo_panel_open());
+  CHECK(app.modal_name() == std::string_view("translate"));
+  CHECK(app.keymaps().size() == 8);
+  CHECK(all_positions(scene) == after_first);  // closing the panel kept its numbers
+  app.handle(pointer(EventKind::PointerMove, centre_x + 80, centre_y + 70));
+  CHECK(app.handle(press(Key::Enter)).operators == 1);
+  CHECK(app.undo_depth() == 2);
+  CHECK(app.last_operation() == "translate");
+  CHECK(app.handle(press(Key::F9)).operators == 1);
+  CHECK(app.redo_panel_open());
+  CHECK(app.handle(press(Key::Escape)).cancelled == 1);
+  CHECK(!app.redo_panel_open());
+  CHECK(app.undo_depth() == 2);
+}
+
+void test_a_move_that_moved_nothing_is_not_adjustable() {
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1200, 700), &reason));
+  sculper::render::Scene scene;
+  CHECK(add_cube(scene, &reason));
+  app.set_scene(&scene);
+  app.render();
+  const sculper::shell::Rect picture = app.layout().at(1).main.rect;
+  const auto press = [](Key key) {
+    Event event;
+    event.kind = EventKind::KeyPress;
+    event.key = key;
+    return event;
+  };
+  CHECK(app.pick(picture.x + picture.w / 2, picture.y + picture.h / 2));
+  CHECK(app.handle(press(Key::G)).operators == 1);
+  CHECK(app.handle(press(Key::Enter)).operators == 1);
+  CHECK(app.undo_depth() == 0);
+  // Three zeros are not numbers anybody can adjust, so there is no operation to re-open.
+  CHECK(app.last_operation().empty());
+  CHECK(app.handle(press(Key::F9)).operators == 1);
+  CHECK(!app.redo_panel_open());
 }
 
 void test_a_cancelled_move_leaves_no_step() {
@@ -2433,6 +2649,9 @@ void run_all() {
   test_a_drag_owns_the_keys_while_it_is_open();
   test_the_first_modal_waits_for_a_key_of_its_own();
   test_an_edit_can_be_taken_back();
+  test_the_last_move_stays_adjustable();
+  test_a_move_that_moved_nothing_is_not_adjustable();
+  test_the_panel_never_sits_on_a_move_in_flight();
   test_a_cancelled_move_leaves_no_step();
   test_the_history_is_bounded_and_a_new_edit_forgets_the_future();
   test_a_new_document_forgets_the_history();
