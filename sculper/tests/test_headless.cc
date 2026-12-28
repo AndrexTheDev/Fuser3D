@@ -2359,6 +2359,95 @@ void test_shift_is_fine_control_and_its_release_is_a_key_up() {
   CHECK(contains(error, "leftshift"));
 }
 
+void test_r_turns_the_selection_and_the_report_carries_the_angle() {
+  // The second transformation on the same map, seen from the text channel: `r` opens it, the pointer
+  // writes an angle, `Shift` divides it, `enter` is one step - and the report carries the number, so a
+  // script can check the turn without a picture.
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"window\",\"width\":900,\"height\":600}", &result, &error));
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":2}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.select\",\"index\":0}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  const std::string flat = string_field(result, "viewport_hash");
+
+  // `r` is `transform.rotate` from `Object Mode`, and the map that comes with it is the transform's.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"r\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operator\":\"transform.rotate\""));
+  CHECK(contains(result, "\"keymap\":\"Object Mode\""));
+  CHECK(contains(result, "\"modal\":true"));
+  CHECK(contains(result, "\"modal_name\":\"rotate\""));
+  CHECK(contains(result, "\"angle\":0.000"));
+
+  // The first pointer event is the hand's reference: the turn is zero, and the picture did not move.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"move\",\"x\":560,\"y\":300}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(std::abs(real_field(result, "angle")) < 1e-3);
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(string_field(result, "viewport_hash") == flat);
+
+  // A quarter turn of the hand is a quarter turn of the model - and whatever the pivot's pixel is, the
+  // number is a number: nonzero, and the picture follows it.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"move\",\"x\":560,\"y\":420}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  const double turned = real_field(result, "angle");
+  CHECK(std::abs(turned) > 1.0);
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(string_field(result, "viewport_hash") != flat);
+
+  // `Shift` is `PRECISION` and the angle is derived from the accumulated hand, so the same pointer
+  // position at a tenth of the turn: the ratio is exact and needs no idea of where the pivot sits.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"leftshift\"}", &result,
+            &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operator\":\"sculper.precision\""));
+  CHECK(contains(result, "\"precision\":true"));
+  CHECK(std::abs(real_field(result, "angle") - turned * 0.1) < 1e-2);
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"keyup\",\"key\":\"leftshift\"}", &result,
+            &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(std::abs(real_field(result, "angle") - turned) < 1e-3);
+
+  // `x` turns about the world x axis instead of the view's, and the angle stays: the axis is the
+  // constraint, not a second number.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"x\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operator\":\"sculper.transform_axis\""));
+  CHECK(contains(result, "\"constraint\":\"x\""));
+  CHECK(std::abs(real_field(result, "angle") - turned) < 1e-3);
+
+  // `enter` confirms it as one step, the modal goes, and the angle is zero again - a rotation is not a
+  // translation, so the report's `offset` stays zero and `angle` is where the number lives.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"enter\"}", &result,
+            &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"modal\":false"));
+  CHECK(contains(result, "\"undo\":1"));
+  CHECK(contains(result, "\"angle\":0.000"));
+  CHECK(offset_field(result) == "\"x\":0.000,\"y\":0.000,\"z\":0.000");
+  // ... and `edit.redo_last` has nothing to adjust, because the panel's numbers are a translation.
+  CHECK(run(session, "{\"op\":\"edit.redo_last\"}", &result, &error));
+  CHECK(contains(result, "\"adjustable\":false"));
+  CHECK(contains(result, "\"redo_panel\":false"));
+
+  // `edit.undo` puts the cube back: the same picture as before the turn, byte for byte.
+  CHECK(run(session, "{\"op\":\"edit.undo\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(string_field(result, "viewport_hash") == flat);
+
+  // `r` with nothing selected is refused by name, and no modal opens: the key ran, and there was no
+  // selection for it to turn.
+  CHECK(run(session, "{\"op\":\"frame.select\",\"clear\":true}", &result, &error));
+  CHECK(contains(result, "\"selection_count\":0"));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"r\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operator\":\"transform.rotate\""));
+  CHECK(contains(result, "\"refused\":1"));
+  CHECK(contains(result, "\"modal\":false"));
+}
+
 void test_an_obj_file_from_disk_reaches_the_picture() {
   // A tetrahedron written the way a script would write it, next to the suite. A relative name and not
   // `temp_directory_path()`: a Windows path is `C:\\Users\\...`, and inside a JSON command every one of
@@ -2481,6 +2570,7 @@ int main() {
   test_proportional_editing_drags_the_neighbours_by_a_weight();
   test_o_and_the_falloff_keys_are_the_reference_rows();
   test_shift_is_fine_control_and_its_release_is_a_key_up();
+  test_r_turns_the_selection_and_the_report_carries_the_angle();
   test_an_obj_file_from_disk_reaches_the_picture();
   test_a_document_can_leave_the_process();
   test_a_document_of_two_objects_keeps_its_parts();

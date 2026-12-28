@@ -12,7 +12,7 @@
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
 > SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files, Blenders eigene
 > Python-Testsuite und der Keymap-Abgleich — zusammen ein Performance-Vertrag mit 880
-> Python-Tests, 47.587 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
+> Python-Tests, 47.847 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
 > ASan+UBSan+LSan, ein zweiter Compiler (clang), die Pyflakes-Regeln für Python, mypy über alle
 > Werkzeuge (Produktionscode bei null Fehlern), die
 > SDNA-Parität gegen die Referenz und ein Gate, das die **hier genannten Zahlen** mit dem
@@ -402,7 +402,7 @@ wäre. Die Tasten sind inzwischen Daten — der Abschnitt darunter.
 Im Shell-Code steht kein `if (ctrl && key == 'S')`. Eine Taste ist ein Ereignis, das Ereignis geht
 durch einen **Stapel von Keymaps**, und was herauskommt, ist ein Operatorname. Die Keymaps sind
 Blenders eigene, aus `sdna/keymap-5.2.json` generiert: 280 Keymaps, 3.095 Bindings. Die Anwendung hatte
-damit drei Operatoren (heute dreiundzwanzig, siehe die nächsten Abschnitte). Der Abstand zwischen 3.095 und drei
+damit drei Operatoren (heute vierundzwanzig, siehe die nächsten Abschnitte). Der Abstand zwischen 3.095 und drei
 ist der Punkt dieses Schritts — er wird **gezählt**, nicht überspielt.
 
 ```
@@ -675,7 +675,7 @@ die während des Zugs ganz oben liegt, heißt in der Referenz `Transform Modal M
 | `PageUp` / `PageDown`, Rad, je mit `Shift` | `PROPORTIONAL_SIZE_UP/DOWN` | **übernommen** — `sculper.falloff` vergrößert/verkleinert die Falloff-Weite (s. „Der Falloff zieht die Nachbarn mit") |
 | `Any+Ctrl`, `Any+Shift+Ctrl` | `SNAP`, `SNAP_OFF` | **nicht übernommen** (kein Snapping) |
 | `PageUp`/`PageDown`/Rad, je mit `Shift` (zweite Zeile) | `AUTOIK_CHAIN_LEN_UP/DOWN` | **nicht übernommen** (keine IK-Ketten) |
-| `G`, `R`, `S` während des Zugs | Wechsel der Transformation | **nicht übernommen** (gezählt) |
+| `G`, `R`, `S` während des Zugs | Wechsel der Transformation | **nicht übernommen** (gezählt) — `R` aus `Object Mode` ist inzwischen die zweite Transformation (s. „`R` dreht um die eigene Mitte"), aber ein Wechsel *mitten* im Zug müsste den Offset in einen Winkel übersetzen |
 
 Zweiundzwanzig der 56 Zeilen werden gepusht, die anderen 34 **gezählt** — dieselbe Regel wie bei der
 Geste: eine Zeile zu übernehmen, deren Operator fehlt, macht aus jedem `Strg`-Druck während eines Zugs
@@ -1022,6 +1022,68 @@ Vier Entscheidungen:
 Was **nicht** passiert: `Shift` allein ist ausserhalb des Moves keine Taste dieses Baus (die Referenz
 bindet `PRECISION` nur in der Transform-Karte), und `Shift+G` öffnet keinen Move — dafür bräuchte die
 Karte eine eigene Zeile, und die hat sie nicht. Der Faktor ist Blenders: ein Zehntel.
+
+### `R` dreht um die eigene Mitte
+
+Bewegen war die halbe Transformation. Die andere Hälfte ist eine Taste, die in der Referenz seit dem
+ersten Tag in `Object Mode` steht: `R` → `transform.rotate` — bis eben war die Antwort darauf
+`refused`. Der Sprung ist kleiner, als er aussieht: es ist **dieselbe Modalkarte**. `Esc`, `Enter`,
+`X`/`Y`/`Z`, `Shift` und das Rad bedeuten dasselbe; was sich ändert, ist was der Zeiger *schreibt*.
+
+```
+$ printf '%s\n' '{"op":"window","width":900,"height":600}' \
+               '{"op":"scene.add","primitive":"cube","size":2}' \
+               '{"op":"frame.select","index":0}' \
+               '{"op":"frame.render"}' \
+               '{"op":"input.event","kind":"key","key":"r"}' \
+               '{"op":"input.drain"}' \
+               '{"op":"input.event","kind":"move","x":560,"y":300}' \
+               '{"op":"input.drain"}' \
+               '{"op":"input.event","kind":"move","x":560,"y":420}' \
+               '{"op":"input.drain"}' \
+               '{"op":"input.event","kind":"key","key":"leftshift"}' \
+               '{"op":"input.drain"}' \
+               '{"op":"input.event","kind":"keyup","key":"leftshift"}' \
+               '{"op":"input.drain"}' \
+               '{"op":"input.event","kind":"key","key":"enter"}' \
+               '{"op":"input.drain"}' | sculper --headless
+# … "operator":"transform.rotate","keymap":"Object Mode","modal_name":"rotate","angle":0.000
+# … "operator":"transform.rotate","keymap":"Object Mode","modal_name":"rotate","angle":0.000
+# … "operator":"transform.rotate","keymap":"Object Mode","modal_name":"rotate","angle":51.040
+# … "operator":"sculper.precision","keymap":"Sculper Transform","precision":true,"angle":5.104
+# … "operator":"sculper.precision","keymap":"Sculper Transform","precision":false,"angle":51.040
+# … "operator":"sculper.gesture_confirm","keymap":"Sculper Transform","undo":1,"angle":0.000
+```
+
+Vier Entscheidungen:
+
+* **Die Mitte ist die Auswahl, nicht der Zeiger.** Der Drehpunkt ist der Mittelwert der gewählten
+  Vertices - derselbe Punkt, den schon der Falloff benutzt - und er wird mit derselben Kamera auf die
+  Bildebene projiziert, mit der der Viewport zeichnet. Ohne diese Projektion wäre „der Winkel der Hand"
+  nur eine Behauptung: der Test legt den Zeiger mit `render::project_point` ein Viertel Umdrehung
+  entfernt hin und liest die neunzig Grad aus dem Bericht zurück.
+* **Der Winkel wird in Schritten gezählt, nicht absolut.** Ein Punkt um einen anderen kennt seinen
+  Winkel nur modulo einer Umdrehung; die Differenz zwischen zwei Ereignissen ist die kurze Richtung,
+  und aufsummiert wird sie zur Umdrehung. Deshalb darf eine Hand zweimal im Kreis gehen, und deshalb
+  springt nichts, wenn sie hinter dem Drehpunkt die Naht kreuzt.
+* **Erst der Blick, dann `X`/`Y`/`Z`.** Ohne Taste dreht `R` um die Blickachse - das ist Blenders
+  Vorgabe und die einzige Achse, die in jeder Ansicht sichtbar ist. `X`, `Y` und `Z` nennen eine
+  Weltachse; die `Shift`-Zwillinge (`PLANE_X`…) nennen für eine Drehung dieselbe Achse, denn eine
+  Drehung *in* einer Ebene ist eine Drehung um ihre Normale. Die Achse ist damit der Zustand, den der
+  Bericht als `constraint` führt.
+* **`Shift` teilt den Winkel, `Esc` nimmt ihn ganz zurück, `F9` schweigt.** Die Präzisionszeile wirkt
+  über denselben Faktor wie beim Verschieben (ein Zehntel), weil der Winkel aus dem aufsummierten
+  Handwinkel neu gerechnet wird. `Enter` legt **eine** Stufe in den Undo-Stapel (`Rotate`), `Esc` stellt
+  jeden Vertex bitgenau zurück. `F9` öffnet danach nichts: die drei Zahlen des Kastens sind eine
+  Verschiebung, und ein Kasten, der einen Winkel über Kästchen namens X, Y und Z justiert, wäre ein
+  Kasten über die falsche Operation. Eine Drehung ist deshalb noch nicht justierbar - das ist die
+  nächste Lücke, und sie ist im Bericht als leere `last_operation` sichtbar statt versteckt.
+
+Mit Proportional Editing dreht sich die Umgebung anteilig mit: das Gewicht des Falloffs skaliert den
+**Winkel**, nicht den Abstand. Ein Nachbar am Rand des Radius dreht sich um nichts, einer am Drehpunkt
+um alles, und alle behalten ihren Abstand zur Mitte - ein Nachbar, der näher käme, wäre eine Skalierung
+und keine Drehung. Der Bericht trägt den Winkel als `angle` in `input.drain`; `offset` bleibt bei einer
+Drehung null, weil eine Drehung keine Verschiebung ist.
 
 ### Was man verschiebt, kann man auch wegschreiben
 
