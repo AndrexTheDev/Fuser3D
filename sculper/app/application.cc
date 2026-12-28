@@ -452,14 +452,56 @@ bool Application::build_transform_modal(std::string* reason) {
                                   static_cast<std::uint32_t>(transform_bindings_.size()));
   transform_modal_keymap_->set_scope("EMPTY", "WINDOW");
   transform_rows_skipped_ = 0;
+  // The argument lists of the six axis rows, as string literals: `Binding::args` is a view, and the
+  // keymap outlives every call that builds it, so these have to have static storage - a local string
+  // would be a keymap full of dangling views by the time the first `X` is pressed.
+  static constexpr const char* kAxisX = "[[\"axis\",\"X\"]]";
+  static constexpr const char* kAxisY = "[[\"axis\",\"Y\"]]";
+  static constexpr const char* kAxisZ = "[[\"axis\",\"Z\"]]";
+  static constexpr const char* kPlaneX = "[[\"axis\",\"X\"],[\"plane\",true]]";
+  static constexpr const char* kPlaneY = "[[\"axis\",\"Y\"],[\"plane\",true]]";
+  static constexpr const char* kPlaneZ = "[[\"axis\",\"Z\"],[\"plane\",true]]";
   for (std::uint32_t index = 0; index < source->size(); ++index) {
     const Binding& row = source->at(index);
     const ModalVerb verb = modal_verb_from_name(row.op);
-    if (verb == ModalVerb::kNone) {
+    // The axis rows are the reference's own `AXIS_X`/`PLANE_X` enums; they become one operator with an
+    // argument, because six operators for six rows would be six names for one verb.
+    const TransformAxis axis = transform_axis_from_value(row.op);
+    if (verb == ModalVerb::kNone && axis == TransformAxis::kNone) {
       ++transform_rows_skipped_;
       continue;
     }
     Binding copy = row;
+    if (axis != TransformAxis::kNone) {
+      copy.op = operator_name(Operator::kTransformAxis);
+      switch (axis) {
+        case TransformAxis::kX:
+          copy.args = kAxisX;
+          break;
+        case TransformAxis::kY:
+          copy.args = kAxisY;
+          break;
+        case TransformAxis::kZ:
+          copy.args = kAxisZ;
+          break;
+        case TransformAxis::kPlaneX:
+          copy.args = kPlaneX;
+          break;
+        case TransformAxis::kPlaneY:
+          copy.args = kPlaneY;
+          break;
+        case TransformAxis::kPlaneZ:
+          copy.args = kPlaneZ;
+          break;
+        case TransformAxis::kNone:
+          break;
+      }
+      if (!transform_modal_keymap_->add(copy)) {
+        if (reason != nullptr) *reason = "the move's keymap storage is too small for the axis rows";
+        return false;
+      }
+      continue;
+    }
     copy.op = verb == ModalVerb::kCancel ? operator_name(Operator::kGestureCancel)
                                          : operator_name(Operator::kGestureConfirm);
     copy.args = {};
@@ -502,6 +544,7 @@ bool Application::begin_move(const shell::input::Event& event) {
   move_.objects.clear();
   move_.originals.clear();
   move_.offset = geometry::Vec3{};
+  move_.constraint = TransformAxis::kNone;  // a new move starts free; `X` constrains *this* one
   // `G` is a key and carries no position; the move then starts where the pointer already stands.
   const bool from_pointer = event.kind == shell::input::EventKind::PointerPress;
   if (from_pointer) {
@@ -547,9 +590,24 @@ geometry::Vec3 Application::offset_for(std::int32_t dx, std::int32_t dy) const {
          up * (static_cast<float>(dy) * per_pixel);
 }
 
+namespace {
+
+/// `value` limited to the components a constraint allows. A mask and not a switch: the move and the
+/// adjust panel both go through here, so "which components count" is answered once.
+geometry::Vec3 masked(const geometry::Vec3& value, TransformAxis constraint) {
+  const geometry::Vec3 mask = transform_axis_mask(constraint);
+  // A zeroed component is a *zero* and not a negative zero: `-0.016 * 0` is `-0.0f`, which prints as
+  // "-0.000" and compares unequal to `0.0f` under `std::signbit` - a report nobody should have to parse.
+  return geometry::Vec3{mask.x != 0.0f ? value.x * mask.x : 0.0f,
+                        mask.y != 0.0f ? value.y * mask.y : 0.0f,
+                        mask.z != 0.0f ? value.z * mask.z : 0.0f};
+}
+
+}  // namespace
+
 void Application::move_pointer(std::int32_t x, std::int32_t y) {
   if (modal_ != ModalOp::kTranslate) return;
-  move_.offset = offset_for(x - move_.start_x, y - move_.start_y);
+  move_.offset = masked(offset_for(x - move_.start_x, y - move_.start_y), move_.constraint);
   auto* scene = document_;
   for (std::size_t index = 0; index < move_.objects.size(); ++index) {
     const std::vector<geometry::Vec3>& originals = move_.originals[index];
@@ -581,6 +639,7 @@ bool Application::end_move(bool apply) {
     last_op_.objects = move_.objects;
     last_op_.originals = move_.originals;
     last_op_.offset = move_.offset;
+    last_op_.constraint = move_.constraint;
   } else {
     // A move that ended where it started is not an operation `F9` could adjust: there are no numbers in
     // it, and a panel showing three zeros over a picture that did not change is a panel about nothing.
@@ -593,6 +652,7 @@ bool Application::end_move(bool apply) {
   move_.offset = geometry::Vec3{};
   move_.objects.clear();
   move_.originals.clear();
+  move_.constraint = TransformAxis::kNone;
   viewport_key_ = 0;
   return true;
 }
@@ -1857,6 +1917,45 @@ OperatorResult Application::run_operator(std::string_view name, std::string_view
       }
       open_redo_last();
       return OperatorResult::kDone;
+    case Operator::kTransformAxis: {
+      TransformAxis axis = TransformAxis::kNone;
+      if (!read_transform_axis(args, &axis)) return OperatorResult::kUnknown;
+      // The key ran; whether there is a transform to constrain is the *state's* answer, and the report
+      // carries it (`constraint`). Outside a move, `X` belongs to whichever keymap claims it - in Blender
+      // that is `object.delete` in `Object Mode`, and here it is whatever `Object Mode` says, not this.
+      if (modal_ == ModalOp::kTranslate) {
+        // Blender's toggle: the same axis again releases the constraint, a different one replaces it.
+        move_.constraint = move_.constraint == axis ? TransformAxis::kNone : axis;
+        // Recomputed from the pointer rather than from the offset: the constraint changes which components
+        // the *pointer* may write, so the answer has to be a fresh `offset_for`, not the old vector cut
+        // down to size - otherwise a move along X that was dragged diagonally would remember the
+        // diagonal and lose it on `X` again.
+        if (pointer_seen_) {
+          move_pointer(pointer_at_.x, pointer_at_.y);
+        } else {
+          move_.offset = geometry::Vec3{};
+        }
+        return OperatorResult::kDone;
+      }
+      if (modal_ == ModalOp::kRedoLast) {
+        last_op_.constraint = last_op_.constraint == axis ? TransformAxis::kNone : axis;
+        // The same rule as the move's: the number is re-derived from the pointer, not cut down from the
+        // old offset, so a diagonal adjustment that is narrowed to one axis and released again finds its
+        // diagonal back instead of two inherited zeros.
+        if (pointer_seen_) {
+          move_.offset =
+              masked(redo_base_ + offset_for(pointer_at_.x - redo_start_x_, pointer_at_.y - redo_start_y_),
+                     last_op_.constraint);
+        } else {
+          move_.offset = masked(move_.offset, last_op_.constraint);
+        }
+        last_op_.offset = move_.offset;
+        apply_last_offset(move_.offset);
+        refresh_redo_rows();
+        return OperatorResult::kDone;
+      }
+      return OperatorResult::kDone;
+    }
     case Operator::kTranslate:
       // A script that calls this has no pointer to start from, and guessing one would move the selection
       // by a number nobody asked for. A *key* has one: the mouse is wherever it already is.
@@ -1991,7 +2090,8 @@ InputOutcome Application::handle(const shell::input::Event& event) {
         // The panel's numbers follow the pointer, exactly as the number buttons in Blender's panel do:
         // the offset is the value from before the panel plus the distance travelled since it opened.
         // Absolute, so `Esc` can return to the value it started from to the last bit.
-        move_.offset = redo_base_ + offset_for(event.x - redo_start_x_, event.y - redo_start_y_);
+        move_.offset = masked(redo_base_ + offset_for(event.x - redo_start_x_, event.y - redo_start_y_),
+                              last_op_.constraint);
         last_op_.offset = move_.offset;
         apply_last_offset(move_.offset);
         refresh_redo_rows();

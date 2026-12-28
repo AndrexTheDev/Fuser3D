@@ -20,6 +20,7 @@ constexpr OperatorEntry kOperators[] = {
     {"screen.redo_last", Operator::kRedoLast},
     {"sculper.gesture_cancel", Operator::kGestureCancel},
     {"sculper.gesture_confirm", Operator::kGestureConfirm},
+    {"sculper.transform_axis", Operator::kTransformAxis},
     {"transform.translate", Operator::kTranslate},
     {"view3d.move", Operator::kViewMove},
     {"view3d.rotate", Operator::kViewRotate},
@@ -93,6 +94,27 @@ bool read_select_action(std::string_view args, SelectAction* out) {
   }
   if (value == "INVERT") {
     *out = SelectAction::kInvert;
+    return true;
+  }
+  return false;
+}
+
+bool read_transform_axis(std::string_view args, TransformAxis* out) {
+  if (out == nullptr) return false;
+  std::string_view axis;
+  if (!read_string_arg(args, "axis", &axis)) return false;
+  bool plane = false;
+  if (has_arg(args, "plane") && !read_bool_arg(args, "plane", &plane)) return false;
+  if (axis == "X") {
+    *out = plane ? TransformAxis::kPlaneX : TransformAxis::kX;
+    return true;
+  }
+  if (axis == "Y") {
+    *out = plane ? TransformAxis::kPlaneY : TransformAxis::kY;
+    return true;
+  }
+  if (axis == "Z") {
+    *out = plane ? TransformAxis::kPlaneZ : TransformAxis::kZ;
     return true;
   }
   return false;

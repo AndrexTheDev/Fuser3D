@@ -2015,6 +2015,89 @@ void test_f9_keeps_the_last_move_adjustable() {
   CHECK(contains(result, "\"operation\":\"\""));
 }
 
+void test_an_axis_key_narrows_the_move() {
+  // The six axis rows live in the transform's own keymap, so this is the only channel they are reachable
+  // through: a key, a drain, and a report that names the mask. `constraint` exists for exactly that - a
+  // script can see what the picture was constrained to, and a test can insist that a second press of the
+  // same key lets go instead of stacking.
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"window\",\"width\":900,\"height\":600}", &result, &error));
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":2}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.select\",\"index\":0}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+
+  // A move with no axis: the report says `none`, and the offset has numbers on more than one axis.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"g\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"constraint\":\"none\""));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"move\",\"x\":520,\"y\":340}", &result,
+            &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"constraint\":\"none\""));
+  CHECK(contains(result, "\"modal_name\":\"translate\""));
+  CHECK(!contains(result, "\"offset\":{\"x\":0.000,\"y\":0.000,\"z\":0.000}"));
+
+  // `X`: the operator is ours, the layer is the transform's, and the two other components are zero - the
+  // report prints `0.000` and not `-0.000`, because a zeroed component is a zero and not a sign.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"x\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operator\":\"sculper.transform_axis\""));
+  CHECK(contains(result, "\"keymap\":\"Sculper Transform\""));
+  CHECK(contains(result, "\"constraint\":\"x\""));
+  CHECK(contains(result, "\"modal_name\":\"translate\""));
+  CHECK(contains(result, ",\"y\":0.000,\"z\":0.000}"));
+  CHECK(!contains(result, "\"y\":-0.000"));
+  CHECK(!contains(result, "\"z\":-0.000"));
+
+  // The same key again: free again, and the pointer's own numbers are back.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"x\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"constraint\":\"none\""));
+  CHECK(!contains(result, ",\"y\":0.000,\"z\":0.000}"));
+
+  // `Shift+Y`: the plane perpendicular to Y, so x and z count and y does not.
+  CHECK(run(session,
+             "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"y\",\"shift\":true}", &result,
+             &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"constraint\":\"plane_y\""));
+  CHECK(contains(result, ",\"y\":0.000,\"z\":"));
+
+  // `Enter` keeps the step and its constraint: `F9` and `edit.redo_last` report the same word.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"enter\"}", &result,
+            &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"undo\":1"));
+  CHECK(contains(result, "\"last_operation\":\"translate\""));
+  CHECK(contains(result, "\"constraint\":\"plane_y\""));
+  CHECK(run(session, "{\"op\":\"edit.redo_last\"}", &result, &error));
+  CHECK(contains(result, "\"adjustable\":true"));
+  CHECK(contains(result, "\"redo_panel\":true"));
+  CHECK(contains(result, "\"constraint\":\"plane_y\""));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"constraint\":\"plane_y\""));
+
+  // `Esc` closes the panel on the number it opened with, constraint included, and one `edit.undo` is
+  // still the whole move.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"escape\"}", &result,
+            &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"cancelled\":1"));
+  CHECK(contains(result, "\"redo_panel\":false"));
+  CHECK(contains(result, "\"undo\":1"));
+  CHECK(contains(result, "\"constraint\":\"plane_y\""));
+  CHECK(run(session, "{\"op\":\"edit.undo\"}", &result, &error));
+  CHECK(contains(result, "\"undone\":true"));
+  CHECK(contains(result, "\"undo\":0"));
+  // The step is in the redo stack now, so there is nothing to adjust - and a `constraint` with nothing
+  // behind it would be a report about a move that is no longer the last one.
+  CHECK(run(session, "{\"op\":\"edit.redo_last\"}", &result, &error));
+  CHECK(contains(result, "\"adjustable\":false"));
+  CHECK(contains(result, "\"constraint\":\"none\""));
+}
+
 void test_an_obj_file_from_disk_reaches_the_picture() {
   // A tetrahedron written the way a script would write it, next to the suite. A relative name and not
   // `temp_directory_path()`: a Windows path is `C:\\Users\\...`, and inside a JSON command every one of
@@ -2133,6 +2216,7 @@ int main() {
   test_a_render_before_geometry_is_an_empty_picture_not_an_error();
   test_the_same_scene_twice_is_the_same_picture();
   test_f9_keeps_the_last_move_adjustable();
+  test_an_axis_key_narrows_the_move();
   test_an_obj_file_from_disk_reaches_the_picture();
   test_a_document_can_leave_the_process();
   test_a_document_of_two_objects_keeps_its_parts();

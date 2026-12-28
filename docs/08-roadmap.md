@@ -772,7 +772,8 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    bestätigen, `Esc`/`RMB` verwerfen. Die Karte dafür ist `Sculper Transform`: sechs der 56 Zeilen aus
    der Referenz' `Transform Modal Map` (2× `CANCEL`, 4× `CONFIRM`), die anderen fünfzig — Snapping,
    Proportional Editing, Achsen-Constraints, der Wechsel `G`/`R`/`S` mitten im Zug — werden gezählt
-   statt nachgebaut, weil eine Zeile ohne Operator jeden `Strg`-Druck zu einem `refused` machen würde.
+   statt nachgebaut, weil eine Zeile ohne Operator jeden `Strg`-Druck zu einem `refused` machen würde
+   (die sechs Achsenzeilen sind inzwischen übernommen, weil es ihren Operator gibt; s. u.).
    Drei Entscheidungen: **die Szene selbst** (der Move schreibt die Vertices des Dokuments, das die
    Sitzung geliehen hat — ein Edit in einer privaten Kopie ist einer, den niemand speichern kann);
    **absolute Offsets** (jedes Vertex aus `Original + Offset`,
@@ -812,6 +813,21 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    sonst einen halb offenen Modus hinterlassen: `F9` **während** eines Moves öffnet nichts (der Move
    schreibt gerade die Stufe, die der Kasten anfassen würde), und ein neues `G` bei offenem Kasten
    schließt ihn an Ort und Stelle — mit seinen Zahlen, nicht gegen sie.
+   *Vorhanden (neu):* **die Achsen-Constraints** — `X`, `Y`, `Z` und ihre `Shift`-Zwillinge, sechs
+   Zeilen der `Transform Modal Map`, jetzt **übernommen** statt gezählt: `sculper.transform_axis` liest
+   `[["axis","X"]]` und optional `[["plane",true]]`, und der Bericht jedes Moves trägt den Zustand in
+   einem Feld `constraint` (`none`, `x`, `plane_x`, …). Vier Entscheidungen: **eine Maske, kein Zweig**
+   (`transform_axis_mask` übersetzt den Zustand in einen Vektor, den Move, Justier-Kasten und Bericht
+   gemeinsam mit dem Offset multiplizieren — eine Antwort auf „welche Komponenten zählen?" statt drei
+   Stellen, die sich einig sein müssen); **dieselbe Taste lässt wieder los** (Blenders Regel, und der
+   Offset wird dafür neu aus dem Zeiger gerechnet, damit ein diagonaler Zug beim Zurücknehmen wieder
+   diagonal ist statt zwei geerbte Nullen); **die Einschränkung gehört zum Schritt** (sie wird beim
+   Bestätigen in die letzte Operation übernommen, `F9` justiert in derselben Ebene, ein neuer Move
+   startet frei); und **die Null ist eine Null** (eine maskierte Komponente wird auf `+0.0` gesetzt
+   statt `-0.016 * 0 = -0.0` als `-0.000` in den Bericht zu schreiben, wo es wie ein Rechenfehler
+   aussieht). Ausserhalb eines Moves bleibt `X` die Taste der Referenz (`object.delete` in
+   `Object Mode`) und wird als `refused` mit Namen beantwortet. Ein neuer Operator (zwanzig),
+   1232 Checks in `test_application`, 1123 in `test_headless`, 47.106 insgesamt.
    *Vorhanden (neu):* **der OBJ-Schreiber** — `scene.export` schreibt die Szene als Wavefront OBJ, die
    andere Hälfte des Lesers, den es seit dem OBJ-Import gibt. Der Test ist ein **Round-Trip**:
    exportieren, Szene leeren, zurücklesen, rendern — derselbe `viewport_hash` (und derselbe

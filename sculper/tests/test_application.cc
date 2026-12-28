@@ -1453,10 +1453,12 @@ void test_the_keyboard_is_data_not_a_switch() {
   CHECK(app.selection_count() == 2);
   CHECK(app.last_operator() == "object.select_all");
 
-  // The operator table itself: nineteen names, and the ones that are ours are namespaced so they
-  // cannot be mistaken for Blender operators.
-  CHECK(sculper::app::operator_count() == 19);
+  // The operator table itself: twenty names, and the ones that are ours are namespaced so they cannot
+  // be mistaken for Blender operators.
+  CHECK(sculper::app::operator_count() == 20);
   CHECK(sculper::app::find_operator("screen.redo_last") == sculper::app::Operator::kRedoLast);
+  CHECK(sculper::app::find_operator("sculper.transform_axis") ==
+        sculper::app::Operator::kTransformAxis);
   CHECK(sculper::app::find_operator("transform.translate") == sculper::app::Operator::kTranslate);
   CHECK(sculper::app::find_operator("sculper.gesture_confirm") ==
         sculper::app::Operator::kGestureConfirm);
@@ -2343,6 +2345,283 @@ void test_the_panel_never_sits_on_a_move_in_flight() {
   CHECK(app.undo_depth() == 2);
 }
 
+void test_the_axes_of_the_transform_map_mask_the_move() {
+  // The reference's `Transform Modal Map` answers `X`, `Y`, `Z` and their `Shift` twins with an axis:
+  // a constraint, not a verb. The move keeps running and the offset is multiplied by a mask, so pressing
+  // the same axis a second time lets go again - the rule the reference states, and the only one under
+  // which a second `X` is not a second constraint that nobody can see.
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1200, 700), &reason));
+  sculper::render::Scene scene;
+  CHECK(add_cube(scene, &reason));
+  app.set_scene(&scene);
+  app.render();
+  const sculper::shell::Rect picture = app.layout().at(1).main.rect;
+  const std::int32_t centre_x = picture.x + picture.w / 2;
+  const std::int32_t centre_y = picture.y + picture.h / 2;
+  const auto pointer = [](EventKind kind, std::int32_t x, std::int32_t y) {
+    Event event;
+    event.kind = kind;
+    event.key = Key::None;
+    event.x = x;
+    event.y = y;
+    return event;
+  };
+  const auto press = [](Key key) {
+    Event event;
+    event.kind = EventKind::KeyPress;
+    event.key = key;
+    return event;
+  };
+  const auto press_with = [](Key key, sculper::shell::input::ModifierMask mods) {
+    Event event;
+    event.kind = EventKind::KeyPress;
+    event.key = key;
+    event.mods = mods;
+    return event;
+  };
+
+  using sculper::app::kTransformAxes;
+  using sculper::app::read_transform_axis;
+  using sculper::app::TransformAxis;
+  using sculper::app::transform_axis_from_value;
+  using sculper::app::transform_axis_mask;
+  using sculper::app::transform_axis_name;
+
+  // The vocabulary: seven states including "none", one word each, and the vector each one multiplies an
+  // offset by - the whole of what "constrained" means in this build.
+  CHECK(kTransformAxes == 7);
+  CHECK(std::string_view(transform_axis_name(TransformAxis::kNone)) == "none");
+  CHECK(std::string_view(transform_axis_name(TransformAxis::kX)) == "x");
+  CHECK(std::string_view(transform_axis_name(TransformAxis::kY)) == "y");
+  CHECK(std::string_view(transform_axis_name(TransformAxis::kZ)) == "z");
+  CHECK(std::string_view(transform_axis_name(TransformAxis::kPlaneX)) == "plane_x");
+  CHECK(std::string_view(transform_axis_name(TransformAxis::kPlaneY)) == "plane_y");
+  CHECK(std::string_view(transform_axis_name(TransformAxis::kPlaneZ)) == "plane_z");
+  const auto mask_is = [](TransformAxis axis, float x, float y, float z) {
+    const Vec3 mask = transform_axis_mask(axis);
+    return mask.x == x && mask.y == y && mask.z == z;
+  };
+  CHECK(mask_is(TransformAxis::kNone, 1.0f, 1.0f, 1.0f));
+  CHECK(mask_is(TransformAxis::kX, 1.0f, 0.0f, 0.0f));
+  CHECK(mask_is(TransformAxis::kY, 0.0f, 1.0f, 0.0f));
+  CHECK(mask_is(TransformAxis::kZ, 0.0f, 0.0f, 1.0f));
+  CHECK(mask_is(TransformAxis::kPlaneX, 0.0f, 1.0f, 1.0f));
+  CHECK(mask_is(TransformAxis::kPlaneY, 1.0f, 0.0f, 1.0f));
+  CHECK(mask_is(TransformAxis::kPlaneZ, 1.0f, 1.0f, 0.0f));
+
+  // The spelling comes out of the reference, so it is exact: `AXIS_X` is a key, `X` is not, and a word
+  // this build does not know is `kNone` rather than a guess at the nearest axis.
+  CHECK(transform_axis_from_value("AXIS_X") == TransformAxis::kX);
+  CHECK(transform_axis_from_value("AXIS_Y") == TransformAxis::kY);
+  CHECK(transform_axis_from_value("AXIS_Z") == TransformAxis::kZ);
+  CHECK(transform_axis_from_value("PLANE_X") == TransformAxis::kPlaneX);
+  CHECK(transform_axis_from_value("PLANE_Y") == TransformAxis::kPlaneY);
+  CHECK(transform_axis_from_value("PLANE_Z") == TransformAxis::kPlaneZ);
+  CHECK(transform_axis_from_value("X") == TransformAxis::kNone);
+  CHECK(transform_axis_from_value("") == TransformAxis::kNone);
+  CHECK(transform_axis_from_value("AXIS_W") == TransformAxis::kNone);
+
+  // The operator's arguments, read strictly: no axis is a refusal, not a default.
+  TransformAxis read = TransformAxis::kPlaneZ;
+  CHECK(!read_transform_axis("", &read));  // no axis named: a refusal, not a default
+  CHECK(read == TransformAxis::kPlaneZ);
+  CHECK(!read_transform_axis("", nullptr));
+  CHECK(read_transform_axis("[[\"axis\",\"Y\"]]", &read));
+  CHECK(read == TransformAxis::kY);
+  CHECK(read_transform_axis("[[\"axis\",\"Z\"],[\"plane\",true]]", &read));
+  CHECK(read == TransformAxis::kPlaneZ);
+  CHECK(read_transform_axis("[[\"axis\",\"X\"],[\"plane\",false]]", &read));
+  CHECK(read == TransformAxis::kX);
+  CHECK(!read_transform_axis("[[\"plane\",true]]", &read));
+  CHECK(!read_transform_axis("[[\"axis\",\"W\"]]", &read));
+  CHECK(!read_transform_axis("[[\"axis\",\"X\"],[\"plane\",\"yes\"]]", &read));
+  CHECK(read == TransformAxis::kX);  // a refusal leaves the answer alone
+
+  // The six rows are in the layer the move pushes, next to the six verbs - and each one names its axis,
+  // and its plane, in the argument string the operator reads.
+  const auto axis_row_args = [](const sculper::shell::input::KeymapStack& stack, Key key,
+                                sculper::shell::input::ModifierMask mods) {
+    for (std::uint32_t layer = 0; layer < stack.size(); ++layer) {
+      const sculper::shell::input::Keymap& map = stack.at(layer);
+      if (map.name() != "Sculper Transform") continue;
+      for (std::uint32_t index = 0; index < map.size(); ++index) {
+        const sculper::shell::input::Binding& row = map.at(index);
+        if (row.op == "sculper.transform_axis" && row.key == key && row.mods == mods) return row.args;
+      }
+    }
+    return std::string_view{};
+  };
+  const auto axis_row_count = [](const sculper::shell::input::KeymapStack& stack) {
+    std::uint32_t count = 0;
+    for (std::uint32_t layer = 0; layer < stack.size(); ++layer) {
+      const sculper::shell::input::Keymap& map = stack.at(layer);
+      if (map.name() != "Sculper Transform") continue;
+      for (std::uint32_t index = 0; index < map.size(); ++index) {
+        if (map.at(index).op == "sculper.transform_axis") ++count;
+      }
+    }
+    return count;
+  };
+  const auto find_centre = [&scene]() {
+    Vec3 sum{};
+    float weight = 0.0f;
+    for (const sculper::render::SceneObject& object : scene.objects()) {
+      for (const Vec3& position : object.mesh.positions) {
+        sum = sum + position;
+        weight += 1.0f;
+      }
+    }
+    return sum * (1.0f / weight);
+  };
+
+  CHECK(app.pick(centre_x, centre_y));
+  const std::vector<float> originals = all_positions(scene);
+  const Vec3 start_centre = find_centre();
+  CHECK(app.handle(press(Key::G)).operators == 1);
+  CHECK(app.transform_constraint() == TransformAxis::kNone);
+  CHECK(app.keymaps().size() == 8);
+  CHECK(axis_row_count(app.keymaps()) == 6);
+  CHECK(axis_row_args(app.keymaps(), Key::X, 0u) == std::string_view("[[\"axis\",\"X\"]]"));
+  CHECK(axis_row_args(app.keymaps(), Key::Y, 0u) == std::string_view("[[\"axis\",\"Y\"]]"));
+  CHECK(axis_row_args(app.keymaps(), Key::Z, 0u) == std::string_view("[[\"axis\",\"Z\"]]"));
+  CHECK(axis_row_args(app.keymaps(), Key::X, sculper::shell::input::kShift) ==
+        std::string_view("[[\"axis\",\"X\"],[\"plane\",true]]"));
+  CHECK(axis_row_args(app.keymaps(), Key::Y, sculper::shell::input::kShift) ==
+        std::string_view("[[\"axis\",\"Y\"],[\"plane\",true]]"));
+  CHECK(axis_row_args(app.keymaps(), Key::Z, sculper::shell::input::kShift) ==
+        std::string_view("[[\"axis\",\"Z\"],[\"plane\",true]]"));
+
+  // A free move: all three components, and the vertices follow the offset exactly.
+  app.handle(pointer(EventKind::PointerMove, centre_x + 90, centre_y + 60));
+  const Vec3 free_offset = app.move_offset();
+  CHECK(free_offset.x != 0.0f);
+  CHECK(free_offset.y != 0.0f);
+  const auto moved_only_in = [&originals](const std::vector<float>& positions, bool x, bool y,
+                                          bool z) {
+    if (positions.size() != originals.size()) return false;
+    for (std::size_t i = 0; i < positions.size(); i += 3) {
+      if ((positions[i] != originals[i]) != x) return false;
+      if ((positions[i + 1] != originals[i + 1]) != y) return false;
+      if ((positions[i + 2] != originals[i + 2]) != z) return false;
+    }
+    return true;
+  };
+  CHECK(app.handle(press(Key::X)).operators == 1);
+  CHECK(app.last_operator() == "sculper.transform_axis");
+  CHECK(app.last_keymap() == "Sculper Transform");
+  CHECK(app.modal_name() == std::string_view("translate"));  // the move is still running
+  CHECK(app.keymaps().size() == 8);
+  CHECK(app.transform_constraint() == TransformAxis::kX);
+  CHECK(app.move_offset().x == free_offset.x);  // the x the pointer already asked for, and only it
+  CHECK(app.move_offset().y == 0.0f);
+  CHECK(app.move_offset().z == 0.0f);
+  CHECK(moved_only_in(all_positions(scene), true, false, false));
+
+  // The pointer keeps steering, along x: it cannot reintroduce y or z while the axis is held.
+  app.handle(pointer(EventKind::PointerMove, centre_x + 140, centre_y + 130));
+  CHECK(app.move_offset().x != free_offset.x);
+  CHECK(app.move_offset().y == 0.0f);
+  CHECK(app.move_offset().z == 0.0f);
+  CHECK(moved_only_in(all_positions(scene), true, false, false));
+
+  // The same key again lets go, and the number is the pointer's own again - not the sum of two masks.
+  CHECK(app.handle(press(Key::X)).operators == 1);
+  CHECK(app.transform_constraint() == TransformAxis::kNone);
+  CHECK(app.modal_name() == std::string_view("translate"));
+  CHECK(app.move_offset().y != 0.0f);
+  CHECK(moved_only_in(all_positions(scene), true, true, true));
+
+  // A different axis replaces the first one rather than stacking on it.
+  CHECK(app.handle(press(Key::Y)).operators == 1);
+  CHECK(app.transform_constraint() == TransformAxis::kY);
+  CHECK(app.move_offset().x == 0.0f);
+  CHECK(app.move_offset().y != 0.0f);
+  CHECK(moved_only_in(all_positions(scene), false, true, false));
+  CHECK(app.handle(press(Key::Z)).operators == 1);
+  CHECK(app.transform_constraint() == TransformAxis::kZ);
+  CHECK(moved_only_in(all_positions(scene), false, false, true));
+
+  // `Shift` is the plane perpendicular to the axis: `Shift+Z` keeps x and y and drops z.
+  CHECK(app.handle(press_with(Key::Z, sculper::shell::input::kShift)).operators == 1);
+  CHECK(app.transform_constraint() == TransformAxis::kPlaneZ);
+  CHECK(app.move_offset().z == 0.0f);
+  CHECK(app.move_offset().x != 0.0f);
+  CHECK(app.move_offset().y != 0.0f);
+  CHECK(moved_only_in(all_positions(scene), true, true, false));
+  CHECK(app.handle(press(Key::Z)).operators == 1);  // the bare axis is its own state
+  CHECK(app.transform_constraint() == TransformAxis::kZ);
+  CHECK(app.handle(press_with(Key::X, sculper::shell::input::kShift)).operators == 1);
+  CHECK(app.transform_constraint() == TransformAxis::kPlaneX);
+  CHECK(app.move_offset().x == 0.0f);
+
+  // One step, one undo, and the constraint belongs to the step: `F9` re-opens the panel still on the
+  // plane, so what a hand adjusts afterwards is adjusted along the same axis as before.
+  const Vec3 plane_offset = app.move_offset();
+  CHECK(plane_offset.x == 0.0f);
+  CHECK(app.handle(press(Key::Enter)).operators == 1);
+  CHECK(app.undo_depth() == 1);
+  CHECK(app.last_operation() == "translate");
+  CHECK(app.transform_constraint() == TransformAxis::kPlaneX);
+  const std::vector<float> confirmed = all_positions(scene);
+  CHECK(moved_only_in(confirmed, false, true, true));
+  const Vec3 confirmed_centre = find_centre();
+  CHECK(sculper::geometry::length(confirmed_centre - (start_centre + plane_offset)) < 1e-4f);
+
+  CHECK(app.handle(press(Key::F9)).operators == 1);
+  CHECK(app.redo_panel_open());
+  CHECK(app.modal_name() == std::string_view("redo_last"));
+  CHECK(app.transform_constraint() == TransformAxis::kPlaneX);
+  app.handle(pointer(EventKind::PointerMove, centre_x + 20, centre_y + 190));
+  CHECK(all_positions(scene) != confirmed);
+  CHECK(moved_only_in(all_positions(scene), false, true, true));  // the panel obeys the constraint
+  CHECK(app.transform_constraint() == TransformAxis::kPlaneX);
+  CHECK(app.undo_depth() == 1);  // a constraint is not a step, in the panel as in the move
+
+  // The panel answers the same six rows, on the same rule: `Z` narrows the adjustment to z, `Z` again
+  // frees it - and the number is re-derived from the pointer rather than cut down, so the freed one has
+  // its x and y back instead of two inherited zeros.
+  CHECK(app.handle(press(Key::Z)).operators == 1);
+  CHECK(app.transform_constraint() == TransformAxis::kZ);
+  CHECK(moved_only_in(all_positions(scene), false, false, true));
+  const Vec3 narrowed = app.move_offset();
+  CHECK(app.handle(press(Key::Z)).operators == 1);
+  CHECK(app.transform_constraint() == TransformAxis::kNone);
+  CHECK(app.move_offset() != narrowed);
+  CHECK(moved_only_in(all_positions(scene), true, true, true));
+  CHECK(app.handle(press_with(Key::X, sculper::shell::input::kShift)).operators == 1);
+  CHECK(app.transform_constraint() == TransformAxis::kPlaneX);
+  CHECK(moved_only_in(all_positions(scene), false, true, true));
+  CHECK(app.undo_depth() == 1);
+
+  CHECK(app.handle(press(Key::Escape)).cancelled == 1);
+  CHECK(all_positions(scene) == confirmed);
+  CHECK(app.transform_constraint() == TransformAxis::kPlaneX);  // still the step's constraint
+
+  // A new move starts free: the constraint was the last step's, not a mode. Starting it also ends the
+  // old step's adjustment - the rule `F9` follows since the panel learned to hold a number - so there is
+  // nothing left to carry a constraint, and a cancelled move leaves nothing behind at all.
+  CHECK(app.handle(press(Key::G)).operators == 1);
+  CHECK(app.transform_constraint() == TransformAxis::kNone);
+  const Vec3 before_new_pointer = app.move_offset();
+  app.handle(pointer(EventKind::PointerMove, centre_x - 60, centre_y - 60));
+  CHECK(app.move_offset().y != before_new_pointer.y);  // no mask: every component answers
+  CHECK(app.handle(press(Key::Escape)).cancelled == 1);
+  CHECK(app.modal_active() == false);
+  CHECK(all_positions(scene) == confirmed);
+  CHECK(app.last_operation().empty());
+  CHECK(app.transform_constraint() == TransformAxis::kNone);
+
+  // Outside a move the keys are the reference's own: `X` in `Object Mode` is `object.delete`, which this
+  // build does not implement, so the event is refused - and a refused key does not constrain anything.
+  CHECK(app.handle(press(Key::X)).refused == 1);
+  CHECK(app.last_operator() == "object.delete");
+  CHECK(app.transform_constraint() == TransformAxis::kNone);
+  CHECK(!app.modal_active());
+  CHECK(app.keymaps().size() == 7);
+}
+
 void test_a_move_that_moved_nothing_is_not_adjustable() {
   Application app;
   std::string reason;
@@ -2652,6 +2931,7 @@ void run_all() {
   test_the_last_move_stays_adjustable();
   test_a_move_that_moved_nothing_is_not_adjustable();
   test_the_panel_never_sits_on_a_move_in_flight();
+  test_the_axes_of_the_transform_map_mask_the_move();
   test_a_cancelled_move_leaves_no_step();
   test_the_history_is_bounded_and_a_new_edit_forgets_the_future();
   test_a_new_document_forgets_the_history();
