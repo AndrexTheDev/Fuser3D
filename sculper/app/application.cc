@@ -475,7 +475,9 @@ bool Application::build_transform_modal(std::string* reason) {
     // and modifier is unreachable in a keymap. The one this build answers is the proportional size; the
     // IK row is counted, like the rest of the transform tool it belongs to.
     const FalloffStep step = falloff_step_from_value(row.op);
-    if (verb == ModalVerb::kNone && axis == TransformAxis::kNone && step == FalloffStep::kNone) {
+    const bool precision = transform_row_is_precision(row.op);
+    if (verb == ModalVerb::kNone && axis == TransformAxis::kNone && step == FalloffStep::kNone &&
+        !precision) {
       ++transform_rows_skipped_;
       continue;
     }
@@ -506,6 +508,19 @@ bool Application::build_transform_modal(std::string* reason) {
       }
       if (!transform_modal_keymap_->add(copy)) {
         if (reason != nullptr) *reason = "the move's keymap storage is too small for the axis rows";
+        return false;
+      }
+      continue;
+    }
+    if (precision) {
+      // `LeftShift` and `RightShift`, both `ANY`: the copy keeps the key and the value, and the operator
+      // reads the event kind. No arguments - the key that arrived *is* the argument.
+      copy.op = operator_name(Operator::kPrecision);
+      copy.args = {};
+      if (!transform_modal_keymap_->add(copy)) {
+        if (reason != nullptr) {
+          *reason = "the move's keymap storage is too small for the precision rows";
+        }
         return false;
       }
       continue;
@@ -551,6 +566,11 @@ bool Application::begin_move(const shell::input::Event& event) {
   // candidate for `F9` and a panel over the old one would adjust a step the picture no longer shows.
   if (redo_open_) close_redo_last(true);
   last_op_ = LastOperation{};
+  // A held Shift pressed before `G` belongs to the key that was pressed before the move: the modal map
+  // sees the *press* of a modifier, not its state, and a move that started in the middle of one starts
+  // free - the same rule the reference's transform follows when it reads its state at invoke. A `G` that
+  // re-anchors a move already in flight is not a new move, so the held key survives it.
+  if (modal_ != ModalOp::kTranslate) precision_ = false;
   // The document itself, not a copy: an edit in a private copy is an edit the session that lent the
   // scene never sees, and nothing can be saved or undone from it. What makes this safe is the snapshot
   // below - the vertices are remembered as they were, every step is computed from that memory, and the
@@ -638,9 +658,12 @@ geometry::Vec3 Application::offset_for(std::int32_t dx, std::int32_t dy) const {
   const geometry::Vec3 right = geometry::normalized(geometry::cross(forward, camera.up));
   const geometry::Vec3 up = geometry::normalized(geometry::cross(right, forward));
   // Screen y grows downwards and the camera's up grows upwards, which is the only sign that is easy to
-  // get wrong here: dragging down must move the object down.
-  return right * (static_cast<float>(dx) * per_pixel) -
-         up * (static_cast<float>(dy) * per_pixel);
+  // get wrong here: dragging down must move the object down. A held Shift is the third factor, and it
+  // lives here rather than in the move so the panel's drag is fine as well.
+  const float scale = precision_ ? kPrecisionScale : 1.0f;
+  return (right * (static_cast<float>(dx) * per_pixel) -
+          up * (static_cast<float>(dy) * per_pixel)) *
+         scale;
 }
 
 namespace {
@@ -768,6 +791,9 @@ bool Application::end_move(bool apply) {
   move_.falloff = 0.0f;
   move_.dragged.clear();
   move_.dragged_originals.clear();
+  // The key state does not outlive the transform it belonged to: `Enter` while Shift is still down is a
+  // move that ended, not a session that is now permanently fine.
+  precision_ = false;
   viewport_key_ = 0;
   return true;
 }
@@ -866,6 +892,7 @@ bool Application::close_redo_last(bool apply) {
   move_.offset = geometry::Vec3{};
   move_.objects.clear();
   move_.originals.clear();
+  precision_ = false;
   pop_modal_layer();
   refresh_redo_rows();
   viewport_key_ = 0;
@@ -2072,6 +2099,45 @@ OperatorResult Application::run_operator(std::string_view name, std::string_view
         } else {
           move_.offset = masked(move_.offset, last_op_.constraint);
         }
+        last_op_.offset = move_.offset;
+        apply_last_offset(move_.offset);
+        refresh_redo_rows();
+        return OperatorResult::kDone;
+      }
+      return OperatorResult::kDone;
+    }
+    case Operator::kPrecision: {
+      // The rows are `ANY` on `LeftShift`/`RightShift`: the reference names the state of the key, so the
+      // event kind is the answer. Press (and an auto-repeat, which is still a held key) turns fine
+      // control on, release turns it off. A script calling this has no finger on a key, and guessing
+      // "on" would leave the next drag ten times slower for a reason nobody can see - a refusal.
+      if (event == nullptr) return OperatorResult::kUnknown;
+      bool held = false;
+      if (event->kind == shell::input::EventKind::KeyPress ||
+          event->kind == shell::input::EventKind::KeyRepeat) {
+        held = true;
+      } else if (event->kind == shell::input::EventKind::KeyRelease) {
+        held = false;
+      } else {
+        return OperatorResult::kUnknown;
+      }
+      // An auto-repeat of a key that is already down is the same state and must not re-derive anything:
+      // the offset it would produce is the offset that is already there, and a finger held still does
+      // not keep re-sending the object to where it stands.
+      if (held == precision_) return OperatorResult::kDone;
+      precision_ = held;
+      // The offset is derived from the pointer, not accumulated from it, so the new factor also applies
+      // to the travel that already happened: the object jumps to a tenth the instant `Shift` goes down,
+      // and back to the full travel the instant it comes up. That is the reference's behaviour, and it
+      // is what makes "wrong, straighten it out" possible without letting go of the mouse.
+      if (modal_ == ModalOp::kTranslate) {
+        if (pointer_seen_) move_pointer(pointer_at_.x, pointer_at_.y);
+        return OperatorResult::kDone;
+      }
+      if (modal_ == ModalOp::kRedoLast && pointer_seen_) {
+        move_.offset =
+            masked(redo_base_ + offset_for(pointer_at_.x - redo_start_x_, pointer_at_.y - redo_start_y_),
+                   last_op_.constraint);
         last_op_.offset = move_.offset;
         apply_last_offset(move_.offset);
         refresh_redo_rows();

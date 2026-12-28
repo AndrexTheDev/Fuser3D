@@ -21,6 +21,7 @@ constexpr OperatorEntry kOperators[] = {
     {"sculper.gesture_cancel", Operator::kGestureCancel},
     {"sculper.falloff", Operator::kFalloff},
     {"sculper.gesture_confirm", Operator::kGestureConfirm},
+    {"sculper.precision", Operator::kPrecision},
     {"sculper.transform_axis", Operator::kTransformAxis},
     {"transform.translate", Operator::kTranslate},
     {"view3d.move", Operator::kViewMove},

@@ -12,7 +12,7 @@
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
 > SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files, Blenders eigene
 > Python-Testsuite und der Keymap-Abgleich — zusammen ein Performance-Vertrag mit 880
-> Python-Tests, 47.469 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
+> Python-Tests, 47.587 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
 > ASan+UBSan+LSan, ein zweiter Compiler (clang), die Pyflakes-Regeln für Python, mypy über alle
 > Werkzeuge (Produktionscode bei null Fehlern), die
 > SDNA-Parität gegen die Referenz und ein Gate, das die **hier genannten Zahlen** mit dem
@@ -392,8 +392,8 @@ printf '%s\n' '{"op":"window","width":900,"height":600}' \
 ```
 
 Vier Bewegungen sind eine, und der Drain berichtet beide Zahlen: `events` ist, was die Anwendung
-bearbeitet hat, `merged` was die Schlange vorher zusammengelegt hat. Zweiunddreißig Befehle hat die
-Headless-Sprache damit (`input.event`, `input.drain`). Was diese Schicht **nicht** besitzt, zählt sie:
+bearbeitet hat, `merged` was die Schlange vorher zusammengelegt hat. Siebenunddreißig Befehle hat die
+Headless-Sprache heute (`input.event`, `input.drain`). Was diese Schicht **nicht** besitzt, zählt sie:
 Rad und rechte Taste landen als `unhandled` im Bericht, weil „das tat nichts" sonst nicht nachprüfbar
 wäre. Die Tasten sind inzwischen Daten — der Abschnitt darunter.
 
@@ -402,7 +402,7 @@ wäre. Die Tasten sind inzwischen Daten — der Abschnitt darunter.
 Im Shell-Code steht kein `if (ctrl && key == 'S')`. Eine Taste ist ein Ereignis, das Ereignis geht
 durch einen **Stapel von Keymaps**, und was herauskommt, ist ein Operatorname. Die Keymaps sind
 Blenders eigene, aus `sdna/keymap-5.2.json` generiert: 280 Keymaps, 3.095 Bindings. Die Anwendung hatte
-damit drei Operatoren (heute zweiundzwanzig, siehe die nächsten Abschnitte). Der Abstand zwischen 3.095 und drei
+damit drei Operatoren (heute dreiundzwanzig, siehe die nächsten Abschnitte). Der Abstand zwischen 3.095 und drei
 ist der Punkt dieses Schritts — er wird **gezählt**, nicht überspielt.
 
 ```
@@ -671,19 +671,21 @@ die während des Zugs ganz oben liegt, heißt in der Referenz `Transform Modal M
 | `Any+Esc`, `Any+RMB` | `CANCEL` | **übernommen** — die Vertices gehen exakt zurück |
 | `Any+LMB`, `Any+Enter`, `Any+NumpadEnter`, `Any+Space` | `CONFIRM` | **übernommen** — die Bewegung bleibt |
 | `X`, `Y`, `Z` sowie `Shift+X`, `Shift+Y`, `Shift+Z` | `AXIS_X…`, `PLANE_X…` | **übernommen** — `sculper.transform_axis` maskiert den Offset (s. „Eine Achse ist eine Maske") |
+| `Any+Shift` (links und rechts) | `PRECISION` | **übernommen** — `sculper.precision` liest den Zustand der Taste; gedrückt ist der Weg ein Zehntel (s. „`Shift` hält den Zeiger an") |
 | `PageUp` / `PageDown`, Rad, je mit `Shift` | `PROPORTIONAL_SIZE_UP/DOWN` | **übernommen** — `sculper.falloff` vergrößert/verkleinert die Falloff-Weite (s. „Der Falloff zieht die Nachbarn mit") |
 | `Any+Ctrl`, `Any+Shift+Ctrl` | `SNAP`, `SNAP_OFF` | **nicht übernommen** (kein Snapping) |
 | `PageUp`/`PageDown`/Rad, je mit `Shift` (zweite Zeile) | `AUTOIK_CHAIN_LEN_UP/DOWN` | **nicht übernommen** (keine IK-Ketten) |
 | `G`, `R`, `S` während des Zugs | Wechsel der Transformation | **nicht übernommen** (gezählt) |
 
-Zwanzig der 56 Zeilen werden gepusht, die anderen 36 **gezählt** — dieselbe Regel wie bei der Geste:
-eine Zeile zu übernehmen, deren Operator fehlt, macht aus jedem `Strg`-Druck während eines Zugs ein
-`refused`, also Lärm über ein Feature statt einer Antwort über eine Taste. Zwei Besonderheiten der
+Zweiundzwanzig der 56 Zeilen werden gepusht, die anderen 34 **gezählt** — dieselbe Regel wie bei der
+Geste: eine Zeile zu übernehmen, deren Operator fehlt, macht aus jedem `Strg`-Druck während eines Zugs
+ein `refused`, also Lärm über ein Feature statt einer Antwort über eine Taste. Drei Besonderheiten der
 Karte: die sechs Achsenzeilen sind erst dazugekommen, als es den Operator gab, den sie rufen (s. „Eine
-Achse ist eine Maske, kein Modus"), und die acht Falloff-Zeilen sind **acht**, weil die Referenz auf
-jede `PageUp`-Taste *zwei* Zeilen legt (`AUTOIK_CHAIN_LEN_UP` und `PROPORTIONAL_SIZE_UP`). Beide zu
-kopieren hiesse, die zweite unerreichbar zu machen — in einer Keymap gewinnt die erste Zeile mit
-demselben Akkord —, also wird die IK-Zeile gezählt und nicht gepusht.
+Achse ist eine Maske, kein Modus"); die zwei `PRECISION`-Zeilen teilen sich einen Operator und
+unterscheiden sich nur in der Taste (s. „`Shift` hält den Zeiger an"); und die acht Falloff-Zeilen sind
+**acht**, weil die Referenz auf jede `PageUp`-Taste *zwei* Zeilen legt (`AUTOIK_CHAIN_LEN_UP` und
+`PROPORTIONAL_SIZE_UP`). Beide zu kopieren hiesse, die zweite unerreichbar zu machen — in einer Keymap
+gewinnt die erste Zeile mit demselben Akkord —, also wird die IK-Zeile gezählt und nicht gepusht.
 
 ```
 $ printf '%s\n' '{"op":"window","width":900,"height":600}' \
@@ -966,6 +968,60 @@ Was dieser Schritt **nicht** tut: er verschiebt keine Vertices *innerhalb* eines
 gegeneinander, weil eine Auswahl in diesem Bau ein Objekt ist und kein Vertex-Set. Was er tut, ist die
 eine Aussage, die daraus folgt: alles ausserhalb der Auswahl, das in Reichweite liegt, bewegt sich
 anteilig — und `pageup`/`pagedown` sowie das Rad ändern genau diese Reichweite.
+
+### `Shift` hält den Zeiger an
+
+Ein Zug von zwanzig Pixeln ist am ganzen Objekt zu viel, wenn das Objekt zwei Zentimeter groß ist: in
+Blender hält man `Shift`, und derselbe Weg bewegt ein Zehntel. Das sind die zwei `PRECISION`-Zeilen der
+`Transform Modal Map` (`LEFT_SHIFT` und `RIGHT_SHIFT`, beide `any`), und sie sind der erste Operator
+dieses Baus, der nicht auf einen **Druck** hört, sondern auf den **Zustand** einer Taste.
+
+```
+$ printf '%s\n' '{"op":"window","width":900,"height":600}' \
+               '{"op":"scene.add","primitive":"cube","size":2}' \
+               '{"op":"frame.select","index":0}' \
+               '{"op":"frame.render"}' \
+               '{"op":"input.event","kind":"key","key":"g"}' \
+               '{"op":"input.drain"}' \
+               '{"op":"input.event","kind":"move","x":600,"y":300}' \
+               '{"op":"input.drain"}' \
+               '{"op":"input.event","kind":"key","key":"leftshift"}' \
+               '{"op":"input.drain"}' \
+               '{"op":"input.event","kind":"keyup","key":"leftshift"}' \
+               '{"op":"input.drain"}' \
+               '{"op":"input.event","kind":"key","key":"enter"}' \
+               '{"op":"input.drain"}' | sculper --headless
+# … "operator":"transform.translate","keymap":"Object Mode","precision":false,"offset":{"x":0.955,"y":1.128,"z":0.231}
+# … "operator":"sculper.precision","keymap":"Sculper Transform","precision":true,
+#    "offset":{"x":0.096,"y":0.113,"z":0.023}
+# … "operator":"sculper.precision","keymap":"Sculper Transform","precision":false,
+#    "offset":{"x":0.955,"y":1.128,"z":0.231}
+# … "operator":"sculper.gesture_confirm","keymap":"Sculper Transform","precision":false,"undo":1
+```
+
+Vier Entscheidungen:
+
+* **Der Zustand, nicht der Druck.** Die Zeilen sind in der Referenz `ANY`, also beschreibt der Operator
+  das, was die Taste *tut*, während sie unten ist: Druck und Auto-Repeat heissen «an», Loslassen heisst
+  «aus». Ein Skriptaufruf ohne Ereignis wird deshalb mit `kUnknown` abgelehnt — ein geratenes «an»
+  würde den nächsten Zug zehnmal langsamer machen, und niemand sähe, warum.
+* **Der Offset wird neu gerechnet, nicht nachträglich skaliert.** Der Faktor sitzt in `offset_for`, der
+  einen Antwort, die Move, Justier-Kasten und Bericht gemeinsam benutzen. Also springt das Objekt in dem
+  Moment auf ein Zehntel, in dem `Shift` hinuntergeht — und beim Loslassen wieder hinaus, ohne dass die
+  Maus losgelassen wird. Ein Faktor, der erst auf die *nächsten* Ereignisse wirkt, wäre eine Taste, die
+  man zweimal drücken muss, um zu sehen, dass sie etwas tut.
+* **Der Zustand stirbt mit der Operation.** `Enter`, `Esc` und das Schliessen des `F9`-Kastens setzen
+  ihn zurück: ein Move, der mit gehaltener Taste bestätigt wurde, macht den nächsten nicht dauerhaft
+  fein. Und ein `G` **während** `Shift` schon unten ist, beginnt frei — die Karte sieht den Druck eines
+  Modifiers, nicht seinen Zustand, und die Referenz liest ihren Transform-Zustand beim Invoke.
+* **Der Kanal kann jetzt «loslassen».** `input.event` kennt `kind` `keyup` und die Tastnamen
+  `leftshift`/`rightshift`; ohne ein Release hätte jeder Test dieser Zeilen die Taste für immer unten.
+  Der Bericht von `input.drain` und `edit.redo_last` trägt `precision`, damit «die Taste ist noch unten»
+  nachprüfbar ist und nicht nur im Bild steht.
+
+Was **nicht** passiert: `Shift` allein ist ausserhalb des Moves keine Taste dieses Baus (die Referenz
+bindet `PRECISION` nur in der Transform-Karte), und `Shift+G` öffnet keinen Move — dafür bräuchte die
+Karte eine eigene Zeile, und die hat sie nicht. Der Faktor ist Blenders: ein Zehntel.
 
 ### Was man verschiebt, kann man auch wegschreiben
 

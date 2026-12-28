@@ -25,6 +25,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#include <cstdlib>
 #include <fstream>
 #include <string>
 #include <vector>
@@ -760,6 +761,15 @@ std::string offset_field(const std::string& json) {
   at += key.size();
   const auto end = json.find('}', at);
   return end == std::string::npos ? std::string{} : json.substr(at, end - at);
+}
+
+/// One real out of a report, by field name: the numbers in a headless answer are printed for a human
+/// (three decimals), so a test that compares them wants the value and not the spelling.
+double real_field(const std::string& json, const std::string& name) {
+  const std::string needle = "\"" + name + "\":";
+  const std::size_t at = json.find(needle);
+  if (at == std::string::npos) return 0.0;
+  return std::strtod(json.c_str() + at + needle.size(), nullptr);
 }
 
 std::string text_field(const std::string& json, const std::string& key) {
@@ -2257,6 +2267,98 @@ void test_o_and_the_falloff_keys_are_the_reference_rows() {
   CHECK(contains(result, "\"falloff\":2.000"));      // and still the number the command set
 }
 
+void test_shift_is_fine_control_and_its_release_is_a_key_up() {
+  // `PRECISION` is the one row of the transform map that is about a key being *held*, so the stream has
+  // to be able to say "up" as well as "down": `keyup` is that word. The claim is the reference's - the
+  // same hand travel moves the model by a tenth - and the state dies with the operation it belonged to.
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"window\",\"width\":900,\"height\":600}", &result, &error));
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":2}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.select\",\"index\":0}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+
+  // A bare `Shift` outside a transform is not a row of `Object Mode`: it is unhandled, and nothing about
+  // fine control is on.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"leftshift\"}", &result,
+            &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operators\":0"));
+  CHECK(contains(result, "\"unhandled\":1"));
+  CHECK(contains(result, "\"precision\":false"));
+
+  // `g` opens the move, the pointer writes the offset, and the travel of the hand is the number.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"g\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"modal\":true"));
+  CHECK(contains(result, "\"precision\":false"));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"move\",\"x\":600,\"y\":300}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  const double free_x = real_field(result, "x");
+  const double free_y = real_field(result, "y");
+  const double free = std::sqrt(free_x * free_x + free_y * free_y);
+  CHECK(free > 0.0);
+
+  // `LeftShift` is the first `PRECISION` row: down turns fine control on and the offset drops to a tenth
+  // of the travel that is already on screen - the number is re-derived, not merely scaled from now on.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"leftshift\"}", &result,
+            &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operator\":\"sculper.precision\""));
+  CHECK(contains(result, "\"keymap\":\"Sculper Transform\""));
+  CHECK(contains(result, "\"operators\":1"));
+  CHECK(contains(result, "\"precision\":true"));
+  const double fine_x = real_field(result, "x");
+  const double fine_y = real_field(result, "y");
+  const double fine = std::sqrt(fine_x * fine_x + fine_y * fine_y);
+  CHECK(std::abs(fine - free * 0.1) < 1e-2);
+
+  // Dragging with the key down is still the fine number, and `keyup` gives the full travel back at the
+  // same pointer position - the key divides the drag, it does not end it.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"move\",\"x\":700,\"y\":360}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"precision\":true"));
+  const double fine_far = std::sqrt(real_field(result, "x") * real_field(result, "x") +
+                                    real_field(result, "y") * real_field(result, "y"));
+  CHECK(fine_far > fine);
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"keyup\",\"key\":\"leftshift\"}", &result,
+            &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operator\":\"sculper.precision\""));
+  CHECK(contains(result, "\"precision\":false"));
+  const double full_far = std::sqrt(real_field(result, "x") * real_field(result, "x") +
+                                    real_field(result, "y") * real_field(result, "y"));
+  CHECK(std::abs(full_far - fine_far * 10.0) < 1e-1);
+
+  // The second row is the right `Shift`, and it says the same thing about the same pointer position.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"rightshift\"}", &result,
+            &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"precision\":true"));
+  const double right_fine = std::sqrt(real_field(result, "x") * real_field(result, "x") +
+                                      real_field(result, "y") * real_field(result, "y"));
+  CHECK(std::abs(right_fine - fine_far) < 1e-2);
+
+  // `Enter` confirms the fine offset and drops the key state with the operation: the panel that adjusts
+  // the step afterwards is not a session that is now permanently fine.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"enter\"}", &result,
+            &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"modal\":false"));
+  CHECK(contains(result, "\"precision\":false"));
+  CHECK(contains(result, "\"undo\":1"));
+  CHECK(contains(result, "\"last_operation\":\"translate\""));
+  CHECK(run(session, "{\"op\":\"edit.redo_last\"}", &result, &error));
+  CHECK(contains(result, "\"adjustable\":true"));
+  CHECK(contains(result, "\"precision\":false"));
+
+  // A key name the layer does not know is a sentence, not a dead key - and the new one is in the list.
+  CHECK(!run(session, "{\"op\":\"input.event\",\"kind\":\"keyup\",\"key\":\"shift\"}", &result,
+             &error));
+  CHECK(contains(error, "leftshift"));
+}
+
 void test_an_obj_file_from_disk_reaches_the_picture() {
   // A tetrahedron written the way a script would write it, next to the suite. A relative name and not
   // `temp_directory_path()`: a Windows path is `C:\\Users\\...`, and inside a JSON command every one of
@@ -2378,6 +2480,7 @@ int main() {
   test_an_axis_key_narrows_the_move();
   test_proportional_editing_drags_the_neighbours_by_a_weight();
   test_o_and_the_falloff_keys_are_the_reference_rows();
+  test_shift_is_fine_control_and_its_release_is_a_key_up();
   test_an_obj_file_from_disk_reaches_the_picture();
   test_a_document_can_leave_the_process();
   test_a_document_of_two_objects_keeps_its_parts();

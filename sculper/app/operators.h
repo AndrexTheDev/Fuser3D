@@ -71,6 +71,11 @@ enum class Operator : std::uint8_t {
   /// transform operator (`AXIS_X`, `PLANE_X`), not as an operator - and a vocabulary that cannot say
   /// "the same operator, one axis" would need six operators.
   kTransformAxis,
+  /// `sculper.precision`: the two `PRECISION` rows of the transform map (`LeftShift`, `RightShift`),
+  /// one per key and bound as `ANY`. The reference names the *state* of the key rather than a press, so
+  /// this operator does what a modal operator does in Blender: it reads the event kind and treats press
+  /// as "fine control on", release as "off".
+  kPrecision,
   /// `sculper.falloff`: the eight rows that resize proportional editing (`PROPORTIONAL_SIZE_UP` and
   /// `PROPORTIONAL_SIZE_DOWN`), as one operator with a `step` argument. Same reasoning as the axes: the
   /// reference names a direction, not an operator, and two operators for two directions of one number
