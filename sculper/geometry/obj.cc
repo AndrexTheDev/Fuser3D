@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <utility>
 
 namespace sculper::geometry {
 namespace {
@@ -111,6 +112,14 @@ struct RawVertex {
   bool finite = true;
 };
 
+/// What one `o` block accumulates while the file is read: its name and the corners of its triangles,
+/// still in *global* indices - OBJ numbers vertices across the whole file, and an object only keeps the
+/// ones its own faces use.
+struct ObjectBuild {
+  std::string name;
+  std::vector<Corner> corners;
+};
+
 }  // namespace
 
 Box ObjMesh::bounds() const {
@@ -119,13 +128,20 @@ Box ObjMesh::bounds() const {
   return box;
 }
 
-ObjReport read_obj(const char* text, std::size_t size, ObjMesh* out) {
+namespace {
+
+ObjReport read_internal(const char* text, std::size_t size, ObjMesh* out,
+                        std::vector<ObjObject>* objects) {
   ObjReport report;
   if (out != nullptr) {
     out->positions.clear();
     out->normals.clear();
     out->indices.clear();
   }
+  if (objects != nullptr) objects->clear();
+  // `out` is "one mesh", `objects` is "the parts it declares". A caller that wants neither
+  // (`count_obj`) gets the numbers and no allocation, which is the whole point of `count_obj`.
+  const bool keep = out != nullptr || objects != nullptr;
   if (text == nullptr && size != 0) {
     report.error = "no text";
     return report;
@@ -175,7 +191,7 @@ ObjReport read_obj(const char* text, std::size_t size, ObjMesh* out) {
   const bool expand = faces_have_normals;
   std::vector<RawVertex> raw_positions;
   std::vector<Vec3> raw_normals;
-  if (out != nullptr) {
+  if (keep) {
     raw_positions.reserve(seen_vertices);
     if (expand) raw_normals.reserve(normal_count);
   }
@@ -185,6 +201,8 @@ ObjReport read_obj(const char* text, std::size_t size, ObjMesh* out) {
   }
 
   // Pass two: the data.
+  std::vector<ObjectBuild> builds;
+  std::int32_t current = -1;  // faces before the first `o` belong to an unnamed object
   cursor = data;
   seen_vertices = 0;
   std::uint32_t seen_normals = 0;
@@ -224,8 +242,8 @@ ObjReport read_obj(const char* text, std::size_t size, ObjMesh* out) {
         }
         if (!ok) {
           ++report.bad_vertices;
-          if (out != nullptr) raw_positions.push_back(RawVertex{Vec3{}, false});
-        } else if (out != nullptr) {
+          if (keep) raw_positions.push_back(RawVertex{Vec3{}, false});
+        } else if (keep) {
           raw_positions.push_back(RawVertex{Vec3{values[0], values[1], values[2]}, true});
         }
         ++seen_vertices;
@@ -241,7 +259,7 @@ ObjReport read_obj(const char* text, std::size_t size, ObjMesh* out) {
             break;
           }
         }
-        if (out != nullptr && expand) {
+        if (keep && expand) {
           raw_normals.push_back(ok ? Vec3{values[0], values[1], values[2]} : Vec3{});
         }
         ++seen_normals;
@@ -293,11 +311,24 @@ ObjReport read_obj(const char* text, std::size_t size, ObjMesh* out) {
             } else if (corner_count > 4) {
               ++report.ngons;
             }
-            if (out != nullptr) {
+            {
               // A fan from the first corner: predictable, and the same decision for every n-gon in
               // every file. `quads` and `ngons` in the report say how many were taken.
               for (std::uint32_t index = 1; index + 1 < corner_count; ++index) {
                 const Corner* triangle[3] = {&corners[0], &corners[index], &corners[index + 1]};
+                if (objects != nullptr) {
+                  if (current < 0) {
+                    builds.push_back(ObjectBuild{});
+                    current = 0;
+                  }
+                  for (const Corner* corner : triangle) {
+                    builds[static_cast<std::size_t>(current)].corners.push_back(*corner);
+                  }
+                }
+                if (out == nullptr) {
+                  ++report.triangles;
+                  continue;
+                }
                 for (const Corner* corner : triangle) {
                   if (expand) {
                     out->positions.push_back(
@@ -315,11 +346,22 @@ ObjReport read_obj(const char* text, std::size_t size, ObjMesh* out) {
                 }
                 ++report.triangles;
               }
-            } else {
-              report.triangles += corner_count - 2;
             }
           }
         }
+      } else if (objects != nullptr && keyword_length == 1 && *first == 'o') {
+        // `o <name>` starts an object. The vertices stay global - OBJ numbers them across the file -
+        // and the faces from here on belong to this one. `g` is a *group* and is still ignored: a
+        // group may hold several objects, so treating it as one would merge what the file separates.
+        const char* name_begin = at;
+        while (name_begin < line_end && (*name_begin == ' ' || *name_begin == '\t')) ++name_begin;
+        const char* name_end = line_end;
+        while (name_end > name_begin &&
+               (name_end[-1] == '\r' || name_end[-1] == ' ' || name_end[-1] == '\t')) {
+          --name_end;
+        }
+        builds.push_back(ObjectBuild{std::string(name_begin, name_end), {}});
+        current = static_cast<std::int32_t>(builds.size()) - 1;
       } else if (!known_ignored) {
         ++report.skipped_lines;
       }
@@ -339,6 +381,46 @@ ObjReport read_obj(const char* text, std::size_t size, ObjMesh* out) {
     }
   }
 
+  if (objects != nullptr) {
+    // One object per `o` block that has faces, with its own compacted vertex list: two objects that
+    // share a vertex in the file must not share it in the document, because moving one would move the
+    // other. The `remap` buffer is reused across objects (and cleared only where an object wrote), so
+    // this stays linear in the corners rather than quadratic in the vertex count.
+    std::vector<std::int32_t> remap(raw_positions.size(), -1);
+    for (const ObjectBuild& build : builds) {
+      if (build.corners.empty()) continue;
+      ObjObject object;
+      object.name = build.name;
+      ObjMesh& mesh = object.mesh;
+      mesh.positions.reserve(build.corners.size());
+      if (expand) {
+        mesh.normals.reserve(build.corners.size());
+        for (const Corner& corner : build.corners) {
+          mesh.positions.push_back(raw_positions[static_cast<std::size_t>(corner.vertex)].position);
+          Vec3 normal{};
+          if (corner.normal >= 0 && static_cast<std::size_t>(corner.normal) < raw_normals.size()) {
+            normal = raw_normals[static_cast<std::size_t>(corner.normal)];
+          }
+          mesh.normals.push_back(normal);
+          mesh.indices.push_back(static_cast<std::uint32_t>(mesh.positions.size() - 1));
+        }
+      } else {
+        for (const Corner& corner : build.corners) {
+          std::int32_t& slot = remap[static_cast<std::size_t>(corner.vertex)];
+          if (slot < 0) {
+            slot = static_cast<std::int32_t>(mesh.positions.size());
+            mesh.positions.push_back(raw_positions[static_cast<std::size_t>(corner.vertex)].position);
+          }
+          mesh.indices.push_back(static_cast<std::uint32_t>(slot));
+        }
+        for (const Corner& corner : build.corners) {
+          remap[static_cast<std::size_t>(corner.vertex)] = -1;
+        }
+      }
+      objects->push_back(std::move(object));
+    }
+  }
+
   report.vertices = seen_vertices;
   report.normals = seen_normals;
   if (seen_vertices == 0) {
@@ -354,6 +436,18 @@ ObjReport read_obj(const char* text, std::size_t size, ObjMesh* out) {
   return report;
 }
 
-ObjReport count_obj(const char* text, std::size_t size) { return read_obj(text, size, nullptr); }
+}  // namespace
+
+ObjReport read_obj(const char* text, std::size_t size, ObjMesh* out) {
+  return read_internal(text, size, out, nullptr);
+}
+
+ObjReport read_obj_objects(const char* text, std::size_t size, std::vector<ObjObject>* out) {
+  return read_internal(text, size, nullptr, out);
+}
+
+ObjReport count_obj(const char* text, std::size_t size) {
+  return read_internal(text, size, nullptr, nullptr);
+}
 
 }  // namespace sculper::geometry

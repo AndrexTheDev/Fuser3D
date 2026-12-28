@@ -57,6 +57,12 @@ struct ObjMesh {
   Box bounds() const;
 };
 
+/// One object of a file: the name its `o` line declared, and its own mesh.
+struct ObjObject {
+  std::string name;  ///< the `o` line's name, empty when the file declared none
+  ObjMesh mesh;
+};
+
 /// What the read did. Every number is something that could have been dropped silently.
 struct ObjReport {
   std::uint32_t vertices = 0;
@@ -75,6 +81,18 @@ struct ObjReport {
 /// Reads `size` bytes of OBJ text into `out`. `out` is cleared first, so a failed read leaves an
 /// empty mesh rather than half of one.
 ObjReport read_obj(const char* text, std::size_t size, ObjMesh* out);
+
+/// Reads a file as the objects it declares: every `o <name>` starts one, and a file without an `o` line
+/// is one object with an empty name.
+///
+/// The vertices are numbered across the whole file, but each object gets its own compacted list - two
+/// objects that share a vertex in the file must not share it in the document, because moving one would
+/// move the other. A `g` line is still ignored on purpose: a group may hold several objects, so
+/// treating it as one would merge what the file separates.
+///
+/// The same pass fills either of the two shapes (`read_obj` is the merged mesh), because a file read
+/// twice is a file read by two parsers that can disagree.
+ObjReport read_obj_objects(const char* text, std::size_t size, std::vector<ObjObject>* out);
 
 /// How many triangles a file holds without keeping it: reads, counts, throws the mesh away. This is
 /// what a caller uses to refuse a 400 MB file before allocating for it.

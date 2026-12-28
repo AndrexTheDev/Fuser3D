@@ -22,6 +22,11 @@
 //  * **Normals are only per-vertex when the file binds them.** A `vn` array that no face references is
 //    not per-vertex data; using it would pair each normal with whichever vertex shares its index.
 //
+//  * **`o` separates, `g` does not.** Each `o` block becomes one object with its own compacted vertex
+//    list, because two objects that share a vertex in the file must not share it in the document -
+//    moving one would move the other. A `g` may hold several objects, so respecting it would merge
+//    what the file keeps apart.
+//
 // Run: make -C sculper/tests test
 
 #include "../geometry/obj.h"
@@ -47,11 +52,17 @@ void check(bool condition, const std::string& what, int line) {
 
 using sculper::geometry::count_obj;
 using sculper::geometry::ObjMesh;
+using sculper::geometry::ObjObject;
 using sculper::geometry::ObjReport;
 using sculper::geometry::read_obj;
+using sculper::geometry::read_obj_objects;
 
 ObjReport read(const std::string& text, ObjMesh* mesh) {
   return read_obj(text.data(), text.size(), mesh);
+}
+
+ObjReport read_objects(const std::string& text, std::vector<ObjObject>* objects) {
+  return read_obj_objects(text.data(), text.size(), objects);
 }
 
 void test_a_triangle_becomes_one_triangle() {
@@ -244,6 +255,98 @@ void test_windows_line_endings_and_no_trailing_newline() {
   CHECK(mesh.positions[1].x == 1.0f);
 }
 
+void test_two_objects_come_back_as_two_and_share_nothing() {
+  const std::string text =
+      "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 0\n"
+      "o left\nf 1 2 3\n"
+      "o right\nf 2 4 3\n";
+  std::vector<ObjObject> objects;
+  const ObjReport report = read_objects(text, &objects);
+  CHECK(report.ok);
+  CHECK(report.triangles == 2);
+  CHECK(objects.size() == 2);
+  CHECK(objects[0].name == "left");
+  CHECK(objects[1].name == "right");
+  CHECK(objects[0].mesh.positions.size() == 3);
+  CHECK(objects[0].mesh.triangles() == 1);
+  // Vertex 2 of the file is used by both objects: each gets its own copy, so one object can move
+  // without the other following it.
+  CHECK(objects[1].mesh.positions.size() == 3);
+  CHECK(objects[1].mesh.positions[0].x == 1.0f && objects[1].mesh.positions[0].y == 0.0f);
+  CHECK(objects[1].mesh.indices[0] == 0);
+
+  ObjMesh merged;
+  const ObjReport same = read(text, &merged);
+  CHECK(same.triangles == report.triangles);
+  CHECK(merged.positions.size() == 4);  // the merged shape keeps the file's vertices
+}
+
+void test_faces_before_the_first_o_are_one_unnamed_object() {
+  const std::string text =
+      "v 0 0 0\nv 1 0 0\nv 0 1 0\n"
+      "f 1 2 3\n"
+      "o second\nf 1 2 3\n";
+  std::vector<ObjObject> objects;
+  CHECK(read_objects(text, &objects).ok);
+  CHECK(objects.size() == 2);
+  CHECK(objects[0].name.empty());
+  CHECK(objects[1].name == "second");
+}
+
+void test_an_object_without_faces_is_not_an_object() {
+  const std::string text =
+      "v 0 0 0\nv 1 0 0\nv 0 1 0\n"
+      "o empty\n"
+      "o real\nf 1 2 3\n";
+  std::vector<ObjObject> objects;
+  CHECK(read_objects(text, &objects).ok);
+  CHECK(objects.size() == 1);
+  CHECK(objects[0].name == "real");
+}
+
+void test_the_group_line_does_not_split_an_object() {
+  const std::string text =
+      "v 0 0 0\nv 1 0 0\nv 0 1 0\n"
+      "o one\nf 1 2 3\ng grp\nf 1 2 3\n";
+  std::vector<ObjObject> objects;
+  const ObjReport report = read_objects(text, &objects);
+  CHECK(report.ok);
+  CHECK(report.skipped_lines == 0);  // `g` is known and ignored, not unknown
+  CHECK(objects.size() == 1);
+  CHECK(objects[0].mesh.triangles() == 2);
+}
+
+void test_normals_are_kept_per_object() {
+  const std::string text =
+      "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 0\n"
+      "vn 0 0 1\nvn 0 1 0\n"
+      "o up\nf 1//1 2//1 3//1\n"
+      "o back\nf 2//2 4//2 3//2\n";
+  std::vector<ObjObject> objects;
+  CHECK(read_objects(text, &objects).ok);
+  CHECK(objects.size() == 2);
+  CHECK(objects[0].mesh.normals.size() == 3);
+  CHECK(objects[0].mesh.normals[0].z == 1.0f);
+  CHECK(objects[1].mesh.normals.size() == 3);
+  CHECK(objects[1].mesh.normals[0].y == 1.0f);
+  CHECK(objects[1].mesh.positions.size() == 3);
+}
+
+void test_counting_and_objects_agree() {
+  const std::string text =
+      "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 0\n"
+      "o a\nf 1 2 3\n"
+      "o b\nf 2 4 3\nf 1 3 4\n";
+  const ObjReport counted = count_obj(text.data(), text.size());
+  std::vector<ObjObject> objects;
+  const ObjReport read_back = read_objects(text, &objects);
+  CHECK(counted.triangles == read_back.triangles);
+  std::size_t sum = 0;
+  for (const ObjObject& object : objects) sum += object.mesh.triangles();
+  CHECK(sum == counted.triangles);
+  CHECK(objects.size() == 2);
+}
+
 void run_all() {
   test_a_triangle_becomes_one_triangle();
   test_a_quad_becomes_two_triangles_and_is_counted();
@@ -258,6 +361,12 @@ void run_all() {
   test_a_file_without_vertices_is_a_sentence();
   test_counting_does_not_keep_the_mesh();
   test_windows_line_endings_and_no_trailing_newline();
+  test_two_objects_come_back_as_two_and_share_nothing();
+  test_faces_before_the_first_o_are_one_unnamed_object();
+  test_an_object_without_faces_is_not_an_object();
+  test_the_group_line_does_not_split_an_object();
+  test_normals_are_kept_per_object();
+  test_counting_and_objects_agree();
 }
 
 }  // namespace

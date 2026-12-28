@@ -18,6 +18,10 @@
 //  * **The scene refuses instead of truncating.** Object count, triangle budget and a broken OBJ file
 //    all produce a sentence and leave the scene as it was.
 //
+//  * **A document with parts keeps them.** Two objects written to OBJ come back as two objects, named
+//    as the file named them, and a vertex the file shares between them is split - otherwise moving one
+//    part would drag the other along.
+//
 //  * **The picture is stable.** The same scene twice gives the same hash, and the supersampled render
 //    is not the same as the aliased one - which is how "samples" can be shown to do something.
 //
@@ -747,9 +751,10 @@ void test_a_scene_survives_a_trip_through_its_own_writer() {
   CHECK(sculper::render::write_obj_text(scene, &again).ok);
   CHECK(again == text);
 
-  // ... and back in. One `o` per object does not survive: this build's importer builds one object per
-  // file, so the two objects become one with both meshes. The triangles, the bounds and every number
-  // do survive, and those are what the picture is made of.
+  // ... and back in through the *merged* door: one object with both meshes, whatever the file says.
+  // That is what this door is for (`add_obj_objects` keeps the split, see the test below), and the
+  // triangles, the bounds and every number survive either way, because those are what the picture is
+  // made of.
   Scene reimported;
   sculper::geometry::ObjReport parsed;
   CHECK(reimported.add_obj_text(text.data(), text.size(), "round trip", Rgba{200, 200, 205, 255},
@@ -794,6 +799,99 @@ void test_a_scene_survives_a_trip_through_its_own_writer() {
   CHECK(nothing.empty());  // a refused write leaves nothing behind
 }
 
+void test_two_objects_survive_the_writer_as_two_objects() {
+  // The other half of the export: a document with parts comes back with parts. The names are the
+  // file's `o` lines, so a scene written and read is the same scene and not one object with both
+  // shapes in it.
+  Scene scene;
+  std::string error;
+  CHECK(scene.add_primitive(sculper::render::Primitive::kCube, 2.0f, Vec3{-3.0f, 0.0f, 0.0f},
+                            Rgba{200, 200, 205, 255}, &error));
+  CHECK(scene.add_primitive(sculper::render::Primitive::kSphere, 2.0f, Vec3{3.0f, 0.0f, 0.0f},
+                            Rgba{200, 200, 205, 255}, &error));
+  std::string text;
+  CHECK(sculper::render::write_obj_text(scene, &text).ok);
+
+  Scene document;
+  sculper::geometry::ObjReport parsed;
+  CHECK(document.add_obj_objects(text.data(), text.size(), "fallback", Rgba{200, 200, 205, 255},
+                                 &parsed, &error));
+  CHECK(parsed.ok);
+  CHECK(document.objects().size() == scene.objects().size());
+  CHECK(document.objects().size() == 2);
+  CHECK(document.objects()[0].name == scene.objects()[0].name);
+  CHECK(document.objects()[1].name == scene.objects()[1].name);
+  CHECK(document.objects()[0].mesh.triangles() == scene.objects()[0].mesh.triangles());
+  CHECK(document.objects()[1].mesh.triangles() == scene.objects()[1].mesh.triangles());
+  CHECK(document.triangles() == scene.triangles());
+  const sculper::geometry::Box before = scene.bounds();
+  const sculper::geometry::Box after = document.bounds();
+  CHECK(before.min.x == after.min.x);
+  CHECK(before.max.x == after.max.x);
+
+  // The strongest form again: the picture is the same bytes, with the parts still apart.
+  sculper::shell::Surface a;
+  sculper::shell::Surface b;
+  sculper::render::RasterStats stats_a;
+  sculper::render::RasterStats stats_b;
+  CHECK(scene.render(120, 90, 1, &a, &stats_a, &error));
+  CHECK(document.render(120, 90, 1, &b, &stats_b, &error));
+  CHECK(a.hash() == b.hash());
+}
+
+void test_two_objects_do_not_share_a_vertex() {
+  // Why the reader splits: a vertex two objects share in the file must be two vertices in the
+  // document, or moving one part would drag the other along. The file below is written by hand for
+  // that reason - the shared corner is the whole point.
+  const std::string text =
+      "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 0\n"
+      "o left\nf 1 2 3\n"
+      "o right\nf 2 4 3\n";
+  Scene scene;
+  std::string error;
+  CHECK(scene.add_obj_objects(text.data(), text.size(), "fallback", Rgba{200, 200, 205, 255},
+                              nullptr, &error));
+  CHECK(scene.objects().size() == 2);
+  CHECK(scene.objects()[1].mesh.triangles() == 1);
+  std::vector<Vec3> moved = scene.objects()[0].mesh.positions;
+  for (Vec3& position : moved) position.z += 5.0f;
+  CHECK(scene.set_positions(0, moved));
+  // The right object still sits where the file put it: vertex 2 of the file did not travel with it.
+  CHECK(scene.objects()[1].mesh.positions[0].z == 0.0f);
+  CHECK(scene.objects()[0].mesh.positions[0].z == 5.0f);
+}
+
+void test_a_document_arrives_whole_or_not_at_all() {
+  // Two objects do not fit into a scene that holds one: the refusal happens before the first object
+  // is added, because a document that arrived halfway is worse than one that did not arrive.
+  Scene tight(sculper::render::SceneLimits{1, 400000, 400000});
+  std::string error;
+  CHECK(tight.add_primitive(sculper::render::Primitive::kCube, 1.0f, Vec3{}, Rgba{200, 200, 205, 255},
+                            &error));
+  const std::string text =
+      "v 0 0 0\nv 1 0 0\nv 0 1 0\n"
+      "o a\nf 1 2 3\n"
+      "o b\nf 1 2 3\n";
+  CHECK(!tight.add_obj_objects(text.data(), text.size(), "fallback", Rgba{200, 200, 205, 255},
+                               nullptr, &error));
+  CHECK(error.find("objects") != std::string::npos);
+  CHECK(tight.objects().size() == 1);  // the cube is still there, and nothing of the file is
+}
+
+void test_an_unnamed_file_takes_the_name_it_is_given() {
+  // A file with no `o` line is one object, and it is named after the caller's choice - a file name is
+  // a better name than "" in an outliner.
+  const std::string text = "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
+  Scene scene;
+  std::string error;
+  sculper::geometry::ObjReport report;
+  CHECK(scene.add_obj_objects(text.data(), text.size(), "sculper-test.obj",
+                              Rgba{200, 200, 205, 255}, &report, &error));
+  CHECK(report.triangles == 1);
+  CHECK(scene.objects().size() == 1);
+  CHECK(scene.objects()[0].name == "sculper-test.obj");
+}
+
 void run_all() {
   test_a_cube_is_twelve_triangles_with_edges();
   test_a_sphere_is_smooth_and_closed();
@@ -801,6 +899,10 @@ void run_all() {
   test_the_scene_refuses_instead_of_truncating();
   test_an_obj_file_reaches_the_scene();
   test_a_scene_survives_a_trip_through_its_own_writer();
+  test_two_objects_survive_the_writer_as_two_objects();
+  test_two_objects_do_not_share_a_vertex();
+  test_a_document_arrives_whole_or_not_at_all();
+  test_an_unnamed_file_takes_the_name_it_is_given();
   test_the_picture_is_stable_and_samples_change_it();
   test_a_bad_camera_is_refused_by_the_render();
   test_reset_is_the_default_state();
