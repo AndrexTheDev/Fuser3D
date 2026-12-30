@@ -61,8 +61,10 @@ constexpr std::uint32_t kPushedModalRows = 3;
 /// `RightShift`, bound as `ANY` - the reference names the *state* of the key, not a press), the five
 /// snapping rows (`LeftCtrl` and `RightCtrl`, press and release, and `Shift+Tab`) and the three rows that
 /// switch the transformation mid-drag (`G`, `R`, `S`). The rest is the transform tool's own vocabulary -
-/// the IK chain length, the snap-source rows, the trackball and the edge slide - and is counted rather
-/// than pushed.
+/// the IK chain length, the snap-source rows, `TRACKBALL` and the edge slide - and is counted rather than
+/// pushed. One of those counted rows is nevertheless *answered*: `TRACKBALL` shares its chord with
+/// `ROTATE`, and the operator behind `ROTATE` is what reads the second press (see
+/// `transform_row_is_trackball`).
 constexpr std::uint32_t kTransformModalRows = 56;
 constexpr std::uint32_t kPushedTransformRows = 30;
 
@@ -122,6 +124,13 @@ bool transform_row_is_snap_toggle(std::string_view value);
 /// `G`, `R` and `S` pressed while another one is already running. `sculper.transform_switch` takes the
 /// mode as an argument, for the same reason the axis rows take an axis.
 bool transform_row_is_switch(std::string_view value);
+
+/// `TRACKBALL` - the reference's *second* `R` row, and the one row of the map that a keymap cannot hold:
+/// two bindings on one chord are one binding, and the first of the two (`ROTATE`) wins. So the row is not
+/// pushed - it is counted like the IK rows - but it is not lost either: the operator the `ROTATE` row
+/// calls knows the second press, and the second `R` during a turn starts the ball. A row that a keymap
+/// cannot express and an operator can is still a row this build answers.
+bool transform_row_is_trackball(std::string_view value);
 
 /// The grid a snapped number lands on: Blender's defaults for the three transformations, and the reason
 /// there are three numbers and not one - a unit of world space, five degrees and a tenth of a factor are

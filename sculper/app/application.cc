@@ -675,6 +675,11 @@ bool Application::begin_move(const shell::input::Event& event, ModalOp op) {
   move_.last_radius = 0.0f;
   move_.factor = 1.0f;
   move_.radius_started = false;
+  move_.trackball = false;
+  move_.trackball_axis = geometry::Vec3{};
+  move_.trackball_angle = 0.0f;
+  move_.trackball_x = 0;
+  move_.trackball_y = 0;
   move_.baked = false;
   // The pivot is the mean of the selected vertices: a point a hand can predict, and one the operation
   // carries into `F9` so the panel's weights are the same weights. A rotation *always* needs it - it is
@@ -955,7 +960,31 @@ float Application::rotation_radians() const {
     return snapped_angle(move_.angle);
   }
   if (modal_ != ModalOp::kRotate) return 0.0f;
-  return snapped_angle(move_.angle * (precision_ ? kPrecisionScale : 1.0f));
+  // A ball's roll is an angle like the flat turn's, so `Shift` and snapping mean the same thing to it:
+  // a tenth of the drag, on the same five-degree grid.
+  const float angle = move_.trackball ? move_.trackball_angle : move_.angle;
+  return snapped_angle(angle * (precision_ ? kPrecisionScale : 1.0f));
+}
+
+geometry::Vec3 Application::rotation_axis() const {
+  // The ball rolls about an axis *in* the view plane - that is what makes it a ball and not a flat turn,
+  // whose axis is the view direction itself. A constraint outranks it: `X` during a ball still means
+  // "about X", because a constraint is the user's decision about the model and the ball is the hand's
+  // way of driving.
+  if (move_.trackball && move_.constraint == TransformAxis::kNone) {
+    const float length = geometry::length(move_.trackball_axis);
+    if (length > 1e-6f) return move_.trackball_axis * (1.0f / length);
+  }
+  const render::Camera camera = view_camera();
+  const geometry::Vec3 view = geometry::normalized(camera.target - camera.eye);
+  return rotation_axis_for(move_.constraint, view);
+}
+
+float Application::trackball_radius() const {
+  const std::int32_t width = viewport_rect_.w;
+  const std::int32_t height = viewport_rect_.h;
+  const std::int32_t shorter = width < height ? width : height;
+  return shorter > 0 ? 0.5f * static_cast<float>(shorter) : 0.0f;
 }
 
 geometry::Vec3 Application::snapped_offset(const geometry::Vec3& offset) const {
@@ -1081,14 +1110,12 @@ void Application::reapply_move() {
     return;
   }
   if (modal_ == ModalOp::kRotate) {
-    const render::Camera camera = view_camera();
-    const geometry::Vec3 view = geometry::normalized(camera.target - camera.eye);
     const WeightedRotation rotation{&move_.objects,
                                     &move_.originals,
                                     &move_.dragged,
                                     &move_.dragged_originals,
                                     move_.pivot,
-                                    rotation_axis_for(move_.constraint, view),
+                                    rotation_axis(),
                                     rotation_radians(),
                                     move_.falloff,
                                     move_.proportional};
@@ -1130,6 +1157,31 @@ void Application::move_pointer(std::int32_t x, std::int32_t y) {
 
 void Application::rotate_pointer(std::int32_t x, std::int32_t y) {
   if (modal_ != ModalOp::kRotate) return;
+  if (move_.trackball) {
+    // The ball: the drag from where it was grabbed becomes one rotation, absolute and not accumulated.
+    // Two reasons for absolute - a hand that comes back to where it grabbed the ball is back at zero
+    // (the same promise every other number of the modal makes), and a roll re-applied from the originals
+    // cannot drift. The axis lies in the view plane and is square to the drag, so pushing right spins
+    // about the screen's up and pushing down tips the top towards the viewer.
+    const float radius = trackball_radius();
+    if (!(radius > 0.0f)) return;
+    const float dx = static_cast<float>(x - move_.trackball_x);
+    const float dy = static_cast<float>(y - move_.trackball_y);
+    const float distance = std::sqrt(dx * dx + dy * dy);
+    constexpr float kPi = 3.14159265358979323846f;
+    move_.trackball_angle = (distance / radius) * (kPi * 0.5f);
+    if (distance > 1e-3f) {
+      const render::Camera camera = view_camera();
+      const geometry::Vec3 forward = geometry::normalized(camera.target - camera.eye);
+      const geometry::Vec3 right = geometry::normalized(geometry::cross(forward, camera.up));
+      const geometry::Vec3 up = geometry::normalized(geometry::cross(right, forward));
+      // Screen y grows downwards, so `dy` is written with the sign the picture has and not the one a
+      // mathematician would expect - the same trap `offset_for` documents for the move.
+      move_.trackball_axis = up * dx + right * dy;
+    }
+    reapply_move();
+    return;
+  }
   const float angle = pointer_angle(x, y);
   if (!move_.angle_started) {
     // The first event that finds the pivot on the picture is the reference the rest is measured
@@ -1160,7 +1212,8 @@ bool Application::end_move(bool apply) {
   // that undoes nothing has to be pressed twice before anything happens.
   // The current mode's number says what *it* did, and a switch has baked earlier modes into the
   // originals - so a turned-then-scaled session that ends on a factor of one still moved geometry.
-  const bool changed = move_.baked || (rotating   ? std::abs(move_.angle) > 1e-6f
+  const float turned = move_.trackball ? move_.trackball_angle : move_.angle;
+  const bool changed = move_.baked || (rotating   ? std::abs(turned) > 1e-6f
                                        : scaling ? std::abs(scale_factor() - 1.0f) > 1e-6f
                                                  : geometry::length(move_.offset) > 0.0f);
   if (!apply) {
@@ -1234,11 +1287,10 @@ bool Application::end_move(bool apply) {
     // re-applying a tenth of it would be a second, quieter decision.
     last_op_.angle = rotation_radians();
     last_op_.factor = scale_factor();
-    // ... and the axis the turn was measured about. `R` without a world axis uses the view, so the view
-    // *at this instant* is part of the step: a camera that orbits afterwards must not turn the model
-    // again the moment the panel opens.
-    const render::Camera camera = view_camera();
-    last_op_.view_axis = geometry::normalized(camera.target - camera.eye);
+    // ... and the axis the turn was measured about - `rotation_axis()`, so a ball keeps the axis it
+    // rolled about and a flat turn keeps the view. The view *at this instant* is part of the step: a
+    // camera that orbits afterwards must not turn the model again the moment the panel opens.
+    last_op_.view_axis = rotation_axis();
   } else {
     // A move that ended where it started is not an operation `F9` could adjust: there are no numbers in
     // it, and a panel showing three zeros over a picture that did not change is a panel about nothing.
@@ -1264,6 +1316,9 @@ bool Application::end_move(bool apply) {
   move_.last_radius = 0.0f;
   move_.factor = 1.0f;
   move_.radius_started = false;
+  move_.trackball = false;
+  move_.trackball_axis = geometry::Vec3{};
+  move_.trackball_angle = 0.0f;
   // The key state does not outlive the transform it belonged to: `Enter` while Shift is still down is a
   // move that ended, not a session that is now permanently fine. `Ctrl` is the same - the snapping
   // *setting* stays, the inverted key does not.
@@ -1413,17 +1468,14 @@ void Application::reapply_derived() {
   if (modal_ == ModalOp::kRedoLast) adjust_last_operation();
 }
 
-bool Application::switch_transform(ModalOp op) {
-  if (op != ModalOp::kTranslate && op != ModalOp::kRotate && op != ModalOp::kScale) return false;
-  if (modal_ != ModalOp::kTranslate && modal_ != ModalOp::kRotate && modal_ != ModalOp::kScale) {
-    return false;
-  }
-  if (document_ == nullptr || !transform_modal_keymap_.has_value()) return false;
+void Application::bake_picture() {
   // The picture as it stands becomes the new starting point: a switch keeps what the hand has already
-  // done and puts the next mode on top of it. That is the same rule a second `G` follows (it re-reads
-  // the originals), and it is why switching does not jump the model.
+  // done and puts the next mode on top of it. That is the same rule a second `G` follows (it re-reads the
+  // originals), and it is why switching does not jump the model.
   const bool had_translation = modal_ == ModalOp::kTranslate && geometry::length(move_.offset) > 0.0f;
-  const bool had_rotation = modal_ == ModalOp::kRotate && std::abs(move_.angle) > 1e-6f;
+  const bool had_rotation =
+      modal_ == ModalOp::kRotate &&
+      std::abs(move_.trackball ? move_.trackball_angle : move_.angle) > 1e-6f;
   const bool had_scale = modal_ == ModalOp::kScale && std::abs(move_.factor - 1.0f) > 1e-6f;
   if (had_translation || had_rotation || had_scale) move_.baked = true;
   for (std::size_t index = 0; index < move_.objects.size(); ++index) {
@@ -1446,6 +1498,7 @@ bool Application::switch_transform(ModalOp op) {
   move_.start_radius = 0.0f;
   move_.last_radius = 0.0f;
   move_.radius_started = false;
+  move_.trackball_angle = 0.0f;
   // The pivot moves with the picture: the turn and the falloff both measure from the selection's own
   // centre, and after a translation the centre is not where the session found it. Recomputed from the
   // baked originals, which are the picture as it stands.
@@ -1463,8 +1516,23 @@ bool Application::switch_transform(ModalOp op) {
     move_.start_x = pointer_at_.x;
     move_.start_y = pointer_at_.y;
   }
-  // Same keymap, another mode: the layer is replaced rather than stacked, and `modal_` is what the
-  // pointer handlers read.
+}
+
+bool Application::switch_transform(ModalOp op) {
+  if (op != ModalOp::kTranslate && op != ModalOp::kRotate && op != ModalOp::kScale) return false;
+  if (modal_ != ModalOp::kTranslate && modal_ != ModalOp::kRotate && modal_ != ModalOp::kScale) {
+    return false;
+  }
+  if (document_ == nullptr || !transform_modal_keymap_.has_value()) return false;
+  // A second `R` during a turn is not another switch to the mode that is already running: the reference
+  // has *two* `R` rows in this map, `ROTATE` and `TRACKBALL`, and a keymap cannot hold both - the first
+  // match wins here exactly as it does for the `PageUp` rows. So the row it cannot push is answered one
+  // level up, by the operator the first row calls: `R` while `R` runs starts the ball.
+  if (op == ModalOp::kRotate && modal_ == ModalOp::kRotate) return toggle_trackball();
+  bake_picture();
+  // A turn nobody switched into is a flat turn: the ball belongs to the rotation that started it.
+  move_.trackball = false;
+  move_.trackball_axis = geometry::Vec3{};
   if (!push_modal_layer(*transform_modal_keymap_, op)) return false;
   if (op == ModalOp::kRotate && pointer_seen_ && pivot_on_picture(nullptr, nullptr)) {
     move_.last_angle = pointer_angle(pointer_at_.x, pointer_at_.y);
@@ -1473,6 +1541,31 @@ bool Application::switch_transform(ModalOp op) {
   if (op == ModalOp::kScale && pointer_seen_ && pivot_on_picture(nullptr, nullptr)) {
     move_.start_radius = pointer_radius(pointer_at_.x, pointer_at_.y);
     move_.radius_started = true;
+  }
+  reapply_move();
+  viewport_key_ = 0;
+  return true;
+}
+
+bool Application::toggle_trackball() {
+  if (modal_ != ModalOp::kRotate) return false;
+  if (document_ == nullptr || !transform_modal_keymap_.has_value()) return false;
+  // Both ways bake first: a ball taken over from a flat turn keeps the angle the flat turn had reached,
+  // and a flat turn taken back from a ball keeps the roll. Otherwise one of the two would jump the model
+  // back to a picture the hand had already left - the one thing a switch must never do.
+  bake_picture();
+  move_.trackball = !move_.trackball;
+  move_.trackball_axis = geometry::Vec3{};
+  move_.trackball_angle = 0.0f;
+  if (move_.trackball) {
+    // The ball is grabbed where the hand stands: a roll of zero, and every pixel from here is a roll.
+    move_.trackball_x = pointer_seen_ ? pointer_at_.x : move_.start_x;
+    move_.trackball_y = pointer_seen_ ? pointer_at_.y : move_.start_y;
+  } else if (pointer_seen_ && pivot_on_picture(nullptr, nullptr)) {
+    // The flat turn measures from the hand again, so the next event is a step of zero and not the whole
+    // angle the hand happens to be at.
+    move_.last_angle = pointer_angle(pointer_at_.x, pointer_at_.y);
+    move_.angle_started = true;
   }
   reapply_move();
   viewport_key_ = 0;

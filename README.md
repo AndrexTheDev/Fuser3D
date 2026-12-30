@@ -12,7 +12,7 @@
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
 > SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files, Blenders eigene
 > Python-Testsuite und der Keymap-Abgleich — zusammen ein Performance-Vertrag mit 880
-> Python-Tests, 48.735 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
+> Python-Tests, 48.898 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
 > ASan+UBSan+LSan, ein zweiter Compiler (clang), die Pyflakes-Regeln für Python, mypy über alle
 > Werkzeuge (Produktionscode bei null Fehlern), die
 > SDNA-Parität gegen die Referenz und ein Gate, das die **hier genannten Zahlen** mit dem
@@ -676,9 +676,13 @@ die während des Zugs ganz oben liegt, heißt in der Referenz `Transform Modal M
 | `Any+Ctrl` (links und rechts, Druck und Loslassen), `Shift+Tab` | `SNAP_INV_ON`, `SNAP_INV_OFF`, `SNAP_TOGGLE` | **übernommen** — `sculper.snap` rastet auf ein, `sculper.snap_toggle` schaltet die Einstellung (s. „`Ctrl` rastet ein") |
 | `PageUp`/`PageDown`/Rad, je mit `Shift` (zweite Zeile) | `AUTOIK_CHAIN_LEN_UP/DOWN` | **nicht übernommen** (keine IK-Ketten) |
 | `G`, `R`, `S` während des Zugs | `TRANSLATE`, `ROTATE`, `RESIZE` | **übernommen** — `sculper.transform_switch` übergibt den laufenden Zug an eine andere Transformation (s. „`G`, `R` und `S` wechseln mitten im Zug") |
+| `R` (zweite Zeile auf demselben Akkord) | `TRACKBALL` | **übernommen, über die `ROTATE`-Zeile** — eine Keymap hält einen Akkord einmal, also antwortet der Operator der ersten Zeile auf den zweiten Druck: `R` zweimal rollt die Drehung als Kugel (s. „`R` noch einmal: die Kugel") |
 
 Dreißig der 56 Zeilen werden gepusht, die anderen 26 **gezählt** — dieselbe Regel wie bei der
-Geste: eine Zeile zu übernehmen, deren Operator fehlt, macht aus jedem `Strg`-Druck während eines Zugs
+Geste, mit einer Ausnahme, die keine ist: `TRACKBALL` steht in der Referenz auf `R`, genau wie `ROTATE`,
+und zwei Zeilen auf einem Akkord sind eine Zeile — die erste gewinnt. Sie wird also nicht gepusht und
+zählt mit, aber sie ist deshalb nicht verloren: die *Zustand*antwort, die eine Keymap nicht geben kann,
+gibt der Operator, den die erste Zeile ruft. Deshalb: eine Zeile zu übernehmen, deren Operator fehlt, macht aus jedem `Strg`-Druck während eines Zugs
 ein `refused`, also Lärm über ein Feature statt einer Antwort über eine Taste. Drei Besonderheiten der
 Karte: die sechs Achsenzeilen sind erst dazugekommen, als es den Operator gab, den sie rufen (s. „Eine
 Achse ist eine Maske, kein Modus"); die zwei `PRECISION`-Zeilen teilen sich einen Operator und
@@ -1292,6 +1296,48 @@ $ printf '%s\n' '{"op":"window","width":900,"height":600}' \
                '{"op":"input.event","kind":"key","key":"r"}' '{"op":"input.drain"}' | sculper --headless
 # … "modal_name":"translate","offset":{"x":0.520,"y":0.508,"z":-0.016}
 # … "operator":"sculper.transform_switch","modal_name":"rotate","offset":{"x":0.000,"y":0.000,"z":0.000}
+```
+
+### `R` noch einmal: die Kugel
+
+Die Referenz hat in ihrer `Transform Modal Map` **zwei** `R`-Zeilen: `ROTATE` und, direkt dahinter,
+`TRACKBALL`. Eine Keymap hält einen Akkord einmal — die erste passende Zeile gewinnt, dieselbe Regel, die
+schon die IK-Zeilen kostet —, also wird `TRACKBALL` gezählt und nicht gepusht. Sie ist trotzdem
+erreichbar, weil die Antwort nicht in der Tabelle liegen muss: `R` **während** schon eine Drehung läuft
+ist der zweite Druck, und der Operator, den die `ROTATE`-Zeile ruft, liest ihn. Aus der flachen Drehung
+(„das Bild dreht sich in der Bildschirmebene") wird eine **Kugel**, die unter der Hand rollt.
+
+* **Die Achse liegt in der Bildebene, nicht auf ihr.** Eine flache Drehung dreht um die Blickrichtung —
+  deshalb bleibt das Bild dabei stehen und dreht sich nur. Die Kugel dreht um die Achse, die *quer* zum
+  Zug liegt: nach rechts ziehen rollt um das Bild-Oben, nach unten ziehen kippt die Oberseite zum
+  Betrachter. Dieselbe Achse in Weltkoordinaten, ein Test, der sie gegen `forward` prüft (Skalarprodukt
+  null), und einer, der sie gegen das Bild-Oben prüft (Skalarprodukt eins).
+* **Ein Radius, ein Viertel Umlauf.** Der Radius ist die halbe kürzere Viewport-Kante; ein Zug um einen
+  Radius rollt die Kugel um 90°. Das ist die einzige Zahl, die die Kugel außer dem Zug braucht — und sie
+  macht sie *absolut*: der Winkel ist der Abstand vom Punkt, an dem die Kugel gegriffen wurde. Ein Zug
+  zurück an diesen Punkt ist wieder null und **dasselbe Bild, Bit für Bit**; kein Aufsummieren kann
+  driften.
+* **Snapping und `Shift` sind dieselben zwei Griffe.** Der Rollwinkel rastet auf die Fünf-Grad-Zeile und
+  wird mit `Shift` gezehntelt, weil er ein Winkel ist wie jeder andere — die beiden Regeln aus den
+  Schritten 63 und 64 gelten unverändert, ohne eine Zeile Sonderfall.
+* **`X` schlägt die Kugel.** Eine Achsenbeschränkung ist eine Entscheidung über das Modell, die Kugel nur
+  die Art, wie die Hand sie fährt: `X` während einer Kugel heißt weiter „um X", und der Test beweist es
+  an den Vertices (der Arm-Anteil entlang X bleibt) statt am Feld.
+* **Ein Wechsel bäckt, in beide Richtungen.** `R` ein drittes Mal gibt die Drehung an die flache Art
+  zurück — mit dem gerollten Bild als neuem Anfang, nicht mit dem Bild von vorher. Dieselbe Funktion
+  (`bake_picture`), die schon `G`/`R`/`S` mitten im Zug benutzt; eine Stufe, ein `Esc`, ein `Ctrl+Z`, und
+  der `F9`-Kasten justiert den Schritt um die Achse, um die er wirklich gedreht hat.
+
+```
+$ printf '%s\n' '{"op":"window","width":900,"height":600}' \
+               '{"op":"scene.add","primitive":"cube","size":2}' \
+               '{"op":"frame.select","index":0}' '{"op":"frame.render"}' \
+               '{"op":"input.event","kind":"key","key":"r"}' '{"op":"input.drain"}' \
+               '{"op":"input.event","kind":"key","key":"r"}' '{"op":"input.drain"}' \
+               '{"op":"input.event","kind":"move","x":540,"y":300}' '{"op":"input.drain"}' | sculper --headless
+# … "operator":"transform.rotate","modal_name":"rotate","trackball":false,"angle":0.000
+# … "operator":"sculper.transform_switch","modal_name":"rotate","trackball":true,"angle":0.000
+# … "operator":"sculper.transform_switch","modal_name":"rotate","trackball":true,"angle":66.471
 ```
 
 ### Was man verschiebt, kann man auch wegschreiben

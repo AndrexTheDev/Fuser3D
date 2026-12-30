@@ -1931,6 +1931,16 @@ void test_the_first_modal_waits_for_a_key_of_its_own() {
   CHECK(app.transform_rows_skipped() ==
         sculper::app::kTransformModalRows - sculper::app::kPushedTransformRows);
   CHECK(std::string_view(transform->name()) == "Sculper Transform");
+  // `TRACKBALL` is the map's *second* `R` row: recognised, and deliberately not pushed - a keymap keeps
+  // one binding per chord, so the first of the two (`ROTATE`) takes the key and the second is answered by
+  // the operator behind it (see the second-`R` test). One `R` row in the keymap, two in the reference.
+  CHECK(sculper::app::transform_row_is_trackball("TRACKBALL"));
+  CHECK(!sculper::app::transform_row_is_trackball("ROTATE"));
+  std::uint32_t r_rows = 0;
+  for (std::uint32_t index = 0; index < transform->size(); ++index) {
+    if (transform->at(index).key == Key::R) ++r_rows;
+  }
+  CHECK(r_rows == 1);
 
   const auto pointer = [](EventKind kind, Key key, std::int32_t x, std::int32_t y) {
     Event event;
@@ -3902,6 +3912,171 @@ void test_a_transform_can_switch_modes_mid_drag() {
   CHECK(scene.objects()[0].mesh.positions == before);
 }
 
+void test_a_second_r_rolls_the_turn_on_a_ball() {
+  // The reference's `Transform Modal Map` has *two* `R` rows: `ROTATE` and, right behind it, `TRACKBALL`.
+  // A keymap holds one binding per chord - the first match wins, the same rule that costs the IK rows
+  // their place - so the second row is counted rather than pushed. It is not lost, though: the operator
+  // the first row calls is what reads the second press, and `R` while `R` runs stops turning the picture
+  // in the screen plane and starts rolling it like a ball under the hand.
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1200, 700), &reason));
+  sculper::render::Scene scene;
+  CHECK(add_cube(scene, &reason));
+  app.set_scene(&scene);
+  app.render();
+  const sculper::shell::Rect rect = app.viewport_rect();
+  const std::int32_t centre_x = rect.x + rect.w / 2;
+  const std::int32_t centre_y = rect.y + rect.h / 2;
+  const auto key = [](EventKind kind, Key code) {
+    Event event;
+    event.kind = kind;
+    event.key = code;
+    return event;
+  };
+  const auto press = [&key](Key code) { return key(EventKind::KeyPress, code); };
+  const auto press_with = [](Key code, sculper::shell::input::ModifierMask mods) {
+    Event event;
+    event.kind = EventKind::KeyPress;
+    event.key = code;
+    event.mods = mods;
+    return event;
+  };
+  const auto move_to = [](std::int32_t x, std::int32_t y) {
+    Event event;
+    event.kind = EventKind::PointerMove;
+    event.key = Key::None;
+    event.x = x;
+    event.y = y;
+    return event;
+  };
+  const auto unit = [](Vec3 value) {
+    const float length = sculper::geometry::length(value);
+    return length > 0.0f ? value * (1.0f / length) : value;
+  };
+  const auto distance_to_line = [](const Vec3& point, const Vec3& axis, const Vec3& pivot) {
+    const Vec3 arm = point - pivot;
+    return sculper::geometry::length(arm - axis * sculper::geometry::dot(axis, arm));
+  };
+  const auto mean_of = [](const std::vector<Vec3>& points) {
+    Vec3 sum{};
+    for (const Vec3& point : points) sum = sum + point;
+    return sum * (1.0f / static_cast<float>(points.size()));
+  };
+  const auto on_grid = [](float value, float step) {
+    const float rest = std::fmod(std::abs(value), step);
+    return rest < 1e-3f || std::abs(rest - step) < 1e-3f;
+  };
+
+  CHECK(app.pick(centre_x, centre_y));
+  const std::vector<Vec3> before = scene.objects()[0].mesh.positions;
+  const Vec3 pivot = mean_of(before);
+  const sculper::render::Camera camera = app.view_camera();
+  const Vec3 forward = unit(camera.target - camera.eye);
+  const Vec3 right = unit(sculper::geometry::cross(forward, camera.up));
+  const Vec3 up = sculper::geometry::cross(right, forward);
+  const float radius = 0.5f * static_cast<float>(rect.w < rect.h ? rect.w : rect.h);
+
+  // `R` once is the flat turn; `R` again is the ball - and switching to it moves nothing, bit for bit.
+  CHECK(app.handle(press(Key::R)).operators == 1);
+  CHECK(std::string(app.modal_name()) == "rotate");
+  CHECK(!app.trackball());
+  CHECK(app.handle(press(Key::R)).operators == 1);
+  CHECK(app.trackball());
+  CHECK(app.undo_depth() == 0);  // a ball at rest is not a step, and not a second session either
+  CHECK(scene.objects()[0].mesh.positions == before);
+
+  // A drag to the right rolls the ball about the screen's *up*, not about the view: the axis lies in the
+  // view plane, and that is the whole difference to the flat turn, whose axis is the view direction.
+  app.handle(move_to(centre_x + 100, centre_y));
+  const float rolled = app.rotation_degrees();
+  CHECK(std::abs(rolled - (100.0f / radius) * 90.0f) < 0.5f);
+  CHECK(std::abs(sculper::geometry::dot(unit(app.trackball_axis()), forward)) < 1e-4f);
+  CHECK(sculper::geometry::dot(unit(app.trackball_axis()), up) > 0.999f);
+  // A rotation is an isometry: every vertex keeps its distance to the pivot it turns about.
+  for (std::size_t index = 0; index < before.size(); ++index) {
+    CHECK(std::abs(sculper::geometry::length(scene.objects()[0].mesh.positions[index] - pivot) -
+                   sculper::geometry::length(before[index] - pivot)) < 1e-4f);
+  }
+
+  // Pushing down rolls it about the screen's right.
+  app.handle(move_to(centre_x, centre_y + 100));
+  CHECK(sculper::geometry::dot(unit(app.trackball_axis()), right) > 0.999f);
+
+  // Back where the ball was grabbed, the roll is zero and the picture is the bit it started from - the
+  // ball is absolute like every other number of the modal, and a hand that returns gets the model back.
+  app.handle(move_to(centre_x, centre_y));
+  CHECK(app.rotation_degrees() == 0.0f);
+  CHECK(scene.objects()[0].mesh.positions == before);
+
+  // `R` a third time hands the turn back to the flat kind - and keeps the roll as the picture it hands
+  // over, the same rule a mode switch follows.
+  app.handle(move_to(centre_x + 80, centre_y + 40));
+  const std::vector<Vec3> rolled_positions = scene.objects()[0].mesh.positions;
+  CHECK(rolled_positions != before);
+  CHECK(app.handle(press(Key::R)).operators == 1);
+  CHECK(!app.trackball());
+  CHECK(app.rotation_degrees() == 0.0f);
+  CHECK(scene.objects()[0].mesh.positions == rolled_positions);
+  CHECK(app.keymaps().size() == 8);  // the same layer, not a second one
+  // ... and the flat turn turns about the view direction, which the ball's roll did not.
+  app.handle(move_to(centre_x + 120, centre_y + 70));
+  CHECK(std::abs(app.rotation_degrees()) > 1.0f);
+  const Vec3 view_axis = unit(camera.target - camera.eye);
+  for (std::size_t index = 0; index < before.size(); ++index) {
+    CHECK(std::abs(distance_to_line(scene.objects()[0].mesh.positions[index], view_axis, pivot) -
+                   distance_to_line(rolled_positions[index], view_axis, pivot)) < 1e-4f);
+  }
+  CHECK(app.handle(press(Key::Escape)).cancelled == 1);
+  CHECK(scene.objects()[0].mesh.positions == before);
+  CHECK(app.undo_depth() == 0);
+
+  // Snapping and `Shift` shape the ball exactly as they shape the flat turn: a roll on the five-degree
+  // grid, and a tenth of the drag while `Shift` is held.
+  CHECK(app.handle(press(Key::R)).operators == 1);
+  CHECK(app.handle(press_with(Key::Tab, sculper::shell::input::kShift)).operators == 1);
+  CHECK(app.snapping());
+  CHECK(app.handle(press(Key::R)).operators == 1);
+  CHECK(app.trackball());
+  app.handle(move_to(centre_x + 37, centre_y + 11));
+  CHECK(on_grid(app.rotation_degrees(), sculper::app::kSnapAngleDegrees));
+  const float snapped_roll = std::abs(app.rotation_degrees());
+  CHECK(snapped_roll > 0.0f);  // or the grid would prove nothing
+  CHECK(app.handle(press(Key::LeftShift)).operators == 1);
+  CHECK(std::abs(app.rotation_degrees()) < snapped_roll);
+  CHECK(on_grid(app.rotation_degrees(), sculper::app::kSnapAngleDegrees));
+
+  // One step, and `Ctrl+Z` takes it back - the ball is the same session the flat turn was.
+  CHECK(app.handle(press(Key::Enter)).operators == 1);
+  CHECK(app.undo_depth() == 1);
+  CHECK(app.undo_label() == "Rotate");
+  CHECK(app.last_operation() == "rotate");
+  CHECK(app.undo());
+  CHECK(scene.objects()[0].mesh.positions == before);
+
+  // The axis outranks the ball: `X` during a roll means "about X", because a constraint is the user's
+  // decision about the model and the ball is only the hand's way of driving it.
+  CHECK(app.handle(press(Key::G)).operators == 1);
+  CHECK(app.handle(press(Key::R)).operators == 1);
+  CHECK(!app.trackball());  // a switch *into* the turn is a flat turn
+  CHECK(app.handle(press(Key::R)).operators == 1);
+  CHECK(app.trackball());
+  CHECK(app.handle(press(Key::X)).operators == 1);
+  app.handle(move_to(centre_x + 110, centre_y + 90));
+  CHECK(app.transform_constraint() == sculper::app::TransformAxis::kX);
+  // The proof is in the vertices, not in the field: a turn about X keeps every vertex's arm along X, and
+  // the ball's own axis (screen up times the drag) is not X.
+  bool moved_across = false;
+  for (std::size_t index = 0; index < before.size(); ++index) {
+    const Vec3 now = scene.objects()[0].mesh.positions[index];
+    CHECK(std::abs((now - pivot).x - (before[index] - pivot).x) < 1e-4f);
+    if (std::abs((now - pivot).y - (before[index] - pivot).y) > 1e-4f) moved_across = true;
+  }
+  CHECK(moved_across);  // or the axis check would pass on a picture that never turned
+  CHECK(app.handle(press(Key::Escape)).cancelled == 1);
+  CHECK(scene.objects()[0].mesh.positions == before);
+}
+
 void test_a_cancelled_move_leaves_no_step() {
   Application app;
   std::string reason;
@@ -4194,6 +4369,7 @@ void run_all() {
   test_s_scales_the_selection_about_its_own_centre();
   test_ctrl_snaps_and_shift_tab_turns_snapping_on();
   test_a_transform_can_switch_modes_mid_drag();
+  test_a_second_r_rolls_the_turn_on_a_ball();
   test_a_cancelled_move_leaves_no_step();
   test_the_history_is_bounded_and_a_new_edit_forgets_the_future();
   test_a_new_document_forgets_the_history();
