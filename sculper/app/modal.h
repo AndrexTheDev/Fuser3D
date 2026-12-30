@@ -53,20 +53,23 @@ enum class ModalVerb : std::uint8_t { kNone = 0, kCancel, kApply };
 constexpr std::uint32_t kStandardModalRows = 8;
 constexpr std::uint32_t kPushedModalRows = 3;
 
-/// The same for the move's map, `Transform Modal Map`: fifty-six rows, of which thirty are pushed -
+/// The same for the move's map, `Transform Modal Map`: fifty-six rows, of which thirty-seven are pushed -
 /// the two verbs (`Any+Esc` and `Any+RMB` cancel, `Any+LMB`, `Any+Enter`, `Any+NumpadEnter` and
 /// `Any+Space` confirm), the six axis rows (`X`/`Y`/`Z` constrain one axis, `Shift+X`/`Shift+Y`/`Shift+Z`
 /// the plane perpendicular to it), the eight falloff rows (`PageUp`/`PageDown` and the wheel, each with
 /// and without `Shift`, for the size of proportional editing), the two precision rows (`LeftShift` and
 /// `RightShift`, bound as `ANY` - the reference names the *state* of the key, not a press), the five
 /// snapping rows (`LeftCtrl` and `RightCtrl`, press and release, and `Shift+Tab`) and the three rows that
-/// switch the transformation mid-drag (`G`, `R`, `S`). The rest is the transform tool's own vocabulary -
-/// the IK chain length, the snap-source rows, `TRACKBALL` and the edge slide - and is counted rather than
+/// switch the transformation mid-drag (`G`, `R`, `S`), the three rows that make a constraint *out of the
+/// hand* (`C` releases it, `MouseMiddle` and `Shift+MouseMiddle` derive it) and the four that name a
+/// *point* to snap onto (`A`, `Alt+A`, `Ctrl+A`, `B`). The rest is the transform tool's own
+/// vocabulary -
+/// the IK chain length, `TRACKBALL`, the strip clamp and the edge slide - and is counted rather than
 /// pushed. One of those counted rows is nevertheless *answered*: `TRACKBALL` shares its chord with
 /// `ROTATE`, and the operator behind `ROTATE` is what reads the second press (see
 /// `transform_row_is_trackball`).
 constexpr std::uint32_t kTransformModalRows = 56;
-constexpr std::uint32_t kPushedTransformRows = 30;
+constexpr std::uint32_t kPushedTransformRows = 37;
 
 /// `"CANCEL"` -> `kCancel`, `"APPLY"` or `"CONFIRM"` -> `kApply`, everything else `kNone`. Exact, in
 /// Blender's spelling, because the value comes out of the reference's table and a fuzzy match would make
@@ -131,6 +134,25 @@ bool transform_row_is_switch(std::string_view value);
 /// calls knows the second press, and the second `R` during a turn starts the ball. A row that a keymap
 /// cannot express and an operator can is still a row this build answers.
 bool transform_row_is_trackball(std::string_view value);
+
+/// `CONS_OFF` - `C`, the row that takes a constraint back. A constraint is a mask, so releasing it is
+/// releasing a mask: the explicit one from `X`/`Y`/`Z` *and* the automatic one from `MouseMiddle`, both
+/// at once, because the user asking for "free" does not care which of the two bound them.
+bool transform_row_is_constraint_off(std::string_view value);
+
+/// `AUTOCONSTRAIN` and `AUTOCONSTRAINPLANE` - `MouseMiddle` and `Shift+MouseMiddle`: the axis is not
+/// named by a key at all, it is read off the hand. The component of the travel that is longest wins, or
+/// the plane across it; the key's *state* is the argument, like `PRECISION` and `SNAP_INV_ON`.
+bool transform_row_is_autoconstrain(std::string_view value);
+
+/// `ADD_SNAP` and `REMOVE_SNAP` - the three `A` rows of the transform map: a *point* to snap onto,
+/// added where the hand points and taken away again. Snapping has two halves, a grid and a source; the
+/// grid is `kSnapStep`, the source is this.
+bool transform_row_is_snap_source(std::string_view value);
+
+/// `EDIT_SNAP_SOURCE_ON` and `EDIT_SNAP_SOURCE_OFF` - the two `B` rows, on one chord. The first wins the
+/// match, exactly as with `TRACKBALL`, so the state the second names is the one the operator toggles.
+bool transform_row_is_snap_source_edit(std::string_view value);
 
 /// The grid a snapped number lands on: Blender's defaults for the three transformations, and the reason
 /// there are three numbers and not one - a unit of world space, five degrees and a tenth of a factor are

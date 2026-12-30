@@ -12,7 +12,7 @@
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
 > SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files, Blenders eigene
 > Python-Testsuite und der Keymap-Abgleich — zusammen ein Performance-Vertrag mit 880
-> Python-Tests, 48.898 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
+> Python-Tests, 49.087 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
 > ASan+UBSan+LSan, ein zweiter Compiler (clang), die Pyflakes-Regeln für Python, mypy über alle
 > Werkzeuge (Produktionscode bei null Fehlern), die
 > SDNA-Parität gegen die Referenz und ein Gate, das die **hier genannten Zahlen** mit dem
@@ -402,7 +402,7 @@ wäre. Die Tasten sind inzwischen Daten — der Abschnitt darunter.
 Im Shell-Code steht kein `if (ctrl && key == 'S')`. Eine Taste ist ein Ereignis, das Ereignis geht
 durch einen **Stapel von Keymaps**, und was herauskommt, ist ein Operatorname. Die Keymaps sind
 Blenders eigene, aus `sdna/keymap-5.2.json` generiert: 280 Keymaps, 3.095 Bindings. Die Anwendung hatte
-damit drei Operatoren (heute achtundzwanzig, siehe die nächsten Abschnitte). Der Abstand zwischen 3.095 und drei
+damit drei Operatoren (heute zweiunddreißig, siehe die nächsten Abschnitte). Der Abstand zwischen 3.095 und drei
 ist der Punkt dieses Schritts — er wird **gezählt**, nicht überspielt.
 
 ```
@@ -676,10 +676,15 @@ die während des Zugs ganz oben liegt, heißt in der Referenz `Transform Modal M
 | `Any+Ctrl` (links und rechts, Druck und Loslassen), `Shift+Tab` | `SNAP_INV_ON`, `SNAP_INV_OFF`, `SNAP_TOGGLE` | **übernommen** — `sculper.snap` rastet auf ein, `sculper.snap_toggle` schaltet die Einstellung (s. „`Ctrl` rastet ein") |
 | `PageUp`/`PageDown`/Rad, je mit `Shift` (zweite Zeile) | `AUTOIK_CHAIN_LEN_UP/DOWN` | **nicht übernommen** (keine IK-Ketten) |
 | `G`, `R`, `S` während des Zugs | `TRANSLATE`, `ROTATE`, `RESIZE` | **übernommen** — `sculper.transform_switch` übergibt den laufenden Zug an eine andere Transformation (s. „`G`, `R` und `S` wechseln mitten im Zug") |
+| `C` | `CONS_OFF` | **übernommen** — `sculper.constraint_off` nimmt die Beschränkung zurück, die explizite *und* die automatische (s. „Die Achse, die der Hand folgt") |
+| `Mittel`, `Shift+Mittel` | `AUTOCONSTRAIN`, `AUTOCONSTRAINPLANE` | **übernommen** — `sculper.autoconstrain` liest die Achse aus dem Zug ab (längste Komponente gewinnt, `Shift` nimmt die Ebene quer dazu) |
+| `A`, `Ctrl+A`, `Alt+A` | `ADD_SNAP`, `REMOVE_SNAP` | **übernommen** — `sculper.snap_source` legt einen Punkt unter den Zeiger bzw. nimmt den nächsten weg (s. „Eine Quelle ist ein Punkt, kein Schritt") |
+| `B` (zwei Zeilen auf einem Akkord) | `EDIT_SNAP_SOURCE_OFF/_ON` | **übernommen, als ein Schalter** — die Keymap hält die erste Zeile, `sculper.snap_source_edit` schaltet den Zustand, den die zweite nennt |
 | `R` (zweite Zeile auf demselben Akkord) | `TRACKBALL` | **übernommen, über die `ROTATE`-Zeile** — eine Keymap hält einen Akkord einmal, also antwortet der Operator der ersten Zeile auf den zweiten Druck: `R` zweimal rollt die Drehung als Kugel (s. „`R` noch einmal: die Kugel") |
 
-Dreißig der 56 Zeilen werden gepusht, die anderen 26 **gezählt** — dieselbe Regel wie bei der
-Geste, mit einer Ausnahme, die keine ist: `TRACKBALL` steht in der Referenz auf `R`, genau wie `ROTATE`,
+Siebenunddreißig der 56 Zeilen werden gepusht, die anderen 19 **gezählt** — dieselbe Regel wie bei der
+Geste: eine Zeile, deren Akkord schon vergeben ist, wäre toter Datensatz in einer Keymap, die vollständig
+aussieht. Eine davon ist eine Ausnahme, die keine ist: `TRACKBALL` steht in der Referenz auf `R`, genau wie `ROTATE`,
 und zwei Zeilen auf einem Akkord sind eine Zeile — die erste gewinnt. Sie wird also nicht gepusht und
 zählt mit, aber sie ist deshalb nicht verloren: die *Zustand*antwort, die eine Keymap nicht geben kann,
 gibt der Operator, den die erste Zeile ruft. Deshalb: eine Zeile zu übernehmen, deren Operator fehlt, macht aus jedem `Strg`-Druck während eines Zugs
@@ -1338,6 +1343,74 @@ $ printf '%s\n' '{"op":"window","width":900,"height":600}' \
 # … "operator":"transform.rotate","modal_name":"rotate","trackball":false,"angle":0.000
 # … "operator":"sculper.transform_switch","modal_name":"rotate","trackball":true,"angle":0.000
 # … "operator":"sculper.transform_switch","modal_name":"rotate","trackball":true,"angle":66.471
+```
+
+### Die Achse, die der Hand folgt
+
+`AUTOCONSTRAIN` und `AUTOCONSTRAINPLANE` stehen in der Referenz auf der **Mitteltaste**, mit und ohne
+`Shift`, und `CONS_OFF` auf `C`. Die beiden Mitteltasten-Zeilen nennen die Achse gar nicht — sie *lesen*
+sie aus dem Zug: die längste Komponente gewinnt, `Shift` nimmt die Ebene quer dazu. `C` nimmt die
+Beschränkung zurück, egal woher sie kam.
+
+* **Die Achse wird nie gespeichert.** Sie wird bei jedem Ereignis aus dem Zug gerechnet, der schon da ist
+  (`offset_for`, dann die Maske). Deshalb folgt sie der Hand: ein Zug nach rechts und einer nach unten
+  in derselben Sitzung geben zwei verschiedene Achsen, und der Test vergleicht beide.
+* **Eine ausdrückliche Beschränkung schlägt die automatische.** `X` ist eine Entscheidung über das
+  Modell, die Mitteltaste eine Gewohnheit; `X` plus Mitteltaste bleibt `X` — an den Vertices geprüft
+  (x bewegt sich, y und z sind exakt null), nicht am Feld.
+* **`C` ist eine Zeile für beide.** Der Benutzer, der „frei" sagt, meint nicht die eine oder die andere:
+  `C` setzt `constraint` auf `none` *und* lässt die Mitteltaste los, und die Zahl wird aus dem Zeiger neu
+  gerechnet — nicht aus der alten geschnitten.
+* **Die Tasten sterben mit dem Zug**, wie `Shift` und `Ctrl`: eine bestätigte Stufe hinterlässt keine
+  dauerhaft beschränkte Sitzung. `C` während einer Drehung nimmt auch *deren* Achse weg; dann dreht das
+  Bild wieder um die Blickrichtung (der Test prüft, dass jeder Vertex seinen Abstand zu dieser Geraden
+  behält).
+* **Ein Knopf ist ein Ereignis, sein Loslassen auch.** Die Mitteltaste kommt als Zeigerereignis, nicht
+  als Tastaturtaste — und ihr Loslassen wird jetzt auch während eines Zugs gehört. Vorher war jeder
+  Knopf-Loslass im Zug „verstanden und folgenlos", was für einen gehaltenen Zustand eine Falle ist.
+
+```
+$ printf '%s\n' '{"op":"window","width":900,"height":600}' \
+               '{"op":"scene.add","primitive":"cube","size":2}' \
+               '{"op":"frame.select","index":0}' '{"op":"frame.render"}' \
+               '{"op":"input.event","kind":"key","key":"g"}' '{"op":"input.event","kind":"move","x":520,"y":330}' \
+               '{"op":"input.drain"}' \
+               '{"op":"input.event","kind":"press","button":"middle","x":520,"y":330}' \
+               '{"op":"input.drain"}' | sculper --headless
+# … "operator":"transform.translate","constraint":"none","autoconstrain":false
+# … "operator":"sculper.autoconstrain","constraint":"none","autoconstrain":true
+```
+
+### Eine Quelle ist ein Punkt, kein Schritt
+
+Snapping hat in Blender zwei Hälften: ein **Raster** von Schritten und eine **Quelle**, die ein Punkt
+ist. Die Rasterhälfte steht seit dem vierundsechzigsten Schritt; die Quellenhälfte sind vier weitere
+Zeilen derselben Karte — `ADD_SNAP` auf `A` und `Ctrl+A`, `REMOVE_SNAP` auf `Alt+A`, und die beiden
+`EDIT_SNAP_SOURCE_*`-Zeilen auf `B`.
+
+* **`A` legt einen Punkt dorthin, wo der Zeiger steht** — auf die Ebene durch den Drehpunkt, die zur
+  Kamera zeigt. Ein Bild hat pro Pixel genau eine Tiefe; eine zweite zu erfinden wäre eine Quelle an
+  einem Ort, den niemand gewählt hat. Die Quellen sind **Weltpunkte**: eine, die mit der Kamera wandert,
+  wäre beim nächsten Drehen ein anderer Punkt.
+* **Eine Quelle schlägt das Raster.** Ein Punkt ist genauer als ein Schritt, und beides zusammen kann
+  nicht die Antwort sein: mit eingeschaltetem Snapping landet der Drehpunkt der Auswahl *exakt* auf der
+  Quelle (der Test vergleicht `pivot + offset` mit dem Punkt), ohne Snapping bleibt die Quelle ein
+  Punkt, zu dem niemand rastet.
+* **Welche Quelle, entscheidet die Hand, nicht der Anfang.** Die nächste Quelle zur *Zeigerposition*
+  gewinnt, bei jedem Ereignis — nicht die nächste zum Startpunkt, und nicht die zum genäherten
+  Zielpunkt: `offset_for` rechnet Pixel in Weltkoordinaten *an der Zielebene*, und diese Näherung würde
+  bei jeder Perspektive gegen die Quellen driften.
+* **`Alt+A` nimmt die nächste weg**, nicht die letzte: „nimm *die* weg" zeigt auf etwas. Sind alle weg,
+  antwortet wieder das Raster.
+* **`B` wechselt, *welcher* Punkt landet.** Standard ist der Drehpunkt (die Mitte); mit `B` ist es der
+  Vertex der Auswahl, der dem Zeiger am nächsten liegt — festgelegt beim Druck, damit der Punkt nicht
+  mit der Hand wandert. Der Test prüft beides: ein Vertex sitzt exakt auf der Quelle, die Mitte nicht.
+* **Die Quellen gehören zum Zug.** `Esc` nimmt sie mit, `Enter` auch; eine Quelle, die ihre Transformation
+  überlebt, wäre ein Punkt, den niemand mehr benennen kann.
+
+```
+$ … '{"op":"input.event","kind":"key","key":"a"}' '{"op":"input.drain"}'
+# … "operator":"sculper.snap_source","snap_sources":1,"snap_source_edit":false,"snap":false
 ```
 
 ### Was man verschiebt, kann man auch wegschreiben

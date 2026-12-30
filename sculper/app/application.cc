@@ -487,6 +487,10 @@ bool Application::build_transform_modal(std::string* reason) {
   static constexpr const char* kModeTranslate = "[[\"mode\",\"translate\"]]";
   static constexpr const char* kModeRotate = "[[\"mode\",\"rotate\"]]";
   static constexpr const char* kModeResize = "[[\"mode\",\"resize\"]]";
+  // ... and the plane of the automatic constraint, static for the same reason.
+  static constexpr const char* kAutoPlane = "[[\"plane\",true]]";
+  // ... and the one `A` row that is not an addition.
+  static constexpr const char* kSnapRemove = "[[\"action\",\"remove\"]]";
   for (std::uint32_t index = 0; index < source->size(); ++index) {
     const Binding& row = source->at(index);
     const ModalVerb verb = modal_verb_from_name(row.op);
@@ -502,8 +506,30 @@ bool Application::build_transform_modal(std::string* reason) {
     const bool snap_invert = transform_row_is_snap_invert(row.op);
     const bool snap_toggle = transform_row_is_snap_toggle(row.op);
     const bool switch_mode = transform_row_is_switch(row.op);
+    const bool constraint_off = transform_row_is_constraint_off(row.op);
+    const bool autoconstrain = transform_row_is_autoconstrain(row.op);
+    const bool snap_source = transform_row_is_snap_source(row.op);
+    const bool snap_source_edit = transform_row_is_snap_source_edit(row.op);
     if (verb == ModalVerb::kNone && axis == TransformAxis::kNone && step == FalloffStep::kNone &&
-        !precision && !snap_invert && !snap_toggle && !switch_mode) {
+        !precision && !snap_invert && !snap_toggle && !switch_mode && !constraint_off &&
+        !autoconstrain && !snap_source && !snap_source_edit) {
+      ++transform_rows_skipped_;
+      continue;
+    }
+    // A chord a keymap already holds cannot take a second row: the first match wins, so the second would
+    // be dead data in a keymap that still looks complete - and a duplicate is a bug that reads like a
+    // feature. It is counted instead, which is the honest answer wherever the operator behind the first
+    // row does not read the second press for it (`TRACKBALL` is counted *and* answered, `EDIT_SNAP_SOURCE_ON`
+    // is only counted: one operator toggles the state the pair names).
+    bool chord_taken = false;
+    for (std::uint32_t taken = 0; taken < transform_modal_keymap_->size(); ++taken) {
+      const Binding& other = transform_modal_keymap_->at(taken);
+      if (other.key == row.key && other.mods == row.mods && other.value == row.value) {
+        chord_taken = true;
+        break;
+      }
+    }
+    if (chord_taken) {
       ++transform_rows_skipped_;
       continue;
     }
@@ -546,6 +572,34 @@ bool Application::build_transform_modal(std::string* reason) {
       if (!transform_modal_keymap_->add(copy)) {
         if (reason != nullptr) {
           *reason = "the move's keymap storage is too small for the precision rows";
+        }
+        return false;
+      }
+      continue;
+    }
+    if (snap_source || snap_source_edit) {
+      // `A`, `Alt+A`, `Ctrl+A` and `B`. The `A` rows name the action (`ADD_SNAP` twice, `REMOVE_SNAP`
+      // once); the two `B` rows name a state that one operator toggles, because a keymap cannot hold both
+      // of them on one chord - the first wins, exactly as with `TRACKBALL`.
+      copy.op = operator_name(snap_source ? Operator::kSnapSource : Operator::kSnapSourceEdit);
+      copy.args = row.op == "REMOVE_SNAP" ? kSnapRemove : "";
+      if (!transform_modal_keymap_->add(copy)) {
+        if (reason != nullptr) {
+          *reason = "the move's keymap storage is too small for the snap-source rows";
+        }
+        return false;
+      }
+      continue;
+    }
+    if (constraint_off || autoconstrain) {
+      // `C` and the two `MouseMiddle` rows. `C` needs no argument; the middle button needs to know
+      // whether it was `AUTOCONSTRAIN` or `AUTOCONSTRAINPLANE`, and that is a `plane` flag - the same
+      // spelling the six axis rows use for their own plane twins.
+      copy.op = operator_name(constraint_off ? Operator::kConstraintOff : Operator::kAutoConstrain);
+      copy.args = autoconstrain && row.op == "AUTOCONSTRAINPLANE" ? kAutoPlane : "";
+      if (!transform_modal_keymap_->add(copy)) {
+        if (reason != nullptr) {
+          *reason = "the move's keymap storage is too small for the constraint rows";
         }
         return false;
       }
@@ -680,6 +734,8 @@ bool Application::begin_move(const shell::input::Event& event, ModalOp op) {
   move_.trackball_angle = 0.0f;
   move_.trackball_x = 0;
   move_.trackball_y = 0;
+  move_.source_vertex = -1;
+  snap_sources_.clear();
   move_.baked = false;
   // The pivot is the mean of the selected vertices: a point a hand can predict, and one the operation
   // carries into `F9` so the panel's weights are the same weights. A rotation *always* needs it - it is
@@ -980,6 +1036,82 @@ geometry::Vec3 Application::rotation_axis() const {
   return rotation_axis_for(move_.constraint, view);
 }
 
+bool Application::world_under_pointer(std::int32_t x, std::int32_t y, geometry::Vec3* out) const {
+  if (out == nullptr || !viewport_image_.valid() || viewport_rect_.empty()) return false;
+  const render::Camera camera = view_camera();
+  const geometry::Vec3 forward = geometry::normalized(camera.target - camera.eye);
+  // The picture's own projection, inverted: the pixel becomes a ray, and the plane through the pivot
+  // that faces the camera turns that ray into one point. A source placed "where the hand points" can
+  // only ever be that point - a picture has one depth per pixel and this build does not invent a second.
+  render::Ray ray;
+  std::string error;
+  if (!render::camera_ray(camera, viewport_image_.width(), viewport_image_.height(),
+                          static_cast<float>(x), static_cast<float>(y), &ray, &error)) {
+    return false;
+  }
+  const float denominator = geometry::dot(ray.direction, forward);
+  if (std::abs(denominator) < 1e-6f) return false;  // the ray runs along the plane: no point to give
+  const float distance = geometry::dot(move_.pivot - ray.origin, forward) / denominator;
+  if (distance <= 0.0f) return false;  // behind the eye
+  *out = ray.origin + ray.direction * distance;
+  return true;
+}
+
+geometry::Vec3 Application::snap_source_point() const {
+  if (move_.source_vertex >= 0) {
+    std::int32_t index = 0;
+    for (const std::vector<geometry::Vec3>& originals : move_.originals) {
+      if (move_.source_vertex < index + static_cast<std::int32_t>(originals.size())) {
+        return originals[static_cast<std::size_t>(move_.source_vertex - index)];
+      }
+      index += static_cast<std::int32_t>(originals.size());
+    }
+  }
+  return move_.pivot;
+}
+
+geometry::Vec3 Application::snap_source_offset(const geometry::Vec3& travel) const {
+  if (snap_sources_.empty()) return travel;
+  const geometry::Vec3 point = snap_source_point();
+  // Which source the hand means is a question about *where the hand is*: the point under the pointer, on
+  // the same plane the sources were placed on. The travelled point is only the fallback for a session
+  // without a pointer - and `offset_for` maps pixels to world at the target plane, so it would drift
+  // against the sources the moment the camera has any perspective at all.
+  geometry::Vec3 probe;
+  if (!world_under_pointer(pointer_at_.x, pointer_at_.y, &probe)) probe = point + travel;
+  float best = 0.0f;
+  std::size_t nearest = 0;
+  for (std::size_t index = 0; index < snap_sources_.size(); ++index) {
+    const float distance = geometry::length(snap_sources_[index] - probe);
+    if (index == 0 || distance < best) {
+      best = distance;
+      nearest = index;
+    }
+  }
+  // The travel that takes the source point onto the source, masked like every other offset: a source
+  // decides *where*, a constraint still decides *which components may move*.
+  return masked(snap_sources_[nearest] - point, move_.constraint);
+}
+
+TransformAxis Application::autoconstrain_axis(const geometry::Vec3& travel) const {
+  const float x = std::abs(travel.x);
+  const float y = std::abs(travel.y);
+  const float z = std::abs(travel.z);
+  // The longest component wins, and ties go to the earlier axis - not because X is better, but because
+  // "the hand is exactly between two axes" has to have one answer that a test can predict. A travel of
+  // zero means nothing was meant, and masking a zero against an invented axis would put a `constraint`
+  // in the report that the user never asked for.
+  const float longest = std::max(x, std::max(y, z));
+  if (!(longest > 0.0f)) return TransformAxis::kNone;
+  const TransformAxis axis = x >= longest  ? TransformAxis::kX
+                             : y >= longest ? TransformAxis::kY
+                                            : TransformAxis::kZ;
+  if (!autoconstrain_plane_) return axis;
+  return axis == TransformAxis::kX   ? TransformAxis::kPlaneX
+         : axis == TransformAxis::kY ? TransformAxis::kPlaneY
+                                     : TransformAxis::kPlaneZ;
+}
+
 float Application::trackball_radius() const {
   const std::int32_t width = viewport_rect_.w;
   const std::int32_t height = viewport_rect_.h;
@@ -1151,7 +1283,20 @@ void Application::move_pointer(std::int32_t x, std::int32_t y) {
   if (modal_ != ModalOp::kTranslate) return;
   // The mask first, then the grid: a constrained move snaps along its own axis only, and the components
   // the mask zeroed stay exactly zero instead of becoming a snapped zero.
-  move_.offset = snapped_offset(masked(offset_for(x - move_.start_x, y - move_.start_y), move_.constraint));
+  geometry::Vec3 travel = masked(offset_for(x - move_.start_x, y - move_.start_y), move_.constraint);
+  // An explicit constraint outranks the automatic one: `X` is a decision, the button is a habit. Without
+  // one, the automatic constraint reads the axis off the travel that is already there - so the axis a
+  // hand means can change while the hand moves, which is the whole point of not naming it.
+  if (autoconstrain_ && move_.constraint == TransformAxis::kNone) {
+    travel = masked(travel, autoconstrain_axis(travel));
+  }
+  // A source is a point and the grid is a step; a point is more specific, so it wins. Both are "the
+  // number the hand meant" and only one of them can be the answer.
+  if (snapping() && !snap_sources_.empty()) {
+    move_.offset = snap_source_offset(offset_for(x - move_.start_x, y - move_.start_y));
+  } else {
+    move_.offset = snapped_offset(travel);
+  }
   reapply_move();
 }
 
@@ -1324,6 +1469,12 @@ bool Application::end_move(bool apply) {
   // *setting* stays, the inverted key does not.
   precision_ = false;
   snap_inverted_ = false;
+  autoconstrain_ = false;
+  autoconstrain_plane_ = false;
+  // The sources belong to the operation: with the transform over there is no hand pointing at one, and
+  // a source that outlived its transform would be a point nobody could name.
+  snap_sources_.clear();
+  move_.source_vertex = -1;
   viewport_key_ = 0;
   return true;
 }
@@ -2821,6 +2972,120 @@ OperatorResult Application::run_operator(std::string_view name, std::string_view
       }
       open_redo_last();
       return OperatorResult::kDone;
+    case Operator::kSnapSource: {
+      // `A` and `Ctrl+A` are `ADD_SNAP`, `Alt+A` is `REMOVE_SNAP`: the point under the hand becomes a
+      // source, or the nearest one goes again. A script calling this has no pointer, and guessing one
+      // would place a source in a spot nobody chose.
+      if (modal_ != ModalOp::kTranslate) return OperatorResult::kUnknown;
+      if (event == nullptr) return OperatorResult::kUnknown;
+      bool remove = false;
+      if (has_arg(args, "action")) {
+        std::string_view action;
+        if (!read_string_arg(args, "action", &action)) return OperatorResult::kUnknown;
+        if (action == "remove") {
+          remove = true;
+        } else if (action != "add") {
+          return OperatorResult::kUnknown;
+        }
+      }
+      geometry::Vec3 point;
+      if (!world_under_pointer(pointer_at_.x, pointer_at_.y, &point)) return OperatorResult::kUnknown;
+      if (!remove) {
+        if (snap_sources_.size() >= kSnapSources) return OperatorResult::kUnknown;
+        snap_sources_.push_back(point);
+      } else {
+        // The *nearest* source goes, not the last one: "take that one away" points at something.
+        if (snap_sources_.empty()) return OperatorResult::kUnknown;
+        std::size_t nearest = 0;
+        float best = geometry::length(snap_sources_[0] - point);
+        for (std::size_t index = 1; index < snap_sources_.size(); ++index) {
+          const float distance = geometry::length(snap_sources_[index] - point);
+          if (distance < best) {
+            best = distance;
+            nearest = index;
+          }
+        }
+        snap_sources_.erase(snap_sources_.begin() + static_cast<std::ptrdiff_t>(nearest));
+      }
+      reapply_derived();
+      return OperatorResult::kDone;
+    }
+    case Operator::kSnapSourceEdit: {
+      // `B`: the point a snap lands on a source is the pivot by default and the selection's nearest
+      // vertex while this is on. Fixed at the press, so the point does not wander with the hand.
+      if (modal_ != ModalOp::kTranslate) return OperatorResult::kUnknown;
+      if (move_.source_vertex >= 0) {
+        move_.source_vertex = -1;
+        reapply_derived();
+        return OperatorResult::kDone;
+      }
+      geometry::Vec3 point;
+      if (!world_under_pointer(pointer_at_.x, pointer_at_.y, &point)) return OperatorResult::kUnknown;
+      std::int32_t index = 0;
+      std::int32_t nearest = -1;
+      float best = 0.0f;
+      for (const std::vector<geometry::Vec3>& originals : move_.originals) {
+        for (const geometry::Vec3& vertex : originals) {
+          const float distance = geometry::length(vertex - point);
+          if (nearest < 0 || distance < best) {
+            best = distance;
+            nearest = index;
+          }
+          ++index;
+        }
+      }
+      if (nearest < 0) return OperatorResult::kUnknown;
+      move_.source_vertex = nearest;
+      reapply_derived();
+      return OperatorResult::kDone;
+    }
+    case Operator::kAutoConstrain: {
+      // `MouseMiddle` and `Shift+MouseMiddle`: `ANY` rows, so the event kind is the state of the key -
+      // the same shape as the precision rows. The key that arrived *is* the argument; the `plane` flag
+      // is the only thing a press has to carry.
+      if (event == nullptr) return OperatorResult::kUnknown;
+      bool plane = false;
+      if (has_arg(args, "plane") && !read_bool_arg(args, "plane", &plane)) return OperatorResult::kUnknown;
+      // A turn has its axis already (the view direction, or the ball's own) and a scale has its mask;
+      // the automatic constraint is a statement about a *travel*, so it answers where there is one.
+      if (modal_ != ModalOp::kTranslate) return OperatorResult::kUnknown;
+      bool held = false;
+      // A mouse button presses and releases as a *pointer* event and a key as a key event; the state is
+      // the same question either way, which is what `ANY` in the reference means.
+      if (event->kind == shell::input::EventKind::KeyPress ||
+          event->kind == shell::input::EventKind::KeyRepeat ||
+          event->kind == shell::input::EventKind::PointerPress) {
+        held = true;
+      } else if (event->kind == shell::input::EventKind::KeyRelease ||
+                 event->kind == shell::input::EventKind::PointerRelease) {
+        held = false;
+      } else {
+        return OperatorResult::kUnknown;
+      }
+      // A repeat of a held button is the same state and must not re-derive: a hand that does not move
+      // does not keep sending the selection to where it stands.
+      if (held == autoconstrain_ && plane == autoconstrain_plane_) return OperatorResult::kDone;
+      autoconstrain_ = held;
+      autoconstrain_plane_ = plane;
+      reapply_derived();
+      return OperatorResult::kDone;
+    }
+    case Operator::kConstraintOff: {
+      // `C`: a constraint is a mask, and this row takes the mask away - the explicit one and the
+      // automatic one together, because the user asking for "free" does not care which bound them.
+      if (modal_ != ModalOp::kTranslate && modal_ != ModalOp::kRotate &&
+          modal_ != ModalOp::kScale) {
+        return OperatorResult::kUnknown;
+      }
+      if (move_.constraint == TransformAxis::kNone && !autoconstrain_) {
+        return OperatorResult::kDone;
+      }
+      move_.constraint = TransformAxis::kNone;
+      autoconstrain_ = false;
+      autoconstrain_plane_ = false;
+      reapply_derived();
+      return OperatorResult::kDone;
+    }
     case Operator::kTransformAxis: {
       TransformAxis axis = TransformAxis::kNone;
       if (!read_transform_axis(args, &axis)) return OperatorResult::kUnknown;
@@ -3165,6 +3430,14 @@ InputOutcome Application::handle(const shell::input::Event& event) {
           modal_ == ModalOp::kScale) {
         // The button that started the move is not what ends it: `Enter`/`LMB` confirm and `Esc` cancels,
         // and this release has nothing to do with either. It is understood, not unhandled.
+        //
+        // ... but a *key state* may be a button: `MouseMiddle` is `AUTOCONSTRAIN` while it is held, and a
+        // held button whose release nobody hears is a constraint that never goes away. So the modal map
+        // is asked first, and only a release it does not claim is the understood non-event it was.
+        key_event(event, &outcome);
+        if (outcome.operators != 0 || outcome.refused != 0 || outcome.swallowed != 0) {
+          return outcome;
+        }
         return outcome;
       }
       if (view_nav_.active()) {

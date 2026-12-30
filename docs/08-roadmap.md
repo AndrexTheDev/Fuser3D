@@ -988,6 +988,30 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    26 gezählten Zeilen (die Kugel ist eine davon, erreicht über eine andere) und bei achtundzwanzig
    Operatoren — kein neuer Operator, eine neue Antwort. 2614 Checks in `test_application`, 1533 in
    `test_headless`, 48.898 insgesamt.
+   *Vorhanden (neu):* **die Achse, die der Hand folgt** — `C` (`CONS_OFF`), `Mittel` (`AUTOCONSTRAIN`)
+   und `Shift+Mittel` (`AUTOCONSTRAINPLANE`), drei Zeilen, die alle dieselbe Frage beantworten: welche
+   Komponenten darf die Hand schreiben. Vier Entscheidungen: **die Achse wird nie gespeichert** (sie wird
+   bei jedem Ereignis aus dem schon vorhandenen Zug gerechnet, also folgt sie der Hand — zwei verschiedene
+   Züge in einer Sitzung geben zwei Achsen); **eine ausdrückliche Beschränkung schlägt die automatische**
+   (`X` ist eine Entscheidung, die Mitteltaste eine Gewohnheit — an den Vertices geprüft, nicht am Feld);
+   **`C` nimmt beides zurück** (der Benutzer, der „frei" sagt, meint nicht die eine oder die andere, und
+   die Zahl wird aus dem Zeiger neu gerechnet statt aus der alten geschnitten); und **die Tasten sterben
+   mit dem Zug**, wie `Shift` und `Ctrl`. Dazu eine Lücke, die der Test aufgedeckt hat: das Loslassen eines
+   Knopfes wurde während eines Zugs verschluckt — für einen *gehaltenen* Zustand ist das eine Falle, jetzt
+   fragt der Zug erst die Modalkarte.
+   *Vorhanden (neu):* **die Snap-Quelle** — die vier restlichen Zeilen des Werkzeug-Vokabulars: `ADD_SNAP`
+   auf `A` und `Ctrl+A`, `REMOVE_SNAP` auf `Alt+A`, `EDIT_SNAP_SOURCE_OFF/_ON` auf `B` (zwei Zeilen auf
+   einem Akkord, also die erste gepusht und die zweite gezählt — ein Schalter statt zweier). Fünf
+   Entscheidungen: **`A` legt einen Weltpunkt auf die Ebene durch den Drehpunkt** (ein Bild hat pro Pixel
+   eine Tiefe; eine zweite zu erfinden wäre ein Ort, den niemand gewählt hat); **eine Quelle schlägt das
+   Raster** (ein Punkt ist genauer als ein Schritt — mit Snapping landet der Drehpunkt exakt auf der
+   Quelle); **welche Quelle, entscheidet die Zeigerposition** und nicht der Start- oder der genäherte
+   Zielpunkt (`offset_for` rechnet an der Zielebene und würde bei jeder Perspektive driften); **`Alt+A`
+   nimmt die nächste weg**; und **`B` wechselt, *welcher* Punkt landet** (Mitte oder der Vertex nächster
+   zum Zeiger, festgelegt beim Druck). Die Quellen gehören zum Zug: `Esc` und `Enter` nehmen sie mit. Der
+   Bericht hat `snap_sources` und `snap_source_edit`. Siebenunddreißig der 56 Zeilen sind damit gepusht,
+   19 gezählt; zwei neue Operatoren (zweiunddreißig). 2732 Checks in `test_application`, 1604 in
+   `test_headless`, 49.087 insgesamt.
    *Vorhanden (neu):* **der OBJ-Schreiber** — `scene.export` schreibt die Szene als Wavefront OBJ, die
    andere Hälfte des Lesers, den es seit dem OBJ-Import gibt. Der Test ist ein **Round-Trip**:
    exportieren, Szene leeren, zurücklesen, rendern — derselbe `viewport_hash` (und derselbe

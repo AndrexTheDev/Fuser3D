@@ -325,6 +325,16 @@ class Application {
   /// world vector *in* the view plane, which is the whole difference to the flat turn (that one turns
   /// about the view direction itself).
   bool trackball() const { return move_.trackball; }
+  /// The automatic constraint (`MouseMiddle`): on while the button is held, and its `Shift` twin asks for
+  /// the plane across the axis instead. The axis itself is not stored - it is read off the travel every
+  /// time, so a hand that changes direction changes the axis with it.
+  bool autoconstrain() const { return autoconstrain_; }
+  bool autoconstrain_plane() const { return autoconstrain_plane_; }
+  /// The points `A` added during the session, in world space, and whether `B` handed the snapping to the
+  /// selection's nearest vertex instead of its centre. Snapping has two halves - the grid and the source -
+  /// and these are the source. They belong to the operation: a new transform starts without any.
+  const std::vector<geometry::Vec3>& snap_sources() const { return snap_sources_; }
+  bool snap_source_edit() const { return move_.source_vertex >= 0; }
   const geometry::Vec3& trackball_axis() const { return move_.trackball_axis; }
   /// The tool setting on its own, what `Shift+Tab` flips and `Ctrl` does not touch: a user who turned
   /// snapping on keeps it on after letting go of the key.
@@ -571,6 +581,20 @@ class Application {
   /// angle it had at the previous event, accumulated. The step *is* the difference, because a hand that
   /// let go and grabbed again at the same place has still turned the model as far as it turned.
   void rotate_pointer(std::int32_t x, std::int32_t y);
+  /// The world point under a window pixel, on the plane through the pivot that faces the camera: the only
+  /// depth a picture can honestly give back. False when the camera cannot be inverted or the pixel lies
+  /// on the horizon of that plane.
+  bool world_under_pointer(std::int32_t x, std::int32_t y, geometry::Vec3* out) const;
+  /// The point of the selection a snap will land on a source: the pivot, or - while `B` says so - the
+  /// vertex nearest to the hand when the button was pressed.
+  geometry::Vec3 snap_source_point() const;
+  /// The offset that takes `snap_source_point()` onto the source nearest to where the hand has travelled,
+  /// masked like every other offset. Zero when there is no source.
+  geometry::Vec3 snap_source_offset(const geometry::Vec3& travel) const;
+  /// The axis the automatic constraint picks out of a travel: its longest component, or - for
+  /// `AUTOCONSTRAINPLANE` - the plane across that component. `kNone` only for a travel of exactly zero,
+  /// where no direction was meant and any answer would be invented.
+  TransformAxis autoconstrain_axis(const geometry::Vec3& travel) const;
   /// The live angle of the open rotation in radians, `Shift` applied - the ball's roll while a ball is
   /// running, the hand's angle while the turn is flat.
   float rotation_radians() const;
@@ -754,6 +778,10 @@ class Application {
     float trackball_angle = 0.0f;
     std::int32_t trackball_x = 0;
     std::int32_t trackball_y = 0;
+    /// `B`: which vertex of the selection a snap lands on a source, as an index into the flattened
+    /// originals; `-1` means the pivot (the default, and the answer after a second `B`). Fixed when the
+    /// key goes down, so the point a snap aims does not wander while the hand moves.
+    std::int32_t source_vertex = -1;
   } move_{};
   /// The `Screen` layer: two rows of the reference (`Ctrl+Z`, `Ctrl+Shift+Z`) and a count of the
   /// twenty-four it also has and this build does not.
@@ -820,6 +848,16 @@ class Application {
   /// with the operation like `Shift` does). `snapping()` is the two together.
   bool snap_enabled_ = false;
   bool snap_inverted_ = false;
+  /// The automatic constraint: `MouseMiddle` held (`AUTOCONSTRAIN`), `Shift+MouseMiddle` for the plane
+  /// across it (`AUTOCONSTRAINPLANE`). A key state like `Shift`, so it dies with the operation - the
+  /// *answer* (which axis) is not stored at all, it is read off the travel on every event.
+  bool autoconstrain_ = false;
+  bool autoconstrain_plane_ = false;
+  /// The snap sources of the running transform (`A`, `Alt+A`) - world points, because a source that moved
+  /// with the camera would be a different point the next time the view turned. A handful is a choice; a
+  /// thousand is a crowd, and a fixed ceiling keeps the vector out of the allocator in the hot path.
+  static constexpr std::size_t kSnapSources = 8;
+  std::vector<geometry::Vec3> snap_sources_{};
   std::optional<shell::input::Keymap> transform_modal_keymap_{};
   std::array<shell::input::Binding, kPushedTransformRows + 2> transform_bindings_{};
   std::uint32_t transform_rows_skipped_ = 0;
