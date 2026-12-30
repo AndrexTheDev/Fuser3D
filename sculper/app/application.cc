@@ -145,6 +145,18 @@ const char* modal_op_name(ModalOp op) {
   return "none";
 }
 
+const char* transform_kind_name(TransformKind kind) {
+  switch (kind) {
+    case TransformKind::kRotate:
+      return "rotate";
+    case TransformKind::kScale:
+      return "resize";
+    case TransformKind::kTranslate:
+      break;
+  }
+  return "translate";
+}
+
 bool Application::setup_keymaps(std::string* reason) {
   using shell::input::Binding;
   using shell::input::Key;
@@ -902,6 +914,9 @@ geometry::Vec3 rotation_axis_for(TransformAxis constraint, const geometry::Vec3&
 }  // namespace
 
 float Application::rotation_radians() const {
+  // The panel's live angle is already the applied one - its drag re-derives it with `Shift` in place -
+  // while the turn in flight keeps the unbroken hand angle and applies the factor on the way out.
+  if (modal_ == ModalOp::kRedoLast && last_op_.kind == TransformKind::kRotate) return move_.angle;
   if (modal_ != ModalOp::kRotate) return 0.0f;
   return move_.angle * (precision_ ? kPrecisionScale : 1.0f);
 }
@@ -941,6 +956,7 @@ float Application::pointer_angle(std::int32_t x, std::int32_t y) const {
 }
 
 float Application::scale_factor() const {
+  if (modal_ == ModalOp::kRedoLast && last_op_.kind == TransformKind::kScale) return move_.factor;
   if (modal_ != ModalOp::kScale) return 1.0f;
   const float raw = move_.factor;
   // `Shift` divides the *deviation from one*: half a turn of the hand is half the change, and the
@@ -1087,6 +1103,7 @@ bool Application::end_move(bool apply) {
     // ... and the operation stays adjustable: `F9` re-reads these originals and this offset, and an
     // adjustment rewrites the same objects - which is why it cannot produce a second undo step.
     last_op_.valid = true;
+    last_op_.kind = TransformKind::kTranslate;
     last_op_.name = "translate";
     last_op_.objects = move_.objects;
     last_op_.originals = move_.originals;
@@ -1098,11 +1115,29 @@ bool Application::end_move(bool apply) {
     last_op_.dragged = move_.dragged;
     last_op_.dragged_originals = move_.dragged_originals;
   } else if (move_.before.has_value() && changed) {
-    // A rotation and a scale are one step each - and neither is `F9`-adjustable yet: the panel's three
-    // numbers are a translation, and a panel that adjusted an angle or a factor through three boxes
-    // named X, Y and Z would be a panel about the wrong operation. It is dropped rather than shown wrong.
+    // A rotation and a scale are one step each, and they are adjustable like a move: the panel knows
+    // which number it is adjusting because the step says so.
     history_.record(rotating ? "Rotate" : "Scale", std::move(*move_.before));
-    last_op_ = LastOperation{};
+    last_op_.valid = true;
+    last_op_.kind = rotating ? TransformKind::kRotate : TransformKind::kScale;
+    last_op_.name = transform_kind_name(last_op_.kind);
+    last_op_.objects = move_.objects;
+    last_op_.originals = move_.originals;
+    last_op_.constraint = move_.constraint;
+    last_op_.proportional = move_.proportional;
+    last_op_.pivot = move_.pivot;
+    last_op_.falloff = move_.falloff;
+    last_op_.dragged = move_.dragged;
+    last_op_.dragged_originals = move_.dragged_originals;
+    // The numbers as they were *applied*: `Shift` is part of the step that was confirmed, and the panel
+    // re-applying a tenth of it would be a second, quieter decision.
+    last_op_.angle = rotation_radians();
+    last_op_.factor = scale_factor();
+    // ... and the axis the turn was measured about. `R` without a world axis uses the view, so the view
+    // *at this instant* is part of the step: a camera that orbits afterwards must not turn the model
+    // again the moment the panel opens.
+    const render::Camera camera = view_camera();
+    last_op_.view_axis = geometry::normalized(camera.target - camera.eye);
   } else {
     // A move that ended where it started is not an operation `F9` could adjust: there are no numbers in
     // it, and a panel showing three zeros over a picture that did not change is a panel about nothing.
@@ -1148,12 +1183,28 @@ void Application::refresh_redo_rows() {
     redo_rows_[row][length] = '\0';
   };
   put(0, "Adjust Last Operation");
-  const char axes[3] = {'X', 'Y', 'Z'};
-  const float values[3] = {last_op_.offset.x, last_op_.offset.y, last_op_.offset.z};
-  for (std::uint32_t index = 0; index < 3; ++index) {
+  // The rows say what the step *is*: three axes for a move, one angle for a turn, one factor for a scale.
+  // Three axes over an angle would be three boxes that each adjust nothing.
+  if (last_op_.kind == TransformKind::kRotate) {
     char line[40] = {};
-    std::snprintf(line, sizeof(line), "%c  %.3f", axes[index], static_cast<double>(values[index]));
-    put(index + 1, line);
+    std::snprintf(line, sizeof(line), "Angle  %.3f", static_cast<double>(last_op_.angle * 57.2957795f));
+    put(1, line);
+    put(2, "");
+    put(3, "");
+  } else if (last_op_.kind == TransformKind::kScale) {
+    char line[40] = {};
+    std::snprintf(line, sizeof(line), "Factor %.3f", static_cast<double>(last_op_.factor));
+    put(1, line);
+    put(2, "");
+    put(3, "");
+  } else {
+    const char axes[3] = {'X', 'Y', 'Z'};
+    const float values[3] = {last_op_.offset.x, last_op_.offset.y, last_op_.offset.z};
+    for (std::uint32_t index = 0; index < 3; ++index) {
+      char line[40] = {};
+      std::snprintf(line, sizeof(line), "%c  %.3f", axes[index], static_cast<double>(values[index]));
+      put(index + 1, line);
+    }
   }
   // The pointers are refreshed with the text, because the storage does not move but the strings in it do:
   // a cached pointer array would go on pointing at rows that were rewritten between two frames.
@@ -1162,20 +1213,84 @@ void Application::refresh_redo_rows() {
   }
 }
 
-void Application::apply_last_offset(const geometry::Vec3& offset) {
+void Application::apply_last_operation() {
   if (document_ == nullptr || !last_op_.valid) return;
-  // The same writer the move uses, with the operation's own falloff - which is why an adjustment in the
-  // panel reproduces the step's shape and not just its translation: from the originals, every time, so
+  // The same writers the transforms use, with the operation's own falloff - which is why an adjustment
+  // in the panel reproduces the step's shape and not just its number: from the originals, every time, so
   // `Esc` lands on the number it started from, exactly.
+  switch (last_op_.kind) {
+    case TransformKind::kRotate: {
+      const WeightedRotation rotation{&last_op_.objects,
+                                      &last_op_.originals,
+                                      &last_op_.dragged,
+                                      &last_op_.dragged_originals,
+                                      last_op_.pivot,
+                                      rotation_axis_for(last_op_.constraint, last_op_.view_axis),
+                                      last_op_.angle,
+                                      last_op_.falloff,
+                                      last_op_.proportional};
+      apply_rotation(document_, rotation);
+      return;
+    }
+    case TransformKind::kScale: {
+      const WeightedScale scale{&last_op_.objects,
+                                &last_op_.originals,
+                                &last_op_.dragged,
+                                &last_op_.dragged_originals,
+                                last_op_.pivot,
+                                transform_axis_mask(last_op_.constraint),
+                                last_op_.factor,
+                                last_op_.falloff,
+                                last_op_.proportional};
+      apply_scale(document_, scale);
+      return;
+    }
+    case TransformKind::kTranslate:
+      break;
+  }
   const WeightedMove weighted{&last_op_.objects,
                               &last_op_.originals,
                               &last_op_.dragged,
                               &last_op_.dragged_originals,
-                              offset,
+                              last_op_.offset,
                               last_op_.pivot,
                               last_op_.falloff,
                               last_op_.proportional};
   apply_weighted(document_, weighted);
+}
+
+void Application::adjust_last_operation() {
+  if (!last_op_.valid || !redo_open_ || !pointer_seen_) return;
+  // One drag, three answers: the move takes the pointer's travel, the turn takes the hand's angle around
+  // the pivot, the scale takes the ratio of two distances. `Shift` divides the *change*, in all three -
+  // `offset_for` already does it for the move, and the other two do it here.
+  constexpr float kPi = 3.14159265358979323846f;
+  switch (last_op_.kind) {
+    case TransformKind::kRotate: {
+      float delta = pointer_angle(pointer_at_.x, pointer_at_.y) - redo_start_angle_;
+      while (delta > kPi) delta -= 2.0f * kPi;
+      while (delta < -kPi) delta += 2.0f * kPi;
+      move_.angle = redo_base_angle_ + delta * (precision_ ? kPrecisionScale : 1.0f);
+      last_op_.angle = move_.angle;
+      break;
+    }
+    case TransformKind::kScale: {
+      const float radius = pointer_radius(pointer_at_.x, pointer_at_.y);
+      const float ratio = radius / std::max(redo_start_radius_, 1.0f);
+      const float changed = precision_ ? 1.0f + (ratio - 1.0f) * kPrecisionScale : ratio;
+      move_.factor = redo_base_factor_ * changed;
+      last_op_.factor = move_.factor;
+      break;
+    }
+    case TransformKind::kTranslate:
+      move_.offset = masked(
+          redo_base_ + offset_for(pointer_at_.x - redo_start_x_, pointer_at_.y - redo_start_y_),
+          last_op_.constraint);
+      last_op_.offset = move_.offset;
+      break;
+  }
+  apply_last_operation();
+  refresh_redo_rows();
 }
 
 bool Application::open_redo_last() {
@@ -1189,6 +1304,8 @@ bool Application::open_redo_last() {
   redo_open_ = true;
   redo_base_ = last_op_.offset;
   redo_base_falloff_ = last_op_.falloff;
+  redo_base_angle_ = last_op_.angle;
+  redo_base_factor_ = last_op_.factor;
   // The anchor is the pointer as it stands: the panel does not jump the model, and the first movement
   // is a movement from zero. `G` has the same rule, for the same reason.
   if (pointer_seen_) {
@@ -1202,7 +1319,13 @@ bool Application::open_redo_last() {
     redo_open_ = false;
     return false;
   }
-  move_.offset = last_op_.offset;  // the live number the report prints while the panel is open
+  // The live numbers the report prints while the panel is open, and the references the drag is measured
+  // against: where the hand's angle and distance stand right now, so opening the panel moves nothing.
+  move_.offset = last_op_.offset;
+  move_.angle = last_op_.angle;
+  move_.factor = last_op_.factor;
+  redo_start_angle_ = pointer_angle(redo_start_x_, redo_start_y_);
+  redo_start_radius_ = pointer_radius(redo_start_x_, redo_start_y_);
   refresh_redo_rows();
   viewport_key_ = 0;  // the panel is drawn in the overlay, so the frame has to be rebuilt
   return true;
@@ -1218,12 +1341,25 @@ bool Application::close_redo_last(bool apply) {
     // adjustment of the step, so `Esc` takes it back with the offset - otherwise the shape would stay
     // and only the translation would return.
     last_op_.falloff = redo_base_falloff_;
-    apply_last_offset(redo_base_);
     last_op_.offset = redo_base_;
+    last_op_.angle = redo_base_angle_;
+    last_op_.factor = redo_base_factor_;
   } else {
-    last_op_.offset = move_.offset;
-    apply_last_offset(last_op_.offset);
+    // Keeping the numbers means keeping the one the step is about: an offset for a move, an angle for a
+    // turn, a factor for a scale. Copying all three would rewrite a move's angle with a zero it never had.
+    switch (last_op_.kind) {
+      case TransformKind::kRotate:
+        last_op_.angle = move_.angle;
+        break;
+      case TransformKind::kScale:
+        last_op_.factor = move_.factor;
+        break;
+      case TransformKind::kTranslate:
+        last_op_.offset = move_.offset;
+        break;
+    }
   }
+  apply_last_operation();
   // The undo step is *not* rewritten: it holds the vertices from before the move, and after an
   // adjustment that is still the state `Ctrl+Z` has to return to. One move is one step, adjusted or not.
   move_.offset = geometry::Vec3{};
@@ -2444,19 +2580,20 @@ OperatorResult Application::run_operator(std::string_view name, std::string_view
       }
       if (modal_ == ModalOp::kRedoLast) {
         last_op_.constraint = last_op_.constraint == axis ? TransformAxis::kNone : axis;
-        // The same rule as the move's: the number is re-derived from the pointer, not cut down from the
-        // old offset, so a diagonal adjustment that is narrowed to one axis and released again finds its
-        // diagonal back instead of two inherited zeros.
+        // The same rule as in the move: the number is re-derived from the pointer rather than cut down
+        // from the old one, so a diagonal adjustment narrowed to one axis and released again finds its
+        // diagonal back. For a turn the axis and for a scale the mask only decide *how* the same numbers
+        // are applied, so re-applying them is the whole answer.
         if (pointer_seen_) {
-          move_.offset =
-              masked(redo_base_ + offset_for(pointer_at_.x - redo_start_x_, pointer_at_.y - redo_start_y_),
-                     last_op_.constraint);
+          adjust_last_operation();
         } else {
-          move_.offset = masked(move_.offset, last_op_.constraint);
+          if (last_op_.kind == TransformKind::kTranslate) {
+            last_op_.offset = masked(last_op_.offset, last_op_.constraint);
+            move_.offset = last_op_.offset;
+          }
+          apply_last_operation();
+          refresh_redo_rows();
         }
-        last_op_.offset = move_.offset;
-        apply_last_offset(move_.offset);
-        refresh_redo_rows();
         return OperatorResult::kDone;
       }
       return OperatorResult::kDone;
@@ -2495,13 +2632,10 @@ OperatorResult Application::run_operator(std::string_view name, std::string_view
         reapply_move();
         return OperatorResult::kDone;
       }
-      if (modal_ == ModalOp::kRedoLast && pointer_seen_) {
-        move_.offset =
-            masked(redo_base_ + offset_for(pointer_at_.x - redo_start_x_, pointer_at_.y - redo_start_y_),
-                   last_op_.constraint);
-        last_op_.offset = move_.offset;
-        apply_last_offset(move_.offset);
-        refresh_redo_rows();
+      if (modal_ == ModalOp::kRedoLast) {
+        // `Shift` divides the change, in the panel exactly as in the transform: the numbers are re-derived
+        // from where the hand stands, so the step jumps to a tenth of the adjustment and back.
+        adjust_last_operation();
         return OperatorResult::kDone;
       }
       return OperatorResult::kDone;
@@ -2513,14 +2647,17 @@ OperatorResult Application::run_operator(std::string_view name, std::string_view
       // flight, then the step the panel adjusts, then the tool setting the next move will read. All
       // three are "the size of the falloff", seen from three sides.
       const float factor = step == FalloffStep::kUp ? 1.1f : 1.0f / 1.1f;
-      if (modal_ == ModalOp::kTranslate) {
+      if (modal_ == ModalOp::kTranslate || modal_ == ModalOp::kRotate || modal_ == ModalOp::kScale) {
+        // A falloff is a falloff whichever transformation it shapes: turning the neighbours by a weight
+        // and scaling them by one both read the same radius.
         move_.falloff = clamp_falloff(move_.falloff * factor);
         reapply_move();
         return OperatorResult::kDone;
       }
       if (modal_ == ModalOp::kRedoLast && last_op_.proportional) {
         last_op_.falloff = clamp_falloff(last_op_.falloff * factor);
-        apply_last_offset(last_op_.offset);
+        apply_last_operation();
+        refresh_redo_rows();
         viewport_key_ = 0;
         return OperatorResult::kDone;
       }
@@ -2682,13 +2819,9 @@ InputOutcome Application::handle(const shell::input::Event& event) {
     case EventKind::PointerMove:
       if (modal_ == ModalOp::kRedoLast) {
         // The panel's numbers follow the pointer, exactly as the number buttons in Blender's panel do:
-        // the offset is the value from before the panel plus the distance travelled since it opened.
+        // the step's number is the one it had plus what the hand has done since the panel opened.
         // Absolute, so `Esc` can return to the value it started from to the last bit.
-        move_.offset = masked(redo_base_ + offset_for(event.x - redo_start_x_, event.y - redo_start_y_),
-                              last_op_.constraint);
-        last_op_.offset = move_.offset;
-        apply_last_offset(move_.offset);
-        refresh_redo_rows();
+        adjust_last_operation();
         return outcome;
       }
       if (modal_ == ModalOp::kTranslate) {

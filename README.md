@@ -12,7 +12,7 @@
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
 > SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files, Blenders eigene
 > Python-Testsuite und der Keymap-Abgleich — zusammen ein Performance-Vertrag mit 880
-> Python-Tests, 48.201 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
+> Python-Tests, 48.467 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
 > ASan+UBSan+LSan, ein zweiter Compiler (clang), die Pyflakes-Regeln für Python, mypy über alle
 > Werkzeuge (Produktionscode bei null Fehlern), die
 > SDNA-Parität gegen die Referenz und ein Gate, das die **hier genannten Zahlen** mit dem
@@ -840,11 +840,13 @@ Drei Entscheidungen:
   darunter bleibt dasselbe: `viewport_hash` ändert sich nicht, der Frame-`hash` schon — der Kasten ist im
   Frame und nicht im Modell.
 
-Was `F9` **nicht** ist: ein zweiter Move. Der Kasten gehört dem letzten Move, und sobald die Historie
-sich bewegt (`Ctrl+Z`, ein neues Dokument, ein neuer Move), ist er weg — `last_operation` ist dann leer,
-und der Bericht sagt das, statt einen Kasten über eine Operation zu öffnen, die nicht mehr im Bild ist.
-Ein Move, der nichts bewegt hat, hinterlässt ebenfalls keine einstellbare Operation: drei Nullen sind
-keine Zahlen, an denen jemand dreht.
+Was `F9` **nicht** ist: ein zweiter Move. Der Kasten gehört der letzten Operation - einem Move, einer
+Drehung oder einer Skalierung, und welche Zahl er zeigt, sagt die Operation selbst (siehe „Ein Kasten,
+drei Zahlen") -, und sobald die Historie sich bewegt (`Ctrl+Z`, ein neues Dokument, eine neue
+Transformation), ist er weg: `last_operation` ist dann leer, und der Bericht sagt das, statt einen
+Kasten über eine Operation zu öffnen, die nicht mehr im Bild ist. Ein Schritt, der nichts bewegt hat,
+hinterlässt ebenfalls keine einstellbare Operation: drei Nullen sind keine Zahlen, an denen jemand
+dreht.
 
 ### Eine Achse ist eine Maske, kein Modus
 
@@ -1071,13 +1073,12 @@ Vier Entscheidungen:
   Weltachse; die `Shift`-Zwillinge (`PLANE_X`…) nennen für eine Drehung dieselbe Achse, denn eine
   Drehung *in* einer Ebene ist eine Drehung um ihre Normale. Die Achse ist damit der Zustand, den der
   Bericht als `constraint` führt.
-* **`Shift` teilt den Winkel, `Esc` nimmt ihn ganz zurück, `F9` schweigt.** Die Präzisionszeile wirkt
-  über denselben Faktor wie beim Verschieben (ein Zehntel), weil der Winkel aus dem aufsummierten
+* **`Shift` teilt den Winkel, `Esc` nimmt ihn ganz zurück, `F9` justiert ihn.** Die Präzisionszeile
+  wirkt über denselben Faktor wie beim Verschieben (ein Zehntel), weil der Winkel aus dem aufsummierten
   Handwinkel neu gerechnet wird. `Enter` legt **eine** Stufe in den Undo-Stapel (`Rotate`), `Esc` stellt
-  jeden Vertex bitgenau zurück. `F9` öffnet danach nichts: die drei Zahlen des Kastens sind eine
-  Verschiebung, und ein Kasten, der einen Winkel über Kästchen namens X, Y und Z justiert, wäre ein
-  Kasten über die falsche Operation. Eine Drehung ist deshalb noch nicht justierbar - das ist die
-  nächste Lücke, und sie ist im Bericht als leere `last_operation` sichtbar statt versteckt.
+  jeden Vertex bitgenau zurück. `F9` öffnet danach den Justier-Kasten auf dem angewandten Winkel, und
+  der Kasten hat für eine Drehung **eine** Zeile `Angle` statt drei Achsen (siehe „Ein Kasten, drei
+  Zahlen" weiter unten). Bis Schritt 62 schwieg `F9` hier - die Lücke ist geschlossen.
 
 Mit Proportional Editing dreht sich die Umgebung anteilig mit: das Gewicht des Falloffs skaliert den
 **Winkel**, nicht den Abstand. Ein Nachbar am Rand des Radius dreht sich um nichts, einer am Drehpunkt
@@ -1131,16 +1132,82 @@ Vier Entscheidungen:
 * **`Shift` teilt den Abstand zur Eins, nicht den Faktor.** Aus zweifacher Größe wird 1,1 — nicht 0,2.
   Die Auswahl kann damit nicht durch eine gehaltene Taste auf null schrumpfen oder sich umstülpen, und
   die Regel ist dieselbe wie beim Verschieben (ein Zehntel) und beim Drehen (ein Zehntel).
-* **Eine Stufe, kein `F9`.** `Enter` legt eine Stufe `Scale` in den Undo-Stapel, `Esc` stellt jeden
-  Vertex bitgenau zurück — und der Justier-Kasten bleibt zu, weil seine drei Zahlen eine Verschiebung
-  sind. Skalierung und Drehung teilen sich diese Lücke, und sie steht im Bericht als leere
-  `last_operation` statt hinter einem Kasten, der die falsche Operation justiert.
+* **Eine Stufe, und `F9` justiert sie.** `Enter` legt eine Stufe `Scale` in den Undo-Stapel, `Esc`
+  stellt jeden Vertex bitgenau zurück — und `F9` öffnet den Justier-Kasten auf dem angewandten Faktor,
+  mit **einer** Zeile `Factor`. Der Kasten skaliert weiter um dieselbe Mitte, mit derselben Maske und
+  demselben Falloff wie der Zug, weil er den Schritt durch dieselben Schreiber schickt (siehe „Ein
+  Kasten, drei Zahlen").
 
 Mit Proportional Editing skaliert das Falloff-Gewicht den **Faktor** pro Vertex: `1 + (f−1)·weight`.
 Der Nachbar am Drehpunkt wächst mit, der am Rand bleibt, wie er ist, und die Richtung vom Drehpunkt
 bleibt für jedes Vertex dieselbe — skaliert würde sonst der Abstandsvektor selbst, und ein Vertex im
 Drehpunkt bewegte sich nie. Der Bericht trägt den Faktor als `factor` in `input.drain`; `offset` und
 `angle` bleiben bei einer Skalierung null.
+
+### Ein Kasten, drei Zahlen
+
+`F9` war bis Schritt 62 ein Kasten für Moves: seine drei Zeilen hiessen `X`, `Y`, `Z`. Für eine Drehung
+und eine Skalierung gab es deshalb nur eine ehrliche Antwort - „nichts zu justieren" (`last_operation`
+leer, `adjustable:false`) -, denn ein Kasten, der einen Winkel über Kästchen namens `Y` justiert, ist ein
+Kasten über die falsche Operation. Seit Schritt 63 **sagt der Schritt, was er ist**, und der Kasten
+richtet sich danach:
+
+* **`TransformKind` statt drei Zustände.** Die letzte Operation trägt neben ihren Objekten, ihrer Achse
+  und ihrem Falloff ein `kind` - `kTranslate`, `kRotate` oder `kScale` - und einen Namen
+  (`transform_kind_name`: `translate`, `rotate`, `resize`, genau die Namen der Referenzzeilen). Der
+  Bericht liest weiter nur `last_operation`; *was* darin steht, entscheidet, welche Zahl der Kasten
+  zeigt.
+* **Eine Zeile für eine Zahl, drei für einen Vektor.** Der Kasten behält seine vier Zeilen (Titel plus
+  drei), weil ein Kasten, dessen Höhe sich mit der Operation ändert, bei jedem `F9` das Bild darunter
+  verschiebt. Was sich ändert, ist der Inhalt: bei einem Move drei Achsen, bei einer Drehung `Angle` in
+  Grad, bei einer Skalierung `Factor`, und die beiden Zeilen, die keine Zahl tragen, sind leer statt
+  erfunden. Ein Faktor von 1,236 in einem Kästchen `Y` wäre eine Zahl an der falschen Stelle.
+* **Ein Zug, drei Ableitungen.** Der Zeiger rechnet nicht „den alten Wert plus etwas", sondern leitet
+  den neuen Wert aus seinem Stand ab, und zwar je nach Art: ein Move nimmt die zurückgelegte Strecke
+  (`offset_for`, mit `Shift` als Zehntel und der Achsenmaske), eine Drehung den Winkelunterschied
+  zwischen dem Stand beim Öffnen und jetzt (die kurze Richtung, normiert auf ±π), eine Skalierung das
+  Verhältnis der beiden Abstände zum Drehpunkt. Weil abgeleitet und nicht aufsummiert wird, landet `Esc`
+  auf dem Wert, mit dem der Kasten geöffnet wurde, und nicht auf einem Rundungsrest.
+* **Der Faktor skaliert das Verhältnis, nicht den Faktor.** Beim Skalieren ist der Schritt schon eine
+  Skalierung, also teilt `Shift` im Kasten die *Änderung seit dem Öffnen*: `base · (1 + (r−1)/10)`,
+  nicht `1 + (f−1)/10`. Der Unterschied ist sichtbar, sobald der Schritt nicht bei 1,0 beginnt - und die
+  Regel ist dieselbe wie im Zug: die Hand wird zehnmal feiner, sie springt nicht auf einen anderen Wert.
+* **Die Achse gehört zum Schritt, nicht zur Kamera.** `R` ohne Weltachse dreht um den Blick - und der
+  Blick ist damit Teil des Schritts, also merkt er sich die Achse beim Bestätigen. Wer danach die
+  Kamera dreht (`Numpad1`) und dann `F9` drückt, bekommt denselben Schritt und keine zweite Drehung um
+  eine andere Achse: das Öffnen des Kastens bewegt keinen Vertex. `X`/`Y`/`Z` im Kasten wählen weiterhin
+  eine Weltachse, weil eine Weltachse nicht davon abhängt, wo die Kamera steht.
+* **Dieselben Schreiber, dieselbe Achse, derselbe Falloff.** Der Kasten ruft `apply_last_operation()`,
+  und das ist derselbe Weg, den die Transformationen selbst nehmen (`apply_weighted`, `apply_rotation`,
+  `apply_scale`) - mit der Achse, die der Schritt beim Bestätigen trug, und mit seinem Radius. `X` im
+  Kasten wechselt die Achse einer Drehung und die Maske einer Skalierung (die Zahl bleibt, die Richtung
+  ändert sich), `PageUp`/`PageDown` und das Rad ändern den Falloff des Schritts, und `Esc` nimmt beides
+  mit zurück, weil beides zum Schritt gehört.
+* **Der Bericht trägt die Zahl, um die es geht.** `edit.redo_last` meldet jetzt auch `angle` und
+  `factor` (neben `offset`), sodass ein Skript den Kasten lesen kann, ohne ein Bild zu brauchen:
+
+```
+$ printf '%s\n' '{"op":"window","width":900,"height":600}' \
+               '{"op":"scene.add","primitive":"cube","size":2}' \
+               '{"op":"frame.select","index":0}' \
+               '{"op":"frame.render"}' \
+               '{"op":"input.event","kind":"key","key":"r"}' '{"op":"input.drain"}' \
+               '{"op":"input.event","kind":"move","x":560,"y":300}' '{"op":"input.drain"}' \
+               '{"op":"input.event","kind":"move","x":560,"y":420}' '{"op":"input.drain"}' \
+               '{"op":"input.event","kind":"key","key":"enter"}' '{"op":"input.drain"}' \
+               '{"op":"edit.redo_last"}' \
+               '{"op":"input.event","kind":"move","x":480,"y":420}' '{"op":"input.drain"}' \
+               '{"op":"edit.redo_last"}' | sculper --headless
+# … "modal_name":"rotate","angle":51.040 …
+# … "last_operation":"rotate","undo":1 …
+# … "adjustable":true,"redo_panel":true,"operation":"rotate","angle":51.040 …
+# … "redo_panel":true,"last_operation":"rotate","undo":1,"angle":80.467 …   (der Zeiger dreht weiter)
+# … "redo_panel":false,"adjustable":true,"undo":1 …                          (der Kasten schliesst)
+```
+
+Die Stufe bleibt dabei **eine**: der Kasten schreibt dieselben Objekte aus ihren Originalen neu, also
+ist `undo` während des Justierens weiter `1`, und `Ctrl+Z` nimmt die ganze Drehung zurück - nicht die
+Justierung.
 
 ### Was man verschiebt, kann man auch wegschreiben
 
