@@ -1454,9 +1454,11 @@ void test_the_keyboard_is_data_not_a_switch() {
   CHECK(app.selection_count() == 2);
   CHECK(app.last_operator() == "object.select_all");
 
-  // The operator table itself: twenty-five names, and the ones that are ours are namespaced so they
+  // The operator table itself: twenty-seven names, and the ones that are ours are namespaced so they
   // cannot be mistaken for Blender operators.
-  CHECK(sculper::app::operator_count() == 25);
+  CHECK(sculper::app::operator_count() == 27);
+  CHECK(sculper::app::find_operator("sculper.snap") == sculper::app::Operator::kSnap);
+  CHECK(sculper::app::find_operator("sculper.snap_toggle") == sculper::app::Operator::kSnapToggle);
   CHECK(sculper::app::find_operator("sculper.precision") == sculper::app::Operator::kPrecision);
   CHECK(sculper::app::find_operator("transform.rotate") == sculper::app::Operator::kRotate);
   CHECK(sculper::app::find_operator("transform.resize") == sculper::app::Operator::kScale);
@@ -2822,14 +2824,14 @@ void test_the_falloff_size_is_the_reference_key_and_its_bounds() {
     return event;
   };
 
-  // The map itself: twenty-two of its fifty-six rows are pushed, thirty-four counted - and no two of
+  // The map itself: twenty-seven of its fifty-six rows are pushed, twenty-nine counted - and no two of
   // the pushed ones share a chord. The reference puts *two* rows on every `PageUp` (an IK chain length
   // and the proportional size); a copy that took both would answer with the first and leave the second
   // as dead data in a keymap that looks complete.
   CHECK(app.transform_modal_keymap() != nullptr);
-  CHECK(app.transform_modal_keymap()->size() == 22);
+  CHECK(app.transform_modal_keymap()->size() == 27);
   CHECK(app.transform_modal_keymap()->duplicates() == 0);
-  CHECK(app.transform_rows_skipped() == 34);
+  CHECK(app.transform_rows_skipped() == 29);
 
   using sculper::app::OperatorResult;
   using sculper::app::FalloffStep;
@@ -3605,6 +3607,173 @@ void test_a_move_that_moved_nothing_is_not_adjustable() {
   CHECK(!app.redo_panel_open());
 }
 
+void test_ctrl_snaps_and_shift_tab_turns_snapping_on() {
+  // The five snapping rows of the reference's `Transform Modal Map`: four `Ctrl` rows (`SNAP_INV_ON` and
+  // `SNAP_INV_OFF`, on both Ctrl keys) and `Shift+Tab` (`SNAP_TOGGLE`). The reference's wording is the
+  // design: `Ctrl` *inverts* the tool setting instead of switching snapping on, so the setting decides
+  // the default and the key is what a hand does about it in the moment.
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1200, 700), &reason));
+  sculper::render::Scene scene;
+  CHECK(add_cube(scene, &reason));
+  CHECK(scene.add_primitive(sculper::render::Primitive::kCube, 1.0f,
+                            sculper::render::Vec3{1.5f, 0.0f, 0.0f}, Rgba{200, 120, 120, 255},
+                            &reason));
+  app.set_scene(&scene);
+  app.render();
+  const sculper::shell::Rect rect = app.viewport_rect();
+  const std::int32_t centre_x = rect.x + rect.w / 2;
+  const std::int32_t centre_y = rect.y + rect.h / 2;
+  const auto key = [](EventKind kind, Key code) {
+    Event event;
+    event.kind = kind;
+    event.key = code;
+    return event;
+  };
+  const auto press = [&key](Key code) { return key(EventKind::KeyPress, code); };
+  const auto release = [&key](Key code) { return key(EventKind::KeyRelease, code); };
+  const auto press_with = [](Key code, sculper::shell::input::ModifierMask mods) {
+    Event event;
+    event.kind = EventKind::KeyPress;
+    event.key = code;
+    event.mods = mods;
+    return event;
+  };
+  const auto move_to = [](std::int32_t x, std::int32_t y) {
+    Event event;
+    event.kind = EventKind::PointerMove;
+    event.key = Key::None;
+    event.x = x;
+    event.y = y;
+    return event;
+  };
+  const auto on_grid = [](float value, float step) {
+    const float rest = std::fmod(std::abs(value), step);
+    return rest < 1e-4f || std::abs(rest - step) < 1e-4f;
+  };
+
+  CHECK(app.pick(centre_x, centre_y));
+  const std::vector<Vec3> before = scene.objects()[0].mesh.positions;
+
+  // Snapping is *off* by default, so a plain drag is untouched - and `Ctrl` is the whole story: the same
+  // pointer position, one key apart, is a snapped number and an unsnapped one.
+  CHECK(!app.snapping());
+  CHECK(!app.snap_enabled());
+  CHECK(app.handle(press(Key::G)).operators == 1);
+  app.handle(move_to(centre_x + 70, centre_y + 30));
+  const Vec3 loose = app.move_offset();
+  CHECK(sculper::geometry::length(loose) > 0.0f);
+  CHECK(!on_grid(loose.x, sculper::app::kSnapStep));  // or the test would prove nothing
+  CHECK(app.handle(press(Key::LeftCtrl)).operators == 1);
+  CHECK(app.snapping());
+  const Vec3 snapped = app.move_offset();
+  CHECK(on_grid(snapped.x, sculper::app::kSnapStep));
+  CHECK(on_grid(snapped.y, sculper::app::kSnapStep));
+  CHECK(on_grid(snapped.z, sculper::app::kSnapStep));
+  CHECK(std::abs(snapped.x - loose.x) < sculper::app::kSnapStep);
+  // The zero the mask left behind stays a *positive* zero - a report that prints `-0.000` has two zeros.
+  CHECK(!std::signbit(snapped.x) && !std::signbit(snapped.y) && !std::signbit(snapped.z));
+  // The picture is the snapped number, not a number that was rounded after being drawn.
+  for (std::size_t index = 0; index < before.size(); ++index) {
+    CHECK(sculper::geometry::length(scene.objects()[0].mesh.positions[index] -
+                                    (before[index] + snapped)) < 1e-4f);
+  }
+
+  // Letting go of `Ctrl` puts the loose travel back from the same pointer position: the number is derived,
+  // so the key change applies to the drag that already happened.
+  CHECK(app.handle(release(Key::LeftCtrl)).operators == 1);
+  CHECK(!app.snapping());
+  CHECK(sculper::geometry::length(app.move_offset() - loose) < 1e-5f);
+  CHECK(app.handle(press(Key::Enter)).operators == 1);
+  CHECK(app.undo_depth() == 1);
+  CHECK(app.undo_label() == "Move");
+  const std::vector<Vec3> after_first = scene.objects()[0].mesh.positions;
+
+  // `Shift+Tab` flips the *setting*, and only inside a transform: the row lives in the transform's own
+  // modal map, and this build binds it nowhere else. Then `Ctrl` inverts it - a drag without a key snaps,
+  // and the same drag with `Ctrl` is loose again.
+  CHECK(app.handle(press(Key::G)).operators == 1);
+  CHECK(app.handle(press_with(Key::Tab, sculper::shell::input::kShift)).operators == 1);
+  CHECK(app.snap_enabled());
+  CHECK(app.snapping());
+  app.handle(move_to(centre_x + 140, centre_y - 60));
+  const Vec3 on_the_grid = app.move_offset();
+  CHECK(on_grid(on_the_grid.x, sculper::app::kSnapStep));
+  CHECK(on_grid(on_the_grid.z, sculper::app::kSnapStep));
+  CHECK(app.handle(press(Key::LeftCtrl)).operators == 1);
+  CHECK(!app.snapping());  // inverted: the setting is on, the key says "not now"
+  const Vec3 free_again = app.move_offset();
+  CHECK(!on_grid(free_again.x, sculper::app::kSnapStep) || !on_grid(free_again.y, sculper::app::kSnapStep));
+  CHECK(app.handle(release(Key::LeftCtrl)).operators == 1);
+  CHECK(app.snapping());
+  CHECK(app.handle(press(Key::Escape)).cancelled == 1);
+  // `Esc` is the modal's CANCEL and drops the key state with the move - and the *setting* stays, which is
+  // exactly why snapping is still in effect after the cancellation.
+  CHECK(app.snap_enabled());
+  CHECK(app.snapping());
+  CHECK(app.undo_depth() == 1);  // the cancelled move is no step
+  CHECK(scene.objects()[0].mesh.positions == after_first);
+
+  // ... and the setting goes off again the same way, with a transform open to carry the row.
+  CHECK(app.handle(press(Key::G)).operators == 1);
+  CHECK(app.handle(press_with(Key::Tab, sculper::shell::input::kShift)).operators == 1);
+  CHECK(!app.snap_enabled());
+  CHECK(!app.snapping());
+  CHECK(app.handle(press(Key::Escape)).cancelled == 1);
+  CHECK(app.undo_depth() == 1);
+
+  // The turn snaps to five degrees and the scale to a tenth: three grids, not one number for all three.
+  // `R` reads the pointer at the press, so the first move already turns; the hand then goes sideways to
+  // a second angle, which is the one the grid is checked against.
+  CHECK(app.handle(press(Key::R)).operators == 1);
+  app.handle(move_to(centre_x + 200, centre_y));
+  app.handle(move_to(centre_x + 200, centre_y + 120));
+  const float loose_degrees = app.rotation_degrees();
+  CHECK(std::abs(loose_degrees) > 1.0f);
+  CHECK(!on_grid(loose_degrees, sculper::app::kSnapAngleDegrees));
+  CHECK(app.handle(press(Key::RightCtrl)).operators == 1);
+  const float snapped_degrees = app.rotation_degrees();
+  CHECK(std::abs(snapped_degrees) > 0.0f);
+  CHECK(on_grid(snapped_degrees, sculper::app::kSnapAngleDegrees));
+  CHECK(std::abs(snapped_degrees - loose_degrees) < sculper::app::kSnapAngleDegrees);
+  CHECK(app.handle(release(Key::RightCtrl)).operators == 1);
+  CHECK(std::abs(app.rotation_degrees() - loose_degrees) < 1e-4f);
+  CHECK(app.handle(press(Key::Escape)).cancelled == 1);
+  CHECK(std::abs(app.rotation_degrees()) < 1e-6f);
+
+  CHECK(app.handle(press(Key::S)).operators == 1);
+  app.handle(move_to(centre_x + 120, centre_y));  // the reference distance
+  app.handle(move_to(centre_x + 260, centre_y));
+  const float loose_factor = app.scale_factor();
+  CHECK(!on_grid(loose_factor, sculper::app::kSnapFactorStep));
+  CHECK(app.handle(press(Key::LeftCtrl)).operators == 1);
+  const float snapped_factor = app.scale_factor();
+  CHECK(snapped_factor > 1.0f);
+  CHECK(on_grid(snapped_factor, sculper::app::kSnapFactorStep));
+  CHECK(app.handle(press(Key::Enter)).operators == 1);
+  CHECK(app.undo_depth() == 2);
+  CHECK(app.undo_label() == "Scale");
+  CHECK(!app.snapping());  // the key state died with the step
+
+  // And the panel snaps too: `F9` opens on the snapped factor, and a drag with `Ctrl` lands on the grid -
+  // the same derivation, so the key that changes the size of the step changes the step in the box too.
+  CHECK(app.handle(press(Key::F9)).operators == 1);
+  CHECK(app.redo_panel_open());
+  CHECK(!app.snapping());
+  app.handle(move_to(centre_x + 300, centre_y));
+  const float panel_loose = app.scale_factor();
+  CHECK(app.handle(press(Key::LeftCtrl)).operators == 1);
+  CHECK(app.snapping());
+  CHECK(std::abs(app.scale_factor() - panel_loose) > 1e-4f);
+  CHECK(on_grid(app.scale_factor(), sculper::app::kSnapFactorStep));
+  CHECK(app.handle(release(Key::LeftCtrl)).operators == 1);
+  CHECK(std::abs(app.scale_factor() - panel_loose) < 1e-5f);
+  CHECK(app.undo_depth() == 2);  // one step, adjusted
+  CHECK(app.handle(press(Key::Escape)).cancelled == 1);
+  CHECK(!app.redo_panel_open());
+}
+
 void test_a_cancelled_move_leaves_no_step() {
   Application app;
   std::string reason;
@@ -3895,6 +4064,7 @@ void run_all() {
   test_shift_halts_the_pointer();
   test_r_turns_the_selection_about_its_own_centre();
   test_s_scales_the_selection_about_its_own_centre();
+  test_ctrl_snaps_and_shift_tab_turns_snapping_on();
   test_a_cancelled_move_leaves_no_step();
   test_the_history_is_bounded_and_a_new_edit_forgets_the_future();
   test_a_new_document_forgets_the_history();

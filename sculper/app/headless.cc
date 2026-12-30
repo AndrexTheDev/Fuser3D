@@ -371,12 +371,12 @@ constexpr OpInfo kOps[] = {
     {"edit.undo", "", "undone, undo, redo, label"},
     {"edit.redo", "", "redone, undo, redo, label"},
     {"edit.redo_last", "",
-     "adjustable, redo_panel, was_open, operation, constraint, precision, offset{x,y,z}, angle, factor, proportional, falloff, undo, redo"},
+     "adjustable, redo_panel, was_open, operation, constraint, precision, snap, snap_enabled, offset{x,y,z}, angle, factor, proportional, falloff, undo, redo"},
     {"tool.proportional", "enabled (flag), size (number)", "proportional, falloff"},
     {"input.event", "kind (press|move|release|key|keyup|wheel), x, y (integer, window pixels), button (left|right|middle), key (name), wheel (integer notches), axis (vertical|horizontal), shift, alt, ctrl (flags)",
      "queued, kind, pending, merged, dropped, cancelled"},
     {"input.drain", "",
-     "events, clicks, bands, cancelled, unhandled, keys, operators, refused, swallowed, operator, keymap, tool, box_armed, toolbar, modal, modal_name, undo, redo, undo_label, last_operation, redo_panel, constraint, precision, angle, factor, proportional, falloff, offset{x,y,z}, nav, view_moved, view_yaw, view_pitch, view_distance, found, selection, selection_count, selection_names, pending"},
+     "events, clicks, bands, cancelled, unhandled, keys, operators, refused, swallowed, operator, keymap, tool, box_armed, toolbar, modal, modal_name, undo, redo, undo_label, last_operation, redo_panel, constraint, precision, snap, snap_enabled, angle, factor, proportional, falloff, offset{x,y,z}, nav, view_moved, view_yaw, view_pitch, view_distance, found, selection, selection_count, selection_names, pending"},
     {"frame.box", "x0, y0, x1, y1 (integer, window pixels), add, subtract, enclose (flags)", "objects, op, band, add, subtract, enclose, selection, selection_count, selection_names"},
     {"scene.box", "x0, y0, x1, y1 (number), width, height (integer, default 320x240), enclose (flag)", "objects, band, indices, names, x0, y0, x1, y1, width, height"},
     {"view.inspect", "columns (8..160), rows (0..120), colours (0..8)", "region, rect, columns, rows, pixels, mean_luma, distinct_colours, distinct_capped, colours[{rgba,permille}], ramp, hash, dhash, ahash, ascii"},
@@ -496,6 +496,17 @@ bool named_key(const std::string& name, sculper::shell::input::Key* key) {
   }
   if (name == "rightshift") {
     *key = Key::RightShift;
+    return true;
+  }
+  // ... and the two `Ctrl` keys are `SNAP_INV_ON`/`SNAP_INV_OFF`: snapping while they are held, the
+  // setting inverted. They are keys on the transform's map and modifiers everywhere else, exactly like
+  // `Shift`.
+  if (name == "leftctrl") {
+    *key = Key::LeftCtrl;
+    return true;
+  }
+  if (name == "rightctrl") {
+    *key = Key::RightCtrl;
     return true;
   }
   // `F9` is the adjust-last key, and it is the only function key this layer can act on: the others in
@@ -1213,6 +1224,8 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
                ",\"operation\":" + quote(application_->last_operation()) +
                ",\"constraint\":" + quote(app::transform_axis_name(application_->transform_constraint())) +
                ",\"precision\":" + flag_text(application_->precision()) +
+               ",\"snap\":" + flag_text(application_->snapping()) +
+               ",\"snap_enabled\":" + flag_text(application_->snap_enabled()) +
                ",\"offset\":" + vec_json(application_->move_offset()) +
                ",\"angle\":" + real_text(static_cast<double>(application_->rotation_degrees())) +
                ",\"factor\":" + real_text(static_cast<double>(application_->scale_factor())) +
@@ -1324,8 +1337,8 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
           ok = false;
         } else if (!named_key(key_name, &event.key)) {
           failure = "\"key\" is not a name this layer knows: letters a-z, escape, space, enter, tab, "
-                    "backspace, home, pageup, pagedown, f9, leftshift, rightshift, numpad0, numpad1, "
-                    "numpad3, numpad5, numpad7, numpaddecimal";
+                    "backspace, home, pageup, pagedown, f9, leftshift, rightshift, leftctrl, rightctrl, "
+                    "numpad0, numpad1, numpad3, numpad5, numpad7, numpaddecimal";
           ok = false;
         } else {
           // `key` is a press and `keyup` the release that ends it. The distinction exists because two
@@ -1377,6 +1390,8 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
                ",\"redo_panel\":" + flag_text(application_->redo_panel_open()) +
                ",\"constraint\":" + quote(app::transform_axis_name(application_->transform_constraint())) +
                ",\"precision\":" + flag_text(application_->precision()) +
+               ",\"snap\":" + flag_text(application_->snapping()) +
+               ",\"snap_enabled\":" + flag_text(application_->snap_enabled()) +
                ",\"angle\":" + real_text(static_cast<double>(application_->rotation_degrees())) +
                ",\"factor\":" + real_text(static_cast<double>(application_->scale_factor())) +
                ",\"proportional\":" + flag_text(application_->proportional_active()) +

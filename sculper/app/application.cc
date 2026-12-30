@@ -494,8 +494,10 @@ bool Application::build_transform_modal(std::string* reason) {
     // IK row is counted, like the rest of the transform tool it belongs to.
     const FalloffStep step = falloff_step_from_value(row.op);
     const bool precision = transform_row_is_precision(row.op);
+    const bool snap_invert = transform_row_is_snap_invert(row.op);
+    const bool snap_toggle = transform_row_is_snap_toggle(row.op);
     if (verb == ModalVerb::kNone && axis == TransformAxis::kNone && step == FalloffStep::kNone &&
-        !precision) {
+        !precision && !snap_invert && !snap_toggle) {
       ++transform_rows_skipped_;
       continue;
     }
@@ -539,6 +541,18 @@ bool Application::build_transform_modal(std::string* reason) {
         if (reason != nullptr) {
           *reason = "the move's keymap storage is too small for the precision rows";
         }
+        return false;
+      }
+      continue;
+    }
+    if (snap_invert || snap_toggle) {
+      // `LeftCtrl`/`RightCtrl` press and release, and `Shift+Tab`. Two operators, five rows: the four
+      // Ctrl rows are one key's *state* (the operator reads the event kind, like the precision rows),
+      // and `SNAP_TOGGLE` is a setting a key turns over.
+      copy.op = operator_name(snap_invert ? Operator::kSnap : Operator::kSnapToggle);
+      copy.args = {};
+      if (!transform_modal_keymap_->add(copy)) {
+        if (reason != nullptr) *reason = "the move's keymap storage is too small for the snapping rows";
         return false;
       }
       continue;
@@ -591,6 +605,7 @@ bool Application::begin_move(const shell::input::Event& event, ModalOp op) {
   // re-anchors a move already in flight is not a new move, so the held key survives it.
   if (modal_ != ModalOp::kTranslate && modal_ != ModalOp::kRotate && modal_ != ModalOp::kScale) {
     precision_ = false;
+    snap_inverted_ = false;
   }
   // The document itself, not a copy: an edit in a private copy is an edit the session that lent the
   // scene never sees, and nothing can be saved or undone from it. What makes this safe is the snapshot
@@ -915,10 +930,31 @@ geometry::Vec3 rotation_axis_for(TransformAxis constraint, const geometry::Vec3&
 
 float Application::rotation_radians() const {
   // The panel's live angle is already the applied one - its drag re-derives it with `Shift` in place -
-  // while the turn in flight keeps the unbroken hand angle and applies the factor on the way out.
-  if (modal_ == ModalOp::kRedoLast && last_op_.kind == TransformKind::kRotate) return move_.angle;
+  // while the turn in flight keeps the unbroken hand angle and applies the factor on the way out. Either
+  // way the angle a snapped hand sees is the one on the five-degree grid.
+  if (modal_ == ModalOp::kRedoLast && last_op_.kind == TransformKind::kRotate) {
+    return snapped_angle(move_.angle);
+  }
   if (modal_ != ModalOp::kRotate) return 0.0f;
-  return move_.angle * (precision_ ? kPrecisionScale : 1.0f);
+  return snapped_angle(move_.angle * (precision_ ? kPrecisionScale : 1.0f));
+}
+
+geometry::Vec3 Application::snapped_offset(const geometry::Vec3& offset) const {
+  if (!snapping()) return offset;
+  return geometry::Vec3{snap_to(offset.x, kSnapStep), snap_to(offset.y, kSnapStep), snap_to(offset.z, kSnapStep)};
+}
+
+float Application::snapped_angle(float radians) const {
+  constexpr float kPi = 3.14159265358979323846f;
+  if (!snapping()) return radians;
+  return snap_to(radians, kSnapAngleDegrees * kPi / 180.0f);
+}
+
+float Application::snapped_factor(float factor) const {
+  if (!snapping()) return factor;
+  // A factor of zero would collapse the selection to a point, and no hand can pull it back out: the grid
+  // stops at one step, the same way `Shift` stops at a tenth of the change instead of dividing the factor.
+  return std::max(snap_to(factor, kSnapFactorStep), kSnapFactorStep);
 }
 
 float Application::rotation_degrees() const {
@@ -956,12 +992,14 @@ float Application::pointer_angle(std::int32_t x, std::int32_t y) const {
 }
 
 float Application::scale_factor() const {
-  if (modal_ == ModalOp::kRedoLast && last_op_.kind == TransformKind::kScale) return move_.factor;
+  if (modal_ == ModalOp::kRedoLast && last_op_.kind == TransformKind::kScale) {
+    return snapped_factor(move_.factor);
+  }
   if (modal_ != ModalOp::kScale) return 1.0f;
   const float raw = move_.factor;
   // `Shift` divides the *deviation from one*: half a turn of the hand is half the change, and the
   // selection cannot cross zero or turn inside out by holding a key.
-  return precision_ ? 1.0f + (raw - 1.0f) * kPrecisionScale : raw;
+  return snapped_factor(precision_ ? 1.0f + (raw - 1.0f) * kPrecisionScale : raw);
 }
 
 float Application::scale_factor_raw() const {
@@ -1047,7 +1085,9 @@ void Application::reapply_move() {
 
 void Application::move_pointer(std::int32_t x, std::int32_t y) {
   if (modal_ != ModalOp::kTranslate) return;
-  move_.offset = masked(offset_for(x - move_.start_x, y - move_.start_y), move_.constraint);
+  // The mask first, then the grid: a constrained move snaps along its own axis only, and the components
+  // the mask zeroed stay exactly zero instead of becoming a snapped zero.
+  move_.offset = snapped_offset(masked(offset_for(x - move_.start_x, y - move_.start_y), move_.constraint));
   reapply_move();
 }
 
@@ -1164,8 +1204,10 @@ bool Application::end_move(bool apply) {
   move_.factor = 1.0f;
   move_.radius_started = false;
   // The key state does not outlive the transform it belonged to: `Enter` while Shift is still down is a
-  // move that ended, not a session that is now permanently fine.
+  // move that ended, not a session that is now permanently fine. `Ctrl` is the same - the snapping
+  // *setting* stays, the inverted key does not.
   precision_ = false;
+  snap_inverted_ = false;
   viewport_key_ = 0;
   return true;
 }
@@ -1270,7 +1312,9 @@ void Application::adjust_last_operation() {
       float delta = pointer_angle(pointer_at_.x, pointer_at_.y) - redo_start_angle_;
       while (delta > kPi) delta -= 2.0f * kPi;
       while (delta < -kPi) delta += 2.0f * kPi;
-      move_.angle = redo_base_angle_ + delta * (precision_ ? kPrecisionScale : 1.0f);
+      // The grid applies to the number the panel *shows*, not to the travel: a snapped panel lands on
+      // five-degree steps of the angle, so the step it rewrites is a turn a hand could have made.
+      move_.angle = snapped_angle(redo_base_angle_ + delta * (precision_ ? kPrecisionScale : 1.0f));
       last_op_.angle = move_.angle;
       break;
     }
@@ -1278,19 +1322,34 @@ void Application::adjust_last_operation() {
       const float radius = pointer_radius(pointer_at_.x, pointer_at_.y);
       const float ratio = radius / std::max(redo_start_radius_, 1.0f);
       const float changed = precision_ ? 1.0f + (ratio - 1.0f) * kPrecisionScale : ratio;
-      move_.factor = redo_base_factor_ * changed;
+      move_.factor = snapped_factor(redo_base_factor_ * changed);
       last_op_.factor = move_.factor;
       break;
     }
     case TransformKind::kTranslate:
-      move_.offset = masked(
+      move_.offset = snapped_offset(masked(
           redo_base_ + offset_for(pointer_at_.x - redo_start_x_, pointer_at_.y - redo_start_y_),
-          last_op_.constraint);
+          last_op_.constraint));
       last_op_.offset = move_.offset;
       break;
   }
   apply_last_operation();
   refresh_redo_rows();
+}
+
+void Application::reapply_derived() {
+  // Whatever number the picture is currently made of, from the pointer as it stands: the same rule the
+  // precision key follows, extended to snapping, so a key that changes the size of the step changes the
+  // step that has already been taken.
+  if (modal_ == ModalOp::kTranslate) {
+    if (pointer_seen_) move_pointer(pointer_at_.x, pointer_at_.y);
+    return;
+  }
+  if (modal_ == ModalOp::kRotate || modal_ == ModalOp::kScale) {
+    reapply_move();
+    return;
+  }
+  if (modal_ == ModalOp::kRedoLast) adjust_last_operation();
 }
 
 bool Application::open_redo_last() {
@@ -2622,22 +2681,36 @@ OperatorResult Application::run_operator(std::string_view name, std::string_view
       // to the travel that already happened: the object jumps to a tenth the instant `Shift` goes down,
       // and back to the full travel the instant it comes up. That is the reference's behaviour, and it
       // is what makes "wrong, straighten it out" possible without letting go of the mouse.
-      if (modal_ == ModalOp::kTranslate) {
-        if (pointer_seen_) move_pointer(pointer_at_.x, pointer_at_.y);
-        return OperatorResult::kDone;
+      // Both a move and a turn are derived numbers, so the new factor is simply re-applied: the model
+      // jumps to a tenth of the travel - or of the turn - and back. `Shift` divides the change in the
+      // panel exactly as in the transform, because it is the same derivation.
+      reapply_derived();
+      return OperatorResult::kDone;
+    }
+    case Operator::kSnap: {
+      // `SNAP_INV_ON`/`SNAP_INV_OFF`: the state of a key, and the state *inverts* the setting. A script
+      // that calls this with no event has no finger on a key, and guessing "held" would leave snapping
+      // on for a reason nobody can see - the same refusal the precision key makes.
+      if (event == nullptr) return OperatorResult::kUnknown;
+      bool held = false;
+      if (event->kind == shell::input::EventKind::KeyPress ||
+          event->kind == shell::input::EventKind::KeyRepeat) {
+        held = true;
+      } else if (event->kind == shell::input::EventKind::KeyRelease) {
+        held = false;
+      } else {
+        return OperatorResult::kUnknown;
       }
-      if (modal_ == ModalOp::kRotate || modal_ == ModalOp::kScale) {
-        // Both are derived numbers, so the new factor is simply re-applied: the model jumps to a tenth of
-        // the turn - or of the change in size - and back, the same rule as the move's offset.
-        reapply_move();
-        return OperatorResult::kDone;
-      }
-      if (modal_ == ModalOp::kRedoLast) {
-        // `Shift` divides the change, in the panel exactly as in the transform: the numbers are re-derived
-        // from where the hand stands, so the step jumps to a tenth of the adjustment and back.
-        adjust_last_operation();
-        return OperatorResult::kDone;
-      }
+      if (held == snap_inverted_) return OperatorResult::kDone;
+      snap_inverted_ = held;
+      reapply_derived();
+      return OperatorResult::kDone;
+    }
+    case Operator::kSnapToggle: {
+      // `Shift+Tab`: the setting, not the key. It outlives the operation in flight, which is why the
+      // state lives beside the tool settings and not on the move.
+      snap_enabled_ = !snap_enabled_;
+      reapply_derived();
       return OperatorResult::kDone;
     }
     case Operator::kFalloff: {

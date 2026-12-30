@@ -6,6 +6,8 @@
 
 #include "modal.h"
 
+#include <cmath>
+
 namespace sculper::app {
 
 ModalVerb modal_verb_from_name(std::string_view value) {
@@ -73,6 +75,20 @@ geometry::Vec3 transform_axis_mask(TransformAxis axis) {
 }
 
 bool transform_row_is_precision(std::string_view value) { return value == "PRECISION"; }
+
+bool transform_row_is_snap_invert(std::string_view value) {
+  return value == "SNAP_INV_ON" || value == "SNAP_INV_OFF";
+}
+
+bool transform_row_is_snap_toggle(std::string_view value) { return value == "SNAP_TOGGLE"; }
+
+float snap_to(float value, float step) {
+  if (!(step > 0.0f)) return value;
+  const float snapped = std::round(value / step) * step;
+  // `round` keeps the sign it was given, so a component that rounds to zero from below would come back
+  // as `-0.0` and print as `-0.000` in a report. One zero is enough.
+  return snapped == 0.0f ? 0.0f : snapped;
+}
 
 FalloffStep falloff_step_from_value(std::string_view value) {
   if (value == "PROPORTIONAL_SIZE_UP") return FalloffStep::kUp;

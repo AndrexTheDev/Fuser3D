@@ -12,7 +12,7 @@
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
 > SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files, Blenders eigene
 > Python-Testsuite und der Keymap-Abgleich — zusammen ein Performance-Vertrag mit 880
-> Python-Tests, 48.467 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
+> Python-Tests, 48.614 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
 > ASan+UBSan+LSan, ein zweiter Compiler (clang), die Pyflakes-Regeln für Python, mypy über alle
 > Werkzeuge (Produktionscode bei null Fehlern), die
 > SDNA-Parität gegen die Referenz und ein Gate, das die **hier genannten Zahlen** mit dem
@@ -402,7 +402,7 @@ wäre. Die Tasten sind inzwischen Daten — der Abschnitt darunter.
 Im Shell-Code steht kein `if (ctrl && key == 'S')`. Eine Taste ist ein Ereignis, das Ereignis geht
 durch einen **Stapel von Keymaps**, und was herauskommt, ist ein Operatorname. Die Keymaps sind
 Blenders eigene, aus `sdna/keymap-5.2.json` generiert: 280 Keymaps, 3.095 Bindings. Die Anwendung hatte
-damit drei Operatoren (heute fünfundzwanzig, siehe die nächsten Abschnitte). Der Abstand zwischen 3.095 und drei
+damit drei Operatoren (heute siebenundzwanzig, siehe die nächsten Abschnitte). Der Abstand zwischen 3.095 und drei
 ist der Punkt dieses Schritts — er wird **gezählt**, nicht überspielt.
 
 ```
@@ -673,11 +673,11 @@ die während des Zugs ganz oben liegt, heißt in der Referenz `Transform Modal M
 | `X`, `Y`, `Z` sowie `Shift+X`, `Shift+Y`, `Shift+Z` | `AXIS_X…`, `PLANE_X…` | **übernommen** — `sculper.transform_axis` maskiert den Offset (s. „Eine Achse ist eine Maske") |
 | `Any+Shift` (links und rechts) | `PRECISION` | **übernommen** — `sculper.precision` liest den Zustand der Taste; gedrückt ist der Weg ein Zehntel (s. „`Shift` hält den Zeiger an") |
 | `PageUp` / `PageDown`, Rad, je mit `Shift` | `PROPORTIONAL_SIZE_UP/DOWN` | **übernommen** — `sculper.falloff` vergrößert/verkleinert die Falloff-Weite (s. „Der Falloff zieht die Nachbarn mit") |
-| `Any+Ctrl`, `Any+Shift+Ctrl` | `SNAP`, `SNAP_OFF` | **nicht übernommen** (kein Snapping) |
+| `Any+Ctrl` (links und rechts, Druck und Loslassen), `Shift+Tab` | `SNAP_INV_ON`, `SNAP_INV_OFF`, `SNAP_TOGGLE` | **übernommen** — `sculper.snap` rastet auf ein, `sculper.snap_toggle` schaltet die Einstellung (s. „`Ctrl` rastet ein") |
 | `PageUp`/`PageDown`/Rad, je mit `Shift` (zweite Zeile) | `AUTOIK_CHAIN_LEN_UP/DOWN` | **nicht übernommen** (keine IK-Ketten) |
 | `G`, `R`, `S` während des Zugs | Wechsel der Transformation | **nicht übernommen** (gezählt) — `G`, `R` und `S` aus `Object Mode` sind inzwischen alle drei Transformationen (s. „`R` dreht um die eigene Mitte" und „`S` skaliert um die eigene Mitte"), aber ein Wechsel *mitten* im Zug müsste einen Offset in einen Winkel oder Faktor übersetzen |
 
-Zweiundzwanzig der 56 Zeilen werden gepusht, die anderen 34 **gezählt** — dieselbe Regel wie bei der
+Siebenundzwanzig der 56 Zeilen werden gepusht, die anderen 29 **gezählt** — dieselbe Regel wie bei der
 Geste: eine Zeile zu übernehmen, deren Operator fehlt, macht aus jedem `Strg`-Druck während eines Zugs
 ein `refused`, also Lärm über ein Feature statt einer Antwort über eine Taste. Drei Besonderheiten der
 Karte: die sechs Achsenzeilen sind erst dazugekommen, als es den Operator gab, den sie rufen (s. „Eine
@@ -1208,6 +1208,51 @@ $ printf '%s\n' '{"op":"window","width":900,"height":600}' \
 Die Stufe bleibt dabei **eine**: der Kasten schreibt dieselben Objekte aus ihren Originalen neu, also
 ist `undo` während des Justierens weiter `1`, und `Ctrl+Z` nimmt die ganze Drehung zurück - nicht die
 Justierung.
+
+### `Ctrl` rastet ein
+
+Die fünf letzten Zeilen der `Transform Modal Map`, die bis hierher gezählt wurden, sind das Snapping:
+`SNAP_INV_ON` und `SNAP_INV_OFF` auf `LeftCtrl` und `RightCtrl` (je Druck und Loslassen) und
+`SNAP_TOGGLE` auf `Shift+Tab`. Zwei Operatoren tragen sie — `sculper.snap` und `sculper.snap_toggle` —,
+und das Wort, das die ganze Gestaltung bestimmt, steht in der Referenz selbst: **`INV`**, invertieren.
+
+* **`Ctrl` schaltet nicht ein, es dreht um.** Snapping ist eine *Einstellung* (`snap_enabled`, per
+  `Shift+Tab`) und ein *Tastenzustand* (`Ctrl`); in Kraft ist beides zusammen, per Exklusiv-Oder. Wer
+  Snapping eingeschaltet hat, hält `Ctrl`, um frei zu ziehen — und wer es ausgeschaltet hat, hält
+  `Ctrl`, um einzurasten. Der Bericht trägt beide Felder (`snap`, `snap_enabled`), weil „an" hier zwei
+  verschiedene Dinge heißen kann.
+* **Drei Raster, nicht eins.** Eine Verschiebung rastet auf ganze Welteinheiten (`kSnapStep`), eine
+  Drehung auf fünf Grad (`kSnapAngleDegrees`), eine Skalierung auf Zehntel (`kSnapFactorStep`) — die
+  Vorgaben der Referenz, und drei Zahlen, weil ein Weltmeter, fünf Grad und ein Zehntel Faktor keine
+  Vielfachen voneinander sind. Der Faktor bleibt dabei **mindestens** ein Zehntel: eine gerastete
+  Skalierung auf null würde die Auswahl zu einem Punkt machen, aus dem keine Hand sie zurückzieht.
+* **Gerastet wird, wo die Zahl *entsteht*.** `snap_to` sitzt in der Ableitung aus dem Zeiger (und in den
+  Gettern, die das Bild liest), nicht im Bericht: der Offset, den `input.drain` druckt, ist derselbe, den
+  die Vertices tragen — ein Bericht, der rundet, was das Bild nicht rundet, wäre zwei Wahrheiten. Weil
+  die Zahl aus dem Zeigerstand neu entsteht und nicht aufsummiert wird, bringt das Loslassen von `Ctrl`
+  die freie Bewegung aus **derselben** Zeigerposition zurück.
+* **Der Tastenzustand stirbt mit der Operation, die Einstellung nicht.** `Enter` und `Esc` setzen
+  `snap_inverted` zurück (wie `Shift` es mit `precision` tut) — die Einstellung überlebt, weil sie eine
+  Werkzeugeinstellung ist. `Shift+Tab` liegt allerdings **nur** in der Modalkarte der Transformation,
+  also lässt sich die Einstellung auch nur während eines Zugs umschalten; das ist die Referenz, nicht
+  eine Auslassung.
+* **Der Justier-Kasten rastet mit.** `F9` benutzt dieselbe Ableitung, also gilt dieselbe Regel auch im
+  Kasten: `Ctrl` während des Ziehens rastet den Winkel oder den Faktor des Schritts, und `Esc` findet
+  den Wert beim Öffnen bitgenau wieder (`undo` bleibt `1`).
+
+```
+$ printf '%s\n' '{"op":"window","width":900,"height":600}' \
+               '{"op":"scene.add","primitive":"cube","size":2}' \
+               '{"op":"frame.select","index":0}' '{"op":"frame.render"}' \
+               '{"op":"input.event","kind":"key","key":"g"}' '{"op":"input.drain"}' \
+               '{"op":"input.event","kind":"move","x":520,"y":330}' '{"op":"input.drain"}' \
+               '{"op":"input.event","kind":"key","key":"leftctrl"}' '{"op":"input.drain"}' \
+               '{"op":"input.event","kind":"keyup","key":"leftctrl"}' '{"op":"input.drain"}' | sculper --headless
+# … "operator":"transform.translate","snap":false,"offset":{"x":0.520,"y":0.508,"z":-0.016}
+# … "operator":"sculper.snap","snap":true,"offset":{"x":1.000,"y":1.000,"z":0.000}
+# … "operator":"sculper.snap","snap":false,"offset":{"x":0.520,"y":0.508,"z":-0.016}
+# … eine Drehung: "angle":20.892 → mit Ctrl "snap":true,"angle":20.000
+```
 
 ### Was man verschiebt, kann man auch wegschreiben
 

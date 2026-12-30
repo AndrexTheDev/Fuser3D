@@ -2466,6 +2466,82 @@ void test_r_turns_the_selection_and_the_report_carries_the_angle() {
   CHECK(contains(result, "\"modal\":false"));
 }
 
+void test_ctrl_snaps_the_move_and_shift_tab_turns_it_on() {
+  // Snapping through the text channel: `leftctrl` is a key on the transform's map (`SNAP_INV_ON`), so a
+  // stream can hold it, and `shift+tab` is `SNAP_TOGGLE`. Both show up in every drain line as `snap` and
+  // `snap_enabled`, and the offset that comes back is the one the picture is made of.
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"window\",\"width\":900,\"height\":600}", &result, &error));
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":2}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.select\",\"index\":0}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  const std::string flat = string_field(result, "viewport_hash");
+
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"g\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"snap\":false"));
+  CHECK(contains(result, "\"snap_enabled\":false"));
+
+  // A drag of 70 by 30 pixels: not a whole number of units in either direction.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"move\",\"x\":520,\"y\":330}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  const double loose_x = real_field(result, "x");
+  const double loose_y = real_field(result, "y");
+  CHECK(std::abs(loose_x - std::round(loose_x)) > 1e-3 || std::abs(loose_y - std::round(loose_y)) > 1e-3);
+
+  // `Ctrl` held: the same pointer position, a whole number of units - and the picture follows.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"leftctrl\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operator\":\"sculper.snap\""));
+  CHECK(contains(result, "\"snap\":true"));
+  const double snapped_x = real_field(result, "x");
+  const double snapped_y = real_field(result, "y");
+  CHECK(std::abs(snapped_x - std::round(snapped_x)) < 1e-3);
+  CHECK(std::abs(snapped_y - std::round(snapped_y)) < 1e-3);
+  CHECK(std::abs(snapped_x - loose_x) < 1.0);
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(string_field(result, "viewport_hash") != flat);
+
+  // Letting go puts the loose travel back, from the same pointer position.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"keyup\",\"key\":\"leftctrl\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"snap\":false"));
+  CHECK(std::abs(real_field(result, "x") - loose_x) < 1e-3);
+
+  // `Shift+Tab` flips the setting - and only a transform can carry it, because that is the only keymap
+  // the row lives in.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"tab\",\"shift\":true}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operator\":\"sculper.snap_toggle\""));
+  CHECK(contains(result, "\"snap_enabled\":true"));
+  CHECK(contains(result, "\"snap\":true"));
+  const double still_x = real_field(result, "x");
+  CHECK(std::abs(still_x - std::round(still_x)) < 1e-3);
+
+  // ... and `Ctrl` now inverts *down*: the setting is on, so the key turns snapping off.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"rightctrl\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"snap\":false"));
+  CHECK(contains(result, "\"snap_enabled\":true"));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"keyup\",\"key\":\"rightctrl\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"snap\":true"));
+
+  // `enter` confirms one step, and the key state dies with it while the setting stays.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"enter\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"modal\":false"));
+  CHECK(contains(result, "\"undo\":1"));
+  CHECK(contains(result, "\"last_operation\":\"translate\""));
+  CHECK(contains(result, "\"snap_enabled\":true"));
+
+  // A key name that is not a key is still a sentence, and the two Ctrl names are in the list.
+  CHECK(!run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"ctrl\"}", &result, &error));
+  CHECK(contains(error, "leftctrl"));
+}
+
 void test_s_scales_the_selection_and_the_report_carries_the_factor() {
   // The third transformation on the same map, from the text channel: `s` opens it, the hand's distance to
   // the pivot is the factor, `Shift` divides the change, `x` keeps one component, `enter` is one step.
@@ -2678,6 +2754,7 @@ int main() {
   test_shift_is_fine_control_and_its_release_is_a_key_up();
   test_r_turns_the_selection_and_the_report_carries_the_angle();
   test_s_scales_the_selection_and_the_report_carries_the_factor();
+  test_ctrl_snaps_the_move_and_shift_tab_turns_it_on();
   test_an_obj_file_from_disk_reaches_the_picture();
   test_a_document_can_leave_the_process();
   test_a_document_of_two_objects_keeps_its_parts();
