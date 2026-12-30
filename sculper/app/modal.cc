@@ -82,6 +82,8 @@ bool transform_row_is_snap_invert(std::string_view value) {
 
 bool transform_row_is_snap_toggle(std::string_view value) { return value == "SNAP_TOGGLE"; }
 
+bool transform_row_is_trackball(std::string_view value) { return value == "TRACKBALL"; }
+
 bool transform_row_is_switch(std::string_view value) {
   return value == "TRANSLATE" || value == "ROTATE" || value == "RESIZE";
 }

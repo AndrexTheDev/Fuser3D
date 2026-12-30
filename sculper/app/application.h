@@ -321,6 +321,11 @@ class Application {
   /// the reference's `SNAP_INV_*` rows mean. A snapped number lands on a whole unit, five degrees or a
   /// tenth of a factor - the three grids of `kSnapStep`, `kSnapAngleDegrees` and `kSnapFactorStep`.
   bool snapping() const { return snap_enabled_ != snap_inverted_; }
+  /// Whether the turn in flight is a ball (`R` a second time) and, if so, the axis it rolls about - a
+  /// world vector *in* the view plane, which is the whole difference to the flat turn (that one turns
+  /// about the view direction itself).
+  bool trackball() const { return move_.trackball; }
+  const geometry::Vec3& trackball_axis() const { return move_.trackball_axis; }
   /// The tool setting on its own, what `Shift+Tab` flips and `Ctrl` does not touch: a user who turned
   /// snapping on keeps it on after letting go of the key.
   bool snap_enabled() const { return snap_enabled_; }
@@ -566,8 +571,24 @@ class Application {
   /// angle it had at the previous event, accumulated. The step *is* the difference, because a hand that
   /// let go and grabbed again at the same place has still turned the model as far as it turned.
   void rotate_pointer(std::int32_t x, std::int32_t y);
-  /// The live angle of the open rotation in radians, `Shift` applied.
+  /// The live angle of the open rotation in radians, `Shift` applied - the ball's roll while a ball is
+  /// running, the hand's angle while the turn is flat.
   float rotation_radians() const;
+  /// The axis the turn actually uses: the ball's own axis while one is running, otherwise the view
+  /// direction - narrowed to one world axis if `X`/`Y`/`Z` (or `Shift` with them) said so. One answer,
+  /// because the picture, the report and the panel have to agree about it.
+  geometry::Vec3 rotation_axis() const;
+  /// The ball's radius in window pixels: half the shorter side of the viewport. A drag of one radius
+  /// rolls the ball through a quarter turn - the only number the ball needs besides the drag itself.
+  float trackball_radius() const;
+  /// Bakes the picture as it stands into the originals and starts every mode's number at its neutral
+  /// value - the shared half of a mode switch and of the ball's toggle. The session's snapshot, undo step
+  /// and object list are untouched: this is one session changing its mind, not a session ending.
+  void bake_picture();
+  /// `R`'s second press, the reference's shadowed `TRACKBALL` row: hands the running turn to the ball (or
+  /// back to the flat turn), baking the picture as it stands into the originals first, exactly like a
+  /// switch of the mode. The step count does not change - this is the same session.
+  bool toggle_trackball();
   /// The pointer moved while a scale is open: the factor is the hand's distance to the pivot over the
   /// distance it had when `S` went down.
   void scale_pointer(std::int32_t x, std::int32_t y);
@@ -722,6 +743,17 @@ class Application {
     float last_radius = 0.0f;
     float factor = 1.0f;
     bool radius_started = false;
+    /// The ball: `R` pressed *while* a turn is running is the reference's second `R` row, `TRACKBALL` -
+    /// the rotation stops turning in the screen plane and starts turning like a ball under the hand. The
+    /// axis is then not the view direction any more but lives *in* the view plane, square to the drag,
+    /// and `trackball_angle` is the angle the drag has rolled the ball through. `trackball_x`/`_y` is
+    /// where the ball was grabbed: the roll is measured from there, absolute like every other number of
+    /// the modal, so a hand that comes back to where it started is back at zero.
+    bool trackball = false;
+    geometry::Vec3 trackball_axis{};
+    float trackball_angle = 0.0f;
+    std::int32_t trackball_x = 0;
+    std::int32_t trackball_y = 0;
   } move_{};
   /// The `Screen` layer: two rows of the reference (`Ctrl+Z`, `Ctrl+Shift+Z`) and a count of the
   /// twenty-four it also has and this build does not.

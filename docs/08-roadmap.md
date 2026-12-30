@@ -969,6 +969,25 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    Modalkarte liegt statt in `Object Mode`. Dreißig der 56 Zeilen sind damit übernommen, 26 gezählt; ein
    neuer Operator (achtundzwanzig). 2487 Checks in `test_application`, 1497 in `test_headless`, 48.735
    insgesamt.
+   *Vorhanden (neu):* **die Kugel** — `R` ein zweites Mal während einer Drehung, die Zeile `TRACKBALL`,
+   die in der Referenz auf demselben Akkord liegt wie `ROTATE` und deshalb nie gepusht werden kann: eine
+   Keymap hält einen Akkord einmal, die erste Zeile gewinnt (dieselbe Regel, die die IK-Zeilen kostet).
+   Also wird sie gezählt — und der Operator, den die `ROTATE`-Zeile ruft, antwortet auf den zweiten Druck.
+   Fünf Entscheidungen: **die Achse liegt in der Bildebene** (flach dreht um die Blickrichtung, die Kugel
+   um die Achse quer zum Zug — nach rechts rollt um Bild-Oben, nach unten kippt die Oberseite zum
+   Betrachter; der Test prüft beides über Skalarprodukte gegen `forward` und das Bild-Oben); **ein Radius,
+   ein Viertel Umlauf** (Radius = halbe kürzere Viewport-Kante, der Winkel ist der Abstand vom Griffpunkt —
+   absolut, also ist ein Zug zurück an den Griffpunkt wieder null und dasselbe Bild Bit für Bit);
+   **Snapping und `Shift` gelten unverändert** (der Rollwinkel rastet auf fünf Grad und wird gezehntelt,
+   weil er ein Winkel ist); **`X` schlägt die Kugel** (eine Beschränkung ist eine Entscheidung über das
+   Modell, die Kugel nur die Art, wie die Hand fährt — bewiesen an den Vertices, nicht am Feld); und **ein
+   Wechsel bäckt in beide Richtungen** (`R` ein drittes Mal gibt die Drehung an die flache Art zurück, mit
+   dem gerollten Bild als neuem Anfang — dieselbe `bake_picture`, die schon `G`/`R`/`S` mitten im Zug
+   benutzt, also eine Stufe, ein `Esc`, ein `Ctrl+Z`, und `F9` justiert um die Achse, um die wirklich
+   gedreht wurde). Der Bericht bekommt ein Feld `trackball`; die Zahlen bleiben bei dreißig gepushten und
+   26 gezählten Zeilen (die Kugel ist eine davon, erreicht über eine andere) und bei achtundzwanzig
+   Operatoren — kein neuer Operator, eine neue Antwort. 2614 Checks in `test_application`, 1533 in
+   `test_headless`, 48.898 insgesamt.
    *Vorhanden (neu):* **der OBJ-Schreiber** — `scene.export` schreibt die Szene als Wavefront OBJ, die
    andere Hälfte des Lesers, den es seit dem OBJ-Import gibt. Der Test ist ein **Round-Trip**:
    exportieren, Szene leeren, zurücklesen, rendern — derselbe `viewport_hash` (und derselbe
