@@ -317,6 +317,13 @@ class Application {
   /// and not a property of the operation: it scales `offset_for`, so the move *and* the panel obey it,
   /// and it is dropped when the operation ends.
   bool precision() const { return precision_; }
+  /// Whether snapping is in effect right now: the tool setting *inverted* by a held `Ctrl`, which is what
+  /// the reference's `SNAP_INV_*` rows mean. A snapped number lands on a whole unit, five degrees or a
+  /// tenth of a factor - the three grids of `kSnapStep`, `kSnapAngleDegrees` and `kSnapFactorStep`.
+  bool snapping() const { return snap_enabled_ != snap_inverted_; }
+  /// The tool setting on its own, what `Shift+Tab` flips and `Ctrl` does not touch: a user who turned
+  /// snapping on keeps it on after letting go of the key.
+  bool snap_enabled() const { return snap_enabled_; }
   /// Proportional editing, as a *tool setting* and not as a mode of the move: `O` in the reference's
   /// `Object Mode` toggles it (`wm.context_toggle`), a move copies it when it begins, and a setting
   /// flipped while a move runs belongs to the next one - exactly as the reference's transform reads its
@@ -587,6 +594,15 @@ class Application {
   /// The panel's drag: the step's numbers re-derived from the hand as it stands, then written into the
   /// document. One function for all three kinds, because the panel has one drag.
   void adjust_last_operation();
+  /// Re-derives whatever number is in flight from the pointer as it stands - what a change of *state*
+  /// (`Shift`, `Ctrl`, the snap setting) needs: the numbers are derived, not accumulated, so the new
+  /// state applies to the travel that already happened instead of only to the next pixel.
+  void reapply_derived();
+  /// The three grids a snapped number lands on, or the number itself when snapping is off. Applied where
+  /// the number is *derived*, so the report, the picture and the panel cannot disagree about a value.
+  geometry::Vec3 snapped_offset(const geometry::Vec3& offset) const;
+  float snapped_angle(float radians) const;
+  float snapped_factor(float factor) const;
   /// Builds the panel's four rows from the live numbers - three axes, an angle or a factor, whichever the
   /// step is. Called whenever they change, because the row text is the number and a row that lags the
   /// picture is a panel that lies.
@@ -759,6 +775,10 @@ class Application {
   /// Shift held: `sculper.precision` sets it from the key's own press and release, and `offset_for`
   /// turns it into a tenth of the travel.
   bool precision_ = false;
+  /// Snapping: the *setting* (`Shift+Tab`, outlives the operation) and the inverted key (`Ctrl`, dies
+  /// with the operation like `Shift` does). `snapping()` is the two together.
+  bool snap_enabled_ = false;
+  bool snap_inverted_ = false;
   std::optional<shell::input::Keymap> transform_modal_keymap_{};
   std::array<shell::input::Binding, kPushedTransformRows + 2> transform_bindings_{};
   std::uint32_t transform_rows_skipped_ = 0;

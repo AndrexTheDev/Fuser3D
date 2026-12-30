@@ -44,24 +44,26 @@
 namespace sculper::app {
 
 /// The two modal verbs this build has. The rest of the reference's modal vocabulary (`SNAP`,
-/// `SNAP_OFF`, `ADD_SNAP`, `CONFIRM`, ...) is absent, and `modal_verb_from_name` says so by returning
-/// `kNone`.
+/// `ADD_SNAP`, `CONFIRM`, ...) is absent, and `modal_verb_from_name` says so by returning `kNone`. The
+/// snapping rows are operators of their own rather than verbs (`sculper.snap`, `sculper.snap_toggle`),
+/// because the key is what carries the state and the operator is what reads it.
 enum class ModalVerb : std::uint8_t { kNone = 0, kCancel, kApply };
 
 /// The rows of the reference's `Standard Modal Map`, and how many of them this build pushes.
 constexpr std::uint32_t kStandardModalRows = 8;
 constexpr std::uint32_t kPushedModalRows = 3;
 
-/// The same for the move's map, `Transform Modal Map`: fifty-six rows, of which twenty-two are pushed -
+/// The same for the move's map, `Transform Modal Map`: fifty-six rows, of which twenty-seven are pushed -
 /// the two verbs (`Any+Esc` and `Any+RMB` cancel, `Any+LMB`, `Any+Enter`, `Any+NumpadEnter` and
 /// `Any+Space` confirm), the six axis rows (`X`/`Y`/`Z` constrain one axis, `Shift+X`/`Shift+Y`/`Shift+Z`
 /// the plane perpendicular to it), the eight falloff rows (`PageUp`/`PageDown` and the wheel, each with
-/// and without `Shift`, for the size of proportional editing) and the two precision rows (`LeftShift` and
-/// `RightShift`, bound as `ANY` - the reference names the *state* of the key, not a press). The rest is
-/// the transform tool's own vocabulary - snapping, the `G`/`R`/`S` switch, the IK chain length - and is
-/// counted rather than pushed.
+/// and without `Shift`, for the size of proportional editing), the two precision rows (`LeftShift` and
+/// `RightShift`, bound as `ANY` - the reference names the *state* of the key, not a press) and the five
+/// snapping rows (`LeftCtrl` and `RightCtrl`, press and release, and `Shift+Tab`). The rest is the
+/// transform tool's own vocabulary - the `G`/`R`/`S` switch, the IK chain length, the snap-source rows -
+/// and is counted rather than pushed.
 constexpr std::uint32_t kTransformModalRows = 56;
-constexpr std::uint32_t kPushedTransformRows = 22;
+constexpr std::uint32_t kPushedTransformRows = 27;
 
 /// `"CANCEL"` -> `kCancel`, `"APPLY"` or `"CONFIRM"` -> `kApply`, everything else `kNone`. Exact, in
 /// Blender's spelling, because the value comes out of the reference's table and a fuzzy match would make
@@ -106,6 +108,26 @@ const char* falloff_step_name(FalloffStep step);
 /// `"PRECISION"` - the reference's name for "the hand is holding Shift": one verb, two rows
 /// (`LEFT_SHIFT` and `RIGHT_SHIFT`), and a key that is also a modifier everywhere else in the stack.
 bool transform_row_is_precision(std::string_view value);
+
+/// `SNAP_INV_ON` and `SNAP_INV_OFF` - the four `Ctrl` rows of the transform map. *Invert* is the word
+/// that matters: the key does not switch snapping on, it flips whatever the tool setting says, so a
+/// user who turned snapping on with `Shift+Tab` holds `Ctrl` to move freely.
+bool transform_row_is_snap_invert(std::string_view value);
+
+/// `SNAP_TOGGLE` - `Shift+Tab`, the one row that changes the *setting* rather than the state of a key.
+bool transform_row_is_snap_toggle(std::string_view value);
+
+/// The grid a snapped number lands on: Blender's defaults for the three transformations, and the reason
+/// there are three numbers and not one - a unit of world space, five degrees and a tenth of a factor are
+/// steps a hand can hit, not a scale factor of each other.
+constexpr float kSnapStep = 1.0f;  ///< world units, per component
+constexpr float kSnapAngleDegrees = 5.0f;
+constexpr float kSnapFactorStep = 0.1f;
+
+/// `value` rounded to the nearest multiple of `step` - the whole of snapping as arithmetic. A step of
+/// zero or less is a step that cannot be taken and returns the value unchanged instead of dividing by it
+/// (a zero here would be a NaN in a vertex position).
+float snap_to(float value, float step);
 
 /// How much of an offset a vertex outside the selection receives: one at the pivot, zero at the radius
 /// and beyond, and Blender's *smooth* curve in between (`3t^2 - 2t^3`, mirrored to fall). A radius of

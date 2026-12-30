@@ -926,6 +926,29 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    Hand, die sich nur vom Drehpunkt weg bewegt, ändert ihren Winkel nicht, und ein Zeiger, der beim
    Öffnen des Kastens schon still steht, hat den Faktor eins. 2309 Checks in `test_application`, 1407 in
    `test_headless`, 48.467 insgesamt.
+   *Vorhanden (neu):* **das Snapping** — die fünf restlichen Zeilen der `Transform Modal Map`, die seit
+   dem ersten Modal-Schritt gezählt wurden: `SNAP_INV_ON`/`SNAP_INV_OFF` auf `LeftCtrl` und `RightCtrl`
+   (Druck und Loslassen) und `SNAP_TOGGLE` auf `Shift+Tab`, als zwei Operatoren (`sculper.snap`,
+   `sculper.snap_toggle`). Fünf Entscheidungen: **`Ctrl` invertiert** (das `INV` der Referenz ist die
+   Gestaltung: Snapping ist eine Einstellung `snap_enabled` plus ein Tastenzustand, in Kraft per
+   Exklusiv-Oder — wer es eingeschaltet hat, hält `Ctrl`, um frei zu ziehen, und der Bericht trägt beide
+   Felder, weil „an" hier zwei Dinge heißen kann); **drei Raster statt einem** (ganze Welteinheiten,
+   fünf Grad, Zehntel Faktor — `kSnapStep`, `kSnapAngleDegrees`, `kSnapFactorStep`, und der Faktor bleibt
+   mindestens ein Zehntel, weil eine gerastete Skalierung auf null einen Punkt hinterlässt, aus dem keine
+   Hand ihn zurückzieht); **gerastet wird, wo die Zahl entsteht** (`snap_to` sitzt in der Ableitung aus dem
+   Zeiger und in den Gettern, die das Bild liest, nicht im Bericht: der Offset, den `input.drain` druckt,
+   ist derselbe, den die Vertices tragen); **der Tastenzustand stirbt mit der Operation, die Einstellung
+   nicht** (`Enter` und `Esc` setzen `snap_inverted` zurück wie `Shift` es mit `precision` tut, und
+   `Shift+Tab` liegt nur in der Modalkarte der Transformation — die Einstellung lässt sich also auch nur
+   während eines Zugs umlegen, was die Referenz ist und keine Auslassung); und **der Justier-Kasten rastet
+   mit** (dieselbe Ableitung, also gilt `Ctrl` im `F9`-Kasten genauso, `Esc` findet den Wert beim Öffnen
+   bitgenau wieder, `undo` bleibt `1`). Nebenbei zwei Kleinigkeiten, die nur ein Test findet: eine
+   gerastete Null wird auf `+0.0` normalisiert (`round` behält das Vorzeichen, und `-0.000` in einem
+   Bericht sind zwei Nullen), und `snap_to` mit einer Schrittweite ≤ 0 gibt den Wert unverändert zurück
+   statt durch null zu teilen. Siebenundzwanzig der 56 Zeilen sind damit übernommen, 29 gezählt; zwei neue
+   Operatoren (siebenundzwanzig), zwei neue Berichtsfelder (`snap`, `snap_enabled`) und zwei neue
+   Tastnamen (`leftctrl`, `rightctrl`). 2411 Checks in `test_application`, 1452 in `test_headless`,
+   48.614 insgesamt.
    *Vorhanden (neu):* **der OBJ-Schreiber** — `scene.export` schreibt die Szene als Wavefront OBJ, die
    andere Hälfte des Lesers, den es seit dem OBJ-Import gibt. Der Test ist ein **Round-Trip**:
    exportieren, Szene leeren, zurücklesen, rendern — derselbe `viewport_hash` (und derselbe

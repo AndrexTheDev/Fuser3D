@@ -87,6 +87,14 @@ enum class Operator : std::uint8_t {
   /// reference names a direction, not an operator, and two operators for two directions of one number
   /// would be two names for one verb.
   kFalloff,
+  /// `sculper.snap`: the four `Ctrl` rows of the transform map, as one operator with no argument - the
+  /// event kind is the argument, exactly as it is for the precision rows. The reference calls them
+  /// `SNAP_INV_ON`/`SNAP_INV_OFF` because they *invert* the tool setting instead of switching it on:
+  /// `Ctrl` held is snapping with the setting off and no snapping with the setting on.
+  kSnap,
+  /// `sculper.snap_toggle`: the `SNAP_TOGGLE` row (`Shift+Tab`), the only one of the snapping rows that
+  /// changes the setting itself rather than the state of a key.
+  kSnapToggle,
   /// `wm.context_toggle`: the reference's own operator for flipping a boolean in the context. The row
   /// this build answers is `O` in `Object Mode`, whose `data_path` is
   /// `tool_settings.use_proportional_edit_objects` - so the key is the reference's, the path is the
