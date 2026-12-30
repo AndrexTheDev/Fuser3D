@@ -118,6 +118,14 @@ enum class ModalOp : std::uint8_t { kNone = 0, kGesture, kTranslate, kRotate, kS
 
 const char* modal_op_name(ModalOp op);
 
+/// Which of the three transformations a step was. The reference has three operators (`translate`,
+/// `rotate`, `resize`) and one adjust panel over all of them, so the panel has to know which number it is
+/// adjusting: three offsets, an angle, or a factor.
+enum class TransformKind : std::uint8_t { kTranslate = 0, kRotate, kScale };
+/// `"translate"`, `"rotate"`, `"resize"` - the reference's own operator names, so a report can name the
+/// kind of a step without inventing a fourth spelling.
+const char* transform_kind_name(TransformKind kind);
+
 /// What one batch of events did. Every field is a count, so "the click worked" is a number a test can
 /// compare instead of a claim.
 struct InputOutcome {
@@ -290,11 +298,11 @@ class Application {
   /// turning. The angle is what the picture shows; `move_offset` stays zero for a rotation, because a
   /// rotation is not a translation and a report that printed both as "the offset" would be lying about
   /// one of them.
-  float rotation_degrees() const;
+  float rotation_degrees() const;  // ... and the panel's angle while it adjusts a turn
   /// How far the open scale has grown or shrunk the selection - one when nothing is being scaled, with
   /// `Shift` applied. Derived from the hand's distance to the pivot, exactly as the turn is derived from
   /// its angle: a factor of two is twice as far from the middle as where the scale began.
-  float scale_factor() const;
+  float scale_factor() const;  // ... and the panel's factor while it adjusts a scale
   /// The constraint in effect: the open move's (or the panel's), and otherwise the last operation's - so a
   /// report can say "this operation moves along X" while it runs and after it ended. `kNone` when nothing
   /// was constrained and nothing was moved.
@@ -379,11 +387,13 @@ class Application {
   /// True while the adjust panel is open. `F9` opens it, `Enter` keeps the numbers, `Esc` puts the
   /// offset back to what it was when the panel opened.
   bool redo_panel_open() const { return redo_open_; }
-  /// The rows the panel shows - the operation's name and its three numbers - for the report and for the
-  /// pass that draws them. Null when the panel is closed.
+  /// The rows the panel shows - the operation's name and its numbers - for the report and for the pass
+  /// that draws them. Null when the panel is closed.
   const char* const* redo_rows() const;
   std::uint32_t redo_row_count() const { return redo_open_ ? kRedoRows : 0u; }
-  /// How many rows the panel has: a title and one per axis.
+  /// How many rows the panel has: a title and three. The count does not change with the kind of step - a
+  /// panel that grew for a rotation would move the picture under it - so a turn and a scale fill one row
+  /// and leave the other two empty.
   static constexpr std::uint32_t kRedoRows = 4;
   /// Opens the adjust panel for the last operation. False when there is none (nothing was moved, or the
   /// history moved since) or when there is no document - and false is an answer: `F9` before the first
@@ -570,11 +580,16 @@ class Application {
   float scale_factor_raw() const;
   /// Ends the open move: `apply` keeps the picture, otherwise the originals go back.
   bool end_move(bool apply);
-  /// Rewrites the last operation's objects from its originals plus `offset` - the one line the move and
-  /// the adjust panel share, so an adjusted move cannot land somewhere a dragged one would not.
-  void apply_last_offset(const geometry::Vec3& offset);
-  /// Builds the panel's four rows from the live offset. Called whenever the offset changes, because the
-  /// row text is the number and a row that lags the picture is a panel that lies.
+  /// Rewrites the last operation's objects from its originals and the numbers the step carries - the one
+  /// place the move, the turn, the scale and the adjust panel share, so an adjusted step cannot land
+  /// somewhere a dragged one would not.
+  void apply_last_operation();
+  /// The panel's drag: the step's numbers re-derived from the hand as it stands, then written into the
+  /// document. One function for all three kinds, because the panel has one drag.
+  void adjust_last_operation();
+  /// Builds the panel's four rows from the live numbers - three axes, an angle or a factor, whichever the
+  /// step is. Called whenever they change, because the row text is the number and a row that lags the
+  /// picture is a panel that lies.
   void refresh_redo_rows();
   /// The world offset that a screen delta means at the target's distance: the camera's right and up
   /// vectors, scaled by world-units-per-pixel at the target plane.
@@ -691,9 +706,20 @@ class Application {
   struct LastOperation {
     bool valid = false;
     std::string name;
+    /// Which transformation the step was: the panel adjusts one number per kind, and a step that does not
+    /// say what it is would have the panel adjust the wrong one.
+    TransformKind kind = TransformKind::kTranslate;
+    /// A turn's angle in radians and a scale's factor, both as they were *applied* - `Shift` included, so
+    /// re-applying them in the panel cannot change the shape of the step.
+    float angle = 0.0f;
+    float factor = 1.0f;
     std::vector<std::int32_t> objects;
     std::vector<std::vector<geometry::Vec3>> originals;
     geometry::Vec3 offset{};
+    /// The view axis a turn was measured about, captured when it was confirmed: `R` without a world axis
+    /// turns about the view, and a camera that moved afterwards must not make `F9` re-apply the angle
+    /// about a different one - opening the panel would be a turn of its own.
+    geometry::Vec3 view_axis{};
     /// The constraint the operation was performed with: the adjust panel keeps adjusting along the same
     /// axis, because the constraint is part of the operation and not of the hand that made it.
     TransformAxis constraint = TransformAxis::kNone;
@@ -714,6 +740,12 @@ class Application {
   /// The falloff the panel opened with: `Esc` puts it back with the offset, because a falloff grown in
   /// the panel is an adjustment of the step and not a setting that outlives it.
   float redo_base_falloff_ = 0.0f;
+  /// The same for the two numbers that are not a vector: the angle and the factor the panel opened with,
+  /// and where the hand stood when it did - the reference the panel's drag is measured against.
+  float redo_base_angle_ = 0.0f;
+  float redo_base_factor_ = 1.0f;
+  float redo_start_angle_ = 0.0f;
+  float redo_start_radius_ = 0.0f;
   std::array<std::array<char, 40>, kRedoRows> redo_rows_{};
   std::array<const char*, kRedoRows> redo_rows_text_{};
   std::optional<shell::input::Keymap> screen_keymap_{};

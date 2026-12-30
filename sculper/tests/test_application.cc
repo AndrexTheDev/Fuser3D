@@ -3180,18 +3180,84 @@ void test_r_turns_the_selection_about_its_own_centre() {
   CHECK(app.undo_depth() == 0);
   CHECK(app.rotation_degrees() == 0.0f);
 
-  // A confirmed turn is one step - and it is *not* `F9`-adjustable, because the panel's three numbers
-  // are a translation: the honest answer to `F9` after a rotation is "nothing to adjust".
+  // A confirmed turn is one step, and it is `F9`-adjustable: the panel asks the step which number it is
+  // about, so a rotation gets one `Angle` row instead of three axes that would adjust nothing.
   rotate_from(start_x, start_y);
   app.handle(move_to(quarter_x, quarter_y));
+  const float turned_degrees = app.rotation_degrees();  // read in flight: see the note below
   CHECK(app.handle(press(Key::Enter)).operators == 1);
   CHECK(app.undo_depth() == 1);
   CHECK(app.undo_label() == "Rotate");
-  CHECK(app.last_operation().empty());
+  CHECK(app.last_operation() == "rotate");
   const std::vector<Vec3> turned_once = scene.objects()[0].mesh.positions;
   CHECK(turned_once != before);
+  CHECK(std::abs(turned_degrees - 90.0f) < 1.0f);
+
+  // The panel opens on the angle that was applied, and the rows say `Angle` - not `X`, `Y`, `Z`.
   CHECK(app.handle(press(Key::F9)).operators == 1);
+  CHECK(app.redo_panel_open());
+  CHECK(app.redo_row_count() == 4);
+  CHECK(std::string(app.redo_rows()[0]) == "Adjust Last Operation");
+  CHECK(std::string(app.redo_rows()[1]).rfind("Angle", 0) == 0);
+  CHECK(std::string(app.redo_rows()[2]).empty());
+  CHECK(std::string(app.redo_rows()[3]).empty());
+  CHECK(std::abs(app.rotation_degrees() - turned_degrees) < 1e-4f);  // opening moves nothing
+
+  // The pointer turns the step further, and it is still the same step: one turn, one undo. The hand goes
+  // *sideways* from straight down - a hand that only slides further away from the pivot keeps its angle,
+  // and an angle is what this panel adjusts.
+  app.handle(move_to(quarter_x + 90, quarter_y));
+  const float wider_degrees = app.rotation_degrees();
+  CHECK(std::abs(wider_degrees - turned_degrees) > 5.0f);
+  CHECK(app.undo_depth() == 1);
+  CHECK(app.undo_label() == "Rotate");
+  const std::vector<Vec3> turned_wider = scene.objects()[0].mesh.positions;
+  CHECK(turned_wider != turned_once);
+  // The vertices follow the angle the panel reports, about the same pivot.
+  for (std::size_t index = 0; index < before.size(); ++index) {
+    const Vec3 expected = turn(before[index], pivot, axis, wider_degrees * 0.0174532925f);
+    CHECK(sculper::geometry::length(turned_wider[index] - expected) < 2e-3f);
+  }
+
+  // `Esc` returns the angle the panel opened with, to a thousandth of a degree.
+  CHECK(app.handle(press(Key::Escape)).cancelled == 1);
   CHECK(!app.redo_panel_open());
+  CHECK(app.last_operation() == "rotate");
+  CHECK(app.last_operation() == "rotate");
+  for (std::size_t index = 0; index < before.size(); ++index) {
+    CHECK(sculper::geometry::length(scene.objects()[0].mesh.positions[index] - turned_once[index]) < 1e-3f);
+  }
+
+  // The axis a turn was measured about belongs to the step: `R` without a world axis turns about the
+  // view, so a camera that orbits *after* the confirmation must not make the next `F9` turn the model
+  // again by opening. The picture is compared on the vertices, because the view itself moved.
+  const std::vector<Vec3> turned_about_view = scene.objects()[0].mesh.positions;
+  CHECK(app.handle(press(Key::Numpad1)).operators == 1);  // front view: a very different axis
+  CHECK(scene.objects()[0].mesh.positions == turned_about_view);
+  CHECK(app.handle(press(Key::F9)).operators == 1);
+  CHECK(app.redo_panel_open());
+  CHECK(scene.objects()[0].mesh.positions == turned_about_view);  // opening the panel moves nothing
+  CHECK(app.transform_constraint() == sculper::app::TransformAxis::kNone);
+  CHECK(app.handle(press(Key::Escape)).cancelled == 1);
+  CHECK(scene.objects()[0].mesh.positions == turned_about_view);
+  CHECK(app.handle(press(Key::Numpad0)).operators == 1);  // back to the scene's own camera
+
+  // `X` narrows the turn to the world x axis from inside the panel, and the angle is re-applied with it.
+  // The numbers are the transform's live ones - they are reported while the step or its panel is open and
+  // go back to zero once there is no step in flight - so they are read here, with the panel still open.
+  CHECK(app.handle(press(Key::F9)).operators == 1);
+  CHECK(app.handle(press(Key::X)).operators == 1);
+  CHECK(app.transform_constraint() == sculper::app::TransformAxis::kX);
+  const float narrowed = app.rotation_degrees();
+  CHECK(std::abs(narrowed - turned_degrees) < 1e-3f);  // the number did not change, the axis did
+  CHECK(app.handle(press(Key::Enter)).operators == 1);
+  CHECK(!app.redo_panel_open());
+  const std::vector<Vec3> turned_about_x = scene.objects()[0].mesh.positions;
+  for (std::size_t index = 0; index < before.size(); ++index) {
+    CHECK(std::abs(turned_about_x[index].x - before[index].x) < 1e-4f);
+    CHECK(sculper::geometry::length(turned_about_x[index] -
+                                    turn(before[index], pivot, world_x, narrowed * 0.0174532925f)) < 2e-3f);
+  }
 
   // `Ctrl+Z` takes the whole turn back: the snapshot is the scene, not a matrix.
   CHECK(app.undo());
@@ -3388,19 +3454,71 @@ void test_s_scales_the_selection_about_its_own_centre() {
   CHECK(scene.objects()[1].mesh.positions == neighbour_before);
   CHECK(app.undo_depth() == 0);
 
-  // A confirmed scale is one step, and like a turn it is *not* `F9`-adjustable: the panel's numbers are a
-  // translation, so the honest answer to `F9` is "nothing to adjust".
+  // A confirmed scale is one step and it is `F9`-adjustable: the panel asks the step for its kind, and a
+  // scale gets one `Factor` row - the number the picture is actually showing.
   app.handle(move_to(near_x, pivot_y));
   CHECK(app.handle(key(Key::S)).operators == 1);
   app.handle(move_to(far_x, pivot_y));
   CHECK(app.handle(key(Key::Enter)).operators == 1);
   CHECK(app.undo_depth() == 1);
   CHECK(app.undo_label() == "Scale");
-  CHECK(app.last_operation().empty());
+  CHECK(app.last_operation() == "resize");
   const std::vector<Vec3> scaled_once = scene.objects()[0].mesh.positions;
   CHECK(scaled_once != before);
   CHECK(app.handle(key(Key::F9)).operators == 1);
+  CHECK(app.redo_panel_open());
+  CHECK(app.redo_row_count() == 4);
+  CHECK(std::string(app.redo_rows()[1]).rfind("Factor", 0) == 0);
+  CHECK(std::string(app.redo_rows()[2]).empty());
+  CHECK(std::string(app.redo_rows()[3]).empty());
+  // The number the panel opens on is the one the step applied, and opening it moves nothing. It is read
+  // here because the transform's numbers are live ones: with no step open there is nothing to report.
+  const float applied = app.scale_factor();
+  CHECK(std::abs(applied - 2.0f) < 0.01f);
+  CHECK(scene.objects()[0].mesh.positions == scaled_once);
+
+  // The pointer changes the factor of the *same* step: one scale, one undo, and the vertices follow the
+  // number the panel reports, about the same pivot.
+  app.handle(move_to(far_x + 60, pivot_y));
+  const float wider = app.scale_factor();
+  CHECK(std::abs(wider - applied) > 0.05f);
+  CHECK(app.undo_depth() == 1);
+  CHECK(app.undo_label() == "Scale");
+  const std::vector<Vec3> scaled_wider = scene.objects()[0].mesh.positions;
+  for (std::size_t index = 0; index < before.size(); ++index) {
+    CHECK(std::abs(scaled_wider[index].x - (pivot.x + (before[index].x - pivot.x) * wider)) < 2e-3f);
+    CHECK(std::abs(scaled_wider[index].y - (pivot.y + (before[index].y - pivot.y) * wider)) < 2e-3f);
+    CHECK(std::abs(scaled_wider[index].z - (pivot.z + (before[index].z - pivot.z) * wider)) < 2e-3f);
+  }
+
+  // `Esc` returns the factor the panel opened with, to the last bit of the float it was seeded from.
+  CHECK(app.handle(key(Key::Escape)).cancelled == 1);
   CHECK(!app.redo_panel_open());
+  CHECK(!app.modal_active());
+  for (std::size_t index = 0; index < before.size(); ++index) {
+    CHECK(sculper::geometry::length(scene.objects()[0].mesh.positions[index] - scaled_once[index]) < 1e-3f);
+  }
+
+  // `Shift` divides the *change* in the panel too, and `Enter` keeps it as the same single step.
+  CHECK(app.handle(key(Key::F9)).operators == 1);
+  // The hand has to move *after* the panel opens: the factor is measured against the distance the pointer
+  // had when the panel opened, so a pointer that stands still is a factor of one - and `Shift` divides the
+  // change made *in the panel*, not the change from one, because the step already was a scale.
+  const float base = app.scale_factor();
+  app.handle(move_to(far_x + 120, pivot_y));
+  const float plain = app.scale_factor();
+  CHECK(std::abs(plain - base) > 0.1f);
+  CHECK(app.handle(key(Key::LeftShift)).operators == 1);
+  CHECK(app.precision());
+  CHECK(std::abs(app.scale_factor() - base * (1.0f + (plain / base - 1.0f) * 0.1f)) < 1e-3f);
+  CHECK(app.handle(release(Key::LeftShift)).operators == 1);
+  CHECK(!app.precision());
+  CHECK(app.scale_factor() == plain);
+  const std::vector<Vec3> adjusted_kept = scene.objects()[0].mesh.positions;
+  CHECK(app.handle(key(Key::Enter)).operators == 1);
+  CHECK(!app.redo_panel_open());
+  CHECK(app.undo_depth() == 1);
+  CHECK(scene.objects()[0].mesh.positions == adjusted_kept);
   CHECK(app.undo());
   CHECK(scene.objects()[0].mesh.positions == before);
 

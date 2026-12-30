@@ -873,11 +873,11 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    Kreis gehen und nichts springt an der Naht); **erst der Blick, dann `X`/`Y`/`Z`** (ohne Taste dreht
    `R` um die Blickachse, `X`/`Y`/`Z` nennen eine Weltachse, die `Shift`-Zwillinge für eine Drehung
    dieselbe Achse — eine Drehung *in* einer Ebene ist eine um ihre Normale; die Achse steht im Bericht
-   als `constraint`); und **`Shift` teilt den Winkel, `F9` schweigt** (ein Zehntel wie beim Verschieben,
-   weil der Winkel aus dem aufsummierten Handwinkel neu gerechnet wird; `Enter` legt **eine** Stufe
-   (`Rotate`) in den Undo-Stapel, `Esc` stellt bitgenau zurück, und `F9` öffnet nichts, weil die drei
-   Zahlen des Kastens eine Verschiebung sind — eine Drehung ist damit als *nächste* Lücke benannt statt
-   falsch justiert). Mit Proportional Editing skaliert das Falloff-Gewicht den **Winkel**, nicht den
+   als `constraint`); und **`Shift` teilt den Winkel** (ein Zehntel wie beim Verschieben, weil der
+   Winkel aus dem aufsummierten Handwinkel neu gerechnet wird; `Enter` legt **eine** Stufe (`Rotate`) in
+   den Undo-Stapel, `Esc` stellt bitgenau zurück). Damals schwieg `F9` noch — die drei Zahlen des
+   Kastens waren eine Verschiebung, und eine Drehung wurde als *nächste* Lücke benannt statt falsch
+   justiert; **seit Schritt 63** öffnet sich der Kasten auch hier, mit einer Zeile `Angle`. Mit Proportional Editing skaliert das Falloff-Gewicht den **Winkel**, nicht den
    Abstand: jeder Nachbar behält seinen Abstand zur Mitte, sonst wäre es eine Skalierung. Ein neuer
    Operator (vierundzwanzig), ein neues Berichtsfeld (`angle` in `input.drain`), 1760 Checks in
    `test_application`, 1336 in `test_headless`, 47.847 insgesamt.
@@ -892,13 +892,40 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    nicht davon abhängt, welche Komponenten ihm folgen dürfen); **`Shift` teilt den Abstand zur Eins**
    (aus zweifacher Größe wird 1,1, nicht 0,2: die Auswahl kann nicht durch eine gehaltene Taste auf null
    schrumpfen oder sich umstülpen, und die Regel ist dieselbe wie beim Verschieben und Drehen); und
-   **eine Stufe, kein `F9`** (`Enter` legt `Scale` in den Undo-Stapel, `Esc` stellt bitgenau zurück, und
-   der Kasten bleibt zu, weil seine drei Zahlen eine Verschiebung sind — Skalierung und Drehung teilen
-   sich diese Lücke, sichtbar als leere `last_operation`). Mit Proportional Editing skaliert das
+   **eine Stufe** (`Enter` legt `Scale` in den Undo-Stapel, `Esc` stellt bitgenau zurück; der Kasten
+   blieb hier zunächst zu, weil seine drei Zahlen eine Verschiebung sind — Skalierung und Drehung
+   teilten sich diese Lücke, sichtbar als leere `last_operation`, und **seit Schritt 63** ist sie
+   geschlossen). Mit Proportional Editing skaliert das
    Falloff-Gewicht den **Faktor** pro Vertex (`1 + (f−1)·weight`), sodass die Richtung vom Drehpunkt für
    jedes Vertex dieselbe bleibt — sonst würde der Abstandsvektor selbst skaliert und ein Vertex im
    Drehpunkt bewegte sich nie. Ein neuer Operator (fünfundzwanzig), ein neues Berichtsfeld (`factor` in
    `input.drain`), 2063 Checks in `test_application`, 1387 in `test_headless`, 48.201 insgesamt.
+   *Vorhanden (neu):* **ein Kasten für alle drei Transformationen** (`F9` nach `G`, `R` und `S`) — die
+   Lücke, die die beiden vorigen Schritte benannt hatten. Der Schritt, nicht der Kasten, weiss was er
+   ist: `LastOperation` trägt ein `TransformKind` (`kTranslate`/`kRotate`/`kScale`, benannt von
+   `transform_kind_name` als `translate`/`rotate`/`resize` — die Namen der Referenzzeilen), und
+   `apply_last_offset()` ist `apply_last_operation()` geworden, mit drei Schreibern statt einem. Vier
+   Entscheidungen: **eine Zeile für eine Zahl** (der Kasten behält Titel plus drei Zeilen, weil eine
+   Höhe, die mit der Operation wechselt, bei jedem `F9` das Bild darunter verschiebt — aber eine Drehung
+   zeigt `Angle` in Grad und eine Skalierung `Factor`, und die beiden Zeilen ohne Zahl sind leer statt
+   erfunden: ein Faktor 1,236 in einem Kästchen `Y` wäre eine Zahl an der falschen Stelle); **ein Zug,
+   drei Ableitungen** (`adjust_last_operation()` rechnet je Art aus dem Zeigerstand neu — Strecke für
+   den Move, Winkelunterschied für die Drehung, Abstandsverhältnis für die Skalierung —, absolut statt
+   aufsummiert, damit `Esc` bitgenau auf den Wert beim Öffnen zurückfindet); **der Faktor skaliert das
+   Verhältnis** (`Shift` teilt im Kasten die Änderung seit dem Öffnen: `base · (1 + (r−1)/10)`, nicht
+   `1 + (f−1)/10` — der Schritt ist schon eine Skalierung, und die Hand wird feiner statt auf einen
+   anderen Wert zu springen); **die Achse gehört zum Schritt** (der Schritt merkt sich die Blickachse
+   vom Bestätigen, sonst würde `F9` nach einem Kameraschwenk die Drehung um eine andere Achse wiederholen
+   — der Test orbitet nach der Drehung mit `Numpad1` und prüft, dass das Öffnen des Kastens keinen
+   Vertex bewegt); und **dieselben Schreiber, dieselbe Achse, derselbe Falloff** (`X` wechselt
+   im Kasten die Achse einer Drehung und die Maske einer Skalierung, `PageUp`/`PageDown` und das Rad
+   ändern den Radius, `Esc` nimmt beides mit zurück, und `undo` bleibt während des Justierens `1`, weil
+   derselbe Schritt neu geschrieben wird). `edit.redo_last` meldet dafür zusätzlich `angle` und `factor`;
+   die Kartenzeilen `X`/`Y`/`Z` der Modalkarte gelten jetzt in allen drei Transformationen (22 von 56,
+   unverändert), und die Fehler, die die Tests fanden, waren zwei Testfehler und keiner im Code: eine
+   Hand, die sich nur vom Drehpunkt weg bewegt, ändert ihren Winkel nicht, und ein Zeiger, der beim
+   Öffnen des Kastens schon still steht, hat den Faktor eins. 2309 Checks in `test_application`, 1407 in
+   `test_headless`, 48.467 insgesamt.
    *Vorhanden (neu):* **der OBJ-Schreiber** — `scene.export` schreibt die Szene als Wavefront OBJ, die
    andere Hälfte des Lesers, den es seit dem OBJ-Import gibt. Der Test ist ein **Round-Trip**:
    exportieren, Szene leeren, zurücklesen, rendern — derselbe `viewport_hash` (und derselbe

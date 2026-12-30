@@ -371,7 +371,7 @@ constexpr OpInfo kOps[] = {
     {"edit.undo", "", "undone, undo, redo, label"},
     {"edit.redo", "", "redone, undo, redo, label"},
     {"edit.redo_last", "",
-     "adjustable, redo_panel, operation, constraint, precision, offset{x,y,z}, proportional, falloff, undo, redo"},
+     "adjustable, redo_panel, was_open, operation, constraint, precision, offset{x,y,z}, angle, factor, proportional, falloff, undo, redo"},
     {"tool.proportional", "enabled (flag), size (number)", "proportional, falloff"},
     {"input.event", "kind (press|move|release|key|keyup|wheel), x, y (integer, window pixels), button (left|right|middle), key (name), wheel (integer notches), axis (vertical|horizontal), shift, alt, ctrl (flags)",
      "queued, kind, pending, merged, dropped, cancelled"},
@@ -1214,6 +1214,8 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
                ",\"constraint\":" + quote(app::transform_axis_name(application_->transform_constraint())) +
                ",\"precision\":" + flag_text(application_->precision()) +
                ",\"offset\":" + vec_json(application_->move_offset()) +
+               ",\"angle\":" + real_text(static_cast<double>(application_->rotation_degrees())) +
+               ",\"factor\":" + real_text(static_cast<double>(application_->scale_factor())) +
                ",\"proportional\":" + flag_text(application_->proportional_active()) +
                ",\"falloff\":" +
                real_text(static_cast<double>(application_->falloff_in_effect())) +

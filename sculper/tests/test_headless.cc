@@ -2427,10 +2427,28 @@ void test_r_turns_the_selection_and_the_report_carries_the_angle() {
   CHECK(contains(result, "\"undo\":1"));
   CHECK(contains(result, "\"angle\":0.000"));
   CHECK(offset_field(result) == "\"x\":0.000,\"y\":0.000,\"z\":0.000");
-  // ... and `edit.redo_last` has nothing to adjust, because the panel's numbers are a translation.
+  // ... and the turn is adjustable: `edit.redo_last` opens the panel on the angle that was applied, with
+  // the name of the operator that owns it and no offset at all - the step is a rotation, not a move.
   CHECK(run(session, "{\"op\":\"edit.redo_last\"}", &result, &error));
-  CHECK(contains(result, "\"adjustable\":false"));
+  CHECK(contains(result, "\"adjustable\":true"));
+  CHECK(contains(result, "\"redo_panel\":true"));
+  CHECK(contains(result, "\"operation\":\"rotate\""));
+  CHECK(contains(result, "\"constraint\":\"x\""));  // the axis the turn was confirmed with travelled with it
+  CHECK(std::abs(real_field(result, "angle") - turned) < 1e-2);
+  CHECK(offset_field(result) == "\"x\":0.000,\"y\":0.000,\"z\":0.000");
+  CHECK(contains(result, "\"undo\":1"));
+
+  // The pointer turns it further from inside the panel, and it stays one step.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"move\",\"x\":0,\"y\":0}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"last_operation\":\"rotate\""));
+  CHECK(contains(result, "\"undo\":1"));
+
+  // ... and a second `edit.redo_last` closes it again, which is the same grip as the key's second press.
+  CHECK(run(session, "{\"op\":\"edit.redo_last\"}", &result, &error));
   CHECK(contains(result, "\"redo_panel\":false"));
+  CHECK(contains(result, "\"was_open\":true"));
+  CHECK(contains(result, "\"adjustable\":true"));
 
   // `edit.undo` puts the cube back: the same picture as before the turn, byte for byte.
   CHECK(run(session, "{\"op\":\"edit.undo\"}", &result, &error));
@@ -2511,8 +2529,16 @@ void test_s_scales_the_selection_and_the_report_carries_the_factor() {
   CHECK(contains(result, "\"factor\":1.000"));
   CHECK(contains(result, "\"angle\":0.000"));
   CHECK(offset_field(result) == "\"x\":0.000,\"y\":0.000,\"z\":0.000");
+  // The scale is adjustable too, and it is a scale: one factor, no offset and no angle.
   CHECK(run(session, "{\"op\":\"edit.redo_last\"}", &result, &error));
-  CHECK(contains(result, "\"adjustable\":false"));
+  CHECK(contains(result, "\"adjustable\":true"));
+  CHECK(contains(result, "\"redo_panel\":true"));
+  CHECK(contains(result, "\"operation\":\"resize\""));
+  CHECK(std::abs(real_field(result, "factor") - grown) < 1e-2);
+  CHECK(contains(result, "\"angle\":0.000"));
+  CHECK(offset_field(result) == "\"x\":0.000,\"y\":0.000,\"z\":0.000");
+  CHECK(run(session, "{\"op\":\"edit.redo_last\"}", &result, &error));
+  CHECK(contains(result, "\"redo_panel\":false"));
 
   // `edit.undo` puts the cube back to the size it had: the same picture, byte for byte.
   CHECK(run(session, "{\"op\":\"edit.undo\"}", &result, &error));
