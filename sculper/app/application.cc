@@ -482,6 +482,11 @@ bool Application::build_transform_modal(std::string* reason) {
   // ... and the two argument lists of the falloff rows, with static storage for the same reason.
   static constexpr const char* kSizeUp = "[[\"step\",\"UP\"]]";
   static constexpr const char* kSizeDown = "[[\"step\",\"DOWN\"]]";
+  // ... and the three modes of `sculper.transform_switch`. Static storage again: the keymap outlives
+  // the call, and a local string would leave it pointing at freed memory.
+  static constexpr const char* kModeTranslate = "[[\"mode\",\"translate\"]]";
+  static constexpr const char* kModeRotate = "[[\"mode\",\"rotate\"]]";
+  static constexpr const char* kModeResize = "[[\"mode\",\"resize\"]]";
   for (std::uint32_t index = 0; index < source->size(); ++index) {
     const Binding& row = source->at(index);
     const ModalVerb verb = modal_verb_from_name(row.op);
@@ -496,8 +501,9 @@ bool Application::build_transform_modal(std::string* reason) {
     const bool precision = transform_row_is_precision(row.op);
     const bool snap_invert = transform_row_is_snap_invert(row.op);
     const bool snap_toggle = transform_row_is_snap_toggle(row.op);
+    const bool switch_mode = transform_row_is_switch(row.op);
     if (verb == ModalVerb::kNone && axis == TransformAxis::kNone && step == FalloffStep::kNone &&
-        !precision && !snap_invert && !snap_toggle) {
+        !precision && !snap_invert && !snap_toggle && !switch_mode) {
       ++transform_rows_skipped_;
       continue;
     }
@@ -541,6 +547,18 @@ bool Application::build_transform_modal(std::string* reason) {
         if (reason != nullptr) {
           *reason = "the move's keymap storage is too small for the precision rows";
         }
+        return false;
+      }
+      continue;
+    }
+    if (switch_mode) {
+      // `TRANSLATE`, `ROTATE`, `RESIZE`: one operator, three arguments - the same shape as the axis rows.
+      copy.op = operator_name(Operator::kTransformSwitch);
+      copy.args = row.op == "TRANSLATE" ? kModeTranslate
+                  : row.op == "ROTATE"  ? kModeRotate
+                                        : kModeResize;
+      if (!transform_modal_keymap_->add(copy)) {
+        if (reason != nullptr) *reason = "the move's keymap storage is too small for the switching rows";
         return false;
       }
       continue;
@@ -657,6 +675,7 @@ bool Application::begin_move(const shell::input::Event& event, ModalOp op) {
   move_.last_radius = 0.0f;
   move_.factor = 1.0f;
   move_.radius_started = false;
+  move_.baked = false;
   // The pivot is the mean of the selected vertices: a point a hand can predict, and one the operation
   // carries into `F9` so the panel's weights are the same weights. A rotation *always* needs it - it is
   // the point the selection turns about - and a move needs it only when the falloff reaches past the
@@ -1043,6 +1062,24 @@ void Application::scale_pointer(std::int32_t x, std::int32_t y) {
 
 void Application::reapply_move() {
   if (document_ == nullptr) return;
+  // A neutral number is the originals, and it is written out verbatim instead of computed: `pivot +
+  // (vertex - pivot)` is not always the same bits as `vertex`, and a switch of the transformation (which
+  // starts the new mode at zero) must not move the model by a rounding step while it hands over.
+  const bool neutral = modal_ == ModalOp::kRotate
+                           ? std::abs(rotation_radians()) < 1e-9f
+                           : modal_ == ModalOp::kScale ? std::abs(scale_factor() - 1.0f) < 1e-9f
+                                                       : geometry::length(move_.offset) == 0.0f;
+  if (neutral) {
+    for (std::size_t index = 0; index < move_.objects.size(); ++index) {
+      document_->set_positions(static_cast<std::size_t>(move_.objects[index]), move_.originals[index]);
+    }
+    for (std::size_t index = 0; index < move_.dragged.size(); ++index) {
+      document_->set_positions(static_cast<std::size_t>(move_.dragged[index]),
+                               move_.dragged_originals[index]);
+    }
+    viewport_key_ = 0;
+    return;
+  }
   if (modal_ == ModalOp::kRotate) {
     const render::Camera camera = view_camera();
     const geometry::Vec3 view = geometry::normalized(camera.target - camera.eye);
@@ -1121,19 +1158,43 @@ bool Application::end_move(bool apply) {
   const bool scaling = modal_ == ModalOp::kScale;
   // A turn or a factor of one is not an operation, in the same way a move of zero is not one: an undo
   // that undoes nothing has to be pressed twice before anything happens.
-  const bool changed = rotating ? std::abs(move_.angle) > 1e-6f
-                       : scaling ? std::abs(scale_factor() - 1.0f) > 1e-6f
-                                 : geometry::length(move_.offset) > 0.0f;
+  // The current mode's number says what *it* did, and a switch has baked earlier modes into the
+  // originals - so a turned-then-scaled session that ends on a factor of one still moved geometry.
+  const bool changed = move_.baked || (rotating   ? std::abs(move_.angle) > 1e-6f
+                                       : scaling ? std::abs(scale_factor() - 1.0f) > 1e-6f
+                                                 : geometry::length(move_.offset) > 0.0f);
   if (!apply) {
-    for (std::size_t index = 0; index < move_.objects.size(); ++index) {
-      document_->set_positions(static_cast<std::size_t>(move_.objects[index]),
-                               move_.originals[index]);
+    // The *session* snapshot, not the originals: a switch of the transformation (`G`/`R`/`S` mid-drag)
+    // re-bakes the picture as it stands into the originals, so restoring those would cancel only the
+    // last mode and keep what the earlier ones did. The snapshot is the state from before the session,
+    // which is what `Esc` promises - the same bytes the undo step would put back.
+    bool restored = false;
+    if (move_.before.has_value() && move_.before->size() == document_->objects().size()) {
+      bool shape_matches = true;
+      for (std::size_t index = 0; index < move_.before->size(); ++index) {
+        if ((*move_.before)[index].size() != document_->objects()[index].mesh.positions.size()) {
+          shape_matches = false;
+          break;
+        }
+      }
+      if (shape_matches) {
+        for (std::size_t index = 0; index < move_.before->size(); ++index) {
+          document_->set_positions(index, (*move_.before)[index]);
+        }
+        restored = true;
+      }
     }
-    // The neighbours the falloff dragged go back with the selection: a cancel that left a dent behind
-    // in the object next door is not a cancel.
-    for (std::size_t index = 0; index < move_.dragged.size(); ++index) {
-      document_->set_positions(static_cast<std::size_t>(move_.dragged[index]),
-                               move_.dragged_originals[index]);
+    if (!restored) {
+      for (std::size_t index = 0; index < move_.objects.size(); ++index) {
+        document_->set_positions(static_cast<std::size_t>(move_.objects[index]),
+                                 move_.originals[index]);
+      }
+      // The neighbours the falloff dragged go back with the selection: a cancel that left a dent behind
+      // in the object next door is not a cancel.
+      for (std::size_t index = 0; index < move_.dragged.size(); ++index) {
+        document_->set_positions(static_cast<std::size_t>(move_.dragged[index]),
+                                 move_.dragged_originals[index]);
+      }
     }
   } else if (move_.before.has_value() && changed && !rotating && !scaling) {
     // One step, taken once, at the end: `Ctrl+Z` after a move goes back to before it, and not to the
@@ -1350,6 +1411,72 @@ void Application::reapply_derived() {
     return;
   }
   if (modal_ == ModalOp::kRedoLast) adjust_last_operation();
+}
+
+bool Application::switch_transform(ModalOp op) {
+  if (op != ModalOp::kTranslate && op != ModalOp::kRotate && op != ModalOp::kScale) return false;
+  if (modal_ != ModalOp::kTranslate && modal_ != ModalOp::kRotate && modal_ != ModalOp::kScale) {
+    return false;
+  }
+  if (document_ == nullptr || !transform_modal_keymap_.has_value()) return false;
+  // The picture as it stands becomes the new starting point: a switch keeps what the hand has already
+  // done and puts the next mode on top of it. That is the same rule a second `G` follows (it re-reads
+  // the originals), and it is why switching does not jump the model.
+  const bool had_translation = modal_ == ModalOp::kTranslate && geometry::length(move_.offset) > 0.0f;
+  const bool had_rotation = modal_ == ModalOp::kRotate && std::abs(move_.angle) > 1e-6f;
+  const bool had_scale = modal_ == ModalOp::kScale && std::abs(move_.factor - 1.0f) > 1e-6f;
+  if (had_translation || had_rotation || had_scale) move_.baked = true;
+  for (std::size_t index = 0; index < move_.objects.size(); ++index) {
+    const std::int32_t object = move_.objects[index];
+    if (object < 0 || static_cast<std::size_t>(object) >= document_->objects().size()) continue;
+    move_.originals[index] = document_->objects()[static_cast<std::size_t>(object)].mesh.positions;
+  }
+  for (std::size_t index = 0; index < move_.dragged.size(); ++index) {
+    const std::int32_t object = move_.dragged[index];
+    if (object < 0 || static_cast<std::size_t>(object) >= document_->objects().size()) continue;
+    move_.dragged_originals[index] = document_->objects()[static_cast<std::size_t>(object)].mesh.positions;
+  }
+  // The numbers of the old mode are not the numbers of the new one: a travel is not an angle, and an
+  // angle is not a factor. Each mode starts where its own key would start it.
+  move_.offset = geometry::Vec3{};
+  move_.angle = 0.0f;
+  move_.last_angle = 0.0f;
+  move_.angle_started = false;
+  move_.factor = 1.0f;
+  move_.start_radius = 0.0f;
+  move_.last_radius = 0.0f;
+  move_.radius_started = false;
+  // The pivot moves with the picture: the turn and the falloff both measure from the selection's own
+  // centre, and after a translation the centre is not where the session found it. Recomputed from the
+  // baked originals, which are the picture as it stands.
+  geometry::Vec3 pivot_sum{};
+  float pivot_count = 0.0f;
+  for (const std::vector<geometry::Vec3>& originals : move_.originals) {
+    for (const geometry::Vec3& position : originals) {
+      pivot_sum = pivot_sum + position;
+      pivot_count += 1.0f;
+    }
+  }
+  if (pivot_count > 0.0f) move_.pivot = pivot_sum * (1.0f / pivot_count);
+  // ... and the hand is measured from where it stands now, exactly as `G` reads the pointer at its press.
+  if (pointer_seen_) {
+    move_.start_x = pointer_at_.x;
+    move_.start_y = pointer_at_.y;
+  }
+  // Same keymap, another mode: the layer is replaced rather than stacked, and `modal_` is what the
+  // pointer handlers read.
+  if (!push_modal_layer(*transform_modal_keymap_, op)) return false;
+  if (op == ModalOp::kRotate && pointer_seen_ && pivot_on_picture(nullptr, nullptr)) {
+    move_.last_angle = pointer_angle(pointer_at_.x, pointer_at_.y);
+    move_.angle_started = true;
+  }
+  if (op == ModalOp::kScale && pointer_seen_ && pivot_on_picture(nullptr, nullptr)) {
+    move_.start_radius = pointer_radius(pointer_at_.x, pointer_at_.y);
+    move_.radius_started = true;
+  }
+  reapply_move();
+  viewport_key_ = 0;
+  return true;
 }
 
 bool Application::open_redo_last() {
@@ -2686,6 +2813,27 @@ OperatorResult Application::run_operator(std::string_view name, std::string_view
       // panel exactly as in the transform, because it is the same derivation.
       reapply_derived();
       return OperatorResult::kDone;
+    }
+    case Operator::kTransformSwitch: {
+      std::string_view mode;
+      if (!read_string_arg(args, "mode", &mode)) return OperatorResult::kUnknown;
+      const ModalOp target = mode == "translate" ? ModalOp::kTranslate
+                             : mode == "rotate"  ? ModalOp::kRotate
+                             : mode == "resize"  ? ModalOp::kScale
+                                                 : ModalOp::kNone;
+      // A mode this build does not have is a refusal with the operator's name, not a silent no-op -
+      // and so is a switch with nothing in flight, because there is no transform to hand over.
+      if (target == ModalOp::kNone) return OperatorResult::kUnknown;
+      if (switch_transform(target)) return OperatorResult::kDone;
+      // A panel is not a transform, so there is nothing to hand over - but `G` while the panel is open
+      // has always started a move, and it still does: the panel closes keeping its numbers and the
+      // transform begins where the pointer stands. The row is now in the modal map, so this operator
+      // has to answer what `Object Mode` used to.
+      if (modal_ == ModalOp::kRedoLast && event != nullptr) {
+        const shell::input::Event anchor = *event;
+        return begin_move(anchor, target) ? OperatorResult::kDone : OperatorResult::kUnknown;
+      }
+      return OperatorResult::kUnknown;
     }
     case Operator::kSnap: {
       // `SNAP_INV_ON`/`SNAP_INV_OFF`: the state of a key, and the state *inverts* the setting. A script

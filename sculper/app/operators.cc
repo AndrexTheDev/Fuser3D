@@ -24,6 +24,7 @@ constexpr OperatorEntry kOperators[] = {
     {"sculper.precision", Operator::kPrecision},
     {"sculper.snap", Operator::kSnap},
     {"sculper.snap_toggle", Operator::kSnapToggle},
+    {"sculper.transform_switch", Operator::kTransformSwitch},
     {"sculper.transform_axis", Operator::kTransformAxis},
     {"transform.resize", Operator::kScale},
     {"transform.rotate", Operator::kRotate},

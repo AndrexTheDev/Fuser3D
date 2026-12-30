@@ -95,6 +95,11 @@ enum class Operator : std::uint8_t {
   /// `sculper.snap_toggle`: the `SNAP_TOGGLE` row (`Shift+Tab`), the only one of the snapping rows that
   /// changes the setting itself rather than the state of a key.
   kSnapToggle,
+  /// `sculper.transform_switch`: the three rows that name a transformation *during* one (`TRANSLATE`,
+  /// `ROTATE`, `RESIZE` on `G`, `R`, `S`), as one operator with a `mode` argument. Ours by name because
+  /// the reference expresses them as enum entries of the transform operator, exactly like the axes - and
+  /// one operator with a mode is what "the same verb, another number" looks like.
+  kTransformSwitch,
   /// `wm.context_toggle`: the reference's own operator for flipping a boolean in the context. The row
   /// this build answers is `O` in `Object Mode`, whose `data_path` is
   /// `tool_settings.use_proportional_edit_objects` - so the key is the reference's, the path is the

@@ -1454,11 +1454,13 @@ void test_the_keyboard_is_data_not_a_switch() {
   CHECK(app.selection_count() == 2);
   CHECK(app.last_operator() == "object.select_all");
 
-  // The operator table itself: twenty-seven names, and the ones that are ours are namespaced so they
+  // The operator table itself: twenty-eight names, and the ones that are ours are namespaced so they
   // cannot be mistaken for Blender operators.
-  CHECK(sculper::app::operator_count() == 27);
+  CHECK(sculper::app::operator_count() == 28);
   CHECK(sculper::app::find_operator("sculper.snap") == sculper::app::Operator::kSnap);
   CHECK(sculper::app::find_operator("sculper.snap_toggle") == sculper::app::Operator::kSnapToggle);
+  CHECK(sculper::app::find_operator("sculper.transform_switch") ==
+        sculper::app::Operator::kTransformSwitch);
   CHECK(sculper::app::find_operator("sculper.precision") == sculper::app::Operator::kPrecision);
   CHECK(sculper::app::find_operator("transform.rotate") == sculper::app::Operator::kRotate);
   CHECK(sculper::app::find_operator("transform.resize") == sculper::app::Operator::kScale);
@@ -2824,14 +2826,15 @@ void test_the_falloff_size_is_the_reference_key_and_its_bounds() {
     return event;
   };
 
-  // The map itself: twenty-seven of its fifty-six rows are pushed, twenty-nine counted - and no two of
-  // the pushed ones share a chord. The reference puts *two* rows on every `PageUp` (an IK chain length
-  // and the proportional size); a copy that took both would answer with the first and leave the second
-  // as dead data in a keymap that looks complete.
+  // The map itself: thirty of its fifty-six rows are pushed, twenty-six counted - and no two of the
+  // pushed ones share a chord. The reference puts *two* rows on every `PageUp` (an IK chain length and
+  // the proportional size) and two on `G` and `R` (the transform switch and the mesh-edit verbs); a copy
+  // that took both would answer with the first and leave the second as dead data in a keymap that looks
+  // complete.
   CHECK(app.transform_modal_keymap() != nullptr);
-  CHECK(app.transform_modal_keymap()->size() == 27);
+  CHECK(app.transform_modal_keymap()->size() == 30);
   CHECK(app.transform_modal_keymap()->duplicates() == 0);
-  CHECK(app.transform_rows_skipped() == 29);
+  CHECK(app.transform_rows_skipped() == 26);
 
   using sculper::app::OperatorResult;
   using sculper::app::FalloffStep;
@@ -3774,6 +3777,131 @@ void test_ctrl_snaps_and_shift_tab_turns_snapping_on() {
   CHECK(!app.redo_panel_open());
 }
 
+void test_a_transform_can_switch_modes_mid_drag() {
+  // `G`, `R` and `S` while a transform is running: three rows of the reference's modal map that name a
+  // *transformation* instead of a number (`TRANSLATE`, `ROTATE`, `RESIZE`), answered by one operator with
+  // a `mode` argument. The rule the test holds the code to: a switch keeps what the hand has already
+  // done, starts the new mode at its own neutral number, and does not jump the model.
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1200, 700), &reason));
+  sculper::render::Scene scene;
+  CHECK(add_cube(scene, &reason));
+  app.set_scene(&scene);
+  app.render();
+  const sculper::shell::Rect rect = app.viewport_rect();
+  const std::int32_t centre_x = rect.x + rect.w / 2;
+  const std::int32_t centre_y = rect.y + rect.h / 2;
+  const auto key = [](EventKind kind, Key code) {
+    Event event;
+    event.kind = kind;
+    event.key = code;
+    return event;
+  };
+  const auto press = [&key](Key code) { return key(EventKind::KeyPress, code); };
+  const auto move_to = [](std::int32_t x, std::int32_t y) {
+    Event event;
+    event.kind = EventKind::PointerMove;
+    event.key = Key::None;
+    event.x = x;
+    event.y = y;
+    return event;
+  };
+
+  CHECK(app.pick(centre_x, centre_y));
+  const std::vector<Vec3> before = scene.objects()[0].mesh.positions;
+
+  // A move first, so there is something to hand over.
+  CHECK(app.handle(press(Key::G)).operators == 1);
+  app.handle(move_to(centre_x + 70, centre_y + 30));
+  const std::vector<Vec3> translated = scene.objects()[0].mesh.positions;
+  CHECK(translated != before);
+  const Vec3 carried = app.move_offset();
+  CHECK(sculper::geometry::length(carried) > 0.0f);
+
+  // `R` hands the session to the turn: the offset is zero (a turn has no offset), the angle is zero, the
+  // layer is replaced rather than stacked, and the *picture stays exactly where the hand left it*.
+  CHECK(app.handle(press(Key::R)).operators == 1);
+  CHECK(app.last_operator() == "sculper.transform_switch");
+  CHECK(std::string(app.modal_name()) == "rotate");
+  CHECK(sculper::geometry::length(app.move_offset()) == 0.0f);
+  CHECK(app.rotation_degrees() == 0.0f);
+  CHECK(scene.objects()[0].mesh.positions == translated);
+  CHECK(app.keymaps().size() == 8);  // one modal layer, not two
+
+  // The hand then turns, on top of the translation the first mode had already made.
+  app.handle(move_to(centre_x + 70, centre_y + 130));
+  const float turned = app.rotation_degrees();
+  CHECK(std::abs(turned) > 1.0f);
+  const std::vector<Vec3> turned_positions = scene.objects()[0].mesh.positions;
+  CHECK(turned_positions != translated);
+  // Every vertex keeps its distance to the pivot the *translated* picture has: the turn is a turn, and
+  // the translation is neither undone nor scaled by it.
+  Vec3 pivot{};
+  for (const Vec3& position : translated) pivot = pivot + position;
+  pivot = pivot * (1.0f / static_cast<float>(translated.size()));
+  for (std::size_t index = 0; index < turned_positions.size(); ++index) {
+    CHECK(std::abs(sculper::geometry::length(turned_positions[index] - pivot) -
+                   sculper::geometry::length(translated[index] - pivot)) < 1e-4f);
+  }
+
+  // `S` hands it on a second time: the factor starts at one and the picture does not move.
+  CHECK(app.handle(press(Key::S)).operators == 1);
+  CHECK(std::string(app.modal_name()) == "scale");
+  CHECK(app.scale_factor() == 1.0f);
+  CHECK(scene.objects()[0].mesh.positions == turned_positions);
+  app.handle(move_to(centre_x + 160, centre_y + 130));
+  CHECK(std::abs(app.scale_factor() - 1.0f) > 0.01f);
+
+  // One step, and its name is the mode it ended in; `Ctrl+Z` takes the whole session back - the
+  // translation, the turn and the scale were never three steps.
+  CHECK(app.handle(press(Key::Enter)).operators == 1);
+  CHECK(app.undo_depth() == 1);
+  CHECK(app.undo_label() == "Scale");
+  CHECK(app.last_operation() == "resize");
+  CHECK(app.undo());
+  CHECK(scene.objects()[0].mesh.positions == before);
+
+  // A session that switched and then ended on a neutral number is still a step: the translation was
+  // baked into the originals, so "the hand did nothing" would be a lie about the picture.
+  CHECK(app.handle(press(Key::G)).operators == 1);
+  app.handle(move_to(centre_x + 50, centre_y));
+  CHECK(sculper::geometry::length(app.move_offset()) > 0.0f);
+  CHECK(app.handle(press(Key::R)).operators == 1);
+  CHECK(app.rotation_degrees() == 0.0f);
+  CHECK(app.handle(press(Key::Enter)).operators == 1);
+  CHECK(app.undo_depth() == 1);
+  CHECK(app.undo_label() == "Rotate");  // the mode it ended in, and the picture it kept
+  CHECK(app.undo());
+  CHECK(scene.objects()[0].mesh.positions == before);
+
+  // `Esc` after a switch is still the modal's CANCEL: everything goes back to the bit, and nothing is
+  // recorded.
+  CHECK(app.handle(press(Key::G)).operators == 1);
+  app.handle(move_to(centre_x + 60, centre_y + 20));
+  CHECK(app.handle(press(Key::R)).operators == 1);
+  app.handle(move_to(centre_x + 60, centre_y + 90));
+  CHECK(app.handle(press(Key::Escape)).cancelled == 1);
+  CHECK(!app.modal_active());
+  CHECK(scene.objects()[0].mesh.positions == before);
+  CHECK(app.undo_depth() == 0);
+
+  // The axis survives the switch, because it belongs to the session and not to one mode: `X` bounds the
+  // move and then bounds the turn, which is a different mask with the same name.
+  CHECK(app.handle(press(Key::G)).operators == 1);
+  CHECK(app.handle(press(Key::X)).operators == 1);
+  CHECK(app.transform_constraint() == sculper::app::TransformAxis::kX);
+  app.handle(move_to(centre_x, centre_y + 80));
+  // `X` is a mask, not a lock: x is the component that counts, and the other two are exactly zero.
+  CHECK(app.move_offset().y == 0.0f);
+  CHECK(app.move_offset().z == 0.0f);
+  CHECK(app.move_offset().x != 0.0f);
+  CHECK(app.handle(press(Key::R)).operators == 1);
+  CHECK(app.transform_constraint() == sculper::app::TransformAxis::kX);
+  CHECK(app.handle(press(Key::Escape)).cancelled == 1);
+  CHECK(scene.objects()[0].mesh.positions == before);
+}
+
 void test_a_cancelled_move_leaves_no_step() {
   Application app;
   std::string reason;
@@ -4065,6 +4193,7 @@ void run_all() {
   test_r_turns_the_selection_about_its_own_centre();
   test_s_scales_the_selection_about_its_own_centre();
   test_ctrl_snaps_and_shift_tab_turns_snapping_on();
+  test_a_transform_can_switch_modes_mid_drag();
   test_a_cancelled_move_leaves_no_step();
   test_the_history_is_bounded_and_a_new_edit_forgets_the_future();
   test_a_new_document_forgets_the_history();
