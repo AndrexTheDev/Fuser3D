@@ -82,6 +82,10 @@ bool transform_row_is_snap_invert(std::string_view value) {
 
 bool transform_row_is_snap_toggle(std::string_view value) { return value == "SNAP_TOGGLE"; }
 
+bool transform_row_is_switch(std::string_view value) {
+  return value == "TRANSLATE" || value == "ROTATE" || value == "RESIZE";
+}
+
 float snap_to(float value, float step) {
   if (!(step > 0.0f)) return value;
   const float snapped = std::round(value / step) * step;

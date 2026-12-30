@@ -2466,6 +2466,72 @@ void test_r_turns_the_selection_and_the_report_carries_the_angle() {
   CHECK(contains(result, "\"modal\":false"));
 }
 
+void test_g_r_and_s_switch_the_transform_that_is_running() {
+  // The three rows that name a transformation *during* one - `TRANSLATE`, `ROTATE`, `RESIZE` - from the
+  // text channel: `r` mid-move hands the session to the turn, `s` hands it to the scale, and the report
+  // says which mode is running without the picture jumping at the moment of the switch.
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"window\",\"width\":900,\"height\":600}", &result, &error));
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":2}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.select\",\"index\":0}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  const std::string flat = string_field(result, "viewport_hash");
+
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"g\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"modal_name\":\"translate\""));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"move\",\"x\":520,\"y\":330}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(offset_field(result) != "\"x\":0.000,\"y\":0.000,\"z\":0.000");
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  const std::string moved = string_field(result, "viewport_hash");
+  CHECK(moved != flat);
+
+  // `r` while the move runs: the mode changes, the numbers go neutral, and the *picture* does not move.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"r\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operator\":\"sculper.transform_switch\""));
+  CHECK(contains(result, "\"modal_name\":\"rotate\""));
+  CHECK(contains(result, "\"modal\":true"));
+  CHECK(offset_field(result) == "\"x\":0.000,\"y\":0.000,\"z\":0.000");
+  CHECK(contains(result, "\"undo\":0"));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(string_field(result, "viewport_hash") == moved);  // the switch itself moved nothing
+
+  // The hand then turns, on top of what the move already did.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"move\",\"x\":520,\"y\":450}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(std::abs(real_field(result, "angle")) > 1.0);
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(string_field(result, "viewport_hash") != moved);
+
+  // `s`: the factor starts at one, the picture keeps its turn.
+  const std::string turned = string_field(result, "viewport_hash");
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"s\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"modal_name\":\"scale\""));
+  CHECK(contains(result, "\"factor\":1.000"));
+  CHECK(contains(result, "\"angle\":0.000"));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(string_field(result, "viewport_hash") == turned);
+
+  // One step, named after the mode it ended in - and `edit.undo` takes the whole session back.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"move\",\"x\":600,\"y\":450}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(std::abs(real_field(result, "factor") - 1.0) > 0.01);
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"enter\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"modal\":false"));
+  CHECK(contains(result, "\"undo\":1"));
+  CHECK(contains(result, "\"undo_label\":\"Scale\""));
+  CHECK(contains(result, "\"last_operation\":\"resize\""));
+  CHECK(run(session, "{\"op\":\"edit.undo\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(string_field(result, "viewport_hash") == flat);
+}
+
 void test_ctrl_snaps_the_move_and_shift_tab_turns_it_on() {
   // Snapping through the text channel: `leftctrl` is a key on the transform's map (`SNAP_INV_ON`), so a
   // stream can hold it, and `shift+tab` is `SNAP_TOGGLE`. Both show up in every drain line as `snap` and
@@ -2755,6 +2821,7 @@ int main() {
   test_r_turns_the_selection_and_the_report_carries_the_angle();
   test_s_scales_the_selection_and_the_report_carries_the_factor();
   test_ctrl_snaps_the_move_and_shift_tab_turns_it_on();
+  test_g_r_and_s_switch_the_transform_that_is_running();
   test_an_obj_file_from_disk_reaches_the_picture();
   test_a_document_can_leave_the_process();
   test_a_document_of_two_objects_keeps_its_parts();

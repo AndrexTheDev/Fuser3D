@@ -598,6 +598,10 @@ class Application {
   /// (`Shift`, `Ctrl`, the snap setting) needs: the numbers are derived, not accumulated, so the new
   /// state applies to the travel that already happened instead of only to the next pixel.
   void reapply_derived();
+  /// Hands the running transform to another mode (`G`/`R`/`S` during a drag). The picture as it stands
+  /// becomes the new starting point, the new mode's numbers start neutral, and the session keeps its one
+  /// snapshot - so a switched transform is still one undo step.
+  bool switch_transform(ModalOp op);
   /// The three grids a snapped number lands on, or the number itself when snapping is off. Applied where
   /// the number is *derived*, so the report, the picture and the panel cannot disagree about a value.
   geometry::Vec3 snapped_offset(const geometry::Vec3& offset) const;
@@ -700,6 +704,11 @@ class Application {
     std::vector<std::int32_t> dragged;
     std::vector<std::vector<geometry::Vec3>> dragged_originals;
     std::optional<std::vector<std::vector<geometry::Vec3>>> before{};
+    /// Whether a switch of the transformation (`G`/`R`/`S` mid-drag) has already baked a picture into
+    /// the originals. The numbers of the *current* mode then no longer describe the whole change - the
+    /// step is still one step, and telling "the hand did something" from "the hand did nothing" needs
+    /// this bit, not the mode's own number.
+    bool baked = false;
     /// How far `R` has turned the selection, in radians, *unwrapped*: the hand's angle grows as it
     /// goes round, because a rotation that stopped at half a turn would be a rotation nobody could
     /// drive. `angle_started` says whether the reference direction is known yet, and `last_angle` is

@@ -53,17 +53,18 @@ enum class ModalVerb : std::uint8_t { kNone = 0, kCancel, kApply };
 constexpr std::uint32_t kStandardModalRows = 8;
 constexpr std::uint32_t kPushedModalRows = 3;
 
-/// The same for the move's map, `Transform Modal Map`: fifty-six rows, of which twenty-seven are pushed -
+/// The same for the move's map, `Transform Modal Map`: fifty-six rows, of which thirty are pushed -
 /// the two verbs (`Any+Esc` and `Any+RMB` cancel, `Any+LMB`, `Any+Enter`, `Any+NumpadEnter` and
 /// `Any+Space` confirm), the six axis rows (`X`/`Y`/`Z` constrain one axis, `Shift+X`/`Shift+Y`/`Shift+Z`
 /// the plane perpendicular to it), the eight falloff rows (`PageUp`/`PageDown` and the wheel, each with
 /// and without `Shift`, for the size of proportional editing), the two precision rows (`LeftShift` and
-/// `RightShift`, bound as `ANY` - the reference names the *state* of the key, not a press) and the five
-/// snapping rows (`LeftCtrl` and `RightCtrl`, press and release, and `Shift+Tab`). The rest is the
-/// transform tool's own vocabulary - the `G`/`R`/`S` switch, the IK chain length, the snap-source rows -
-/// and is counted rather than pushed.
+/// `RightShift`, bound as `ANY` - the reference names the *state* of the key, not a press), the five
+/// snapping rows (`LeftCtrl` and `RightCtrl`, press and release, and `Shift+Tab`) and the three rows that
+/// switch the transformation mid-drag (`G`, `R`, `S`). The rest is the transform tool's own vocabulary -
+/// the IK chain length, the snap-source rows, the trackball and the edge slide - and is counted rather
+/// than pushed.
 constexpr std::uint32_t kTransformModalRows = 56;
-constexpr std::uint32_t kPushedTransformRows = 27;
+constexpr std::uint32_t kPushedTransformRows = 30;
 
 /// `"CANCEL"` -> `kCancel`, `"APPLY"` or `"CONFIRM"` -> `kApply`, everything else `kNone`. Exact, in
 /// Blender's spelling, because the value comes out of the reference's table and a fuzzy match would make
@@ -116,6 +117,11 @@ bool transform_row_is_snap_invert(std::string_view value);
 
 /// `SNAP_TOGGLE` - `Shift+Tab`, the one row that changes the *setting* rather than the state of a key.
 bool transform_row_is_snap_toggle(std::string_view value);
+
+/// `TRANSLATE`, `ROTATE`, `RESIZE` - the three rows that name a *transformation* instead of a number:
+/// `G`, `R` and `S` pressed while another one is already running. `sculper.transform_switch` takes the
+/// mode as an argument, for the same reason the axis rows take an axis.
+bool transform_row_is_switch(std::string_view value);
 
 /// The grid a snapped number lands on: Blender's defaults for the three transformations, and the reason
 /// there are three numbers and not one - a unit of world space, five degrees and a tenth of a factor are

@@ -949,6 +949,26 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    Operatoren (siebenundzwanzig), zwei neue Berichtsfelder (`snap`, `snap_enabled`) und zwei neue
    Tastnamen (`leftctrl`, `rightctrl`). 2411 Checks in `test_application`, 1452 in `test_headless`,
    48.614 insgesamt.
+   *Vorhanden (neu):* **`G`, `R` und `S` wechseln mitten im Zug** — die drei Zeilen, die eine
+   Transformation *nennen* statt einer Zahl (`TRANSLATE`, `ROTATE`, `RESIZE`), als ein Operator
+   `sculper.transform_switch` mit einem `mode`-Argument (dieselbe Form wie die sechs Achsenzeilen). Die
+   Regel in einem Satz: **der Zug wechselt die Art, nicht den Ausgangspunkt.** Fünf Entscheidungen: **das
+   Bild, wie es steht, wird der neue Anfang** (die Vertices werden beim Wechsel zu den neuen Originalen,
+   die Zahl der neuen Art startet neutral — und `reapply_move` schreibt bei einem neutralen Wert die
+   Originale wortwörtlich zurück, weil `pivot + (vertex − pivot)` nicht immer dieselbe Bitfolge ist und
+   ein Wechsel das Modell nicht um einen Rundungsschritt bewegen darf; der Test vergleicht die Vertices
+   byteweise); **die Mitte zieht mit** (der Drehpunkt wird aus den neuen Originalen neu gerechnet, also
+   dreht eine Verschiebung-then-Drehung das *verschobene* Objekt um seine eigene Mitte); **eine Stufe,
+   ein `Esc`, ein `Ctrl+Z`** (der Sitzungs-Schnappschuss bleibt unangetastet, `Enter` legt eine Stufe an,
+   deren Name die Endart ist, und `Esc` stellt aus dem Schnappschuss wieder her — nicht aus den
+   Originals, die der Wechsel neu geschrieben hat, sonst wäre es ein halbes `Esc`); **ein neutral
+   endender gewechselter Zug ist trotzdem eine Stufe** (ein `baked`-Merkmal der Sitzung sagt, ob die Hand
+   etwas getan hat — die Zahl der aktuellen Art sagt nur, was *sie* getan hat); und **die Achse bleibt**
+   (`X` beschränkt den Move und danach die Drehung; eine andere Maske mit demselben Namen). Nebenbei:
+   `G` bei offenem `F9`-Kasten schließt ihn weiterhin und startet den Move, obwohl die Zeile jetzt in der
+   Modalkarte liegt statt in `Object Mode`. Dreißig der 56 Zeilen sind damit übernommen, 26 gezählt; ein
+   neuer Operator (achtundzwanzig). 2487 Checks in `test_application`, 1497 in `test_headless`, 48.735
+   insgesamt.
    *Vorhanden (neu):* **der OBJ-Schreiber** — `scene.export` schreibt die Szene als Wavefront OBJ, die
    andere Hälfte des Lesers, den es seit dem OBJ-Import gibt. Der Test ist ein **Round-Trip**:
    exportieren, Szene leeren, zurücklesen, rendern — derselbe `viewport_hash` (und derselbe

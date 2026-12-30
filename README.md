@@ -12,7 +12,7 @@
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
 > SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files, Blenders eigene
 > Python-Testsuite und der Keymap-Abgleich — zusammen ein Performance-Vertrag mit 880
-> Python-Tests, 48.614 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
+> Python-Tests, 48.735 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
 > ASan+UBSan+LSan, ein zweiter Compiler (clang), die Pyflakes-Regeln für Python, mypy über alle
 > Werkzeuge (Produktionscode bei null Fehlern), die
 > SDNA-Parität gegen die Referenz und ein Gate, das die **hier genannten Zahlen** mit dem
@@ -402,7 +402,7 @@ wäre. Die Tasten sind inzwischen Daten — der Abschnitt darunter.
 Im Shell-Code steht kein `if (ctrl && key == 'S')`. Eine Taste ist ein Ereignis, das Ereignis geht
 durch einen **Stapel von Keymaps**, und was herauskommt, ist ein Operatorname. Die Keymaps sind
 Blenders eigene, aus `sdna/keymap-5.2.json` generiert: 280 Keymaps, 3.095 Bindings. Die Anwendung hatte
-damit drei Operatoren (heute siebenundzwanzig, siehe die nächsten Abschnitte). Der Abstand zwischen 3.095 und drei
+damit drei Operatoren (heute achtundzwanzig, siehe die nächsten Abschnitte). Der Abstand zwischen 3.095 und drei
 ist der Punkt dieses Schritts — er wird **gezählt**, nicht überspielt.
 
 ```
@@ -675,9 +675,9 @@ die während des Zugs ganz oben liegt, heißt in der Referenz `Transform Modal M
 | `PageUp` / `PageDown`, Rad, je mit `Shift` | `PROPORTIONAL_SIZE_UP/DOWN` | **übernommen** — `sculper.falloff` vergrößert/verkleinert die Falloff-Weite (s. „Der Falloff zieht die Nachbarn mit") |
 | `Any+Ctrl` (links und rechts, Druck und Loslassen), `Shift+Tab` | `SNAP_INV_ON`, `SNAP_INV_OFF`, `SNAP_TOGGLE` | **übernommen** — `sculper.snap` rastet auf ein, `sculper.snap_toggle` schaltet die Einstellung (s. „`Ctrl` rastet ein") |
 | `PageUp`/`PageDown`/Rad, je mit `Shift` (zweite Zeile) | `AUTOIK_CHAIN_LEN_UP/DOWN` | **nicht übernommen** (keine IK-Ketten) |
-| `G`, `R`, `S` während des Zugs | Wechsel der Transformation | **nicht übernommen** (gezählt) — `G`, `R` und `S` aus `Object Mode` sind inzwischen alle drei Transformationen (s. „`R` dreht um die eigene Mitte" und „`S` skaliert um die eigene Mitte"), aber ein Wechsel *mitten* im Zug müsste einen Offset in einen Winkel oder Faktor übersetzen |
+| `G`, `R`, `S` während des Zugs | `TRANSLATE`, `ROTATE`, `RESIZE` | **übernommen** — `sculper.transform_switch` übergibt den laufenden Zug an eine andere Transformation (s. „`G`, `R` und `S` wechseln mitten im Zug") |
 
-Siebenundzwanzig der 56 Zeilen werden gepusht, die anderen 29 **gezählt** — dieselbe Regel wie bei der
+Dreißig der 56 Zeilen werden gepusht, die anderen 26 **gezählt** — dieselbe Regel wie bei der
 Geste: eine Zeile zu übernehmen, deren Operator fehlt, macht aus jedem `Strg`-Druck während eines Zugs
 ein `refused`, also Lärm über ein Feature statt einer Antwort über eine Taste. Drei Besonderheiten der
 Karte: die sechs Achsenzeilen sind erst dazugekommen, als es den Operator gab, den sie rufen (s. „Eine
@@ -1252,6 +1252,46 @@ $ printf '%s\n' '{"op":"window","width":900,"height":600}' \
 # … "operator":"sculper.snap","snap":true,"offset":{"x":1.000,"y":1.000,"z":0.000}
 # … "operator":"sculper.snap","snap":false,"offset":{"x":0.520,"y":0.508,"z":-0.016}
 # … eine Drehung: "angle":20.892 → mit Ctrl "snap":true,"angle":20.000
+```
+
+### `G`, `R` und `S` wechseln mitten im Zug
+
+Die drei Zeilen, die eine *Transformation* nennen statt einer Zahl, standen bis hierher als gezählt im
+Bericht: `TRANSLATE`, `ROTATE` und `RESIZE`, also `G`, `R` und `S` **während** schon eine Transformation
+läuft. Sie sind jetzt ein Operator — `sculper.transform_switch` mit einem `mode`-Argument, genau die Form,
+die schon die sechs Achsenzeilen haben —, und die Regel, die er durchsetzt, ist in einem Satz sagbar:
+**der Zug wechselt die Art, nicht den Ausgangspunkt.**
+
+* **Das Bild, wie es steht, wird der neue Anfang.** Beim Wechsel werden die Vertices, wie sie gerade
+  dastehen, zu den neuen Originalen; die Zahl der neuen Art startet bei ihrem Neutralwert (Offset null,
+  Winkel null, Faktor eins). Deshalb *springt* der Wechsel nicht: `reapply_move` schreibt bei einem
+  neutralen Wert die Originale wortwörtlich zurück, statt `pivot + (vertex − pivot)` zu rechnen — das ist
+  nicht immer dieselbe Bitfolge, und ein Wechsel darf das Modell nicht um einen Rundungsschritt bewegen.
+  Dieselbe Regel folgt schon ein zweites `G`: es liest die Originale ebenfalls neu.
+* **Die Mitte zieht mit.** Ein Wechsel rechnet den Drehpunkt aus den neuen Originalen neu, also aus dem
+  Bild, wie es steht — eine Verschiebung, die von einer Drehung gefolgt wird, dreht das *verschobene*
+  Objekt um seine eigene Mitte und nicht um die, an der der Zug einmal begann.
+* **Eine Stufe, ein `Esc`, ein `Ctrl+Z`.** Der Schnappschuss der Sitzung wird beim Wechsel *nicht*
+  angefasst; `Enter` legt also eine Stufe an, deren Name die Art ist, in der der Zug endete
+  (`"undo_label":"Scale"`), und `Ctrl+Z` nimmt Verschiebung, Drehung und Skalierung zusammen zurück.
+  `Esc` stellt aus demselben Schnappschuss wieder her — nicht aus den Originalen, die der Wechsel
+  inzwischen neu geschrieben hat; ein `Esc`, das nur die letzte Art zurücknähme, wäre ein halbes `Esc`.
+* **Ein gewechselter Zug, der neutral endet, ist trotzdem eine Stufe.** Die Zahl der aktuellen Art sagt
+  nur, was *sie* getan hat; ob die Hand überhaupt etwas getan hat, sagt ein Merkmal der Sitzung
+  (`baked`). Ohne das wäre „`G`, ziehen, `R`, `Enter`" eine Bewegung ohne Undo-Stufe.
+* **Die Achse bleibt, weil sie der Sitzung gehört.** `X` beschränkt den Move auf eine Achse und danach
+  die Drehung auf dieselbe — eine andere Maske mit demselben Namen, und derselbe Zustand im Bericht
+  (`constraint`).
+
+```
+$ printf '%s\n' '{"op":"window","width":900,"height":600}' \
+               '{"op":"scene.add","primitive":"cube","size":2}' \
+               '{"op":"frame.select","index":0}' '{"op":"frame.render"}' \
+               '{"op":"input.event","kind":"key","key":"g"}' '{"op":"input.drain"}' \
+               '{"op":"input.event","kind":"move","x":520,"y":330}' '{"op":"input.drain"}' \
+               '{"op":"input.event","kind":"key","key":"r"}' '{"op":"input.drain"}' | sculper --headless
+# … "modal_name":"translate","offset":{"x":0.520,"y":0.508,"z":-0.016}
+# … "operator":"sculper.transform_switch","modal_name":"rotate","offset":{"x":0.000,"y":0.000,"z":0.000}
 ```
 
 ### Was man verschiebt, kann man auch wegschreiben
