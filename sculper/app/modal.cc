@@ -84,6 +84,20 @@ bool transform_row_is_snap_toggle(std::string_view value) { return value == "SNA
 
 bool transform_row_is_trackball(std::string_view value) { return value == "TRACKBALL"; }
 
+bool transform_row_is_constraint_off(std::string_view value) { return value == "CONS_OFF"; }
+
+bool transform_row_is_snap_source(std::string_view value) {
+  return value == "ADD_SNAP" || value == "REMOVE_SNAP";
+}
+
+bool transform_row_is_snap_source_edit(std::string_view value) {
+  return value == "EDIT_SNAP_SOURCE_ON" || value == "EDIT_SNAP_SOURCE_OFF";
+}
+
+bool transform_row_is_autoconstrain(std::string_view value) {
+  return value == "AUTOCONSTRAIN" || value == "AUTOCONSTRAINPLANE";
+}
+
 bool transform_row_is_switch(std::string_view value) {
   return value == "TRANSLATE" || value == "ROTATE" || value == "RESIZE";
 }

@@ -100,6 +100,22 @@ enum class Operator : std::uint8_t {
   /// the reference expresses them as enum entries of the transform operator, exactly like the axes - and
   /// one operator with a mode is what "the same verb, another number" looks like.
   kTransformSwitch,
+  /// `sculper.autoconstrain`: the two `MouseMiddle` rows (`AUTOCONSTRAIN` and, with `Shift`,
+  /// `AUTOCONSTRAINPLANE`), as one operator with a `plane` argument - the state of the key is the
+  /// argument, exactly as for the precision and snapping rows. What it does is choose the axis the hand
+  /// already means: the component of the travel with the largest length wins, or the plane across it.
+  kAutoConstrain,
+  /// `sculper.constraint_off`: the `CONS_OFF` row, `C`, the one key in the map whose whole job is to take
+  /// a constraint back - the explicit one from `X`/`Y`/`Z` and the automatic one from `MouseMiddle`.
+  kConstraintOff,
+  /// `sculper.snap_source`: the three `A` rows of the transform map (`ADD_SNAP` on `A` and `Ctrl+A`,
+  /// `REMOVE_SNAP` on `Alt+A`), as one operator with an `action` argument - the reference expresses them
+  /// as enum entries of the transform operator, and two of the three are the same entry twice.
+  kSnapSource,
+  /// `sculper.snap_source_edit`: the `B` rows. The reference has *two* of them on one chord
+  /// (`EDIT_SNAP_SOURCE_ON` and `EDIT_SNAP_SOURCE_OFF`), so only the first can be pushed; the state the
+  /// second names is the one this operator toggles.
+  kSnapSourceEdit,
   /// `wm.context_toggle`: the reference's own operator for flipping a boolean in the context. The row
   /// this build answers is `O` in `Object Mode`, whose `data_path` is
   /// `tool_settings.use_proportional_edit_objects` - so the key is the reference's, the path is the

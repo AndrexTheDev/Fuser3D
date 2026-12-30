@@ -376,7 +376,7 @@ constexpr OpInfo kOps[] = {
     {"input.event", "kind (press|move|release|key|keyup|wheel), x, y (integer, window pixels), button (left|right|middle), key (name), wheel (integer notches), axis (vertical|horizontal), shift, alt, ctrl (flags)",
      "queued, kind, pending, merged, dropped, cancelled"},
     {"input.drain", "",
-     "events, clicks, bands, cancelled, unhandled, keys, operators, refused, swallowed, operator, keymap, tool, box_armed, toolbar, modal, modal_name, undo, redo, undo_label, last_operation, redo_panel, constraint, precision, snap, snap_enabled, trackball, angle, factor, proportional, falloff, offset{x,y,z}, nav, view_moved, view_yaw, view_pitch, view_distance, found, selection, selection_count, selection_names, pending"},
+     "events, clicks, bands, cancelled, unhandled, keys, operators, refused, swallowed, operator, keymap, tool, box_armed, toolbar, modal, modal_name, undo, redo, undo_label, last_operation, redo_panel, constraint, precision, snap, snap_enabled, autoconstrain, autoconstrain_plane, snap_sources, snap_source_edit, trackball, angle, factor, proportional, falloff, offset{x,y,z}, nav, view_moved, view_yaw, view_pitch, view_distance, found, selection, selection_count, selection_names, pending"},
     {"frame.box", "x0, y0, x1, y1 (integer, window pixels), add, subtract, enclose (flags)", "objects, op, band, add, subtract, enclose, selection, selection_count, selection_names"},
     {"scene.box", "x0, y0, x1, y1 (number), width, height (integer, default 320x240), enclose (flag)", "objects, band, indices, names, x0, y0, x1, y1, width, height"},
     {"view.inspect", "columns (8..160), rows (0..120), colours (0..8)", "region, rect, columns, rows, pixels, mean_luma, distinct_colours, distinct_capped, colours[{rgba,permille}], ramp, hash, dhash, ahash, ascii"},
@@ -1392,6 +1392,11 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
                ",\"precision\":" + flag_text(application_->precision()) +
                ",\"snap\":" + flag_text(application_->snapping()) +
                ",\"snap_enabled\":" + flag_text(application_->snap_enabled()) +
+               ",\"autoconstrain\":" + flag_text(application_->autoconstrain()) +
+               ",\"autoconstrain_plane\":" + flag_text(application_->autoconstrain_plane()) +
+               ",\"snap_sources\":" +
+               integer_text(static_cast<std::int64_t>(application_->snap_sources().size())) +
+               ",\"snap_source_edit\":" + flag_text(application_->snap_source_edit()) +
                ",\"trackball\":" + flag_text(application_->trackball()) +
                ",\"angle\":" + real_text(static_cast<double>(application_->rotation_degrees())) +
                ",\"factor\":" + real_text(static_cast<double>(application_->scale_factor())) +

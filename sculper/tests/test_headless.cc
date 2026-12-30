@@ -2466,6 +2466,130 @@ void test_r_turns_the_selection_and_the_report_carries_the_angle() {
   CHECK(contains(result, "\"modal\":false"));
 }
 
+void test_a_snap_source_is_a_point_and_the_report_counts_it() {
+  // `a` adds a source where the hand points, `Alt+A` takes the nearest away, `b` toggles which point of
+  // the selection lands on it. The report carries the count and the state, so a script can see that
+  // snapping has two halves and which of them is in play.
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"window\",\"width\":900,\"height\":600}", &result, &error));
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":2}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.select\",\"index\":0}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  const std::string flat = string_field(result, "viewport_hash");
+
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"g\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"move\",\"x\":520,\"y\":330}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"snap_sources\":0"));
+  CHECK(contains(result, "\"snap_source_edit\":false"));
+
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"a\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operator\":\"sculper.snap_source\""));
+  CHECK(contains(result, "\"snap_sources\":1"));
+  CHECK(contains(result, "\"snap\":false"));  // a source nobody snaps to is a point, not a rule
+
+  // With snapping on the travel lands on the source, which is a different picture than the free one.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"tab\",\"shift\":true}",
+             &result, &error));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"move\",\"x\":560,\"y\":360}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"snap\":true"));
+  CHECK(contains(result, "\"snap_sources\":1"));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  const std::string snapped = string_field(result, "viewport_hash");
+  CHECK(snapped != flat);
+
+  // `b`: the nearest vertex lands instead of the centre - the same source, a different travel.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"b\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operator\":\"sculper.snap_source_edit\""));
+  CHECK(contains(result, "\"snap_source_edit\":true"));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(string_field(result, "viewport_hash") != snapped);
+
+  // `escape` drops the session - and the sources with it.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"escape\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"snap_sources\":0"));
+  CHECK(contains(result, "\"modal\":false"));
+  CHECK(run(session, "{\"op\":\"edit.undo\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(string_field(result, "viewport_hash") == flat);
+}
+
+void test_the_middle_button_reads_the_axis_off_the_hand() {
+  // `AUTOCONSTRAIN` and `AUTOCONSTRAINPLANE` on `MouseMiddle`, and `CONS_OFF` on `C`. Over the text
+  // channel the button is a `press` with `button:"middle"` - a pointer event, because that is what the
+  // matcher accepts for a button - and the answer is a travel with one component (or two) and a report
+  // that says which state it is in.
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"window\",\"width\":900,\"height\":600}", &result, &error));
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":2}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.select\",\"index\":0}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  const std::string flat = string_field(result, "viewport_hash");
+
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"g\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"move\",\"x\":520,\"y\":330}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"autoconstrain\":false"));
+  CHECK(contains(result, "\"constraint\":\"none\""));
+
+  // The button: the state says so, the travel narrows, and the picture is the narrowed travel.
+  CHECK(run(session,
+             "{\"op\":\"input.event\",\"kind\":\"press\",\"button\":\"middle\",\"x\":520,\"y\":330}",
+             &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operator\":\"sculper.autoconstrain\""));
+  CHECK(contains(result, "\"keymap\":\"Sculper Transform\""));
+  CHECK(contains(result, "\"autoconstrain\":true"));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(string_field(result, "viewport_hash") != flat);
+
+  // `Shift` with it asks for the plane across the axis - one more component survives than before, and
+  // the field says which of the two states it is in.
+  CHECK(run(session,
+             "{\"op\":\"input.event\",\"kind\":\"press\",\"button\":\"middle\",\"x\":520,\"y\":330,"
+             "\"shift\":true}",
+             &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"autoconstrain_plane\":true"));
+
+  // `c` is `CONS_OFF`: the mask goes, and the middle button is no longer what decides it.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"c\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operator\":\"sculper.constraint_off\""));
+  CHECK(contains(result, "\"autoconstrain\":false"));
+  CHECK(contains(result, "\"autoconstrain_plane\":false"));
+
+  // The release is heard even though a transform is running: a held button whose release nobody hears
+  // would be a constraint that never goes away.
+  CHECK(run(session,
+             "{\"op\":\"input.event\",\"kind\":\"press\",\"button\":\"middle\",\"x\":520,\"y\":330}",
+             &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"autoconstrain\":true"));
+  CHECK(run(session,
+             "{\"op\":\"input.event\",\"kind\":\"release\",\"button\":\"middle\",\"x\":520,\"y\":330}",
+             &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"autoconstrain\":false"));
+
+  // One step, and `edit.undo` takes it back.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"enter\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"undo\":1"));
+  CHECK(contains(result, "\"autoconstrain\":false"));
+  CHECK(run(session, "{\"op\":\"edit.undo\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(string_field(result, "viewport_hash") == flat);
+}
+
 void test_a_second_r_is_a_trackball_and_the_report_says_so() {
   // `R` twice: the reference's second `R` row (`TRACKBALL`) is shadowed by `ROTATE` in the keymap and
   // answered by the operator behind it. Over the text channel that is one more field - `trackball` - and
@@ -2879,6 +3003,8 @@ int main() {
   test_ctrl_snaps_the_move_and_shift_tab_turns_it_on();
   test_g_r_and_s_switch_the_transform_that_is_running();
   test_a_second_r_is_a_trackball_and_the_report_says_so();
+  test_the_middle_button_reads_the_axis_off_the_hand();
+  test_a_snap_source_is_a_point_and_the_report_counts_it();
   test_an_obj_file_from_disk_reaches_the_picture();
   test_a_document_can_leave_the_process();
   test_a_document_of_two_objects_keeps_its_parts();

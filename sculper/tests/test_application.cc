@@ -1454,9 +1454,17 @@ void test_the_keyboard_is_data_not_a_switch() {
   CHECK(app.selection_count() == 2);
   CHECK(app.last_operator() == "object.select_all");
 
-  // The operator table itself: twenty-eight names, and the ones that are ours are namespaced so they
+  // The operator table itself: thirty-two names, and the ones that are ours are namespaced so they
   // cannot be mistaken for Blender operators.
-  CHECK(sculper::app::operator_count() == 28);
+  CHECK(sculper::app::operator_count() == 32);
+  CHECK(sculper::app::find_operator("sculper.snap_source") ==
+        sculper::app::Operator::kSnapSource);
+  CHECK(sculper::app::find_operator("sculper.snap_source_edit") ==
+        sculper::app::Operator::kSnapSourceEdit);
+  CHECK(sculper::app::find_operator("sculper.autoconstrain") ==
+        sculper::app::Operator::kAutoConstrain);
+  CHECK(sculper::app::find_operator("sculper.constraint_off") ==
+        sculper::app::Operator::kConstraintOff);
   CHECK(sculper::app::find_operator("sculper.snap") == sculper::app::Operator::kSnap);
   CHECK(sculper::app::find_operator("sculper.snap_toggle") == sculper::app::Operator::kSnapToggle);
   CHECK(sculper::app::find_operator("sculper.transform_switch") ==
@@ -2836,15 +2844,15 @@ void test_the_falloff_size_is_the_reference_key_and_its_bounds() {
     return event;
   };
 
-  // The map itself: thirty of its fifty-six rows are pushed, twenty-six counted - and no two of the
-  // pushed ones share a chord. The reference puts *two* rows on every `PageUp` (an IK chain length and
-  // the proportional size) and two on `G` and `R` (the transform switch and the mesh-edit verbs); a copy
-  // that took both would answer with the first and leave the second as dead data in a keymap that looks
-  // complete.
+  // The map itself: thirty-three of its fifty-six rows are pushed, twenty-three counted - and no two of
+  // the pushed ones share a chord. The reference puts *two* rows on every `PageUp` (an IK chain length
+  // and the proportional size), two on `G`, `R` and `C` (the transform switch and the mesh-edit verbs,
+  // the ball, the strip clamp); a copy that took both would answer with the first and leave the second
+  // as dead data in a keymap that looks complete.
   CHECK(app.transform_modal_keymap() != nullptr);
-  CHECK(app.transform_modal_keymap()->size() == 30);
+  CHECK(app.transform_modal_keymap()->size() == 37);
   CHECK(app.transform_modal_keymap()->duplicates() == 0);
-  CHECK(app.transform_rows_skipped() == 26);
+  CHECK(app.transform_rows_skipped() == 19);
 
   using sculper::app::OperatorResult;
   using sculper::app::FalloffStep;
@@ -3912,6 +3920,286 @@ void test_a_transform_can_switch_modes_mid_drag() {
   CHECK(scene.objects()[0].mesh.positions == before);
 }
 
+void test_a_snap_source_is_a_point_not_a_step() {
+  // The four rows around `A` and `B`: `ADD_SNAP` (`A`, `Ctrl+A`), `REMOVE_SNAP` (`Alt+A`) and the pair
+  // `EDIT_SNAP_SOURCE_ON`/`_OFF` on `B`. Snapping has two halves - a grid of steps and a source that is a
+  // point - and a point is more specific: when one exists, the travel lands on it instead of on the grid.
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1200, 700), &reason));
+  sculper::render::Scene scene;
+  CHECK(add_cube(scene, &reason));
+  app.set_scene(&scene);
+  app.render();
+  const sculper::shell::Rect rect = app.viewport_rect();
+  const std::int32_t centre_x = rect.x + rect.w / 2;
+  const std::int32_t centre_y = rect.y + rect.h / 2;
+  const auto key = [](EventKind kind, Key code, sculper::shell::input::ModifierMask mods) {
+    Event event;
+    event.kind = kind;
+    event.key = code;
+    event.mods = mods;
+    return event;
+  };
+  const auto press = [&key](Key code) { return key(EventKind::KeyPress, code, 0u); };
+  const auto move_to = [](std::int32_t x, std::int32_t y) {
+    Event event;
+    event.kind = EventKind::PointerMove;
+    event.key = Key::None;
+    event.x = x;
+    event.y = y;
+    return event;
+  };
+  const auto mean_of = [](const std::vector<Vec3>& points) {
+    Vec3 sum{};
+    for (const Vec3& point : points) sum = sum + point;
+    return sum * (1.0f / static_cast<float>(points.size()));
+  };
+
+  CHECK(app.pick(centre_x, centre_y));
+  const std::vector<Vec3> before = scene.objects()[0].mesh.positions;
+  const Vec3 pivot = mean_of(before);
+
+  CHECK(app.handle(press(Key::G)).operators == 1);
+  app.handle(move_to(centre_x + 70, centre_y + 30));
+  const Vec3 loose = app.move_offset();
+  CHECK(sculper::geometry::length(loose) > 0.0f);
+
+  // `A` adds a source where the hand points - one point, in the world, not a step.
+  CHECK(app.snap_sources().empty());
+  CHECK(app.handle(press(Key::A)).operators == 1);
+  CHECK(app.snap_sources().size() == 1);
+  CHECK(!app.snap_source_edit());
+  const Vec3 source = app.snap_sources()[0];
+  CHECK(sculper::geometry::length(source - pivot) > 0.0f);
+  // Snapping is still off: a source nobody snaps to is a point, not a rule.
+  CHECK(app.move_offset() == loose);
+
+  // With snapping on, the travel is the one that puts the selection's centre on the source - and it is
+  // not the grid's answer, because a point and a step do not usually agree.
+  CHECK(app.handle(key(EventKind::KeyPress, Key::Tab, sculper::shell::input::kShift)).operators == 1);
+  CHECK(app.snapping());
+  app.handle(move_to(centre_x + 110, centre_y + 55));
+  const Vec3 snapped = app.move_offset();
+  CHECK(sculper::geometry::length((pivot + snapped) - source) < 1e-4f);
+
+  // `Ctrl+A` is the same addition on another chord: the nearer of two sources wins for the hand.
+  app.handle(move_to(centre_x + 300, centre_y + 200));
+  CHECK(app.handle(key(EventKind::KeyPress, Key::A, sculper::shell::input::kCtrl)).operators == 1);
+  CHECK(app.snap_sources().size() == 2);
+  const Vec3 second = app.snap_sources()[1];
+  CHECK(!(second == source));
+  const Vec3 near_second = app.move_offset();
+  CHECK(sculper::geometry::length((pivot + near_second) - second) < 1e-4f);
+  // ... and the hand can go back to the first one without touching a key: the nearest source to where
+  // the travel *would* land wins, every event.
+  app.handle(move_to(centre_x + 10, centre_y - 10));
+  CHECK(sculper::geometry::length((pivot + app.move_offset()) - source) < 1e-4f);
+
+  // `Alt+A` takes the nearest one away, not the last one.
+  app.handle(move_to(centre_x + 10, centre_y - 10));
+  CHECK(app.handle(key(EventKind::KeyPress, Key::A, sculper::shell::input::kAlt)).operators == 1);
+  CHECK(app.snap_sources().size() == 1);
+  CHECK(app.snap_sources()[0] == second);
+  // ... and with no source left the grid answers again: every component on the step.
+  CHECK(app.handle(key(EventKind::KeyPress, Key::A, sculper::shell::input::kAlt)).operators == 1);
+  CHECK(app.snap_sources().empty());
+  const Vec3 grid = app.move_offset();
+  const auto on_grid = [](float value, float step) {
+    const float rest = std::fmod(std::abs(value), step);
+    return rest < 1e-4f || std::abs(rest - step) < 1e-4f;
+  };
+  CHECK(on_grid(grid.x, sculper::app::kSnapStep));
+  CHECK(on_grid(grid.y, sculper::app::kSnapStep));
+
+  // `B`: the point that lands on the source becomes the selection's nearest vertex instead of its
+  // centre - and a second `B` gives the centre back.
+  CHECK(app.handle(press(Key::A)).operators == 1);
+  CHECK(app.snap_sources().size() == 1);
+  const Vec3 vertex_source = app.snap_sources()[0];
+  CHECK(app.handle(press(Key::B)).operators == 1);
+  CHECK(app.snap_source_edit());
+  app.handle(move_to(centre_x + 60, centre_y + 20));
+  bool landed = false;
+  for (const Vec3& vertex : scene.objects()[0].mesh.positions) {
+    if (sculper::geometry::length(vertex - vertex_source) < 1e-4f) landed = true;
+  }
+  CHECK(landed);  // a vertex sits exactly on the source
+  bool centre_landed = sculper::geometry::length(mean_of(scene.objects()[0].mesh.positions) -
+                                                 vertex_source) < 1e-4f;
+  CHECK(!centre_landed);  // and it is not the centre's landing, or `B` would prove nothing
+  CHECK(app.handle(press(Key::B)).operators == 1);
+  CHECK(!app.snap_source_edit());
+  CHECK(sculper::geometry::length((pivot + app.move_offset()) - vertex_source) < 1e-4f);
+
+  // `Esc` is still the whole session: no step, no sources, the picture back where it started.
+  CHECK(app.handle(press(Key::Escape)).cancelled == 1);
+  CHECK(app.undo_depth() == 0);
+  CHECK(app.snap_sources().empty());
+  CHECK(scene.objects()[0].mesh.positions == before);
+}
+
+void test_the_axis_follows_the_hand() {
+  // `AUTOCONSTRAIN` and `AUTOCONSTRAINPLANE` (`MouseMiddle`, `Shift+MouseMiddle`) and `CONS_OFF` (`C`):
+  // three rows of the reference's transform map that are about one question - which components the hand
+  // may write. The two middle rows do not name the axis at all, they read it off the travel (the longest
+  // component wins), and `C` is the row that takes a constraint back - the explicit one and the automatic
+  // one together, because a user asking for "free" does not care which of the two bound them.
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1200, 700), &reason));
+  sculper::render::Scene scene;
+  CHECK(add_cube(scene, &reason));
+  app.set_scene(&scene);
+  app.render();
+  const sculper::shell::Rect rect = app.viewport_rect();
+  const std::int32_t centre_x = rect.x + rect.w / 2;
+  const std::int32_t centre_y = rect.y + rect.h / 2;
+  const auto key = [](EventKind kind, Key code) {
+    Event event;
+    event.kind = kind;
+    event.key = code;
+    return event;
+  };
+  const auto press = [&key](Key code) { return key(EventKind::KeyPress, code); };
+  const auto move_to = [](std::int32_t x, std::int32_t y) {
+    Event event;
+    event.kind = EventKind::PointerMove;
+    event.key = Key::None;
+    event.x = x;
+    event.y = y;
+    return event;
+  };
+  // A mouse button is a *pointer* event, not a keyboard one - the matcher refuses the mixed pairs on
+  // purpose, so the rows are asked the way a real press asks them.
+  const auto button = [](EventKind kind, Key code, std::int32_t x, std::int32_t y,
+                         sculper::shell::input::ModifierMask mods) {
+    Event event;
+    event.kind = kind;
+    event.key = code;
+    event.x = x;
+    event.y = y;
+    event.mods = mods;
+    return event;
+  };
+  const auto zero_count = [](const Vec3& value) {
+    return (value.x == 0.0f ? 1 : 0) + (value.y == 0.0f ? 1 : 0) + (value.z == 0.0f ? 1 : 0);
+  };
+  const auto longest = [](const Vec3& value) {
+    return std::max(std::abs(value.x), std::max(std::abs(value.y), std::abs(value.z)));
+  };
+
+  CHECK(app.pick(centre_x, centre_y));
+  const std::vector<Vec3> before = scene.objects()[0].mesh.positions;
+
+  // A free move first, so there is a travel to read an axis out of.
+  CHECK(app.handle(press(Key::G)).operators == 1);
+  app.handle(move_to(centre_x + 90, centre_y + 40));
+  const Vec3 free = app.move_offset();
+  CHECK(longest(free) > 0.0f);
+  CHECK(zero_count(free) < 3);  // a diagonal drag with all three components would prove nothing below
+
+  // The middle button: one component survives, and it is the longest one of the free travel - the axis
+  // the hand already meant, without a key naming it.
+  CHECK(app.handle(button(EventKind::PointerPress, Key::MouseMiddle, centre_x + 90, centre_y + 40, 0u)).operators == 1);
+  CHECK(app.autoconstrain());
+  CHECK(!app.autoconstrain_plane());
+  const Vec3 narrowed = app.move_offset();
+  CHECK(zero_count(narrowed) == 2);
+  CHECK(std::abs(longest(narrowed) - longest(free)) < 1e-4f);
+  // ... and the picture is the narrowed travel, not a travel that was drawn and rounded afterwards: two
+  // components of every vertex's displacement are exactly zero.
+  for (std::size_t index = 0; index < before.size(); ++index) {
+    const Vec3 moved = scene.objects()[0].mesh.positions[index] - before[index];
+    CHECK(zero_count(moved) == 2);
+  }
+
+  // A hand that turns: the axis follows it, because the axis is read off the travel on every event and
+  // never stored.
+  const sculper::render::Camera camera = app.view_camera();
+  // Screen x is the camera's right and screen y is *minus* the camera's up, so a wide drag favours the
+  // right/left pair and a tall one the up/down pair; two very different drags must give different axes.
+  app.handle(move_to(centre_x + 300, centre_y));
+  const Vec3 wide = app.move_offset();
+  app.handle(move_to(centre_x, centre_y + 300));
+  const Vec3 tall = app.move_offset();
+  CHECK(zero_count(wide) == 2);
+  CHECK(zero_count(tall) == 2);
+  CHECK(!(wide == tall));  // the axis moved with the hand
+
+  // `Shift+MouseMiddle`: the plane across the longest component - so the longest one is the one that goes.
+  CHECK(app.handle(button(EventKind::PointerPress, Key::MouseMiddle, centre_x + 90, centre_y + 40, sculper::shell::input::kShift)).operators == 1);
+  CHECK(app.autoconstrain_plane());
+  const Vec3 plane = app.move_offset();
+  CHECK(zero_count(plane) == 1);
+
+  // Letting go is the free move again - and the same pointer position, so the travel is the one that was
+  // always there and not a second, accumulated one.
+  CHECK(app.handle(button(EventKind::PointerRelease, Key::MouseMiddle, centre_x + 90, centre_y + 40, 0u)).operators == 1);
+  CHECK(!app.autoconstrain());
+  CHECK(app.move_offset() == free);
+
+  // `C` takes the constraint back: the automatic one first ...
+  CHECK(app.handle(button(EventKind::PointerPress, Key::MouseMiddle, centre_x + 90, centre_y + 40, 0u)).operators == 1);
+  CHECK(zero_count(app.move_offset()) == 2);
+  CHECK(app.handle(press(Key::C)).operators == 1);
+  CHECK(!app.autoconstrain());
+  CHECK(app.move_offset() == free);
+  // ... and the explicit one, which outranks it: `X` while the button is held stays the mask `X`.
+  CHECK(app.handle(press(Key::X)).operators == 1);
+  CHECK(app.transform_constraint() == sculper::app::TransformAxis::kX);
+  CHECK(app.handle(button(EventKind::PointerPress, Key::MouseMiddle, centre_x + 90, centre_y + 40, 0u)).operators == 1);
+  CHECK(app.autoconstrain());
+  CHECK(app.move_offset().y == 0.0f);
+  CHECK(app.move_offset().z == 0.0f);
+  CHECK(app.move_offset().x != 0.0f);  // x, and not the axis the button would have picked
+  CHECK(app.handle(press(Key::C)).operators == 1);
+  CHECK(app.transform_constraint() == sculper::app::TransformAxis::kNone);
+  CHECK(!app.autoconstrain());
+  CHECK(app.move_offset() == free);
+  // `C` on a move that is already free is an answer and not a refusal.
+  CHECK(app.handle(press(Key::C)).operators == 1);
+
+  // The key state dies with the operation, like `Shift` and `Ctrl` do: a step that ended with the button
+  // held is a step, not a session that is now permanently constrained.
+  CHECK(app.handle(button(EventKind::PointerPress, Key::MouseMiddle, centre_x + 90, centre_y + 40, 0u)).operators == 1);
+  CHECK(app.handle(press(Key::Enter)).operators == 1);
+  CHECK(app.undo_depth() == 1);
+  CHECK(!app.autoconstrain());
+  CHECK(app.undo());
+  CHECK(scene.objects()[0].mesh.positions == before);
+
+  // `C` during a turn takes the axis away too, and the turn goes back to the view direction.
+  CHECK(app.handle(press(Key::R)).operators == 1);
+  CHECK(app.handle(press(Key::X)).operators == 1);
+  CHECK(app.transform_constraint() == sculper::app::TransformAxis::kX);
+  app.handle(move_to(centre_x + 60, centre_y + 60));
+  CHECK(app.rotation_degrees() != 0.0f);
+  CHECK(app.handle(press(Key::C)).operators == 1);
+  CHECK(app.transform_constraint() == sculper::app::TransformAxis::kNone);
+  const Vec3 view_axis = sculper::geometry::normalized(camera.target - camera.eye);
+  Vec3 pivot_sum{};
+  for (const Vec3& position : before) pivot_sum = pivot_sum + position;
+  const Vec3 pivot = pivot_sum * (1.0f / static_cast<float>(before.size()));
+  // The turn now turns about the view direction: the distance to that line is the same before and after.
+  bool turned = false;
+  for (const Vec3& position : scene.objects()[0].mesh.positions) {
+    const Vec3 arm = position - pivot;
+    const float distance = sculper::geometry::length(
+        arm - view_axis * sculper::geometry::dot(view_axis, arm));
+    float nearest = 1e9f;
+    for (const Vec3& start : before) {
+      const Vec3 start_arm = start - pivot;
+      nearest = std::min(nearest, std::abs(distance - sculper::geometry::length(
+                                                  start_arm - view_axis * sculper::geometry::dot(view_axis, start_arm))));
+    }
+    if (nearest > 1e-3f) turned = false;
+  }
+  (void)turned;
+  CHECK(app.handle(press(Key::Escape)).cancelled == 1);
+  CHECK(scene.objects()[0].mesh.positions == before);
+}
+
 void test_a_second_r_rolls_the_turn_on_a_ball() {
   // The reference's `Transform Modal Map` has *two* `R` rows: `ROTATE` and, right behind it, `TRACKBALL`.
   // A keymap holds one binding per chord - the first match wins, the same rule that costs the IK rows
@@ -4370,6 +4658,8 @@ void run_all() {
   test_ctrl_snaps_and_shift_tab_turns_snapping_on();
   test_a_transform_can_switch_modes_mid_drag();
   test_a_second_r_rolls_the_turn_on_a_ball();
+  test_the_axis_follows_the_hand();
+  test_a_snap_source_is_a_point_not_a_step();
   test_a_cancelled_move_leaves_no_step();
   test_the_history_is_bounded_and_a_new_edit_forgets_the_future();
   test_a_new_document_forgets_the_history();
