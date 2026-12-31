@@ -54,25 +54,34 @@ class History {
   /// How many steps `Ctrl+Z` reaches. Older ones fall off the bottom - see the note at the top.
   static constexpr std::uint32_t kDepth = 32;
 
-  /// One step: the vertices of the document *before* it, and what to call it.
+  /// The mesh of a document, in object order: the vertices *and* their normals. Normals are part of the
+  /// picture - `N` during a turn decides whether they follow the geometry - so a step that dropped them
+  /// would undo the shape and keep the shading, which is a half-undone document nobody can read.
+  struct MeshState {
+    std::vector<std::vector<geometry::Vec3>> positions;
+    std::vector<std::vector<geometry::Vec3>> normals;
+  };
+
+  /// One step: the mesh of the document *before* it, and what to call it.
   struct Step {
     std::string label;
-    std::vector<std::vector<geometry::Vec3>> positions;  ///< one vector per object, in object order
+    MeshState mesh;
   };
 
   /// Forgets everything - a new document has no history, and an old history that outlives its document
   /// would undo somebody else's edits into it.
   void clear();
 
-  /// The vertices of a document, in object order - what a step holds. Taken when an operation begins,
+  /// The mesh of a document, in object order - what a step holds. Taken when an operation begins,
   /// because by the time it ends the document is no longer what it was.
-  static std::vector<std::vector<geometry::Vec3>> snapshot(const render::Scene& scene);
+  static MeshState snapshot(const render::Scene& scene);
 
   /// Records one step: `before` is what `snapshot` returned, `label` names the operation. Recording
   /// invalidates the redo stack, because the future that was undone no longer follows from this present.
-  void record(std::string_view label, std::vector<std::vector<geometry::Vec3>> before);
+  void record(std::string_view label, MeshState before);
 
-  /// Puts the top step's vertices back into `document` and moves it to the redo stack. False when there
+  /// Puts the top step's mesh back into `document` - vertices and normals, the whole of what a step
+  /// holds - and moves it to the redo stack. False when there
   /// is nothing to undo, or when the document's shape changed since the step was taken - in which case
   /// the stack is dropped, because a step that does not describe this document describes nothing.
   bool undo(render::Scene& document);

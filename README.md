@@ -5,14 +5,14 @@
 **Eine performante, iGPU-first 3D-Suite für Windows — funktional deckungsgleich mit Blender, architektonisch neu gebaut.**
 
 > Status: **M0, M2, M4 und M6 abgeschlossen; M5 (Geometrie + Shading) und M7 (Plugin-Host) laufen in
-> ihren CPU-prüfbaren Teilen, M1 wartet auf die Build-Maschine — belegter Stand: 64,4 % des Aufwands** (Herleitung in [Dokument 08, §1.1](docs/08-roadmap.md),
+> ihren CPU-prüfbaren Teilen, M1 wartet auf die Build-Maschine — belegter Stand: 67,6 % des Aufwands** (Herleitung in [Dokument 08, §1.1](docs/08-roadmap.md),
 > berechnet von
 > `tools/docs/progress.py`). Das Repository enthält den vollständigen
 > Forschungs-, Architektur- und Umsetzungsplan (Dokumente 00–11) sowie die Werkzeuge, die
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
 > SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files, Blenders eigene
 > Python-Testsuite und der Keymap-Abgleich — zusammen ein Performance-Vertrag mit 880
-> Python-Tests, 49.087 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
+> Python-Tests, 49.184 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
 > ASan+UBSan+LSan, ein zweiter Compiler (clang), die Pyflakes-Regeln für Python, mypy über alle
 > Werkzeuge (Produktionscode bei null Fehlern), die
 > SDNA-Parität gegen die Referenz und ein Gate, das die **hier genannten Zahlen** mit dem
@@ -402,7 +402,7 @@ wäre. Die Tasten sind inzwischen Daten — der Abschnitt darunter.
 Im Shell-Code steht kein `if (ctrl && key == 'S')`. Eine Taste ist ein Ereignis, das Ereignis geht
 durch einen **Stapel von Keymaps**, und was herauskommt, ist ein Operatorname. Die Keymaps sind
 Blenders eigene, aus `sdna/keymap-5.2.json` generiert: 280 Keymaps, 3.095 Bindings. Die Anwendung hatte
-damit drei Operatoren (heute zweiunddreißig, siehe die nächsten Abschnitte). Der Abstand zwischen 3.095 und drei
+damit drei Operatoren (heute dreiunddreißig, siehe die nächsten Abschnitte). Der Abstand zwischen 3.095 und drei
 ist der Punkt dieses Schritts — er wird **gezählt**, nicht überspielt.
 
 ```
@@ -681,8 +681,9 @@ die während des Zugs ganz oben liegt, heißt in der Referenz `Transform Modal M
 | `A`, `Ctrl+A`, `Alt+A` | `ADD_SNAP`, `REMOVE_SNAP` | **übernommen** — `sculper.snap_source` legt einen Punkt unter den Zeiger bzw. nimmt den nächsten weg (s. „Eine Quelle ist ein Punkt, kein Schritt") |
 | `B` (zwei Zeilen auf einem Akkord) | `EDIT_SNAP_SOURCE_OFF/_ON` | **übernommen, als ein Schalter** — die Keymap hält die erste Zeile, `sculper.snap_source_edit` schaltet den Zustand, den die zweite nennt |
 | `R` (zweite Zeile auf demselben Akkord) | `TRACKBALL` | **übernommen, über die `ROTATE`-Zeile** — eine Keymap hält einen Akkord einmal, also antwortet der Operator der ersten Zeile auf den zweiten Druck: `R` zweimal rollt die Drehung als Kugel (s. „`R` noch einmal: die Kugel") |
+| `N` | `ROTATE_NORMALS` | **übernommen** — `sculper.rotate_normals` schaltet während einer Drehung, ob die Normalen mitdrehen (s. „`N` dreht die Normalen mit") |
 
-Siebenunddreißig der 56 Zeilen werden gepusht, die anderen 19 **gezählt** — dieselbe Regel wie bei der
+Achtunddreißig der 56 Zeilen werden gepusht, die anderen 18 **gezählt** — dieselbe Regel wie bei der
 Geste: eine Zeile, deren Akkord schon vergeben ist, wäre toter Datensatz in einer Keymap, die vollständig
 aussieht. Eine davon ist eine Ausnahme, die keine ist: `TRACKBALL` steht in der Referenz auf `R`, genau wie `ROTATE`,
 und zwei Zeilen auf einem Akkord sind eine Zeile — die erste gewinnt. Sie wird also nicht gepusht und
@@ -1411,6 +1412,45 @@ Zeilen derselben Karte — `ADD_SNAP` auf `A` und `Ctrl+A`, `REMOVE_SNAP` auf `A
 ```
 $ … '{"op":"input.event","kind":"key","key":"a"}' '{"op":"input.drain"}'
 # … "operator":"sculper.snap_source","snap_sources":1,"snap_source_edit":false,"snap":false
+```
+
+### `N` dreht die Normalen mit
+
+Eine Drehung bewegt in Blender **zwei** Listen: die Vertices und die Normalen. Nur die erste zu schreiben
+wäre ein Bild, dessen Flächen weiter in die alte Richtung zeigen — der Körper dreht sich, das Licht bleibt
+auf der falschen Seite. Die Zeile `ROTATE_NORMALS` steht in der Referenz auf `N`, in derselben
+`Transform Modal Map` wie `ROTATE` und `TRACKBALL`; sie ist ein **Schalter**, kein Befehl, und sie ist
+seit diesem Schritt übernommen: `sculper.rotate_normals`.
+
+* **`N` gibt es nur während einer Drehung.** Eine Drehung ist die einzige Transformation, in der „drehen
+  sich die Normalen mit" eine Frage ist: ein Move verschiebt Richtungen nicht, eine Skalierung ist keine
+  Drehung. Außerhalb antwortet der Operator `refused` **mit seinem Namen** statt still nichts zu tun — ein
+  Schalter über eine Drehung, die es nicht gibt, wäre ein Versprechen ohne Gegenstand.
+* **Eine Normale ist eine Richtung, kein Ort.** Sie wird um die Achse durch den **Ursprung** gedreht, nicht
+  um den Drehpunkt der Auswahl: derselbe Winkel, dieselbe Achse, kein Versatz. Und **kein Falloff**: ein
+  Gewicht beugt die Fläche, und eine Normale um einen Bruchteil des Winkels zu drehen wäre eine Lüge über
+  die Richtung, in die die Fläche zeigt.
+* **Jedes Ereignis rechnet aus den Originalen**, nicht auf das zuletzt Geschriebene. Deshalb ist `N` an,
+  `N` aus, `N` an **bit-genau** dasselbe Bild wie vorher — der Test vergleicht die Vektoren, nicht den
+  Hash allein —, und ein `N` mitten im Zug setzt die Normalen dorthin zurück, wo sie vor der Drehung
+  standen, während die Vertices stehen bleiben, wo die Hand sie hingebracht hat.
+* **Die Historie trägt beide Hälften.** Aus `std::vector<Vec3>` wurde `History::MeshState` aus Vertices
+  *und* Normalen; ein Schritt, `Esc`, ein `Ctrl+Z` und ein `Ctrl+Shift+Z` stellen beide wieder her. Ein
+  Mesh **ohne** Normalen bleibt ohne (die Größe muss exakt passen): eine leere Liste mit Nullen zu füllen
+  wäre eine Fläche, die plötzlich anders beleuchtet wird, als sie gebaut wurde.
+* **Der `F9`-Kasten kennt den Schalter.** Er justiert den Schritt mit dem `rotate_normals`, mit dem er
+  bestätigt wurde — ein Kasten, der eine andere Hälfte schreibt als der Schritt, wäre ein zweiter Schritt.
+
+```
+$ printf '%s\n' '{"op":"window","width":900,"height":600}' \
+               '{"op":"scene.add","primitive":"cube","size":2}' \
+               '{"op":"frame.select","index":0}' '{"op":"frame.render"}' \
+               '{"op":"input.event","kind":"key","key":"r"}' '{"op":"input.drain"}' \
+               '{"op":"input.event","kind":"move","x":460,"y":300}' '{"op":"input.drain"}' \
+               '{"op":"input.event","kind":"move","x":540,"y":440}' '{"op":"input.drain"}' \
+               '{"op":"input.event","kind":"key","key":"n"}' '{"op":"input.drain"}' | sculper --headless
+# … "operator":"transform.rotate","modal_name":"rotate","rotate_normals":true,"angle":104.866
+# … "operator":"sculper.rotate_normals","modal_name":"rotate","rotate_normals":false,"angle":104.866
 ```
 
 ### Was man verschiebt, kann man auch wegschreiben

@@ -170,6 +170,17 @@ bool Highlight::contains(std::int32_t object) const {
 
 Scene::Scene(SceneLimits limits) : limits_(limits) { reset(); }
 
+bool Scene::set_normals(std::size_t object, const std::vector<Vec3>& normals) {
+  if (object >= objects_.size()) return false;
+  std::vector<Vec3>& target = objects_[object].mesh.normals;
+  // A mesh without normals stays one without: the size has to *match*, and an empty target only accepts
+  // an empty list. Growing normals a mesh never had would invent shading data.
+  if (target.size() != normals.size()) return false;
+  target = normals;
+  ++revision_;
+  return true;
+}
+
 bool Scene::set_positions(std::size_t object, const std::vector<Vec3>& positions) {
   if (object >= objects_.size()) return false;
   std::vector<Vec3>& target = objects_[object].mesh.positions;

@@ -1032,6 +1032,21 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    das der Nutzer raten müsste, und `parts`/`part_names` im Bericht sagen nur, was ganz da ist). Ein
    Parser für beide Formen, weil zwei Parser irgendwann verschieden urteilen. 281 Checks in
    `test_scene`, 1029 in `test_headless`.
+   *Vorhanden (neu):* **die Normalen drehen mit** — `N` während einer Drehung, die Zeile `ROTATE_NORMALS`
+   der `Transform Modal Map`: `sculper.rotate_normals` schaltet, ob eine Drehung neben den Vertices auch
+   die Normalen schreibt. Fünf Entscheidungen: **nur während einer Drehung** (ein Move verschiebt keine
+   Richtung, eine Skalierung ist keine Drehung — außerhalb antwortet der Operator `refused` mit seinem
+   Namen); **eine Normale ist eine Richtung** (gedreht um die Achse durch den Ursprung, nicht um den
+   Drehpunkt, und ohne Falloff: ein Gewicht beugt die Fläche, ein halber Winkel wäre eine Lüge über die
+   Blickrichtung); **jedes Ereignis rechnet aus den Originalen**, nicht auf das zuletzt Geschriebene, also
+   ist `N` an/aus bit-genau umkehrbar und ein `N` mitten im Zug setzt die Normalen zurück, während die
+   Vertices stehen bleiben; **die Historie trägt beide Hälften** (`History::MeshState` aus Vertices und
+   Normalen, `Esc`/`Ctrl+Z`/`Ctrl+Shift+Z` stellen beide wieder her, ein Mesh ohne Normalen bleibt ohne);
+   und **der `F9`-Kasten kennt den Schalter** (er justiert mit dem `rotate_normals`, mit dem der Schritt
+   bestätigt wurde). Der Bericht hat ein Feld `rotate_normals`; ein neuer Operator (dreiunddreißig), und
+   weil `ROTATE_NORMALS` in der Referenz auf einem freien Akkord liegt (`N`, ohne Modifikator), sind es
+   jetzt achtunddreißig gepushte und 18 gezählte Zeilen der 56. 2796 Checks in `test_application`, 1637 in
+   `test_headless`, 49.184 insgesamt.
    Dazu `sculper/shell/input/ime.{h,cc}` für die Eingabemethoden. Die Regel, die zählt: **eine
    offene Komposition schluckt die Tastatur.** Enter schließt ab, Escape verwirft, alles andere
    gehört dem IME — sonst feuert das Tippen von „ni" in einer japanischen Komposition die Tasten N

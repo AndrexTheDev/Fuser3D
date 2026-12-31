@@ -335,6 +335,9 @@ class Application {
   /// and these are the source. They belong to the operation: a new transform starts without any.
   const std::vector<geometry::Vec3>& snap_sources() const { return snap_sources_; }
   bool snap_source_edit() const { return move_.source_vertex >= 0; }
+  /// Whether the turn in flight writes the vertex normals along with the vertices (`N`). On by default:
+  /// a rotation turns a surface, and the normals are part of that surface.
+  bool rotate_normals() const { return move_.rotate_normals; }
   const geometry::Vec3& trackball_axis() const { return move_.trackball_axis; }
   /// The tool setting on its own, what `Shift+Tab` flips and `Ctrl` does not touch: a user who turned
   /// snapping on keeps it on after letting go of the key.
@@ -736,6 +739,11 @@ class Application {
     std::int32_t start_y = 0;
     std::vector<std::int32_t> objects;
     std::vector<std::vector<geometry::Vec3>> originals;
+    /// The normals as they were when the session (or its current mode) began: a turn writes them from
+    /// here, exactly as it writes the vertices from `originals`.
+    std::vector<std::vector<geometry::Vec3>> original_normals;
+    /// `N`: whether a turn writes the normals at all. On by default.
+    bool rotate_normals = true;
     geometry::Vec3 offset{};
     /// Which components the pointer may write: (1,1,1) while free, one axis or one plane after `X`/`Y`/`Z`.
     TransformAxis constraint = TransformAxis::kNone;
@@ -748,7 +756,9 @@ class Application {
     float falloff = 0.0f;
     std::vector<std::int32_t> dragged;
     std::vector<std::vector<geometry::Vec3>> dragged_originals;
-    std::optional<std::vector<std::vector<geometry::Vec3>>> before{};
+    /// The whole document - vertices *and* normals - before the session began: the undo step and the
+    /// `Esc` both come from here.
+    std::optional<History::MeshState> before{};
     /// Whether a switch of the transformation (`G`/`R`/`S` mid-drag) has already baked a picture into
     /// the originals. The numbers of the *current* mode then no longer describe the whole change - the
     /// step is still one step, and telling "the hand did something" from "the hand did nothing" needs
@@ -800,6 +810,10 @@ class Application {
     float factor = 1.0f;
     std::vector<std::int32_t> objects;
     std::vector<std::vector<geometry::Vec3>> originals;
+    /// The normals the step started from and whether it wrote them: `F9` re-applies the same step, and a
+    /// step that turned them has to turn them again when its angle changes.
+    std::vector<std::vector<geometry::Vec3>> original_normals;
+    bool rotate_normals = true;
     geometry::Vec3 offset{};
     /// The view axis a turn was measured about, captured when it was confirmed: `R` without a world axis
     /// turns about the view, and a camera that moved afterwards must not make `F9` re-apply the angle

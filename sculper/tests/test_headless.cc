@@ -2646,6 +2646,58 @@ void test_a_second_r_is_a_trackball_and_the_report_says_so() {
   CHECK(string_field(result, "viewport_hash") == flat);
 }
 
+void test_n_says_whether_a_turn_writes_the_normals() {
+  // `N` during a turn (`ROTATE_NORMALS`): the vertices turn and the shading does not. Over the text
+  // channel that is one more field - `rotate_normals` - and a picture that changes when it is pressed,
+  // because the half of the mesh the turn was writing goes back to where it pointed.
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"window\",\"width\":900,\"height\":600}", &result, &error));
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":2}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.select\",\"index\":0}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  const std::string flat = string_field(result, "viewport_hash");
+
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"r\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"modal_name\":\"rotate\""));
+  CHECK(contains(result, "\"rotate_normals\":true"));  // a turn writes both halves unless told otherwise
+  // The press lands on the pivot, so this event is the reference the hand is measured from.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"move\",\"x\":460,\"y\":300}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"move\",\"x\":540,\"y\":440}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(std::abs(real_field(result, "angle")) > 0.1);
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  const std::string turned = string_field(result, "viewport_hash");
+  CHECK(turned != flat);
+
+  // `N` off, then on: the shading comes back to exactly the picture it had, because the normals are
+  // derived from the originals on every event instead of being turned on top of themselves.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"n\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"rotate_normals\":false"));
+  CHECK(contains(result, "\"operator\":\"sculper.rotate_normals\""));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  const std::string kept = string_field(result, "viewport_hash");
+  CHECK(kept != turned);  // the vertices stand where the turn put them, the light lands differently
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"n\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"rotate_normals\":true"));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(string_field(result, "viewport_hash") == turned);
+
+  // The step that ends here is one step, and undo takes both halves back.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"enter\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"modal\":false"));
+  CHECK(contains(result, "\"undo\":1"));
+  CHECK(run(session, "{\"op\":\"edit.undo\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(string_field(result, "viewport_hash") == flat);
+}
+
 void test_g_r_and_s_switch_the_transform_that_is_running() {
   // The three rows that name a transformation *during* one - `TRANSLATE`, `ROTATE`, `RESIZE` - from the
   // text channel: `r` mid-move hands the session to the turn, `s` hands it to the scale, and the report
@@ -3003,6 +3055,7 @@ int main() {
   test_ctrl_snaps_the_move_and_shift_tab_turns_it_on();
   test_g_r_and_s_switch_the_transform_that_is_running();
   test_a_second_r_is_a_trackball_and_the_report_says_so();
+  test_n_says_whether_a_turn_writes_the_normals();
   test_the_middle_button_reads_the_axis_off_the_hand();
   test_a_snap_source_is_a_point_and_the_report_counts_it();
   test_an_obj_file_from_disk_reaches_the_picture();
