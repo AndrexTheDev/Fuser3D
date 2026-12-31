@@ -12,7 +12,7 @@
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
 > SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files, Blenders eigene
 > Python-Testsuite und der Keymap-Abgleich — zusammen ein Performance-Vertrag mit 880
-> Python-Tests, 49.184 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
+> Python-Tests, 49.259 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
 > ASan+UBSan+LSan, ein zweiter Compiler (clang), die Pyflakes-Regeln für Python, mypy über alle
 > Werkzeuge (Produktionscode bei null Fehlern), die
 > SDNA-Parität gegen die Referenz und ein Gate, das die **hier genannten Zahlen** mit dem
@@ -402,7 +402,7 @@ wäre. Die Tasten sind inzwischen Daten — der Abschnitt darunter.
 Im Shell-Code steht kein `if (ctrl && key == 'S')`. Eine Taste ist ein Ereignis, das Ereignis geht
 durch einen **Stapel von Keymaps**, und was herauskommt, ist ein Operatorname. Die Keymaps sind
 Blenders eigene, aus `sdna/keymap-5.2.json` generiert: 280 Keymaps, 3.095 Bindings. Die Anwendung hatte
-damit drei Operatoren (heute dreiunddreißig, siehe die nächsten Abschnitte). Der Abstand zwischen 3.095 und drei
+damit drei Operatoren (heute vierunddreißig, siehe die nächsten Abschnitte). Der Abstand zwischen 3.095 und drei
 ist der Punkt dieses Schritts — er wird **gezählt**, nicht überspielt.
 
 ```
@@ -682,8 +682,9 @@ die während des Zugs ganz oben liegt, heißt in der Referenz `Transform Modal M
 | `B` (zwei Zeilen auf einem Akkord) | `EDIT_SNAP_SOURCE_OFF/_ON` | **übernommen, als ein Schalter** — die Keymap hält die erste Zeile, `sculper.snap_source_edit` schaltet den Zustand, den die zweite nennt |
 | `R` (zweite Zeile auf demselben Akkord) | `TRACKBALL` | **übernommen, über die `ROTATE`-Zeile** — eine Keymap hält einen Akkord einmal, also antwortet der Operator der ersten Zeile auf den zweiten Druck: `R` zweimal rollt die Drehung als Kugel (s. „`R` noch einmal: die Kugel") |
 | `N` | `ROTATE_NORMALS` | **übernommen** — `sculper.rotate_normals` schaltet während einer Drehung, ob die Normalen mitdrehen (s. „`N` dreht die Normalen mit") |
+| `Alt` (drei Zeilen auf einem Akkord) | `PASSTHROUGH_NAVIGATE`, `NODE_ATTACH_OFF/_ON` | **übernommen, eine von drei** — `sculper.passthrough_navigate` gibt während eines Zugs die Mitteltaste an die Navigation zurück; die beiden `NODE_ATTACH_*`-Zeilen bleiben gezählt, weil es keinen Node-Editor gibt, an dem sie etwas befestigen könnten (s. „`Alt` lässt die Navigation durch") |
 
-Achtunddreißig der 56 Zeilen werden gepusht, die anderen 18 **gezählt** — dieselbe Regel wie bei der
+Neununddreißig der 56 Zeilen werden gepusht, die anderen 17 **gezählt** — dieselbe Regel wie bei der
 Geste: eine Zeile, deren Akkord schon vergeben ist, wäre toter Datensatz in einer Keymap, die vollständig
 aussieht. Eine davon ist eine Ausnahme, die keine ist: `TRACKBALL` steht in der Referenz auf `R`, genau wie `ROTATE`,
 und zwei Zeilen auf einem Akkord sind eine Zeile — die erste gewinnt. Sie wird also nicht gepusht und
@@ -1412,6 +1413,50 @@ Zeilen derselben Karte — `ADD_SNAP` auf `A` und `Ctrl+A`, `REMOVE_SNAP` auf `A
 ```
 $ … '{"op":"input.event","kind":"key","key":"a"}' '{"op":"input.drain"}'
 # … "operator":"sculper.snap_source","snap_sources":1,"snap_source_edit":false,"snap":false
+```
+
+### `Alt` lässt die Navigation durch
+
+Eine Transformation ist ein Zug, der die Hand bindet: solange sie läuft, gehört die Maus dem Modell. Das
+ist richtig, bis man die Rückseite sehen will — und dann ist es falsch, den Zug abzubrechen, nur um zu
+schauen. Genau dafür steht `PASSTHROUGH_NAVIGATE` in der Referenz, auf `Alt`, in derselben
+`Transform Modal Map` wie `ROTATE` und `TRACKBALL`; seit diesem Schritt ist die Zeile übernommen:
+`sculper.passthrough_navigate`.
+
+* **Die Taste ist der Zustand, nicht ein Befehl.** Die Zeile ist `ANY`: der Druck schaltet ihn ein, das
+  Loslassen aus. Er lebt so lange wie der Zug — wie `Shift` und `Ctrl`, und wie die stirbt er mit ihm.
+* **`Alt` nimmt der Mitteltaste den Zug weg.** Solange er gehalten wird, gehen Mitteltaste und Rad an die
+  **Navigation**: `MMB` orbitet, `Shift+MMB` panned, `Ctrl+MMB` zoomt — die Zeilen, die eine Hand ohne
+  Modifikator träfe. Die `Alt`-Zeilen der 3D-Ansicht (`view3d.view_axis`, `view3d.view_center_pick`) sind
+  bewusst **nicht** die Antwort: ein Sprung auf eine Achse ist keine Navigation, und ein Zug, der beim
+  Drücken der Mitteltaste auf die Vorderansicht springt, wäre ein Fehler, den man nicht mehr wegdiskutiert.
+* **Die linke und die rechte Taste passieren nie.** Sie gehören dem Werkzeug und dem Verb; ein
+  Transform, der zur Auswahl wird, weil ein Finger auf `Alt` liegt, wäre kein Passthrough mehr.
+* **Ohne `Alt` bleibt alles, wie es war**: `MMB` ist während eines Zugs `AUTOCONSTRAIN` (Schritt 67), und
+  der Test prüft beide Antworten auf derselben Taste hintereinander.
+* **Das Bild wird neu verankert.** Wenn die Navigation endet, wird der Zug gebacken: dieselbe
+  `bake_picture`, die `G`/`R`/`S` mitten im Zug benutzt. Die Kamera hat sich bewegt, also bedeutet
+  derselbe Bildschirm-Offset einen anderen Welt-Offset — ohne den Bake würde das Modell beim nächsten
+  Zucken der Hand springen. Der Bake übernimmt auch die **Normalen** aus dem Bild (Schritt 69), sodass
+  beide Schritte zusammenpassen: ein Zug, der gedreht, orbitet und weitergezogen wird, bleibt *eine*
+  Stufe, ein `Esc`, ein `Ctrl+Z`.
+
+```
+$ printf '%s\n' '{"op":"window","width":900,"height":600}' \
+               '{"op":"scene.add","primitive":"cube","size":2}' \
+               '{"op":"frame.select","index":0}' '{"op":"frame.render"}' \
+               '{"op":"input.event","kind":"key","key":"g"}' '{"op":"input.drain"}' \
+               '{"op":"input.event","kind":"move","x":520,"y":330}' '{"op":"input.drain"}' \
+               '{"op":"input.event","kind":"key","key":"leftalt"}' '{"op":"input.drain"}' \
+               '{"op":"input.event","kind":"press","button":"middle","x":520,"y":330,"alt":true}' \
+               '{"op":"input.drain"}' \
+               '{"op":"input.event","kind":"move","x":600,"y":330,"alt":true}' '{"op":"input.drain"}' \
+               '{"op":"input.event","kind":"release","button":"middle","x":600,"y":330,"alt":true}' \
+               '{"op":"input.drain"}' | sculper --headless
+# … "operator":"sculper.passthrough_navigate","modal_name":"translate","passthrough":true
+# … "operator":"view3d.rotate","modal_name":"translate","passthrough":true,"nav":"orbit"
+#     … und "offset":{"x":0.520,"y":0.508,"z":-0.016}: unverändert, die Taste war nicht die des Zugs
+# … "modal_name":"translate","passthrough":true,"nav":"none","offset":{"x":0.000,"y":0.000,"z":0.000}
 ```
 
 ### `N` dreht die Normalen mit

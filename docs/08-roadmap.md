@@ -1047,6 +1047,31 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    weil `ROTATE_NORMALS` in der Referenz auf einem freien Akkord liegt (`N`, ohne Modifikator), sind es
    jetzt achtunddreißig gepushte und 18 gezählte Zeilen der 56. 2796 Checks in `test_application`, 1637 in
    `test_headless`, 49.184 insgesamt.
+   *Vorhanden (neu):* **`Alt` lässt die Navigation durch** — `PASSTHROUGH_NAVIGATE`, die `Alt`-Zeile der
+   `Transform Modal Map`: `sculper.passthrough_navigate` gibt während eines Zugs Mitteltaste und Rad an die
+   Navigation zurück, damit man die Rückseite sehen kann, ohne den Zug abzubrechen. Fünf Entscheidungen:
+   **die Taste ist der Zustand** (`ANY`: ein beim Druck, aus beim Loslassen, und wie `Shift` stirbt er mit
+   dem Zug); **`Alt` nimmt der Mitteltaste den Zug weg** (Mitteltaste orbitet, `Shift+Mitteltaste` panned,
+   `Strg+Mitteltaste` zoomt — die Zeilen einer Hand ohne Modifikator; die `Alt`-Zeilen der 3D-Ansicht,
+   `view3d.view_axis` und `view3d.view_center_pick`, sind bewusst *nicht* die Antwort, weil ein Sprung auf
+   eine Achse keine Navigation ist); **links und rechts passieren nie** (sie gehören Werkzeug und Verb —
+   ein Transform, der zur Auswahl wird, wäre kein Passthrough); **ohne `Alt` bleibt alles** (`MMB` ist
+   während eines Zugs `AUTOCONSTRAIN`, beide Antworten auf derselben Taste geprüft); und **das Bild wird
+   neu verankert** (endet die Navigation, backt dieselbe `bake_picture` wie `G`/`R`/`S` — samt Normalen aus
+   Schritt 69 —, weil die Kamera sich bewegt hat und derselbe Bildschirm-Offset jetzt ein anderer
+   Welt-Offset wäre; ohne den Bake spränge das Modell beim nächsten Zucken der Hand). Nebenbei zwei
+   Kleinigkeiten, die der Umbau erzwingt: eine `ANY`-Zeile **nimmt den ganzen Akkord** (sonst hätte der Bau
+   die beiden `NODE_ATTACH_*`-Zeilen daneben gepusht, die auf demselben `Alt` liegen), und ein
+   Navigation-Zug **besitzt den Zeiger** (er wird vor den Zahlen des Zugs gefragt). Der Bericht hat ein
+   Feld `passthrough`, die Headless-Sprache den Tastennamen `leftalt`; ein neuer Operator
+   (vierunddreißig), neununddreißig gepushte und 17 gezählte Zeilen der 56. 2825 Checks in
+   `test_application`, 1683 in `test_headless`, 49.259 insgesamt.
+
+   *Nicht gebaut, und warum:* die acht `AUTOIK_CHAIN_LEN_*`-Zeilen sind der Kettenlängen-Griff für
+   Auto-IK auf **Knochen**. Dieses Dokument hält an keiner Stelle Arme oder Bones; einen Kettenlängen-Regler
+   ohne Kette zu bauen wäre ein Schalter über ein Feature, das es nicht gibt — die Zeilen bleiben gezählt,
+   bis es ein Rig gibt. Dasselbe für die beiden `NODE_ATTACH_*`-Zeilen (kein Node-Editor) und für
+   `STRIP_CLAMP_TOGGLE`/`VERT_EDGE_SLIDE` (keine Strips, keine Kanten-Auswahl).
    Dazu `sculper/shell/input/ime.{h,cc}` für die Eingabemethoden. Die Regel, die zählt: **eine
    offene Komposition schluckt die Tastatur.** Enter schließt ab, Escape verwirft, alles andere
    gehört dem IME — sonst feuert das Tippen von „ni" in einer japanischen Komposition die Tasten N

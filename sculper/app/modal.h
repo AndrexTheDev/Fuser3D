@@ -53,7 +53,7 @@ enum class ModalVerb : std::uint8_t { kNone = 0, kCancel, kApply };
 constexpr std::uint32_t kStandardModalRows = 8;
 constexpr std::uint32_t kPushedModalRows = 3;
 
-/// The same for the move's map, `Transform Modal Map`: fifty-six rows, of which thirty-eight are pushed -
+/// The same for the move's map, `Transform Modal Map`: fifty-six rows, of which thirty-nine are pushed -
 /// the two verbs (`Any+Esc` and `Any+RMB` cancel, `Any+LMB`, `Any+Enter`, `Any+NumpadEnter` and
 /// `Any+Space` confirm), the six axis rows (`X`/`Y`/`Z` constrain one axis, `Shift+X`/`Shift+Y`/`Shift+Z`
 /// the plane perpendicular to it), the eight falloff rows (`PageUp`/`PageDown` and the wheel, each with
@@ -62,14 +62,16 @@ constexpr std::uint32_t kPushedModalRows = 3;
 /// snapping rows (`LeftCtrl` and `RightCtrl`, press and release, and `Shift+Tab`) and the three rows that
 /// switch the transformation mid-drag (`G`, `R`, `S`), the three rows that make a constraint *out of the
 /// hand* (`C` releases it, `MouseMiddle` and `Shift+MouseMiddle` derive it) and the four that name a
-/// *point* to snap onto (`A`, `Alt+A`, `Ctrl+A`, `B`) and the one that says the mesh is not only its
-/// vertices (`N`). The rest is the transform tool's own vocabulary -
-/// the IK chain length, `TRACKBALL`, the strip clamp and the edge slide - and is counted rather than
-/// pushed. One of those counted rows is nevertheless *answered*: `TRACKBALL` shares its chord with
-/// `ROTATE`, and the operator behind `ROTATE` is what reads the second press (see
-/// `transform_row_is_trackball`).
+/// *point* to snap onto (`A`, `Alt+A`, `Ctrl+A`, `B`), the one that says the mesh is not only its
+/// vertices (`N`) and the one that hands the view its buttons back while a transform runs (`Alt`,
+/// `PASSTHROUGH_NAVIGATE`). The rest is the transform tool's own vocabulary - the IK chain length,
+/// `TRACKBALL`, the strip clamp and the edge slide - and is counted rather than pushed. Two of those
+/// counted rows are nevertheless *answered*: `TRACKBALL` shares its chord with `ROTATE`, and the
+/// operator behind `ROTATE` is what reads the second press (see `transform_row_is_trackball`); the two
+/// `NODE_ATTACH_*` rows share `Alt` with `PASSTHROUGH_NAVIGATE`, which is the state they would name if
+/// this build had a node editor to attach to (it does not).
 constexpr std::uint32_t kTransformModalRows = 56;
-constexpr std::uint32_t kPushedTransformRows = 38;
+constexpr std::uint32_t kPushedTransformRows = 39;
 
 /// `"CANCEL"` -> `kCancel`, `"APPLY"` or `"CONFIRM"` -> `kApply`, everything else `kNone`. Exact, in
 /// Blender's spelling, because the value comes out of the reference's table and a fuzzy match would make
@@ -158,6 +160,11 @@ bool transform_row_is_snap_source_edit(std::string_view value);
 /// they point. A transform writes a mesh, and a mesh is more than its vertices; this is the one row of the
 /// map that says so.
 bool transform_row_is_rotate_normals(std::string_view value);
+
+/// `PASSTHROUGH_NAVIGATE` - `Alt` held during a transform: the middle button and the wheel stop being the
+/// transform's and become the view's, so a model can be turned around while it is being moved. The row is
+/// `ANY`, because the state ends when the key does.
+bool transform_row_is_passthrough_navigate(std::string_view value);
 
 /// The grid a snapped number lands on: Blender's defaults for the three transformations, and the reason
 /// there are three numbers and not one - a unit of world space, five degrees and a tenth of a factor are

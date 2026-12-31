@@ -2698,6 +2698,94 @@ void test_n_says_whether_a_turn_writes_the_normals() {
   CHECK(string_field(result, "viewport_hash") == flat);
 }
 
+void test_alt_hands_the_middle_button_to_the_view() {
+  // `PASSTHROUGH_NAVIGATE`: `leftalt` during a transform, and the middle button stops being the
+  // transform's. Over the text channel that is one more field - `passthrough` - and a camera that moves
+  // while the `offset` stands still: the two numbers that prove which of the two answered.
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"window\",\"width\":900,\"height\":600}", &result, &error));
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":2}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.select\",\"index\":0}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"g\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"modal_name\":\"translate\""));
+  CHECK(contains(result, "\"passthrough\":false"));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"move\",\"x\":520,\"y\":330}", &result,
+            &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  // `offset` is an object, and the whole object is the claim: read it out once, compare it later.
+  const auto offset_text = [](const std::string& line) {
+    const std::size_t at = line.find("\"offset\":{");
+    if (at == std::string::npos) return std::string();
+    return line.substr(at, line.find('}', at) - at + 1);
+  };
+  const std::string moved_offset = offset_text(result);
+  CHECK(moved_offset != "\"offset\":{\"x\":0.000,\"y\":0.000,\"z\":0.000}");  // the move moved
+
+  // `leftalt`: the state, named by the row.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"leftalt\"}", &result,
+            &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operator\":\"sculper.passthrough_navigate\""));
+  CHECK(contains(result, "\"keymap\":\"Sculper Transform\""));
+  CHECK(contains(result, "\"passthrough\":true"));
+  CHECK(contains(result, "\"modal_name\":\"translate\""));  // the transform is still open
+
+  // `Alt` + middle: an orbit, and the move's number does not twitch.
+  CHECK(run(session,
+            "{\"op\":\"input.event\",\"kind\":\"press\",\"button\":\"middle\",\"x\":520,\"y\":330,"
+            "\"alt\":true}",
+            &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operator\":\"view3d.rotate\""));
+  CHECK(contains(result, "\"nav\":\"orbit\""));
+  CHECK(contains(result, "\"modal_name\":\"translate\""));
+  CHECK(run(session,
+            "{\"op\":\"input.event\",\"kind\":\"move\",\"x\":600,\"y\":330,\"alt\":true}",
+            &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"nav\":\"orbit\""));
+  CHECK(contains(result, "\"view_moved\":true"));
+  CHECK(offset_text(result) == moved_offset);  // unchanged: the button was not the transform's
+  CHECK(real_field(result, "view_yaw") != real_field(result, "view_pitch"));  // the camera turned
+
+  // The release ends the drag and bakes the picture: the offset is neutral again, the model stays where it
+  // is, and the transform is still running - the hand never let go of it.
+  CHECK(run(session,
+            "{\"op\":\"input.event\",\"kind\":\"release\",\"button\":\"middle\",\"x\":600,\"y\":330,"
+            "\"alt\":true}",
+            &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"modal_name\":\"translate\""));
+  CHECK(contains(result, "\"offset\":{\"x\":0.000,\"y\":0.000,\"z\":0.000}"));
+  CHECK(contains(result, "\"passthrough\":true"));
+
+  // `Alt` up: the state is over, and the plain middle button is the transform's again - `AUTOCONSTRAIN`,
+  // the row from the sixty-seventh step, without the view moving at all.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"keyup\",\"key\":\"leftalt\"}", &result,
+            &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"passthrough\":false"));
+  CHECK(contains(result, "\"operator\":\"sculper.passthrough_navigate\""));
+  CHECK(run(session,
+            "{\"op\":\"input.event\",\"kind\":\"press\",\"button\":\"middle\",\"x\":520,\"y\":330}",
+            &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operator\":\"sculper.autoconstrain\""));
+  CHECK(contains(result, "\"nav\":\"none\""));
+
+  // The step that ends here is one step, and the key outlives neither of them.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"enter\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"undo\":1"));
+  CHECK(contains(result, "\"undo_label\":\"Move\""));
+  CHECK(contains(result, "\"passthrough\":false"));
+}
+
 void test_g_r_and_s_switch_the_transform_that_is_running() {
   // The three rows that name a transformation *during* one - `TRANSLATE`, `ROTATE`, `RESIZE` - from the
   // text channel: `r` mid-move hands the session to the turn, `s` hands it to the scale, and the report
@@ -3055,6 +3143,7 @@ int main() {
   test_ctrl_snaps_the_move_and_shift_tab_turns_it_on();
   test_g_r_and_s_switch_the_transform_that_is_running();
   test_a_second_r_is_a_trackball_and_the_report_says_so();
+  test_alt_hands_the_middle_button_to_the_view();
   test_n_says_whether_a_turn_writes_the_normals();
   test_the_middle_button_reads_the_axis_off_the_hand();
   test_a_snap_source_is_a_point_and_the_report_counts_it();

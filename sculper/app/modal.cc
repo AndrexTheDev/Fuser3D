@@ -88,6 +88,10 @@ bool transform_row_is_constraint_off(std::string_view value) { return value == "
 
 bool transform_row_is_rotate_normals(std::string_view value) { return value == "ROTATE_NORMALS"; }
 
+bool transform_row_is_passthrough_navigate(std::string_view value) {
+  return value == "PASSTHROUGH_NAVIGATE";
+}
+
 bool transform_row_is_snap_source(std::string_view value) {
   return value == "ADD_SNAP" || value == "REMOVE_SNAP";
 }

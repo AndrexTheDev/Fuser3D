@@ -338,6 +338,9 @@ class Application {
   /// Whether the turn in flight writes the vertex normals along with the vertices (`N`). On by default:
   /// a rotation turns a surface, and the normals are part of that surface.
   bool rotate_normals() const { return move_.rotate_normals; }
+  /// Whether `Alt` is letting the view through (`PASSTHROUGH_NAVIGATE`): while it is on, the middle button
+  /// and the wheel belong to navigation and the transform keeps its numbers. Dies with the transform.
+  bool nav_passthrough() const { return move_.passthrough_nav; }
   const geometry::Vec3& trackball_axis() const { return move_.trackball_axis; }
   /// The tool setting on its own, what `Shift+Tab` flips and `Ctrl` does not touch: a user who turned
   /// snapping on keeps it on after letting go of the key.
@@ -541,7 +544,8 @@ class Application {
   /// of keys that silently stop working, so it is a refusal from `open` and not a warning.
   bool setup_keymaps(std::string* reason);
   /// One key event through the stack. Fills in `outcome`'s key fields.
-  void key_event(const shell::input::Event& event, InputOutcome* outcome);
+  void key_event(const shell::input::Event& event, InputOutcome* outcome,
+                 bool past_transform = false);
   /// A press that a tool's row turned into `view3d.select`/`view3d.select_box`: begins the gesture with
   /// the verb the row asked for. False when there is nothing to begin in (no picture, or a press
   /// outside it in a tool that is not armed for one shot).
@@ -744,6 +748,10 @@ class Application {
     std::vector<std::vector<geometry::Vec3>> original_normals;
     /// `N`: whether a turn writes the normals at all. On by default.
     bool rotate_normals = true;
+    /// `Alt` (`PASSTHROUGH_NAVIGATE`): the middle button and the wheel go to the view instead of to the
+    /// move. A key state like `Shift`, so it dies with the session - and unlike `Shift` it is a *mode*,
+    /// which is why it is a flag and not a mask read off the event.
+    bool passthrough_nav = false;
     geometry::Vec3 offset{};
     /// Which components the pointer may write: (1,1,1) while free, one axis or one plane after `X`/`Y`/`Z`.
     TransformAxis constraint = TransformAxis::kNone;
