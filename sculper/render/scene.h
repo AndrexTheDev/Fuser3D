@@ -149,6 +149,9 @@ class Scene {
   /// range or the count differs from the mesh's: a translation must not change the topology, and a door
   /// that silently resized a mesh would be a modelling operator wearing a transform's name.
   bool set_positions(std::size_t object, const std::vector<Vec3>& positions);
+  /// The same for the vertex normals: a turn can rotate them with the geometry (`N`), and a step that
+  /// undid the positions but kept the turned normals would shade the old picture into the new one.
+  bool set_normals(std::size_t object, const std::vector<Vec3>& normals);
 
   std::uint32_t triangles() const;
   std::uint32_t vertices() const;

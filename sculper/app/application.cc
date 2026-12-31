@@ -510,9 +510,10 @@ bool Application::build_transform_modal(std::string* reason) {
     const bool autoconstrain = transform_row_is_autoconstrain(row.op);
     const bool snap_source = transform_row_is_snap_source(row.op);
     const bool snap_source_edit = transform_row_is_snap_source_edit(row.op);
+    const bool rotate_normals = transform_row_is_rotate_normals(row.op);
     if (verb == ModalVerb::kNone && axis == TransformAxis::kNone && step == FalloffStep::kNone &&
         !precision && !snap_invert && !snap_toggle && !switch_mode && !constraint_off &&
-        !autoconstrain && !snap_source && !snap_source_edit) {
+        !autoconstrain && !snap_source && !snap_source_edit && !rotate_normals) {
       ++transform_rows_skipped_;
       continue;
     }
@@ -573,6 +574,16 @@ bool Application::build_transform_modal(std::string* reason) {
         if (reason != nullptr) {
           *reason = "the move's keymap storage is too small for the precision rows";
         }
+        return false;
+      }
+      continue;
+    }
+    if (rotate_normals) {
+      // `N`: no argument - the key is a toggle, and the state it flips is the one the row names.
+      copy.op = operator_name(Operator::kRotateNormals);
+      copy.args = {};
+      if (!transform_modal_keymap_->add(copy)) {
+        if (reason != nullptr) *reason = "the move's keymap storage is too small for the normals row";
         return false;
       }
       continue;
@@ -735,6 +746,12 @@ bool Application::begin_move(const shell::input::Event& event, ModalOp op) {
   move_.trackball_x = 0;
   move_.trackball_y = 0;
   move_.source_vertex = -1;
+  move_.original_normals.clear();
+  for (std::int32_t object : move_.objects) {
+    move_.original_normals.push_back(
+        scene->objects()[static_cast<std::size_t>(object)].mesh.normals);
+  }
+  move_.rotate_normals = true;
   snap_sources_.clear();
   move_.baked = false;
   // The pivot is the mean of the selected vertices: a point a hand can predict, and one the operation
@@ -870,6 +887,11 @@ void apply_weighted(render::Scene* scene, const WeightedMove& weighted) {
 struct WeightedRotation {
   const std::vector<std::int32_t>* objects = nullptr;
   const std::vector<std::vector<geometry::Vec3>>* originals = nullptr;
+  /// The normals the turn starts from, and whether it writes them. `N` during a turn says no: the
+  /// vertices move and the shading stays where it points - a deliberately wrong-looking picture that a
+  /// later step (a mirror, a shear) needs, and the only way to see that a turn writes more than geometry.
+  const std::vector<std::vector<geometry::Vec3>>* original_normals = nullptr;
+  bool normals_follow = true;
   const std::vector<std::int32_t>* dragged = nullptr;
   const std::vector<std::vector<geometry::Vec3>>* dragged_originals = nullptr;
   geometry::Vec3 pivot{};
@@ -904,6 +926,23 @@ void apply_rotation(render::Scene* scene, const WeightedRotation& rotation) {
       turned.push_back(rotated_around(rotation.pivot, rotation.axis, rotation.angle, position));
     }
     scene->set_positions(static_cast<std::size_t>((*rotation.objects)[index]), turned);
+    if (rotation.original_normals == nullptr ||
+        index >= rotation.original_normals->size()) {
+      continue;
+    }
+    // A normal is a direction, so it is turned about the axis but not about the pivot: no falloff either
+    // - a weight bends the surface, and rotating a normal by a fraction of an angle is a lie about which
+    // way the face points. `N` off means the old normals are written back, which is what makes toggling
+    // it mid-turn put them back instead of leaving them turned.
+    const std::vector<geometry::Vec3>& normals = (*rotation.original_normals)[index];
+    std::vector<geometry::Vec3> written;
+    written.reserve(normals.size());
+    for (const geometry::Vec3& normal : normals) {
+      written.push_back(rotation.normals_follow
+                            ? rotated_around(geometry::Vec3{}, rotation.axis, rotation.angle, normal)
+                            : normal);
+    }
+    scene->set_normals(static_cast<std::size_t>((*rotation.objects)[index]), written);
   }
   if (!rotation.proportional || rotation.dragged == nullptr ||
       rotation.dragged_originals == nullptr) {
@@ -1238,12 +1277,22 @@ void Application::reapply_move() {
       document_->set_positions(static_cast<std::size_t>(move_.dragged[index]),
                                move_.dragged_originals[index]);
     }
+    // A neutral number leaves the *normals* alone as well - `N` off and back on must be a picture that
+    // comes all the way back, and that includes the half of the mesh the rotation was writing.
+    for (std::size_t index = 0; index < move_.objects.size(); ++index) {
+      if (index < move_.original_normals.size()) {
+        document_->set_normals(static_cast<std::size_t>(move_.objects[index]),
+                               move_.original_normals[index]);
+      }
+    }
     viewport_key_ = 0;
     return;
   }
   if (modal_ == ModalOp::kRotate) {
     const WeightedRotation rotation{&move_.objects,
                                     &move_.originals,
+                                    &move_.original_normals,
+                                    move_.rotate_normals,
                                     &move_.dragged,
                                     &move_.dragged_originals,
                                     move_.pivot,
@@ -1367,17 +1416,20 @@ bool Application::end_move(bool apply) {
     // last mode and keep what the earlier ones did. The snapshot is the state from before the session,
     // which is what `Esc` promises - the same bytes the undo step would put back.
     bool restored = false;
-    if (move_.before.has_value() && move_.before->size() == document_->objects().size()) {
+    if (move_.before.has_value() && move_.before->positions.size() == document_->objects().size()) {
       bool shape_matches = true;
-      for (std::size_t index = 0; index < move_.before->size(); ++index) {
-        if ((*move_.before)[index].size() != document_->objects()[index].mesh.positions.size()) {
+      for (std::size_t index = 0; index < move_.before->positions.size(); ++index) {
+        if ((*move_.before).positions[index].size() !=
+                document_->objects()[index].mesh.positions.size() ||
+            (*move_.before).normals[index].size() != document_->objects()[index].mesh.normals.size()) {
           shape_matches = false;
           break;
         }
       }
       if (shape_matches) {
-        for (std::size_t index = 0; index < move_.before->size(); ++index) {
-          document_->set_positions(index, (*move_.before)[index]);
+        for (std::size_t index = 0; index < move_.before->positions.size(); ++index) {
+          document_->set_positions(index, (*move_.before).positions[index]);
+          document_->set_normals(index, (*move_.before).normals[index]);
         }
         restored = true;
       }
@@ -1406,6 +1458,8 @@ bool Application::end_move(bool apply) {
     last_op_.name = "translate";
     last_op_.objects = move_.objects;
     last_op_.originals = move_.originals;
+    last_op_.original_normals = move_.original_normals;
+    last_op_.rotate_normals = move_.rotate_normals;
     last_op_.offset = move_.offset;
     last_op_.constraint = move_.constraint;
     last_op_.proportional = move_.proportional;
@@ -1464,6 +1518,8 @@ bool Application::end_move(bool apply) {
   move_.trackball = false;
   move_.trackball_axis = geometry::Vec3{};
   move_.trackball_angle = 0.0f;
+  move_.original_normals.clear();
+  move_.rotate_normals = true;
   // The key state does not outlive the transform it belonged to: `Enter` while Shift is still down is a
   // move that ended, not a session that is now permanently fine. `Ctrl` is the same - the snapping
   // *setting* stays, the inverted key does not.
@@ -1531,6 +1587,8 @@ void Application::apply_last_operation() {
     case TransformKind::kRotate: {
       const WeightedRotation rotation{&last_op_.objects,
                                       &last_op_.originals,
+                                      &last_op_.original_normals,
+                                      last_op_.rotate_normals,
                                       &last_op_.dragged,
                                       &last_op_.dragged_originals,
                                       last_op_.pivot,
@@ -1633,6 +1691,9 @@ void Application::bake_picture() {
     const std::int32_t object = move_.objects[index];
     if (object < 0 || static_cast<std::size_t>(object) >= document_->objects().size()) continue;
     move_.originals[index] = document_->objects()[static_cast<std::size_t>(object)].mesh.positions;
+    if (index < move_.original_normals.size()) {
+      move_.original_normals[index] = document_->objects()[static_cast<std::size_t>(object)].mesh.normals;
+    }
   }
   for (std::size_t index = 0; index < move_.dragged.size(); ++index) {
     const std::int32_t object = move_.dragged[index];
@@ -2972,6 +3033,16 @@ OperatorResult Application::run_operator(std::string_view name, std::string_view
       }
       open_redo_last();
       return OperatorResult::kDone;
+    case Operator::kRotateNormals: {
+      // `N`: whether a turn writes the normals with the vertices. Only a turn writes them - a move
+      // carries the vertices and leaves every direction alone, and a scale changes lengths, not the way
+      // a face points - so the row answers only where there is a turn, and refuses elsewhere instead of
+      // toggling a flag nothing reads.
+      if (modal_ != ModalOp::kRotate) return OperatorResult::kUnknown;
+      move_.rotate_normals = !move_.rotate_normals;
+      reapply_move();
+      return OperatorResult::kDone;
+    }
     case Operator::kSnapSource: {
       // `A` and `Ctrl+A` are `ADD_SNAP`, `Alt+A` is `REMOVE_SNAP`: the point under the hand becomes a
       // source, or the nearest one goes again. A script calling this has no pointer, and guessing one

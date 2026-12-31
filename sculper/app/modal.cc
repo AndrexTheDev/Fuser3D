@@ -86,6 +86,8 @@ bool transform_row_is_trackball(std::string_view value) { return value == "TRACK
 
 bool transform_row_is_constraint_off(std::string_view value) { return value == "CONS_OFF"; }
 
+bool transform_row_is_rotate_normals(std::string_view value) { return value == "ROTATE_NORMALS"; }
+
 bool transform_row_is_snap_source(std::string_view value) {
   return value == "ADD_SNAP" || value == "REMOVE_SNAP";
 }

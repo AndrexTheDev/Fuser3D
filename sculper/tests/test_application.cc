@@ -1456,7 +1456,9 @@ void test_the_keyboard_is_data_not_a_switch() {
 
   // The operator table itself: thirty-two names, and the ones that are ours are namespaced so they
   // cannot be mistaken for Blender operators.
-  CHECK(sculper::app::operator_count() == 32);
+  CHECK(sculper::app::operator_count() == 33);
+  CHECK(sculper::app::find_operator("sculper.rotate_normals") ==
+        sculper::app::Operator::kRotateNormals);
   CHECK(sculper::app::find_operator("sculper.snap_source") ==
         sculper::app::Operator::kSnapSource);
   CHECK(sculper::app::find_operator("sculper.snap_source_edit") ==
@@ -2850,9 +2852,9 @@ void test_the_falloff_size_is_the_reference_key_and_its_bounds() {
   // the ball, the strip clamp); a copy that took both would answer with the first and leave the second
   // as dead data in a keymap that looks complete.
   CHECK(app.transform_modal_keymap() != nullptr);
-  CHECK(app.transform_modal_keymap()->size() == 37);
+  CHECK(app.transform_modal_keymap()->size() == 38);
   CHECK(app.transform_modal_keymap()->duplicates() == 0);
-  CHECK(app.transform_rows_skipped() == 19);
+  CHECK(app.transform_rows_skipped() == 18);
 
   using sculper::app::OperatorResult;
   using sculper::app::FalloffStep;
@@ -3920,6 +3922,126 @@ void test_a_transform_can_switch_modes_mid_drag() {
   CHECK(scene.objects()[0].mesh.positions == before);
 }
 
+void test_n_says_whether_the_normals_turn() {
+  // `ROTATE_NORMALS`, `N`, is the only row of the map that is about the *mesh* rather than about a
+  // number: a turn writes vertices, and this says whether it writes the normals too. Since a step is now
+  // a whole mesh - vertices and normals - `Ctrl+Z` has to put both back, which is what the second half of
+  // this test is for.
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1200, 700), &reason));
+  sculper::render::Scene scene;
+  CHECK(add_cube(scene, &reason));
+  app.set_scene(&scene);
+  app.render();
+  const sculper::shell::Rect rect = app.viewport_rect();
+  const std::int32_t centre_x = rect.x + rect.w / 2;
+  const std::int32_t centre_y = rect.y + rect.h / 2;
+  const auto key = [](EventKind kind, Key code) {
+    Event event;
+    event.kind = kind;
+    event.key = code;
+    return event;
+  };
+  const auto press = [&key](Key code) { return key(EventKind::KeyPress, code); };
+  const auto move_to = [](std::int32_t x, std::int32_t y) {
+    Event event;
+    event.kind = EventKind::PointerMove;
+    event.key = Key::None;
+    event.x = x;
+    event.y = y;
+    return event;
+  };
+  const auto unit = [](Vec3 value) {
+    const float length = sculper::geometry::length(value);
+    return length > 0.0f ? value * (1.0f / length) : value;
+  };
+
+  CHECK(app.pick(centre_x, centre_y));
+  const std::vector<Vec3> before = scene.objects()[0].mesh.positions;
+  const std::vector<Vec3> normals_before = scene.objects()[0].mesh.normals;
+  CHECK(!normals_before.empty());  // a mesh without normals would prove nothing here
+
+  // A turn writes both halves: every normal is turned through the same angle the vertices are.
+  CHECK(app.handle(press(Key::R)).operators == 1);
+  CHECK(app.rotate_normals());  // the default: a turn turns the surface, normals included
+  // `R` was pressed on the pivot itself, so the first event is the *reference* the hand is measured from
+  // (a turn of zero, not the angle it happens to stand at): only the second event is a turn.
+  app.handle(move_to(centre_x + 40, centre_y));
+  app.handle(move_to(centre_x + 140, centre_y + 160));
+  const float turned_degrees = app.rotation_degrees();
+  CHECK(std::abs(turned_degrees) > 10.0f);
+  const std::vector<Vec3> turned = scene.objects()[0].mesh.positions;
+  const std::vector<Vec3> turned_normals = scene.objects()[0].mesh.normals;
+  CHECK(turned != before);
+  CHECK(turned_normals != normals_before);
+  // Every normal is *the same vector* the turn would take it to: turned about the axis the turn uses,
+  // by the angle the turn reports - Rodrigues, with the axis left alone (a component along the axis is
+  // not an angle). The dot product alone would be a weaker claim here: a normal that lies partly along
+  // the axis turns less than the full angle in that measure.
+  // The axis is the view direction (no constraint, no ball): the turn is about what the eye looks down.
+  const sculper::render::Camera camera = app.view_camera();
+  const sculper::geometry::Vec3 axis =
+      sculper::geometry::normalized(camera.target - camera.eye);
+  const float angle = turned_degrees * 3.14159265358979323846f / 180.0f;
+  const float cosine = std::cos(angle);
+  const float sine = std::sin(angle);
+  for (std::size_t index = 0; index < normals_before.size(); ++index) {
+    const sculper::geometry::Vec3 normal = unit(normals_before[index]);
+    const sculper::geometry::Vec3 expected =
+        normal * cosine + sculper::geometry::cross(axis, normal) * sine +
+        axis * (sculper::geometry::dot(axis, normal) * (1.0f - cosine));
+    const sculper::geometry::Vec3 written = unit(turned_normals[index]);
+    CHECK(sculper::geometry::length(written - expected) < 1e-3f);
+  }
+
+  // `N`: the normals go back to where they pointed - bit for bit - and the vertices do not move.
+  CHECK(app.handle(press(Key::N)).operators == 1);
+  CHECK(!app.rotate_normals());
+  CHECK(scene.objects()[0].mesh.normals == normals_before);
+  CHECK(scene.objects()[0].mesh.positions == turned);
+  // ... and a second `N` turns them again, to exactly the numbers that were there before: the turn is
+  // derived from the originals, not accumulated on top of whatever it wrote last.
+  CHECK(app.handle(press(Key::N)).operators == 1);
+  CHECK(app.rotate_normals());
+  CHECK(scene.objects()[0].mesh.normals == turned_normals);
+
+  // A confirmed step keeps both halves as they were when `Enter` was pressed: with `N` off the geometry
+  // is turned and the normals are the ones the mesh started with.
+  CHECK(app.handle(press(Key::N)).operators == 1);
+  CHECK(app.handle(press(Key::Enter)).operators == 1);
+  CHECK(app.undo_depth() == 1);
+  CHECK(scene.objects()[0].mesh.normals == normals_before);
+  // `F9` re-applies the step - and it remembered that the step did not write the normals: adjusting its
+  // angle must not quietly start writing them.
+  CHECK(app.handle(press(Key::F9)).operators == 1);
+  CHECK(app.redo_panel_open());
+  app.handle(move_to(centre_x + 260, centre_y + 60));
+  CHECK(app.rotation_degrees() != turned_degrees);  // the panel changed the angle
+  CHECK(scene.objects()[0].mesh.normals == normals_before);
+  CHECK(app.handle(press(Key::Escape)).cancelled == 1);
+  CHECK(!app.redo_panel_open());
+
+  // Undo restores the mesh, both halves of it - a step that undid the vertices and kept the turned
+  // normals would shade the old picture into the new one.
+  CHECK(app.undo());
+  CHECK(scene.objects()[0].mesh.positions == before);
+  CHECK(scene.objects()[0].mesh.normals == normals_before);
+  CHECK(app.redo());
+  CHECK(scene.objects()[0].mesh.positions != before);
+  CHECK(scene.objects()[0].mesh.normals == normals_before);
+
+  // The row answers only where there is a turn: a move carries the vertices and leaves every direction
+  // alone, so `N` there is a refusal with a name, not a flag nobody reads.
+  CHECK(app.undo());
+  CHECK(app.handle(press(Key::G)).operators == 1);
+  CHECK(app.handle(press(Key::N)).refused == 1);
+  CHECK(app.last_operator() == "sculper.rotate_normals");
+  CHECK(app.rotate_normals());
+  CHECK(app.handle(press(Key::Escape)).cancelled == 1);
+  CHECK(scene.objects()[0].mesh.positions == before);
+}
+
 void test_a_snap_source_is_a_point_not_a_step() {
   // The four rows around `A` and `B`: `ADD_SNAP` (`A`, `Ctrl+A`), `REMOVE_SNAP` (`Alt+A`) and the pair
   // `EDIT_SNAP_SOURCE_ON`/`_OFF` on `B`. Snapping has two halves - a grid of steps and a source that is a
@@ -4660,6 +4782,7 @@ void run_all() {
   test_a_second_r_rolls_the_turn_on_a_ball();
   test_the_axis_follows_the_hand();
   test_a_snap_source_is_a_point_not_a_step();
+  test_n_says_whether_the_normals_turn();
   test_a_cancelled_move_leaves_no_step();
   test_the_history_is_bounded_and_a_new_edit_forgets_the_future();
   test_a_new_document_forgets_the_history();
