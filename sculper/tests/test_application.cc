@@ -1456,7 +1456,7 @@ void test_the_keyboard_is_data_not_a_switch() {
 
   // The operator table itself: thirty-two names, and the ones that are ours are namespaced so they
   // cannot be mistaken for Blender operators.
-  CHECK(sculper::app::operator_count() == 33);
+  CHECK(sculper::app::operator_count() == 34);
   CHECK(sculper::app::find_operator("sculper.rotate_normals") ==
         sculper::app::Operator::kRotateNormals);
   CHECK(sculper::app::find_operator("sculper.snap_source") ==
@@ -2852,9 +2852,9 @@ void test_the_falloff_size_is_the_reference_key_and_its_bounds() {
   // the ball, the strip clamp); a copy that took both would answer with the first and leave the second
   // as dead data in a keymap that looks complete.
   CHECK(app.transform_modal_keymap() != nullptr);
-  CHECK(app.transform_modal_keymap()->size() == 38);
+  CHECK(app.transform_modal_keymap()->size() == 39);
   CHECK(app.transform_modal_keymap()->duplicates() == 0);
-  CHECK(app.transform_rows_skipped() == 18);
+  CHECK(app.transform_rows_skipped() == 17);
 
   using sculper::app::OperatorResult;
   using sculper::app::FalloffStep;
@@ -4042,6 +4042,109 @@ void test_n_says_whether_the_normals_turn() {
   CHECK(scene.objects()[0].mesh.positions == before);
 }
 
+void test_alt_hands_the_middle_button_to_the_view() {
+  // `PASSTHROUGH_NAVIGATE`: `Alt` during a transform. The row is the one place where the reference says a
+  // transform may *lend* the view its buttons - and the contrast with the plain middle button (which is
+  // `AUTOCONSTRAIN` since the sixty-seventh step) is the whole test: the same physical button, two
+  // answers, chosen by a key.
+  using sculper::app::view_angles;
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1200, 700), &reason));
+  sculper::render::Scene scene;
+  CHECK(add_cube(scene, &reason));
+  app.set_scene(&scene);
+  app.render();
+  const sculper::shell::Rect picture = app.viewport_rect();
+  const std::int32_t centre_x = picture.x + picture.w / 2;
+  const std::int32_t centre_y = picture.y + picture.h / 2;
+  const auto key = [](EventKind kind, Key code, sculper::shell::input::ModifierMask mods) {
+    Event event;
+    event.kind = kind;
+    event.key = code;
+    event.mods = mods;
+    return event;
+  };
+  const auto press = [&key](Key code) { return key(EventKind::KeyPress, code, 0); };
+  const auto release = [&key](Key code) { return key(EventKind::KeyRelease, code, 0); };
+  // A button, with the modifier mask the platform would send: a press that carries `Alt` is `Alt+MMB`.
+  const auto button = [&key](EventKind kind, Key code, sculper::shell::input::ModifierMask mods,
+                             std::int32_t x, std::int32_t y) {
+    Event event = key(kind, code, mods);
+    event.x = x;
+    event.y = y;
+    return event;
+  };
+  const auto move_to = [&button](std::int32_t x, std::int32_t y,
+                                 sculper::shell::input::ModifierMask mods) {
+    return button(EventKind::PointerMove, Key::None, mods, x, y);
+  };
+
+  CHECK(app.pick(centre_x, centre_y));
+  const std::vector<Vec3> before = scene.objects()[0].mesh.positions;
+  const float yaw_before = view_angles(app.view_camera()).yaw_degrees;
+
+  // A move in flight, dragged by the hand.
+  CHECK(app.handle(press(Key::G)).operators == 1);
+  CHECK(!app.nav_passthrough());
+  app.handle(move_to(centre_x + 30, centre_y + 20, 0));
+  const std::vector<Vec3> moved = scene.objects()[0].mesh.positions;
+  const Vec3 offset_before = app.move_offset();
+  CHECK(moved != before);
+  CHECK(sculper::geometry::length(offset_before) > 0.0f);
+
+  // The map: three rows of the reference sit on `Alt` (`PASSTHROUGH_NAVIGATE`, and the two
+  // `NODE_ATTACH_*` rows), and the one that is pushed is the one this build can answer - the other two
+  // would name a node editor that does not exist. `ANY` is what makes the first of them shadow the pair.
+  CHECK(sculper::app::transform_row_is_passthrough_navigate("PASSTHROUGH_NAVIGATE"));
+  CHECK(!sculper::app::transform_row_is_passthrough_navigate("NODE_ATTACH_ON"));
+  std::uint32_t alt_rows = 0;
+  for (std::uint32_t index = 0; index < app.transform_modal_keymap()->size(); ++index) {
+    if (app.transform_modal_keymap()->at(index).key == Key::LeftAlt) ++alt_rows;
+  }
+  CHECK(alt_rows == 1);
+
+  // `Alt` - the row, at the press.
+  CHECK(app.handle(press(Key::LeftAlt)).operators == 1);
+  CHECK(app.nav_passthrough());
+  CHECK(std::string_view(app.last_keymap()) == "Sculper Transform");
+
+  // `Alt` + middle: the view's button while it is held. A drag turns the camera and *not* the model.
+  CHECK(app.handle(button(EventKind::PointerPress, Key::MouseMiddle, sculper::shell::input::kAlt,
+                          centre_x, centre_y))
+            .operators == 1);
+  app.handle(move_to(centre_x + 100, centre_y, sculper::shell::input::kAlt));
+  const float yaw_during = view_angles(app.view_camera()).yaw_degrees;
+  CHECK(yaw_during != yaw_before);
+  CHECK(scene.objects()[0].mesh.positions == moved);  // the model did not move by a pixel
+  CHECK(app.move_offset() == offset_before);                 // ... and neither did the move's number
+  CHECK(app.view_moved());
+
+  // The release ends the drag and the picture it leaves becomes the move's new starting point: the camera
+  // moved, so the same screen offset is a different world offset - the numbers go back to neutral, the
+  // model stays exactly where it is. A transform that kept measuring from the old view would jump.
+  app.handle(button(EventKind::PointerRelease, Key::MouseMiddle, sculper::shell::input::kAlt,
+                    centre_x + 100, centre_y));
+  CHECK(scene.objects()[0].mesh.positions == moved);
+  CHECK(sculper::geometry::length(app.move_offset()) == 0.0f);
+
+  // Letting go of `Alt` ends the state, and the middle button is the transform's again.
+  CHECK(app.handle(release(Key::LeftAlt)).operators == 1);
+  CHECK(!app.nav_passthrough());
+  CHECK(app.handle(button(EventKind::PointerPress, Key::MouseMiddle, 0, centre_x, centre_y))
+            .operators == 1);
+  CHECK(app.autoconstrain());  // `AUTOCONSTRAIN`, the row from the sixty-seventh step: unchanged
+  CHECK(view_angles(app.view_camera()).yaw_degrees == yaw_during);
+  app.handle(button(EventKind::PointerRelease, Key::MouseMiddle, 0, centre_x, centre_y));
+  CHECK(!app.autoconstrain());
+
+  // `Esc` is still the transform's: it takes the move back to where the session found it, and the state
+  // `Alt` was holding dies with the move.
+  CHECK(app.handle(press(Key::Escape)).cancelled == 1);
+  CHECK(scene.objects()[0].mesh.positions == before);
+  CHECK(!app.nav_passthrough());
+}
+
 void test_a_snap_source_is_a_point_not_a_step() {
   // The four rows around `A` and `B`: `ADD_SNAP` (`A`, `Ctrl+A`), `REMOVE_SNAP` (`Alt+A`) and the pair
   // `EDIT_SNAP_SOURCE_ON`/`_OFF` on `B`. Snapping has two halves - a grid of steps and a source that is a
@@ -4783,6 +4886,7 @@ void run_all() {
   test_the_axis_follows_the_hand();
   test_a_snap_source_is_a_point_not_a_step();
   test_n_says_whether_the_normals_turn();
+  test_alt_hands_the_middle_button_to_the_view();
   test_a_cancelled_move_leaves_no_step();
   test_the_history_is_bounded_and_a_new_edit_forgets_the_future();
   test_a_new_document_forgets_the_history();

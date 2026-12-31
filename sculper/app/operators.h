@@ -111,6 +111,10 @@ enum class Operator : std::uint8_t {
   /// `sculper.rotate_normals`: `ROTATE_NORMALS`, `N`. The only row of the map that is about the *mesh*
   /// rather than about a number: a turn writes vertices, and this says whether it writes normals too.
   kRotateNormals,
+  /// `sculper.passthrough_navigate`: `PASSTHROUGH_NAVIGATE`, `Alt` held during a transform. The one row of
+  /// the map that is about *the view* instead of the mesh: it hands the middle button back to navigation
+  /// while the transform keeps running underneath.
+  kPassthroughNavigate,
   /// `sculper.snap_source`: the three `A` rows of the transform map (`ADD_SNAP` on `A` and `Ctrl+A`,
   /// `REMOVE_SNAP` on `Alt+A`), as one operator with an `action` argument - the reference expresses them
   /// as enum entries of the transform operator, and two of the three are the same entry twice.

@@ -511,9 +511,10 @@ bool Application::build_transform_modal(std::string* reason) {
     const bool snap_source = transform_row_is_snap_source(row.op);
     const bool snap_source_edit = transform_row_is_snap_source_edit(row.op);
     const bool rotate_normals = transform_row_is_rotate_normals(row.op);
+    const bool passthrough_nav = transform_row_is_passthrough_navigate(row.op);
     if (verb == ModalVerb::kNone && axis == TransformAxis::kNone && step == FalloffStep::kNone &&
         !precision && !snap_invert && !snap_toggle && !switch_mode && !constraint_off &&
-        !autoconstrain && !snap_source && !snap_source_edit && !rotate_normals) {
+        !autoconstrain && !snap_source && !snap_source_edit && !rotate_normals && !passthrough_nav) {
       ++transform_rows_skipped_;
       continue;
     }
@@ -525,7 +526,13 @@ bool Application::build_transform_modal(std::string* reason) {
     bool chord_taken = false;
     for (std::uint32_t taken = 0; taken < transform_modal_keymap_->size(); ++taken) {
       const Binding& other = transform_modal_keymap_->at(taken);
-      if (other.key == row.key && other.mods == row.mods && other.value == row.value) {
+      // `ANY` is the whole chord, not a third value: a row that answers a key press *and* its release
+      // shadows a `PRESS` row on the same key just as surely as an identical one, and a later `ANY` row
+      // would make the earlier `PRESS` unreachable. `PASSTHROUGH_NAVIGATE` is such a row (it is `ANY` on
+      // `Alt`, and the two `NODE_ATTACH_*` rows sit on the same key), so the comparison has to know it.
+      const bool same_value = other.value == row.value || other.value == shell::input::KeyValue::Any ||
+                              row.value == shell::input::KeyValue::Any;
+      if (other.key == row.key && other.mods == row.mods && same_value) {
         chord_taken = true;
         break;
       }
@@ -574,6 +581,18 @@ bool Application::build_transform_modal(std::string* reason) {
         if (reason != nullptr) {
           *reason = "the move's keymap storage is too small for the precision rows";
         }
+        return false;
+      }
+      continue;
+    }
+    if (passthrough_nav) {
+      // `Alt`: no argument - the key *is* the state, and the row already says the value (`ANY`: on at the
+      // press, off at the release). The copy keeps the wildcard flag, which is what makes the row answer
+      // while `Shift` or `Ctrl` is held as well.
+      copy.op = operator_name(Operator::kPassthroughNavigate);
+      copy.args = {};
+      if (!transform_modal_keymap_->add(copy)) {
+        if (reason != nullptr) *reason = "the move's keymap storage is too small for the navigation row";
         return false;
       }
       continue;
@@ -752,6 +771,7 @@ bool Application::begin_move(const shell::input::Event& event, ModalOp op) {
         scene->objects()[static_cast<std::size_t>(object)].mesh.normals);
   }
   move_.rotate_normals = true;
+  move_.passthrough_nav = false;
   snap_sources_.clear();
   move_.baked = false;
   // The pivot is the mean of the selected vertices: a point a hand can predict, and one the operation
@@ -1520,6 +1540,7 @@ bool Application::end_move(bool apply) {
   move_.trackball_angle = 0.0f;
   move_.original_normals.clear();
   move_.rotate_normals = true;
+  move_.passthrough_nav = false;
   // The key state does not outlive the transform it belonged to: `Enter` while Shift is still down is a
   // move that ended, not a session that is now permanently fine. `Ctrl` is the same - the snapping
   // *setting* stays, the inverted key does not.
@@ -3043,6 +3064,27 @@ OperatorResult Application::run_operator(std::string_view name, std::string_view
       reapply_move();
       return OperatorResult::kDone;
     }
+    case Operator::kPassthroughNavigate: {
+      // `Alt` during a transform: navigation passes through. The row is `ANY`, so the same operator runs on
+      // the press (on) and on the release (off) - the event is the argument, exactly as it is for `Shift`.
+      if (modal_ != ModalOp::kTranslate && modal_ != ModalOp::kRotate && modal_ != ModalOp::kScale) {
+        return OperatorResult::kUnknown;
+      }
+      if (event == nullptr) return OperatorResult::kUnknown;
+      const bool held = event->kind == shell::input::EventKind::KeyPress;
+      if (held == move_.passthrough_nav) return OperatorResult::kDone;
+      move_.passthrough_nav = held;
+      if (!held && view_nav_.active()) {
+        // Letting go of `Alt` while a navigation drag is still running takes the drag with it, and the
+        // picture it left behind becomes the new starting point: the camera moved, so the same screen
+        // offset means a different world offset, and a transform that kept measuring from the old view
+        // would jump the model the next time the hand twitched.
+        view_nav_.end();
+        bake_picture();
+        viewport_key_ = 0;
+      }
+      return OperatorResult::kDone;
+    }
     case Operator::kSnapSource: {
       // `A` and `Ctrl+A` are `ADD_SNAP`, `Alt+A` is `REMOVE_SNAP`: the point under the hand becomes a
       // source, or the nearest one goes again. A script calling this has no pointer, and guessing one
@@ -3386,7 +3428,8 @@ OperatorResult Application::run_operator(std::string_view name, std::string_view
   return OperatorResult::kUnknown;
 }
 
-void Application::key_event(const shell::input::Event& event, InputOutcome* outcome) {
+void Application::key_event(const shell::input::Event& event, InputOutcome* outcome,
+                            bool past_transform) {
   using shell::input::EventKind;
   using shell::input::MatchKind;
   // `keys` counts *keyboard* events, not everything a keymap resolved: a press that a tool's row turned
@@ -3396,7 +3439,22 @@ void Application::key_event(const shell::input::Event& event, InputOutcome* outc
     ++outcome->keys;
   }
   if (keymaps_.size() == 0) return;  // no stack (`open` never ran or it failed): nothing can match
+  // `past_transform`: for this one event the transform's own map steps aside. It is the map in front, and
+  // the middle button in it is `AUTOCONSTRAIN` - which is the right answer for a plain `MMB` and the wrong
+  // one for `Alt+MMB`, where the row `PASSTHROUGH_NAVIGATE` says the button belongs to the view. Disabling
+  // the layer (instead of removing it) keeps the "a disabled binding blocks" rule intact for everybody else.
+  std::int32_t transform_layer = -1;
+  if (past_transform) {
+    for (std::uint32_t index = 0; index < keymaps_.size(); ++index) {
+      if (keymaps_.at(index).name() == "Sculper Transform") {
+        transform_layer = static_cast<std::int32_t>(index);
+        break;
+      }
+    }
+    if (transform_layer >= 0) keymaps_.set_enabled(static_cast<std::uint32_t>(transform_layer), false);
+  }
   const shell::input::Match match = keymaps_.resolve(event);
+  if (transform_layer >= 0) keymaps_.set_enabled(static_cast<std::uint32_t>(transform_layer), true);
   switch (match.kind) {
     case MatchKind::Invoked: {
       last_keymap_.assign(match.keymap);
@@ -3446,6 +3504,25 @@ InputOutcome Application::handle(const shell::input::Event& event) {
     pointer_seen_ = true;
   }
 
+  const bool transform_open = modal_ == ModalOp::kTranslate || modal_ == ModalOp::kRotate ||
+                              modal_ == ModalOp::kScale;
+  // `PASSTHROUGH_NAVIGATE` (`Alt` held during a transform): the middle button and the wheel stop being the
+  // transform's and become the view's. The `Alt` bit is taken off the event before it is asked, because
+  // `Alt+MMB` in the 3D view is the axis-picking *jump* (`view3d.view_axis`) and not a drag; "let
+  // navigation through" has to mean the rows a hand without modifiers would hit - orbit, pan and zoom.
+  // The left and right buttons never pass through: they are the tool's and the verb's, and a transform in
+  // flight must not turn into a selection because a finger rested on `Alt`.
+  const bool pointer_passthrough =
+      event.kind == EventKind::PointerPress || event.kind == EventKind::PointerRelease;
+  const bool passthrough = transform_open && move_.passthrough_nav &&
+                           ((pointer_passthrough && event.key == Key::MouseMiddle) ||
+                            event.kind == EventKind::Wheel);
+  const auto route = [&](const shell::input::Event& what) {
+    shell::input::Event passed = what;
+    if (passthrough) passed.mods = passed.mods & ~kAlt;
+    key_event(passed, &outcome, passthrough);
+  };
+
   switch (event.kind) {
     case EventKind::PointerPress: {
       // **The button is a key**, all of them. The left button is the *tool's*: whichever tool is active
@@ -3453,8 +3530,11 @@ InputOutcome Application::handle(const shell::input::Event& event) {
       // Tweak, `view3d.select_box` for the box) is what turns a press into a gesture. The middle button
       // is the editor's (`MMB -> view3d.rotate`). There is no `if (key != MouseLeft)` left, and that is
       // the point of the tool stack.
-      key_event(event, &outcome);
+      route(event);
       if (outcome.operators != 0 || outcome.refused != 0 || outcome.swallowed != 0) return outcome;
+      // A press the view was given (`Alt` + middle) has had its answer: asking again as a drag would let
+      // the axis-picking row (`Alt+MMB` is `CLICK_DRAG`) turn a navigation into a jump.
+      if (passthrough) return outcome;
       // A press that no `PRESS`/`ANY` row claims is still the instant a *drag* starts: both tool
       // keymaps bind the left button as `CLICK_DRAG`, because only the release knows whether the press
       // was a click. Asking again with `Gesture::Drag` is the second question a press can answer - and
@@ -3467,6 +3547,14 @@ InputOutcome Application::handle(const shell::input::Event& event) {
       break;
     }
     case EventKind::PointerMove:
+      if (view_nav_.active()) {
+        // A navigation the hand is dragging owns the pointer - also while a transform is open, which is
+        // the whole point of `PASSTHROUGH_NAVIGATE`: the camera follows the button, the transform's numbers
+        // wait where they were.
+        view_nav_.move(event.x, event.y, *camera_);
+        view_moved_ = view_moved_ || view_nav_.moved();
+        return outcome;
+      }
       if (modal_ == ModalOp::kRedoLast) {
         // The panel's numbers follow the pointer, exactly as the number buttons in Blender's panel do:
         // the step's number is the one it had plus what the hand has done since the panel opened.
@@ -3488,24 +3576,29 @@ InputOutcome Application::handle(const shell::input::Event& event) {
         scale_pointer(event.x, event.y);
         return outcome;
       }
-      if (view_nav_.active()) {
-        view_nav_.move(event.x, event.y, *camera_);
-        view_moved_ = view_moved_ || view_nav_.moved();
-        return outcome;
-      }
       pointer_move(event.x, event.y);
       return outcome;
     case EventKind::PointerRelease: {
       if (modal_ == ModalOp::kRedoLast) return outcome;
-      if (modal_ == ModalOp::kTranslate || modal_ == ModalOp::kRotate ||
-          modal_ == ModalOp::kScale) {
+      if (transform_open) {
+        if (view_nav_.active()) {
+          // The release of a navigation `Alt` let through: the drag ends, the camera keeps what it did, and
+          // the picture becomes the transform's new starting point (the transform itself is not over - the
+          // hand never let go of it).
+          const bool nav_moved = view_nav_.moved();
+          view_nav_.end();
+          view_moved_ = view_moved_ || nav_moved;
+          bake_picture();
+          viewport_key_ = 0;
+          return outcome;
+        }
         // The button that started the move is not what ends it: `Enter`/`LMB` confirm and `Esc` cancels,
         // and this release has nothing to do with either. It is understood, not unhandled.
         //
         // ... but a *key state* may be a button: `MouseMiddle` is `AUTOCONSTRAIN` while it is held, and a
         // held button whose release nobody hears is a constraint that never goes away. So the modal map
         // is asked first, and only a release it does not claim is the understood non-event it was.
-        key_event(event, &outcome);
+        route(event);
         if (outcome.operators != 0 || outcome.refused != 0 || outcome.swallowed != 0) {
           return outcome;
         }
@@ -3543,7 +3636,7 @@ InputOutcome Application::handle(const shell::input::Event& event) {
       // The wheel is data too. Blender's factory keymaps bind only the *horizontal* wheel in the 3D view
       // (`WheelLeft/Right -> view3d.view_pan`); WheelUp/Down are unbound there, which is why this build
       // does not zoom with the wheel - it would be a row we invented, next to three we did not.
-      key_event(event, &outcome);
+      route(event);
       if (outcome.operators != 0 || outcome.refused != 0 || outcome.swallowed != 0) return outcome;
       break;
     case EventKind::Text:
