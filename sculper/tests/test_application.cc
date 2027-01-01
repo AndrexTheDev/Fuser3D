@@ -1951,6 +1951,15 @@ void test_the_first_modal_waits_for_a_key_of_its_own() {
     if (transform->at(index).key == Key::R) ++r_rows;
   }
   CHECK(r_rows == 1);
+  // The same story one key to the left: `VERT_EDGE_SLIDE` is the map's second `G` row, shadowed by
+  // `TRANSLATE` and answered by the operator behind it (see the slide test).
+  CHECK(sculper::app::transform_row_is_vert_edge_slide("VERT_EDGE_SLIDE"));
+  CHECK(!sculper::app::transform_row_is_vert_edge_slide("TRANSLATE"));
+  std::uint32_t g_rows = 0;
+  for (std::uint32_t index = 0; index < transform->size(); ++index) {
+    if (transform->at(index).key == Key::G) ++g_rows;
+  }
+  CHECK(g_rows == 1);
 
   const auto pointer = [](EventKind kind, Key key, std::int32_t x, std::int32_t y) {
     Event event;
@@ -4590,6 +4599,171 @@ void test_a_second_r_rolls_the_turn_on_a_ball() {
   CHECK(scene.objects()[0].mesh.positions == before);
 }
 
+void test_a_second_g_slides_a_corner_along_its_edge() {
+  // `VERT_EDGE_SLIDE`: the reference's other `G` row, and the one that needed the topology. A corner of
+  // the shape walks along one of its edges instead of the whole selection walking freely - and the cube
+  // stores every corner three times (one per face), so the slide has to move all three copies or the
+  // seam the duplication exists for opens up. The corner is the one the hand names; the edge is the one
+  // the hand's travel points along; and the corner stops at its neighbour, because past it the move
+  // would be a `G` again.
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1200, 700), &reason));
+  sculper::render::Scene scene;
+  CHECK(add_cube(scene, &reason));
+  app.set_scene(&scene);
+  app.render();
+  const sculper::shell::Rect picture = app.viewport_rect();
+  const std::int32_t centre_x = picture.x + picture.w / 2;
+  const std::int32_t centre_y = picture.y + picture.h / 2;
+  const auto pointer = [](EventKind kind, std::int32_t x, std::int32_t y) {
+    Event event;
+    event.kind = kind;
+    event.key = Key::None;
+    event.x = x;
+    event.y = y;
+    return event;
+  };
+  const auto press = [](Key key) {
+    Event event;
+    event.kind = EventKind::KeyPress;
+    event.key = key;
+    return event;
+  };
+  const auto release = [](Key key) {
+    Event event;
+    event.kind = EventKind::KeyRelease;
+    event.key = key;
+    return event;
+  };
+
+  CHECK(app.pick(centre_x, centre_y));
+  const std::vector<Vec3> before = scene.objects()[0].mesh.positions;
+  const std::vector<Vec3> normals_before = scene.objects()[0].mesh.normals;
+  // The hand stands just right of the middle, where a corner of the cube is drawn.
+  app.handle(pointer(EventKind::PointerMove, centre_x + 60, centre_y - 40));
+  CHECK(app.handle(press(Key::G)).operators == 1);
+  CHECK(!app.slide());
+  CHECK(app.handle(press(Key::G)).operators == 1);
+  CHECK(app.slide());
+  CHECK(app.slide_factor() == 0.0f);
+  const std::int32_t corner_id = app.slide_vertex();
+  CHECK(corner_id >= 0);
+  std::uint32_t edge_a = 0;
+  std::uint32_t edge_b = 0;
+  CHECK(!app.slide_edge(&edge_a, &edge_b));  // the hand has not chosen an edge yet
+  // The switch itself moved nothing: the picture is the one the move started on.
+  CHECK(scene.objects()[0].mesh.positions == before);
+
+  // The corner, from the same topology the slide reads: its merged id is the report's.
+  const sculper::geometry::MeshTopology topology =
+      sculper::geometry::analyze_topology(scene.objects()[0].mesh);
+  CHECK(topology.vertices == 8);
+  CHECK(static_cast<std::uint32_t>(corner_id) < topology.vertices);
+  const Vec3 corner = topology.points[static_cast<std::size_t>(corner_id)];
+
+  // A drag: the corner leaves its place by a fraction of an edge, and *every* stored copy goes with it.
+  app.handle(pointer(EventKind::PointerMove, centre_x + 140, centre_y - 40));
+  const float factor = app.slide_factor();
+  CHECK(factor > 0.0f);
+  CHECK(factor <= 1.0f);
+  // The rows that belong to the free move refuse while a slide runs, with their own names: a point to
+  // snap onto and a vertex to snap with are answers a slide has no question for.
+  CHECK(app.handle(press(Key::A)).refused == 1);
+  CHECK(app.last_operator() == "sculper.snap_source");
+  CHECK(app.handle(press(Key::B)).refused == 1);
+  CHECK(app.last_operator() == "sculper.snap_source_edit");
+  CHECK(app.snap_sources().empty());
+  CHECK(!app.snap_source_edit());
+  CHECK(app.slide_factor() == factor);  // ... and the slide is still where the hand left it
+  CHECK(app.slide_edge(&edge_a, &edge_b));
+  CHECK(edge_a == static_cast<std::uint32_t>(corner_id));  // the corner names itself first
+  const Vec3 target = topology.points[static_cast<std::size_t>(edge_b)];
+  const Vec3 walked = corner + (target - corner) * factor;
+  CHECK(sculper::geometry::length(target - corner) > 0.5f);  // a real edge, not a point
+  std::int32_t copies = 0;
+  for (std::size_t index = 0; index < before.size(); ++index) {
+    const Vec3 now = scene.objects()[0].mesh.positions[index];
+    if (sculper::geometry::length(before[index] - corner) < 1e-5f) {
+      ++copies;
+      CHECK(sculper::geometry::length(now - walked) < 1e-4f);  // on the segment, at the factor
+    } else {
+      CHECK(now == before[index]);  // and nothing else moved - a slide is one corner, not a travel
+    }
+  }
+  CHECK(copies == 3);  // the cube stores each corner once per face
+
+  // A second drag puts the corner beyond the neighbour: the slide stops there. Clamped, not stretched -
+  // a corner that left the edge would be a different operation.
+  app.handle(pointer(EventKind::PointerMove, centre_x + 600, centre_y - 400));
+  CHECK(app.slide_factor() == 1.0f);
+  std::uint32_t clamped_a = 0;
+  std::uint32_t clamped_b = 0;
+  CHECK(app.slide_edge(&clamped_a, &clamped_b));
+  const Vec3 clamped_target = topology.points[static_cast<std::size_t>(clamped_b)];
+  for (std::size_t index = 0; index < before.size(); ++index) {
+    if (sculper::geometry::length(before[index] - corner) < 1e-5f) {
+      CHECK(sculper::geometry::length(scene.objects()[0].mesh.positions[index] - clamped_target) < 1e-4f);
+    }
+  }
+
+  // The hand back where it grabbed the corner is the corner back home - and the numbers are the same
+  // ones, not merely close: every number of this modal is absolute, and a slide is no exception.
+  app.handle(pointer(EventKind::PointerMove, centre_x + 60, centre_y - 40));
+  CHECK(app.slide_factor() == 0.0f);
+  CHECK(scene.objects()[0].mesh.positions == before);
+
+  // `Shift` makes the step finer, and the normals stay where they point: a slide writes one corner of one
+  // shape, and recalculating a surface's directions is a different command (this build has none).
+  app.handle(pointer(EventKind::PointerMove, centre_x + 140, centre_y - 40));
+  const float plain = app.slide_factor();
+  CHECK(plain > 0.0f);
+  CHECK(app.handle(press(Key::LeftShift)).operators == 1);
+  CHECK(app.precision());
+  CHECK(app.slide_factor() < plain);  // a tenth of the travel is a tenth of the slide
+  CHECK(app.slide_factor() > 0.0f);
+  CHECK(app.handle(release(Key::LeftShift)).operators == 1);
+  CHECK(!app.precision());
+  CHECK(app.slide_factor() == plain);  // ... and letting go is the whole step again
+  CHECK(scene.objects()[0].mesh.normals == normals_before);
+  CHECK(app.handle(press(Key::Escape)).cancelled == 1);
+  CHECK(scene.objects()[0].mesh.positions == before);
+  CHECK(app.undo_depth() == 0);
+
+  // A confirmed slide is one undo step named like the move it belongs to - and `F9` does not offer it:
+  // the panel adjusts one number over whole objects, and re-applying the zero offset a slide leaves would
+  // quietly undo it. "Nothing to adjust" is the honest answer, not a panel about nothing.
+  app.handle(pointer(EventKind::PointerMove, centre_x + 60, centre_y - 40));
+  CHECK(app.handle(press(Key::G)).operators == 1);
+  CHECK(app.handle(press(Key::G)).operators == 1);
+  app.handle(pointer(EventKind::PointerMove, centre_x + 140, centre_y - 40));
+  CHECK(app.slide_factor() > 0.0f);
+  CHECK(app.handle(press(Key::Enter)).operators == 1);
+  CHECK(app.undo_depth() == 1);
+  CHECK(app.undo_label() == "Move");
+  CHECK(app.handle(press(Key::F9)).operators == 1);
+  CHECK(!app.redo_panel_open());
+  CHECK(app.last_operation().empty());
+  CHECK(app.undo());
+  CHECK(scene.objects()[0].mesh.positions == before);
+
+  // A third `G` hands the move back to the free kind and keeps the picture: the corner stays where the
+  // hand left it, and the next drag is a travel again.
+  app.handle(pointer(EventKind::PointerMove, centre_x + 60, centre_y - 40));
+  CHECK(app.handle(press(Key::G)).operators == 1);
+  CHECK(app.handle(press(Key::G)).operators == 1);
+  app.handle(pointer(EventKind::PointerMove, centre_x + 140, centre_y - 40));
+  const std::vector<Vec3> slid = scene.objects()[0].mesh.positions;
+  CHECK(slid != before);
+  CHECK(app.handle(press(Key::G)).operators == 1);
+  CHECK(!app.slide());
+  CHECK(scene.objects()[0].mesh.positions == slid);   // the flag went, the picture did not
+  app.handle(pointer(EventKind::PointerMove, centre_x + 180, centre_y - 40));
+  CHECK(scene.objects()[0].mesh.positions != slid);   // a travel moves the whole selection again
+  CHECK(app.handle(press(Key::Escape)).cancelled == 1);
+  CHECK(scene.objects()[0].mesh.positions == before);
+}
+
 void test_a_cancelled_move_leaves_no_step() {
   Application app;
   std::string reason;
@@ -4633,14 +4807,16 @@ void test_a_cancelled_move_leaves_no_step() {
   CHECK(app.undo_depth() == 0);
   CHECK(all_positions(scene) == original);
 
-  // `G` pressed again while a move is open re-anchors it at the pointer and does not take a second
-  // snapshot: one move is one step, wherever its anchor ends up.
+  // `G` pressed again while a move is open is the *slide* (the reference's `VERT_EDGE_SLIDE`, which the
+  // keymap cannot hold) and does not take a second snapshot: one move is one step, whatever it turned
+  // into on the way.
   CHECK(app.handle(press(Key::G)).operators == 1);
   app.handle(pointer(EventKind::PointerMove, centre_x + 50, centre_y));
   const Vec3 anchored = app.move_offset();
   CHECK(sculper::geometry::length(anchored) > 0.0f);
   CHECK(app.handle(press(Key::G)).operators == 1);
-  CHECK(app.move_offset() == Vec3{});            // the new anchor is where the pointer stands
+  CHECK(app.slide());
+  CHECK(app.move_offset() == Vec3{});            // the slide's number is a fraction, not an offset
   app.handle(pointer(EventKind::PointerMove, centre_x + 50, centre_y + 30));
   CHECK(app.handle(press(Key::Enter)).operators == 1);
   CHECK(app.undo_depth() == 1);                  // still one step for one move
@@ -4887,6 +5063,7 @@ void run_all() {
   test_a_snap_source_is_a_point_not_a_step();
   test_n_says_whether_the_normals_turn();
   test_alt_hands_the_middle_button_to_the_view();
+  test_a_second_g_slides_a_corner_along_its_edge();
   test_a_cancelled_move_leaves_no_step();
   test_the_history_is_bounded_and_a_new_edit_forgets_the_future();
   test_a_new_document_forgets_the_history();

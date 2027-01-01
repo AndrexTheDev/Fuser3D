@@ -1102,6 +1102,24 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    verschiedenen Zellgrenzen auch). 126 Checks in `test_obj`, 322 in `test_scene`, 1729 in
    `test_headless`, 49.363 insgesamt.
 
+   *Vorhanden (neu):* **ein zweites `G` schiebt eine Ecke** — `VERT_EDGE_SLIDE`, die zweite der beiden
+   `G`-Zeilen der Referenz, ist keine gezählte Zeile mehr, sondern eine Antwort: die Ecke, die die Hand
+   nennt, läuft entlang einer ihrer Kanten, statt dass die ganze Auswahl frei wandert. Vier
+   Entscheidungen: **die Ecke nennt die Hand** (es gibt keinen Edit-Modus, also ist es die Ecke, auf die
+   der Zeiger im *Bild* zeigt — zwei Ecken in verschiedener Tiefe können auf demselben Pixel stehen —,
+   und verschoben wird die *verschmolzene* Ecke samt aller gespeicherten Kopien, weil eine einzelne die
+   Naht aufrisse); **die Kante wählt der Weg** (die größte Projektion des Zugs, wobei eine Kante, auf die
+   der Weg zeigt, eine Gegenkante auch bei gleichem Winkel schlägt — sonst stünde die Würfelecke still,
+   während die Hand zieht); **eine Schiebung endet am Nachbarn** (der Faktor ist geklemmt auf 0…1;
+   darüber wäre es ein `G` mit Achse); und **der Kasten hat hier nichts zu drehen** (`F9` schreibt einen
+   Offset über ganze Objekte zurück, und der Offset einer Schiebung ist null — er würde sie also
+   stillschweigend rückgängig machen; „nichts einzustellen" ist die ehrliche Antwort, die Stufe selbst
+   bleibt als `Move` im Undo). Ein drittes `G` gibt den Zug wieder frei, `Shift` macht den Schritt
+   feiner, und die Normalen bleiben stehen: eine Fläche neu zu orientieren ist ein eigener Befehl.
+   Die Topologie des vorigen Schritts ist dabei nicht schmückendes Beiwerk, sondern die Voraussetzung:
+   ohne verschmolzene Ecken und ihre Kanten gäbe es nichts, woran eine Ecke entlanglaufen könnte. 2911
+   Checks in `test_application`, 1792 in `test_headless`, 49.553 insgesamt.
+
    Dazu `sculper/shell/input/ime.{h,cc}` für die Eingabemethoden. Die Regel, die zählt: **eine
    offene Komposition schluckt die Tastatur.** Enter schließt ab, Escape verwirft, alles andere
    gehört dem IME — sonst feuert das Tippen von „ni" in einer japanischen Komposition die Tasten N

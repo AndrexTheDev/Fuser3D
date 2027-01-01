@@ -366,6 +366,12 @@ void test_the_topology_merges_what_the_mesh_splits() {
   CHECK(merged.merged[1] == merged.merged[3]);  // the same point, the same id
   CHECK(merged.merged[2] == merged.merged[4]);
   CHECK(merged.merged[0] != merged.merged[1]);
+  // The merged positions come with the ids: a caller that has to measure with a corner (the slide walks
+  // from one to its neighbour) should not have to look for one of the copies.
+  CHECK(merged.points.size() == merged.vertices);
+  CHECK((merged.points[merged.merged[0]] == Vec3{0, 0, 0}));
+  CHECK((merged.points[merged.merged[1]] == Vec3{1, 0, 0}));
+  CHECK((merged.points[merged.merged[2]] == Vec3{0, 1, 0}));
 
   // The same mesh with the second triangle a centimetre away is *two* triangles that touch nothing:
   // six vertices, six edges, and Euler says two components instead of one disc.
@@ -377,6 +383,7 @@ void test_the_topology_merges_what_the_mesh_splits() {
   CHECK(separated.vertices == 6);
   CHECK(separated.edges.size() == 6);
   CHECK(separated.euler() == 2);
+  CHECK(separated.points.size() == 6);  // one point per merged vertex, not per stored one
 
   // A hair is not a distance: the same two triangles a millionth of a unit apart are one surface, because
   // that is what a ring closing on `cos(2*pi)` looks like.
