@@ -155,6 +155,11 @@ enum class Operator : std::uint8_t {
   /// `view3d.view_camera`: the picture through the *scene's* camera, which is also the way back from a
   /// lost view - the reason the shell's own `sculper.view_reset` row is gone again.
   kViewCamera,
+  /// `object.delete`: `X` and `Del` in the reference's `Object Mode` keymap, each with a `Shift` twin
+  /// that means "delete the data too". This is the first operation here that makes the document
+  /// *shorter*, so its undo step has to restore the object list itself and not only the vertices in it
+  /// (see `History::Step::whole`).
+  kDelete,
   /// `object.hide_view_set` and `object.hide_view_clear`: the two halves of `H` in the reference's
   /// `Object Mode` keymap - hide what is selected (or, with `Shift`, what is not) and bring everything
   /// back. The rows carry the reference's own property (`unselected`), so the two `H` rows name one

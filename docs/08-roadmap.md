@@ -825,8 +825,9 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    Bestätigen in die letzte Operation übernommen, `F9` justiert in derselben Ebene, ein neuer Move
    startet frei); und **die Null ist eine Null** (eine maskierte Komponente wird auf `+0.0` gesetzt
    statt `-0.016 * 0 = -0.0` als `-0.000` in den Bericht zu schreiben, wo es wie ein Rechenfehler
-   aussieht). Ausserhalb eines Moves bleibt `X` die Taste der Referenz (`object.delete` in
-   `Object Mode`) und wird als `refused` mit Namen beantwortet. Ein neuer Operator (zwanzig),
+   aussieht). Ausserhalb eines Moves blieb `X` die Taste der Referenz (`object.delete` in
+   `Object Mode`) und wurde als `refused` mit Namen beantwortet — bis der sechsundsiebzigste Schritt sie
+   beantwortete. Ein neuer Operator (zwanzig),
    1232 Checks in `test_application`, 1123 in `test_headless`, 47.106 insgesamt.
    *Vorhanden (neu):* **Proportional Editing** — `O` in `Object Mode` ist die Referenzzeile
    `wm.context_toggle` mit `tool_settings.use_proportional_edit_objects` (bis hierher der Grund, warum
@@ -1172,6 +1173,30 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    Map — die Tasten liegen in `Object Mode` und in der Shell-Keymap wie `Esc` und `Shift+N` —, aber zwei
    neue Operatoren (sechsunddreißig und siebenunddreißig). 3067 Checks in `test_application`, 1914 in
    `test_headless`, 392 in `test_scene`, 49.900 insgesamt.
+
+   *Vorhanden (neu):* **`X` und `Del` löschen** — die vier Zeilen der `Object Mode`-Keymap, die
+   `object.delete` heißen (`X`/`Del` mit `use_global` false und `Shift` für true), und die erste
+   Operation, die das Dokument *kürzer* macht. Genau darin liegt die Arbeit: bis hierher hielt ein
+   Undo-Schritt Vertexlisten, und eine Liste mit einem Objekt zu wenig kann kein Objekt zurückbringen.
+   Fünf Entscheidungen: **ein Schritt ist die Objektliste selbst** (je Objekt eine Kopie von Allem, was
+   ein Objekt ausmacht — der erste Versuch hielt nur Vertices und Normalen und baute daraus ein Objekt
+   ohne Indizes, und `scene.info` meldete nach dem Undo `triangles: 0` bei `vertices: 24`: der Bericht
+   war die Rechnung, die den Fehler aufdeckte; eine Kopie kann kein Feld vergessen, das ein späterer
+   Schritt hinzufügt); **ein Schritt, der die Form ändert, sagt das** (`Step::whole` — die Regel „ein
+   Schritt gilt nur für ein Dokument derselben Form" bleibt für jede Bewegung stehen, und ein Lösch-Schritt
+   ist die Form selbst; das ist nur sicher, weil jede Tür, die die Form ändert, die Historie vorher
+   vergisst); **ein Druck, ein Schritt** (drei Objekte sind eine Stufe, nicht drei; die Überlebenden
+   bleiben ausgewählt und werden in Klick-Reihenfolge neu numeriert, und ein Schritt, der die *Zahl*
+   ändert, lässt die Auswahl fallen, statt den Nachbarn zu raten); **`use_global` ist dieselbe Löschung
+   und `confirm` gibt es nicht** (jedes Objekt besitzt sein Mesh, also gibt es keinen zweiten Nutzer der
+   Daten — und weil es keinen Dialog gibt, wird `confirm:true` mit Namen abgelehnt, statt still ohne
+   Nachfrage zu löschen: das ist das Eine, was eine Bestätigung nicht tun darf); und **Verstecktes ist
+   geschützt** (`A` wählt nur Sichtbares, also nimmt ein `X` nie ein Objekt mit, das im Bild nicht zu
+   sehen war — und ein verstecktes Objekt kommt mit `Ctrl+Z` versteckt zurück, weil der Schritt das
+   Dokument ist und nicht seine Sichtbarkeit). Der Bericht trägt die Zahl in `input.drain` und in
+   `edit.undo`/`edit.redo` (`objects`), `scene.info` in `count`, die Stufe heißt `Delete`, und die
+   Headless-Sprache kennt den Tastennamen `delete`. Ein neuer Operator (achtunddreißig). 3149 Checks in
+   `test_application`, 1.972 in `test_headless`, 415 in `test_scene`, 50.063 insgesamt.
 
    Dazu `sculper/shell/input/ime.{h,cc}` für die Eingabemethoden. Die Regel, die zählt: **eine
    offene Komposition schluckt die Tastatur.** Enter schließt ab, Escape verwirft, alles andere

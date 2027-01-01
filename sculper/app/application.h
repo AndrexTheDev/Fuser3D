@@ -219,6 +219,11 @@ class Application {
   /// The selection in click order, the active object last. Read by the report, which names objects
   /// instead of only counting them.
   const std::vector<std::int32_t>& selection_objects() const { return selection_; }
+  /// How many objects the document holds. `X`/`Del` is the first operation that changes this number, and
+  /// a script that watched a deletion needs to see it - one number instead of a `scene.info` round trip.
+  std::uint32_t object_count() const {
+    return document_ == nullptr ? 0 : static_cast<std::uint32_t>(document_->objects().size());
+  }
   /// How many objects the picture does not show: `H` hides, `Alt+H` shows, and the report has one number
   /// instead of a flag per object - a caller that asks object by object is how a report disagrees with
   /// itself.
@@ -423,6 +428,11 @@ class Application {
     history_.clear();
     drop_last_operation();
   }
+  /// Keeps the selection honest after a step moved the document under it: a step that changes the number
+  /// of objects *drops* the selection instead of renumbering it, because guessing which object the user
+  /// meant is worse than having none - and objects a step hides again leave the selection for the same
+  /// reason `H` does. See the note at the definition.
+  void repair_selection(std::size_t objects_before);
   /// The undo stack: `Ctrl+Z` and `Ctrl+Shift+Z` reach it through the reference's `Screen` keymap, and
   /// the depths are in the report so a script can read them instead of assuming. The label is the name
   /// of the step `Ctrl+Z` would take ("Move"), or empty.
@@ -655,6 +665,12 @@ class Application {
   /// `object.hide_view_clear` - `Alt+H`: every hidden object back, one undo step, nothing selected.
   /// False when nothing was hidden, because a step over an unchanged document is a step too many.
   bool show_hidden();
+  /// `object.delete` - `X` and `Del`. Removes every selected object in one undo step and keeps the
+  /// selection of what stayed (renumbered, because removing an object moves the indices above it).
+  /// False when nothing is selected: a key that would take a step over an unchanged document is a key
+  /// that lies about what it did. `Shift+X`/`Shift+Del` ask for "delete globally" in the reference; here
+  /// an object owns its mesh, so there is no shared data to leave alone and the flag changes nothing.
+  bool delete_selection();
   /// `sculper.recalculate_normals` - `Shift+N`, the reference's `mesh.normals_make_consistent` in the
   /// layer this build does not have. Writes the derived normals of every selected object and takes one
   /// undo step, but only if something changed: a key that would produce an undo step over an unchanged

@@ -12,7 +12,7 @@
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
 > SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files, Blenders eigene
 > Python-Testsuite und der Keymap-Abgleich — zusammen ein Performance-Vertrag mit 880
-> Python-Tests, 49.900 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
+> Python-Tests, 50.063 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
 > ASan+UBSan+LSan, ein zweiter Compiler (clang), die Pyflakes-Regeln für Python, mypy über alle
 > Werkzeuge (Produktionscode bei null Fehlern), die
 > SDNA-Parität gegen die Referenz und ein Gate, das die **hier genannten Zahlen** mit dem
@@ -402,7 +402,7 @@ wäre. Die Tasten sind inzwischen Daten — der Abschnitt darunter.
 Im Shell-Code steht kein `if (ctrl && key == 'S')`. Eine Taste ist ein Ereignis, das Ereignis geht
 durch einen **Stapel von Keymaps**, und was herauskommt, ist ein Operatorname. Die Keymaps sind
 Blenders eigene, aus `sdna/keymap-5.2.json` generiert: 280 Keymaps, 3.095 Bindings. Die Anwendung hatte
-damit drei Operatoren (heute siebenunddreißig, siehe die nächsten Abschnitte). Der Abstand zwischen 3.095 und drei
+damit drei Operatoren (heute achtunddreißig, siehe die nächsten Abschnitte). Der Abstand zwischen 3.095 und drei
 ist der Punkt dieses Schritts — er wird **gezählt**, nicht überspielt.
 
 ```
@@ -922,9 +922,8 @@ Vier Entscheidungen:
   ein Bericht, der `-0.000` zeigt, wie ein Rechenfehler aussieht.
 
 Was **nicht** passiert: ausserhalb eines Moves ist `X` nicht unsere Taste, sondern die der Referenz
-(`object.delete` in `Object Mode`), und ein `refused` mit Namen ist die ehrliche Antwort darauf. Die
-Achsenzeilen sind nur in der Ebene aktiv, die der Move selbst auflegt — dieselbe Karte, aus der sie
-stammen.
+(`object.delete` in `Object Mode`) — die der nächste Abschnitt beantwortet. Die Achsenzeilen sind nur in
+der Ebene aktiv, die der Move selbst auflegt — dieselbe Karte, aus der sie stammen.
 
 ### Der Falloff zieht die Nachbarn mit
 
@@ -1696,6 +1695,70 @@ $ printf '%s\n' '{"op":"window","width":900,"height":600}' \
 Und der Rückweg ist derselbe Weg: `Alt+H` ist der zweite Schritt (`"undo_label":"Show Hidden"`), und der
 nächste `frame.render` trägt **denselben** `viewport_hash` wie vor dem Verstecken — gleiche Geometrie,
 gleiche Kamera, gleiche Auswahl, gleiches Bild.
+
+### `X` löscht — der erste Schritt, der die Form ändert
+
+Die vier Zeilen der `Object Mode`-Keymap, die `object.delete` heißen:
+
+| Taste | Zeile | hier |
+| --- | --- | --- |
+| `X` | `object.delete` (`use_global=false`) | **übernommen** — löscht die Auswahl |
+| `Shift+X` | `object.delete` (`use_global=true`) | **übernommen** — dieselbe Löschung |
+| `Del` | `object.delete` (`confirm=false`, `use_global=false`) | **übernommen** |
+| `Shift+Del` | `object.delete` (`confirm=false`, `use_global=true`) | **übernommen** |
+
+Das Schwierige ist nicht die Taste, sondern das, was danach übrig bleibt. Bis hierher hielt ein
+Undo-Schritt **Vertexlisten**: eine Bewegung schreibt Zahlen in eine Liste, und die Liste zurückzuschreiben
+macht die Bewegung rückgängig. Eine Löschung schreibt keine Zahlen — sie nimmt ein ganzes Objekt aus dem
+Dokument, und eine Liste mit einem Objekt zu wenig kann kein Objekt zurückbringen. Deshalb ist ein Schritt
+jetzt die **Objektliste selbst**: je Objekt eine Kopie von Allem, was ein Objekt ausmacht — Vertices,
+Normalen, Dreiecke, Name, Farbe und die Sichtbarkeit aus dem vorigen Abschnitt.
+
+* **Kopieren schlägt Aufzählen.** Der erste Versuch dieses Schritts hielt die Vertices und die Normalen
+  und baute beim Zurücknehmen ein Objekt daraus zusammen — ohne die Indizes, also ohne Dreiecke. Der
+  Bericht war die Rechnung, die es aufdeckte: `scene.info` meldete nach dem Undo `triangles: 0` bei
+  `vertices: 24`. Ein Punktwolken-Objekt ist genau das, was ein halb zurückgebautes Mesh ist. Eine Kopie
+  des `SceneObject` kann kein Feld vergessen, das ein späterer Schritt hinzufügt.
+* **Ein Schritt, der die Form ändert, sagt das.** Die Regel „ein Schritt gilt nur für ein Dokument
+  derselben Form" bleibt für jede Bewegung, jeden `H`, jedes `Shift+N` — sie schützt davor, dass ein alter
+  Schritt ein später hinzugefügtes Objekt wieder wegnimmt. Ein Lösch-Schritt trägt dagegen das Dokument
+  selbst und braucht die Prüfung nicht: er *ist* die Form. Möglich ist das nur, weil jede Tür, die die
+  Form ändert (`scene.add`, `scene.import`, `scene.reset`), die Historie vorher vergisst — ein Schritt,
+  der zu einem anderen Dokument gehört, kann also gar nicht mehr auf dem Stapel liegen.
+* **Ein Druck, ein Schritt.** Drei ausgewählte Objekte sind ein `X` und **eine** Stufe, nicht drei: sonst
+  bräuchte man drei `Ctrl+Z` für das, was eine Taste weggenommen hat. Was übrig bleibt, bleibt ausgewählt —
+  und wird neu numeriert (in der Reihenfolge des Klicks, weil das die „aktive" Auswahl im Bericht ist). Ein
+  Schritt, der die *Zahl* der Objekte ändert, lässt die Auswahl dagegen fallen: sie neu zu raten hieße, den
+  Nachbarn dessen zu markieren, was der Nutzer gewählt hatte, und ein Schritt, den niemand gesehen hat, ist
+  kein Grund, eine Auswahl zu verschieben.
+* **`use_global` ist hier dieselbe Löschung — und `confirm` gibt es nicht.** `Shift+X`/`Shift+Del` heißen
+  in der Referenz „lösche auch die Daten"; hier besitzt jedes Objekt sein Mesh, es gibt keinen zweiten
+  Nutzer, dem man etwas wegnähme, also antwortet die Zeile mit demselben Operator. `confirm` ist der
+  Dialog der Referenz — dieses Programm hat keinen, also wird `confirm:true` **mit Namen abgelehnt**,
+  statt still ohne Nachfrage zu löschen. Genau das darf eine Bestätigung nicht tun.
+* **Verstecktes ist vor `X` geschützt.** `A` wählt nur Sichtbares (der vorige Abschnitt), also nimmt ein
+  `X` nie ein Objekt mit, das im Bild nicht zu sehen war. Wird ein verstecktes Objekt trotzdem gelöscht
+  (über einen Index), kommt es mit `Ctrl+Z` **versteckt** zurück: der Schritt ist das Dokument, nicht
+  seine Sichtbarkeit.
+
+Der Bericht trägt die Zahl dort, wo man sie liest: `input.drain` und `edit.undo`/`edit.redo` melden
+`objects` (wie viele Objekte das Dokument hat), `scene.info` meldet `count`, und der Undo-Bericht nennt
+die Stufe `"Delete"`. Die Headless-Sprache kennt dafür den Tastennamen `delete` (neben `x`). Ein neuer
+Operator — achtunddreißig.
+
+```
+$ printf '%s\n' '{"op":"window","width":900,"height":600}' \
+               '{"op":"scene.add","primitive":"cube","size":2}' \
+               '{"op":"scene.add","primitive":"sphere","size":1,"at_x":2}' \
+               '{"op":"frame.select","index":0}' \
+               '{"op":"input.event","kind":"key","key":"x"}' '{"op":"input.drain"}' \
+               '{"op":"scene.info"}' '{"op":"edit.undo"}' '{"op":"scene.info"}' | sculper --headless
+# … "operator":"object.delete","undo":1,"objects":1,"undo_label":"Delete"
+# … "count":1,"triangles":960        (der Würfel ist weg: das Dokument ist kürzer, nicht kaputt)
+# … "undone":true,"objects":2
+# … "name":"cube 2",…,"triangles":12,"edges":18,"euler":2,"count":2
+#   (ein Undo bringt das Objekt *ganz* zurück — zwölf Dreiecke, achtzehn Kanten, keine Punktwolke)
+```
 
 ### Der Zylinder hat zwei Oberflächen
 

@@ -177,6 +177,18 @@ class Scene {
   /// loop is how a report ends up disagreeing with itself.
   std::uint32_t hidden_count() const;
 
+  /// Removes one object from the document - the door `X` and `Del` open. False when the index is not in
+  /// the scene. The revision changes, because what the scene would draw changed; every index above the
+  /// removed one moves down by one, which is why a caller that holds indices (the selection) has to do
+  /// its own bookkeeping and this door cannot do it for them.
+  bool remove_object(std::size_t object);
+
+  /// Replaces the whole object list - the door a step that *deleted* something needs, because a list of
+  /// vertex positions one object short cannot take a deletion back. The objects come from this scene's
+  /// own history, so the budget `add_*` checks is already satisfied: nothing here is truncated, and no
+  /// error is reported, because there is nothing a caller could do about a limit it did not cross.
+  void replace_objects(std::vector<SceneObject> objects);
+
   std::uint32_t triangles() const;
   std::uint32_t vertices() const;
   geometry::Box bounds() const;

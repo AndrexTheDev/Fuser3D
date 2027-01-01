@@ -1475,21 +1475,21 @@ bool Application::end_move(bool apply) {
     // last mode and keep what the earlier ones did. The snapshot is the state from before the session,
     // which is what `Esc` promises - the same bytes the undo step would put back.
     bool restored = false;
-    if (move_.before.has_value() && move_.before->positions.size() == document_->objects().size()) {
+    if (move_.before.has_value() && move_.before->objects.size() == document_->objects().size()) {
+      // The snapshot describes this document only if the shape still matches - an object added under a
+      // running move (a script can do that) would otherwise be dropped by the restore.
       bool shape_matches = true;
-      for (std::size_t index = 0; index < move_.before->positions.size(); ++index) {
-        if ((*move_.before).positions[index].size() !=
+      for (std::size_t index = 0; index < move_.before->objects.size(); ++index) {
+        if ((*move_.before).objects[index].mesh.positions.size() !=
                 document_->objects()[index].mesh.positions.size() ||
-            (*move_.before).normals[index].size() != document_->objects()[index].mesh.normals.size()) {
+            (*move_.before).objects[index].mesh.normals.size() !=
+                document_->objects()[index].mesh.normals.size()) {
           shape_matches = false;
           break;
         }
       }
       if (shape_matches) {
-        for (std::size_t index = 0; index < move_.before->positions.size(); ++index) {
-          document_->set_positions(index, (*move_.before).positions[index]);
-          document_->set_normals(index, (*move_.before).normals[index]);
-        }
+        document_->replace_objects((*move_.before).objects);
         restored = true;
       }
     }
@@ -2114,6 +2114,43 @@ bool Application::show_hidden() {
   return true;
 }
 
+bool Application::delete_selection() {
+  if (document_ == nullptr || selection_.empty()) return false;
+  // The snapshot is taken before the first object leaves: a `Delete` step is the whole document, names
+  // and colours included, because the undo has to make the objects exist again and the live document no
+  // longer says what they looked like.
+  History::MeshState before = History::snapshot(*document_);
+  const std::size_t objects_before = document_->objects().size();
+  // From the highest index down: removing an object moves every index above it, so a list walked
+  // upwards would delete the neighbour of the one it meant after the first step.
+  std::vector<std::int32_t> doomed = selection_;
+  std::sort(doomed.begin(), doomed.end(), std::greater<std::int32_t>());
+  for (const std::int32_t object : doomed) {
+    document_->remove_object(static_cast<std::size_t>(object));
+  }
+  // The selection is renumbered, not emptied: what stayed is still what the user picked, and an `X`
+  // followed by a `G` should move the survivors rather than the whole scene. `renumbered` is the old
+  // index to the new one (-1 for an object that is gone), built by walking the old list once - and the
+  // selection keeps its click order, because that order is what the report calls the active object.
+  std::vector<bool> gone(objects_before, false);
+  for (const std::int32_t object : doomed) gone[static_cast<std::size_t>(object)] = true;
+  std::vector<std::int32_t> renumbered(objects_before, -1);
+  std::int32_t next = 0;
+  for (std::size_t index = 0; index < objects_before; ++index) {
+    if (!gone[index]) renumbered[index] = next++;
+  }
+  std::vector<std::int32_t> kept;
+  for (const std::int32_t object : selection_) {
+    const std::int32_t moved = renumbered[static_cast<std::size_t>(object)];
+    if (moved >= 0) kept.push_back(moved);
+  }
+  selection_ = std::move(kept);
+  history_.record("Delete", std::move(before), true);
+  last_op_ = LastOperation{};  // `F9` adjusts a transform, and a deletion has no numbers to adjust
+  viewport_key_ = 0;
+  return true;
+}
+
 bool Application::recalculate_normals() {
   if (document_ == nullptr || selection_.empty()) return false;
   // A transform owns the mesh while it runs: it writes positions from its own copy of them, and a second
@@ -2232,14 +2269,39 @@ bool Application::undo() {
   last_op_ = LastOperation{};
   // No `viewport_key_ = 0` here: `Scene::set_positions` bumps the scene's revision, and the picture key
   // carries it - the same door the move walks through, for the same reason.
-  return history_.undo(*document_);
+  const std::size_t objects_before = document_->objects().size();
+  const bool did = history_.undo(*document_);
+  if (did) repair_selection(objects_before);
+  return did;
 }
 
 bool Application::redo() {
   if (document_ == nullptr) return false;
   cancel_modal_for_history();
   last_op_ = LastOperation{};
-  return history_.redo(*document_);
+  const std::size_t objects_before = document_->objects().size();
+  const bool did = history_.redo(*document_);
+  if (did) repair_selection(objects_before);
+  return did;
+}
+
+void Application::repair_selection(std::size_t objects_before) {
+  // A step can move the document out from under the selection in two ways, and both end with a
+  // selection the picture does not show - which is a `G` over something nobody can look at.
+  // A `Delete` that is undone or redone changes the *number* of objects, so every index above the ones
+  // that came back or went away means something else now. Renumbering by guess would silently select
+  // the neighbour of what the user had; a step nobody saw is no reason to move a selection, so it goes.
+  if (document_->objects().size() != objects_before) {
+    clear_selection();
+    return;
+  }
+  // A step that hides again (the undo of a `Show Hidden`) leaves objects in the selection that the
+  // picture no longer shows: the same rule `H` follows when it hides them the first time.
+  selection_.erase(std::remove_if(selection_.begin(), selection_.end(),
+                                  [this](std::int32_t object) {
+                                    return document_->objects()[static_cast<std::size_t>(object)].hidden;
+                                  }),
+                   selection_.end());
 }
 
 void Application::drop_last_operation() {
@@ -3371,6 +3433,29 @@ OperatorResult Application::run_operator(std::string_view name, std::string_view
       }
       if (modal_ != ModalOp::kNone) return OperatorResult::kUnknown;
       if (!hide(unselected)) return OperatorResult::kUnknown;
+      return OperatorResult::kDone;
+    }
+    case Operator::kDelete: {
+      // `X` and `Del`, `object.delete` in the reference's `Object Mode` map - four rows: two keys, each
+      // with a `Shift` twin that asks to delete *the data* as well. In this build an object owns its
+      // mesh, so there is no second user of the data to leave alone: both rows are the same operation,
+      // and the flag is read (so that a typo in it is a refusal) and then honestly does nothing.
+      // `confirm` is the reference's popup; there is no popup here, so `confirm:true` is refused by name
+      // instead of quietly deleting without asking - the one thing a confirmation must not do.
+      bool use_global = false;
+      bool confirm = false;
+      if (has_arg(args, "use_global") && !read_bool_arg(args, "use_global", &use_global)) {
+        return OperatorResult::kUnknown;
+      }
+      if (has_arg(args, "confirm") && !read_bool_arg(args, "confirm", &confirm)) {
+        return OperatorResult::kUnknown;
+      }
+      if (confirm) return OperatorResult::kUnknown;
+      (void)use_global;
+      // A transform owns the vertices of the objects it moves: deleting one of them mid-drag would
+      // leave a step that writes into an object that is not there any more.
+      if (modal_ != ModalOp::kNone) return OperatorResult::kUnknown;
+      if (!delete_selection()) return OperatorResult::kUnknown;
       return OperatorResult::kDone;
     }
     case Operator::kShowHidden: {
