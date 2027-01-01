@@ -16,6 +16,7 @@ const std::string kNoLabel;
 /// The counts are the shape of the document, and a step of another shape is not a step of this document.
 bool describes(const render::Scene& document, const History::MeshState& mesh) {
   if (document.objects().size() != mesh.positions.size()) return false;
+  if (mesh.hidden.size() != mesh.positions.size()) return false;
   for (std::size_t index = 0; index < mesh.positions.size(); ++index) {
     if (document.objects()[index].mesh.positions.size() != mesh.positions[index].size()) return false;
     if (document.objects()[index].mesh.normals.size() != mesh.normals[index].size()) return false;
@@ -23,12 +24,14 @@ bool describes(const render::Scene& document, const History::MeshState& mesh) {
   return true;
 }
 
-/// Puts a mesh back, vertices and normals both. The shape was checked by `describes` before this runs; a
-/// `set_*` that still refuses is a bug in that check and not a state to paper over.
+/// Puts a mesh back: vertices, normals and which objects were showing. The shape was checked by
+/// `describes` before this runs; a `set_*` that still refuses is a bug in that check and not a state to
+/// paper over.
 void restore(render::Scene& document, const History::MeshState& mesh) {
   for (std::size_t index = 0; index < mesh.positions.size(); ++index) {
     document.set_positions(index, mesh.positions[index]);
     document.set_normals(index, mesh.normals[index]);
+    document.set_hidden(index, mesh.hidden[index]);
   }
 }
 
@@ -43,9 +46,11 @@ History::MeshState History::snapshot(const render::Scene& scene) {
   MeshState mesh;
   mesh.positions.reserve(scene.objects().size());
   mesh.normals.reserve(scene.objects().size());
+  mesh.hidden.reserve(scene.objects().size());
   for (const render::SceneObject& object : scene.objects()) {
     mesh.positions.push_back(object.mesh.positions);
     mesh.normals.push_back(object.mesh.normals);
+    mesh.hidden.push_back(object.hidden);
   }
   return mesh;
 }

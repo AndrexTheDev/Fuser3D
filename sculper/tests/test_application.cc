@@ -1461,9 +1461,11 @@ void test_the_keyboard_is_data_not_a_switch() {
   CHECK(app.selection_count() == 2);
   CHECK(app.last_operator() == "object.select_all");
 
-  // The operator table itself: thirty-two names, and the ones that are ours are namespaced so they
+  // The operator table itself: thirty-seven names, and the ones that are ours are namespaced so they
   // cannot be mistaken for Blender operators.
-  CHECK(sculper::app::operator_count() == 35);
+  CHECK(sculper::app::operator_count() == 37);
+  CHECK(sculper::app::find_operator("object.hide_view_set") == sculper::app::Operator::kHide);
+  CHECK(sculper::app::find_operator("object.hide_view_clear") == sculper::app::Operator::kShowHidden);
   CHECK(sculper::app::find_operator("sculper.recalculate_normals") ==
         sculper::app::Operator::kRecalculateNormals);
   CHECK(sculper::app::find_operator("sculper.rotate_normals") ==
@@ -4970,6 +4972,137 @@ void test_shift_n_takes_the_panel_away_from_the_move_below() {
   CHECK(cube_app.last_operation() == "translate");
 }
 
+void test_h_hides_the_selection_and_alt_h_brings_it_back() {
+  // `object.hide_view_set` and `object.hide_view_clear`: the `H` rows of the reference's `Object Mode`
+  // keymap, which this build used to refuse with their names. Three decisions: what was hidden is no
+  // longer selected (a selection the picture does not show would let `G` move something nobody can look
+  // at); `Shift+H` asks the same operator the other question (`unselected` is the reference's own
+  // property, so one verb answers two rows); and hiding is a step of the document - `Ctrl+Z` brings the
+  // object *and* the picture back, because a step that restored the geometry but not the visibility
+  // would restore a picture nobody had made.
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1200, 700), &reason));
+  sculper::render::Scene scene;
+  CHECK(add_cube(scene, &reason));
+  CHECK(scene.add_primitive(sculper::render::Primitive::kSphere, 1.0f,
+                            sculper::render::Vec3{2.5f, 0.0f, 0.0f}, Rgba{190, 120, 90, 255}, &reason));
+  app.set_scene(&scene);
+  app.render();
+  const sculper::shell::Rect picture = app.viewport_rect();
+  const std::int32_t centre_x = picture.x + picture.w / 2;
+  const std::int32_t centre_y = picture.y + picture.h / 2;
+  const auto press = [](Key key, sculper::shell::input::ModifierMask mods) {
+    Event event;
+    event.kind = EventKind::KeyPress;
+    event.key = key;
+    event.mods = mods;
+    return event;
+  };
+  using sculper::shell::input::kAlt;
+  using sculper::shell::input::kShift;
+
+  // Nothing selected, nothing hidden: both keys answer with their names and change nothing.
+  CHECK(app.handle(press(Key::H, 0u)).refused == 1);
+  CHECK(app.last_operator() == "object.hide_view_set");
+  CHECK(app.handle(press(Key::H, kAlt)).refused == 1);
+  CHECK(app.last_operator() == "object.hide_view_clear");
+  CHECK(app.hidden_count() == 0);
+  CHECK(app.undo_depth() == 0);
+
+  // `A` selects what the picture shows - here both - and `H` hides the selection as one step.
+  CHECK(app.handle(press(Key::A, 0u)).operators == 1);
+  CHECK(app.selection_count() == 2);
+  CHECK(app.handle(press(Key::H, 0u)).operators == 1);
+  CHECK(app.last_operator() == "object.hide_view_set");
+  CHECK(app.hidden_count() == 2);
+  CHECK(app.undo_depth() == 1);
+  CHECK(app.undo_label() == "Hide");
+  CHECK(app.selection_count() == 0);  // what is hidden is not selected
+  // ... and the picture is the background: `scene.bounds()` is empty, so the viewport reports no pixels.
+  CHECK(scene.bounds().empty);
+
+  // Nothing left to hide, and `Alt+H` is the way back - one step, named after the other half of the pair.
+  CHECK(app.handle(press(Key::H, 0u)).refused == 1);
+  CHECK(app.handle(press(Key::H, kAlt)).operators == 1);
+  CHECK(app.last_operator() == "object.hide_view_clear");
+  CHECK(app.hidden_count() == 0);
+  CHECK(app.undo_depth() == 2);
+  CHECK(app.undo_label() == "Show Hidden");
+  CHECK(!scene.bounds().empty);
+  // Showing does not select: the selection is not part of a step in this build, and a `Ctrl+Z` that
+  // also restored a selection would make "undo" mean two things at once.
+  CHECK(app.selection_count() == 0);
+
+  // The three undos, in order: show, hide, and nothing.
+  CHECK(app.undo());
+  CHECK(app.hidden_count() == 2);
+  CHECK(app.undo());
+  CHECK(app.hidden_count() == 0);
+  CHECK(app.undo_depth() == 0);
+
+  // `Shift+H` hides what is *not* selected, which is the other question on the same verb.
+  CHECK(app.pick(centre_x, centre_y));
+  CHECK(app.selection() == 0);
+  CHECK(app.handle(press(Key::H, kShift)).operators == 1);
+  CHECK(app.last_operator() == "object.hide_view_set");
+  CHECK(app.hidden_count() == 1);
+  CHECK(scene.objects()[0].hidden == false);  // the selected cube stays
+  CHECK(scene.objects()[1].hidden == true);   // the sphere goes
+  CHECK(app.selection_count() == 1);          // and the selection is untouched: it is what stayed
+  // A hidden object cannot be selected, not even by index: the picture does not show it, so a `G` over
+  // it would move something the user cannot see.
+  CHECK(!app.select(1, false, &reason));
+  CHECK(reason.find("hidden") != std::string::npos);
+  CHECK(app.selection_count() == 1);
+  // `A` selects the visible rest - and the hidden one stays out.
+  CHECK(app.handle(press(Key::A, 0u)).operators == 1);
+  CHECK(app.selection_count() == 1);
+  CHECK(app.is_selected(0));
+  CHECK(app.handle(press(Key::H, kAlt)).operators == 1);
+  CHECK(app.hidden_count() == 0);
+  CHECK(app.handle(press(Key::A, 0u)).operators == 1);
+  CHECK(app.selection_count() == 2);
+
+  // A move and then a hide: both are steps, and the older one keeps the visibility it was taken with -
+  // the snapshot is the whole document, not just the part the move touched.
+  CHECK(app.pick(centre_x, centre_y));
+  CHECK(app.handle(press(Key::G, 0u)).operators == 1);
+  app.handle([&] {
+    Event event;
+    event.kind = EventKind::PointerMove;
+    event.key = Key::None;
+    event.x = centre_x + 80;
+    event.y = centre_y - 40;
+    return event;
+  }());
+  CHECK(app.handle(press(Key::Enter, 0u)).operators == 1);
+  const std::uint32_t steps_before_hide = app.undo_depth();
+  CHECK(app.handle(press(Key::H, 0u)).operators == 1);
+  CHECK(app.undo_depth() == steps_before_hide + 1);
+  CHECK(app.hidden_count() == 1);
+  CHECK(app.undo());  // the hide
+  CHECK(app.hidden_count() == 0);
+  CHECK(app.undo());  // the move
+  CHECK(app.hidden_count() == 0);  // the move's snapshot knew a visible document
+  // Two steps below the pair from `Shift+H` above: the stack is a stack, and undoing the move does not
+  // undo a hide that came before it.
+  CHECK(app.undo_depth() == steps_before_hide - 1);
+
+  // During a transform the keys refuse: the move owns those vertices, and an object that disappears
+  // from under it would leave a step describing half a document.
+  CHECK(app.pick(centre_x, centre_y));
+  CHECK(app.handle(press(Key::G, 0u)).operators == 1);
+  CHECK(app.handle(press(Key::H, 0u)).refused == 1);
+  CHECK(app.last_operator() == "object.hide_view_set");
+  CHECK(app.hidden_count() == 0);
+  CHECK(app.handle(press(Key::Escape, 0u)).cancelled == 1);
+  CHECK(app.undo_depth() == steps_before_hide - 1);  // a cancelled move leaves no step
+  // And the whole stack unwinds to a document where nothing is hidden.
+  while (app.undo_depth() > 0) CHECK(app.undo());
+  CHECK(app.hidden_count() == 0);
+}
+
 void test_a_cancelled_move_leaves_no_step() {
   Application app;
   std::string reason;
@@ -5272,6 +5405,7 @@ void run_all() {
   test_a_second_g_slides_a_corner_along_its_edge();
   test_shift_n_puts_the_normals_back_after_a_slide();
   test_shift_n_takes_the_panel_away_from_the_move_below();
+  test_h_hides_the_selection_and_alt_h_brings_it_back();
   test_a_cancelled_move_leaves_no_step();
   test_the_history_is_bounded_and_a_new_edit_forgets_the_future();
   test_a_new_document_forgets_the_history();

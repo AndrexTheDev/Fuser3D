@@ -18,6 +18,9 @@
 //     trade with a number behind it, and this comment is what a later step gets to argue with.
 //   * **Vertices only, because that is what an operator here edits.** The camera, the light, the
 //     background and the selection are *not* in a step. That is deliberate - see the note at the bottom.
+//     Hiding joined the step late and on purpose: it is neither an edit of the geometry nor a view of it,
+//     it is a flag of the document that a `Ctrl+Z` has to be able to take back with the picture it belongs
+//     to (see `MeshState::hidden`).
 //   * **A step only applies to a document of the same shape.** A position snapshot says nothing about a
 //     document that has gained or lost an object: restoring it would silently delete the object that was
 //     added after the move, or leave one the snapshot never knew. So a step whose object count or vertex
@@ -54,12 +57,16 @@ class History {
   /// How many steps `Ctrl+Z` reaches. Older ones fall off the bottom - see the note at the top.
   static constexpr std::uint32_t kDepth = 32;
 
-  /// The mesh of a document, in object order: the vertices *and* their normals. Normals are part of the
-  /// picture - `N` during a turn decides whether they follow the geometry - so a step that dropped them
-  /// would undo the shape and keep the shading, which is a half-undone document nobody can read.
+  /// The mesh of a document, in object order: the vertices, their normals - and which objects the picture
+  /// was showing. Normals are part of the picture - `N` during a turn decides whether they follow the
+  /// geometry - so a step that dropped them would undo the shape and keep the shading, which is a
+  /// half-undone document nobody can read. Visibility is here for the same reason and not because it is
+  /// geometry: `H` is the first step that changes *only* that, and a `Ctrl+Z` which brought the geometry
+  /// back but left the object hidden would restore a picture nobody had made.
   struct MeshState {
     std::vector<std::vector<geometry::Vec3>> positions;
     std::vector<std::vector<geometry::Vec3>> normals;
+    std::vector<bool> hidden;
   };
 
   /// One step: the mesh of the document *before* it, and what to call it.

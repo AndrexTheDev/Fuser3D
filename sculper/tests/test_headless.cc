@@ -1020,6 +1020,91 @@ void test_scene_normals_writes_the_directions_the_faces_give() {
   std::filesystem::remove(path, ignored);
 }
 
+void test_h_hides_over_the_channel_and_the_report_says_how_many() {
+  // The `H` pair from the reference's `Object Mode` map, through the channel a script uses. The picture is
+  // the witness that hiding is not deleting: the cube's twelve triangles leave the frame, the sphere's
+  // nine hundred and sixty stay, and `scene.info` still lists both objects - the document is unchanged,
+  // only its visibility. The hash coming back *identical* after `Alt+H` is the strongest statement the
+  // frame can make: same geometry, same camera, same selection, same picture.
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"window\",\"width\":900,\"height\":600}", &result, &error));
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":2}", &result, &error));
+  CHECK(run(session,
+            "{\"op\":\"scene.add\",\"primitive\":\"sphere\",\"size\":1,\"at_x\":2}",
+            &result, &error));
+  // The sphere is the selection throughout: `Shift+H` hides what is *not* selected, and a selection is not
+  // part of a step in this build, so keeping it means the two pictures differ by the cube and nothing else.
+  CHECK(run(session, "{\"op\":\"frame.select\",\"index\":1}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  const std::string before = string_field(result, "viewport_hash");
+  CHECK(!before.empty());
+  CHECK(contains(result, "\"viewport_triangles\":972"));
+  // The cube is under the middle of the frame while it is visible.
+  CHECK(run(session, "{\"op\":\"scene.pick\",\"x\":480,\"y\":260,\"width\":900,\"height\":600}",
+            &result, &error));
+  CHECK(contains(result, "\"object\":0"));
+
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"h\",\"shift\":true}",
+            &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operator\":\"object.hide_view_set\""));
+  CHECK(contains(result, "\"hidden\":1"));
+  CHECK(contains(result, "\"undo\":1"));
+  CHECK(contains(result, "\"undo_label\":\"Hide\""));
+
+  // Twelve triangles fewer, and a different picture.
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(contains(result, "\"viewport_triangles\":960"));
+  CHECK(string_field(result, "viewport_hash") != before);
+  // A hidden object is not picked, and the sphere is still there to be picked.
+  CHECK(run(session, "{\"op\":\"scene.pick\",\"x\":480,\"y\":260,\"width\":900,\"height\":600}",
+            &result, &error));
+  CHECK(contains(result, "\"hit\":false"));
+  // The document: two objects, the first flagged, and one number next to the count.
+  CHECK(run(session, "{\"op\":\"scene.info\"}", &result, &error));
+  CHECK(contains(result, "\"name\":\"cube 2\""));
+  CHECK(contains(result, "\"hidden\":true"));
+  CHECK(contains(result, "\"hidden\":false"));
+  CHECK(contains(result, "\"count\":2"));
+  CHECK(contains(result, "\"triangles\":972"));
+
+  // `Alt+H` shows it again, as a step of its own, and the picture returns to the byte.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"h\",\"alt\":true}",
+            &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operator\":\"object.hide_view_clear\""));
+  CHECK(contains(result, "\"hidden\":0"));
+  CHECK(contains(result, "\"undo\":2"));
+  CHECK(contains(result, "\"undo_label\":\"Show Hidden\""));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(contains(result, "\"viewport_triangles\":972"));
+  CHECK(string_field(result, "viewport_hash") == before);
+
+  // Undo walks the two steps back, and the visibility goes with them - the picture after the first undo is
+  // the hidden one again, not a document with the cube's triangles and no flag.
+  CHECK(run(session, "{\"op\":\"edit.undo\"}", &result, &error));
+  CHECK(contains(result, "\"hidden\":1"));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(contains(result, "\"viewport_triangles\":960"));
+  CHECK(run(session, "{\"op\":\"edit.undo\"}", &result, &error));
+  CHECK(contains(result, "\"hidden\":0"));
+  CHECK(run(session, "{\"op\":\"scene.info\"}", &result, &error));
+  CHECK(contains(result, "\"hidden\":false"));
+  // Hiding all of it leaves nothing to frame: the bounds are empty and the picture is the background.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"a\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"h\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"hidden\":2"));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(contains(result, "\"viewport_triangles\":0"));
+  CHECK(run(session, "{\"op\":\"scene.info\"}", &result, &error));
+  CHECK(contains(result, "\"count\":2"));  // hidden is not deleted
+  CHECK(contains(result, "\"triangles\":972"));
+}
+
 void test_shift_n_recalculates_the_normals_over_the_channel() {
   // The key, and the picture as the witness: a slide leaves the directions where they pointed, `Shift+N`
   // puts them back, and the two are different pictures of the same shape. The step is named after the
@@ -3432,6 +3517,7 @@ int main() {
   test_a_cylinder_arrives_with_its_sides();
   test_a_second_g_slides_the_corner_the_hand_names();
   test_scene_normals_writes_the_directions_the_faces_give();
+  test_h_hides_over_the_channel_and_the_report_says_how_many();
   test_shift_n_recalculates_the_normals_over_the_channel();
   test_scene_info_says_whether_a_shape_is_closed();
   test_a_frame_can_be_read_as_text();

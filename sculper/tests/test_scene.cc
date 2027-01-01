@@ -862,6 +862,93 @@ void test_a_rectangle_is_a_spatial_query_not_a_visibility_one() {
   CHECK(at_cube.size() == 2);
 }
 
+void test_a_hidden_object_is_not_in_the_picture_but_still_in_the_document() {
+  // `H` in Blender's `Object Mode` hides the selection: the object is still there - counted, exported,
+  // listed - and the picture, the click, the band and the framing do not see it. That is the whole
+  // difference between hiding and deleting, and it is checked one surface at a time.
+  Scene scene;
+  std::string error;
+  scene.camera() = Camera::orbit(35.0f, 25.0f, 8.0f, Vec3{});
+  CHECK(scene.add_primitive(Primitive::kCube, 2.0f, Vec3{}, Rgba{200, 150, 90, 255}, &error));
+  CHECK(scene.add_primitive(Primitive::kSphere, 1.0f, Vec3{2.5f, 0.0f, 0.0f},
+                            Rgba{190, 120, 90, 255}, &error));
+  CHECK(scene.hidden_count() == 0);
+  CHECK(scene.triangles() == 12 + 960);  // the counts are the document, not the picture
+
+  Surface both;
+  RasterStats stats;
+  CHECK(scene.render(160, 120, 1, &both, &stats, &error));
+  CHECK(stats.triangles == 972);
+  const std::uint64_t revision = scene.revision();
+  CHECK(scene.set_hidden(0, true));
+  CHECK(scene.objects()[0].hidden);
+  CHECK(scene.hidden_count() == 1);
+  CHECK(scene.revision() > revision);  // a picture that was made before is not the picture any more
+  // A flag that does not change is not a new picture: `H` twice must not throw the cache away.
+  const std::uint64_t after = scene.revision();
+  CHECK(scene.set_hidden(0, true));
+  CHECK(scene.revision() == after);
+  CHECK(!scene.set_hidden(99, true));  // and an index that is not there is a refusal, not a growth
+
+  Surface only_sphere;
+  CHECK(scene.render(160, 120, 1, &only_sphere, &stats, &error));
+  CHECK(stats.triangles == 960);       // the cube's twelve are not drawn
+  CHECK(stats.drawn > 0);              // ... and the sphere still is
+  CHECK(only_sphere.hash() != both.hash());
+  // Highlighted but hidden is not outlined: a silhouette of something the picture does not show would
+  // be a mark with nothing under it.
+  Surface with_mark;
+  Highlight mark;
+  mark.objects = {0};
+  CHECK(scene.render(160, 120, 1, &with_mark, &stats, &error, mark));
+  CHECK(with_mark.hash() == only_sphere.hash());
+  Highlight visible_mark;
+  visible_mark.objects = {1};
+  CHECK(scene.render(160, 120, 1, &with_mark, &stats, &error, visible_mark));
+  CHECK(with_mark.hash() != only_sphere.hash());  // the sphere's outline is there
+
+  // A click does not find it, and the other object is still clickable.
+  const Camera camera = scene.camera();
+  const PickHit hidden_hit = scene.pick(camera, 160, 120, 40.0f, 60.0f);
+  CHECK(!hidden_hit.valid() || hidden_hit.object == 1);
+  float sx = 0.0f;
+  float sy = 0.0f;
+  CHECK(project_point(camera, 160, 120, Vec3{2.5f, 0.0f, 0.0f}, &sx, &sy));
+  const PickHit sphere_hit = scene.pick(camera, 160, 120, sx, sy);
+  CHECK(sphere_hit.object == 1);
+
+  // The band is a spatial query, but a hidden object is not in the space it asks about: everything
+  // inside a rectangle that covers the whole picture is the sphere alone.
+  const std::vector<std::int32_t> all =
+      scene.objects_in_rect(camera, 160, 120, PixelRect::between(-1.0f, -1.0f, 161.0f, 121.0f),
+                            BandMode::kTouch);
+  CHECK(all.size() == 1);
+  CHECK(all[0] == 1);
+  // ... and the framing asks the same question: `Home` frames what the picture shows.
+  const sculper::geometry::Box framed = scene.bounds();
+  CHECK(!framed.empty);
+  CHECK(framed.min.x > -1.0f);  // the cube's corner at -1 is not part of the framing any more
+
+  // Everything hidden: the picture is the background and there is nothing to frame.
+  CHECK(scene.set_hidden(1, true));
+  CHECK(scene.hidden_count() == 2);
+  CHECK(scene.bounds().empty);
+  Surface empty;
+  CHECK(scene.render(160, 120, 1, &empty, &stats, &error));
+  CHECK(stats.triangles == 0);
+  CHECK(!scene.pick(camera, 160, 120, sx, sy).valid());
+  // ... and the document is still two objects: hiding is not deleting.
+  CHECK(scene.objects().size() == 2);
+  CHECK(scene.triangles() == 972);
+
+  // Showing them again is the same door in the other direction.
+  CHECK(scene.set_hidden(0, false));
+  CHECK(scene.set_hidden(1, false));
+  CHECK(scene.hidden_count() == 0);
+  CHECK(scene.pick(camera, 160, 120, sx, sy).object == 1);
+  CHECK((scene.bounds().min.x == -1.0f));
+}
+
 void test_a_scene_survives_a_trip_through_its_own_writer() {
   // The claim this rests on: what comes out of the writer and goes back in through the reader is the
   // same model - the same triangles, the same numbers, and the same picture. Without it "the move is
@@ -1070,6 +1157,7 @@ void run_all() {
   test_a_highlight_knows_what_it_contains();
   test_a_rectangle_finds_what_is_inside_it();
   test_a_rectangle_is_a_spatial_query_not_a_visibility_one();
+  test_a_hidden_object_is_not_in_the_picture_but_still_in_the_document();
   test_a_band_can_touch_or_enclose();
   test_an_enclosing_band_does_not_take_what_it_cannot_see();
 }

@@ -357,7 +357,7 @@ constexpr OpInfo kOps[] = {
     {"scene.import", "path (string), r, g, b (integer)", "object, vertices, triangles, quads, ngons, bad_faces, skipped, bytes"},
     {"scene.export", "path (string)",
      "path, bytes, objects, vertices, normals, faces, triangles, skipped_objects"},
-    {"scene.info", "", "objects[{name,triangles,vertices,edges,euler,vertex_normals,r,g,b}], count, triangles, vertices, edges, bounds, camera, light, background"},
+    {"scene.info", "", "objects[{name,triangles,vertices,edges,euler,vertex_normals,hidden,r,g,b}], count, hidden, triangles, vertices, edges, bounds, camera, light, background"},
     {"view.render", "width, height (integer), samples (1|2|4)", "width, height, samples, triangles, drawn, culled, clipped, pixels, hash"},
     {"view.write", "path (string, .png or .ppm)", "path, format, width, height, samples, file_bytes, surface_bytes, hash"},
     {"scene.normals", "", "objects, triangles, vertices, changed, kept"},
@@ -369,15 +369,15 @@ constexpr OpInfo kOps[] = {
     {"pointer.up", "x, y (integer, window pixels)",
      "kind, objects, object, name, op, band, x0, y0, x1, y1, selection, selection_count, selection_names"},
     {"pointer.cancel", "", "cancelled"},
-    {"edit.undo", "", "undone, undo, redo, label"},
-    {"edit.redo", "", "redone, undo, redo, label"},
+    {"edit.undo", "", "undone, undo, redo, hidden, label"},
+    {"edit.redo", "", "redone, undo, redo, hidden, label"},
     {"edit.redo_last", "",
      "adjustable, redo_panel, was_open, operation, constraint, precision, snap, snap_enabled, offset{x,y,z}, angle, factor, proportional, falloff, undo, redo"},
     {"tool.proportional", "enabled (flag), size (number)", "proportional, falloff"},
     {"input.event", "kind (press|move|release|key|keyup|wheel), x, y (integer, window pixels), button (left|right|middle), key (name), wheel (integer notches), axis (vertical|horizontal), shift, alt, ctrl (flags)",
      "queued, kind, pending, merged, dropped, cancelled"},
     {"input.drain", "",
-     "events, clicks, bands, cancelled, unhandled, keys, operators, refused, swallowed, operator, keymap, tool, box_armed, toolbar, modal, modal_name, undo, redo, undo_label, last_operation, redo_panel, constraint, precision, snap, snap_enabled, autoconstrain, autoconstrain_plane, snap_sources, snap_source_edit, rotate_normals, passthrough, trackball, slide, slide_factor, slide_vertex, slide_edge{a,b}, angle, factor, proportional, falloff, offset{x,y,z}, nav, view_moved, view_yaw, view_pitch, view_distance, found, selection, selection_count, selection_names, pending"},
+     "events, clicks, bands, cancelled, unhandled, keys, operators, refused, swallowed, operator, keymap, tool, box_armed, toolbar, modal, modal_name, undo, redo, hidden, undo_label, last_operation, redo_panel, constraint, precision, snap, snap_enabled, autoconstrain, autoconstrain_plane, snap_sources, snap_source_edit, rotate_normals, passthrough, trackball, slide, slide_factor, slide_vertex, slide_edge{a,b}, angle, factor, proportional, falloff, offset{x,y,z}, nav, view_moved, view_yaw, view_pitch, view_distance, found, selection, selection_count, selection_names, pending"},
     {"frame.box", "x0, y0, x1, y1 (integer, window pixels), add, subtract, enclose (flags)", "objects, op, band, add, subtract, enclose, selection, selection_count, selection_names"},
     {"scene.box", "x0, y0, x1, y1 (number), width, height (integer, default 320x240), enclose (flag)", "objects, band, indices, names, x0, y0, x1, y1, width, height"},
     {"view.inspect", "columns (8..160), rows (0..120), colours (0..8)", "region, rect, columns, rows, pixels, mean_luma, distinct_colours, distinct_capped, colours[{rgba,permille}], ramp, hash, dhash, ahash, ascii"},
@@ -1200,7 +1200,9 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
     // The two verbs behind `Ctrl+Z` and `Ctrl+Shift+Z`, callable without inventing a keystroke - a
     // script that wants a step back says so. `undone` is false when the stack was empty, which is an
     // answer and not an error: the report then says the depths are zero rather than pretending the
-    // command failed to parse.
+    // command failed to parse. `hidden` rides along because hiding is a step like any other: a script
+    // that stepped back over one wants the number of what the document shows again, not a second call
+    // to ask.
     if (!require_open(&failure)) {
       ok = false;
     } else {
@@ -1209,6 +1211,7 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
                "\":" + flag_text(did) +
                ",\"undo\":" + integer_text(static_cast<std::int64_t>(application_->undo_depth())) +
                ",\"redo\":" + integer_text(static_cast<std::int64_t>(application_->redo_depth())) +
+               ",\"hidden\":" + integer_text(static_cast<std::int64_t>(application_->hidden_count())) +
                ",\"label\":" + quote(application_->undo_label());
     }
   } else if (ok && command.op == "edit.redo_last") {
@@ -1400,6 +1403,8 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
                ",\"modal_name\":" + quote(application_->modal_name()) +
                ",\"undo\":" + integer_text(static_cast<std::int64_t>(application_->undo_depth())) +
                ",\"redo\":" + integer_text(static_cast<std::int64_t>(application_->redo_depth())) +
+               ",\"hidden\":" +
+               integer_text(static_cast<std::int64_t>(application_->hidden_count())) +
                ",\"undo_label\":" + quote(application_->undo_label()) +
                ",\"last_operation\":" + quote(application_->last_operation()) +
                ",\"redo_panel\":" + flag_text(application_->redo_panel_open()) +
@@ -2004,6 +2009,7 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
                  ",\"euler\":" + integer_text(topology.euler()) +
                  ",\"vertex_normals\":" +
                  flag_text(object.mesh.normals.size() == object.mesh.positions.size()) +
+                 ",\"hidden\":" + flag_text(object.hidden) +
                  ",\"r\":" + integer_text(object.base.r) + ",\"g\":" + integer_text(object.base.g) +
                  ",\"b\":" + integer_text(object.base.b) + "}";
     }
@@ -2013,6 +2019,7 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
                   : "{\"min\":" + vec_json(box.min) + ",\"max\":" + vec_json(box.max) + "}";
     fields = "\"objects\":[" + objects + "],\"count\":" +
              integer_text(static_cast<std::int64_t>(scene_.objects().size())) +
+             ",\"hidden\":" + integer_text(static_cast<std::int64_t>(scene_.hidden_count())) +
              ",\"triangles\":" + integer_text(scene_.triangles()) +
              ",\"vertices\":" + integer_text(scene_.vertices()) +
              ",\"edges\":" + integer_text(edges_total) + ",\"bounds\":" + bounds +
