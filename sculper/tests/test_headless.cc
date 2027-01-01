@@ -403,6 +403,35 @@ void test_the_window_shows_the_model_and_says_which_frame_drew_it() {
   std::filesystem::remove("sculper-test-flat.png", ignored);
 }
 
+void test_scene_info_says_whether_a_shape_is_closed() {
+  // `scene.info` reports the *shape*, not the vertex list: a cube is 24 stored vertices and 8 corners, 18
+  // edges (twelve box edges and six face diagonals) and an Euler number of two. That is how a script
+  // finds out whether what it built is watertight without looking at a picture.
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":2}", &result, &error));
+  CHECK(run(session, "{\"op\":\"scene.info\"}", &result, &error));
+  CHECK(contains(result, "\"triangles\":12"));
+  CHECK(contains(result, "\"vertices\":24"));
+  CHECK(contains(result, "\"edges\":18"));
+  CHECK(contains(result, "\"euler\":2"));
+
+  CHECK(run(session, "{\"op\":\"scene.reset\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"plane\",\"size\":2}", &result, &error));
+  CHECK(run(session, "{\"op\":\"scene.info\"}", &result, &error));
+  CHECK(contains(result, "\"edges\":5"));   // four sides and the diagonal of the quad
+  CHECK(contains(result, "\"euler\":1"));   // a disc, not a closed surface
+
+  // Two objects: the totals add up, and each one keeps its own answer.
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cylinder\",\"size\":1}", &result,
+            &error));
+  CHECK(run(session, "{\"op\":\"scene.info\"}", &result, &error));
+  CHECK(contains(result, "\"count\":2"));
+  CHECK(contains(result, "\"edges\":197"));  // 5 for the plane, 192 for the cylinder
+  CHECK(contains(result, "\"euler\":2"));    // the cylinder, in its own object
+}
+
 void test_a_cylinder_arrives_with_its_sides() {
   // The fourth primitive, and the first one with a knob: `segments`. The claims are the counts a caller
   // can check before a pixel exists, the refusal of a knob the shape does not read, and that the picture
@@ -3162,6 +3191,7 @@ int main() {
   test_layout_and_display_list_are_readable();
   test_the_window_shows_the_model_and_says_which_frame_drew_it();
   test_a_cylinder_arrives_with_its_sides();
+  test_scene_info_says_whether_a_shape_is_closed();
   test_a_frame_can_be_read_as_text();
   test_the_reading_refuses_what_it_cannot_read();
   test_a_click_selects_the_object_under_it();

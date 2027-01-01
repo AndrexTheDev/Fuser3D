@@ -357,7 +357,7 @@ constexpr OpInfo kOps[] = {
     {"scene.import", "path (string), r, g, b (integer)", "object, vertices, triangles, quads, ngons, bad_faces, skipped, bytes"},
     {"scene.export", "path (string)",
      "path, bytes, objects, vertices, normals, faces, triangles, skipped_objects"},
-    {"scene.info", "", "objects[{name,triangles,vertices,vertex_normals,r,g,b}], count, triangles, vertices, bounds, camera, light, background"},
+    {"scene.info", "", "objects[{name,triangles,vertices,edges,euler,vertex_normals,r,g,b}], count, triangles, vertices, edges, bounds, camera, light, background"},
     {"view.render", "width, height (integer), samples (1|2|4)", "width, height, samples, triangles, drawn, culled, clipped, pixels, hash"},
     {"view.write", "path (string, .png or .ppm)", "path, format, width, height, samples, file_bytes, surface_bytes, hash"},
     {"scene.pick", "x, y (number), width, height (integer, default 320x240)", "hit, object, name, triangle, distance, point{x,y,z}, x, y, width, height"},
@@ -1940,13 +1940,21 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
     }
   } else if (ok && command.op == "scene.info") {
     std::string objects;
+    std::int64_t edges_total = 0;
     for (std::size_t index = 0; index < scene_.objects().size(); ++index) {
       const render::SceneObject& object = scene_.objects()[index];
+      // The mesh as stored duplicates vertices for its normals; the *shape* does not. `edges` and
+      // `euler` are about the shape: an edge list over the stored indices would report a cube's twelve
+      // triangles as thirty-six unconnected edges, and `euler` would say nothing about anything.
+      const geometry::MeshTopology topology = geometry::analyze_topology(object.mesh);
+      edges_total += static_cast<std::int64_t>(topology.edges.size());
       if (index != 0) objects += ",";
       objects += "{\"name\":" + quote(object.name) +
                  ",\"triangles\":" + integer_text(object.mesh.triangles()) +
                  ",\"vertices\":" +
                  integer_text(static_cast<std::int64_t>(object.mesh.positions.size())) +
+                 ",\"edges\":" + integer_text(static_cast<std::int64_t>(topology.edges.size())) +
+                 ",\"euler\":" + integer_text(topology.euler()) +
                  ",\"vertex_normals\":" +
                  flag_text(object.mesh.normals.size() == object.mesh.positions.size()) +
                  ",\"r\":" + integer_text(object.base.r) + ",\"g\":" + integer_text(object.base.g) +
@@ -1959,7 +1967,8 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
     fields = "\"objects\":[" + objects + "],\"count\":" +
              integer_text(static_cast<std::int64_t>(scene_.objects().size())) +
              ",\"triangles\":" + integer_text(scene_.triangles()) +
-             ",\"vertices\":" + integer_text(scene_.vertices()) + ",\"bounds\":" + bounds +
+             ",\"vertices\":" + integer_text(scene_.vertices()) +
+             ",\"edges\":" + integer_text(edges_total) + ",\"bounds\":" + bounds +
              ",\"camera\":" + camera_json(scene_.camera()) + ",\"light\":" + light_json(scene_.light()) +
              ",\"background\":" + colour_json(scene_.background());
   } else if (ok && command.op == "view.render") {

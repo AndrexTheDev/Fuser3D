@@ -12,7 +12,7 @@
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
 > SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files, Blenders eigene
 > Python-Testsuite und der Keymap-Abgleich — zusammen ein Performance-Vertrag mit 880
-> Python-Tests, 49.320 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
+> Python-Tests, 49.363 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
 > ASan+UBSan+LSan, ein zweiter Compiler (clang), die Pyflakes-Regeln für Python, mypy über alle
 > Werkzeuge (Produktionscode bei null Fehlern), die
 > SDNA-Parität gegen die Referenz und ein Gate, das die **hier genannten Zahlen** mit dem
@@ -1496,6 +1496,40 @@ $ printf '%s\n' '{"op":"window","width":900,"height":600}' \
                '{"op":"input.event","kind":"key","key":"n"}' '{"op":"input.drain"}' | sculper --headless
 # … "operator":"transform.rotate","modal_name":"rotate","rotate_normals":true,"angle":104.866
 # … "operator":"sculper.rotate_normals","modal_name":"rotate","rotate_normals":false,"angle":104.866
+```
+
+### Ein Mesh kennt seine Kanten
+
+Ein Primitiv speichert seine Vertices absichtlich doppelt: der Würfel hat 24, vier pro Fläche, weil eine
+geteilte Ecke eine gemittelte Normale trüge und die Kiste zur Kissenform rundete. Das ist eine
+**Schattierungs**-Entscheidung. Eine topologische Frage — „was liegt neben was" — muss daran vorbeisehen,
+sonst hat ein Würfel 36 Kanten, drei pro Dreieck, und keine Fläche kennt ihre Nachbarin. Seit diesem
+Schritt gibt es die Antwort: `geometry::analyze_topology`, und `scene.info` meldet sie.
+
+* **Gemessen wird die Form, nicht der Speicher.** Vertices, die auf demselben Punkt liegen, sind ein
+  Vertex; was übrig bleibt, sind die Ecken, die Kanten und die Flächen. Der Würfel: 24 gespeicherte
+  Vertices, **8** Ecken, **18** Kanten, **12** Dreiecke.
+* **Die Toleranz ist ein Abstand, kein Raster.** Zwei Vertices näher als die Toleranz (ein
+  Hunderttausendstel) sind einer. Exakte Gleichheit taugt nicht: ein Ring, der sich auf `cos(2π)` schließt,
+  liegt ein paar ulps neben `cos(0)`, und eine Naht, die nur die Arithmetik vergessen hat, ist keine, die
+  man sieht. Und gerundet wird **nicht** auf ein Gitter — zwei Punkte neun Zehntel der Toleranz auseinander
+  und auf verschiedenen Seiten einer Zellgrenze müssen trotzdem verschmelzen, sonst hinge die Antwort
+  davon ab, wo das Modell steht. Die Suche sieht die 27 Nachbarzellen an.
+* **Kanten liegen auf den Dreiecken.** Ein Viereck ist hier zwei Dreiecke, und seine Diagonale ist eine
+  Kante — das Mesh *ist* eine Dreiecksliste, und Vierecke zu behaupten hieße, Daten zu erfinden, die
+  niemand gespeichert hat. Deshalb 18 und nicht 12.
+* **Euler ist die Frage, die man stellen wollte.** `V − E + F` ist **2** für alles Geschlossene, **1** für
+  eine Scheibe und etwas anderes, wo die Fläche ein Loch, einen Riss oder eine zweite Komponente hat. Ein
+  Würfel ohne ein Dreieck liest 1, ohne zwei Dreiecke 0. Das ist die billigste Antwort auf „ist mein
+  Modell wasserdicht?", und sie steht als `euler` in `scene.info` — pro Objekt, mit `edges` daneben.
+
+```
+$ printf '%s\n' '{"op":"scene.add","primitive":"cube","size":2}' \
+               '{"op":"scene.info"}' | sculper --headless
+# … "objects":[{"name":"cube 2","triangles":12,"vertices":24,"edges":18,"euler":2, …
+# … "count":1,"triangles":12,"vertices":24,"edges":18,"bounds":{…
+$ … '{"op":"scene.add","primitive":"plane","size":2}'
+# … "edges":5,"euler":1            (eine Scheibe: vier Seiten und die Diagonale)
 ```
 
 ### Der Zylinder hat zwei Oberflächen

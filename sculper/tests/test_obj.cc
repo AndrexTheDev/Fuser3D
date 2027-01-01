@@ -347,6 +347,71 @@ void test_counting_and_objects_agree() {
   CHECK(objects.size() == 2);
 }
 
+void test_the_topology_merges_what_the_mesh_splits() {
+  // Two triangles that share an edge, written twice over - once as a *shading* choice (the second one
+  // has its own copy of both rim vertices, as a cube does), once sharing them. The shape is the same
+  // quadrilateral both times, and the topology has to say so.
+  using sculper::geometry::analyze_topology;
+  using sculper::geometry::ObjMesh;
+  using sculper::geometry::Vec3;
+  ObjMesh split;
+  split.positions = {Vec3{0, 0, 0}, Vec3{1, 0, 0}, Vec3{0, 1, 0},
+                     Vec3{1, 0, 0}, Vec3{0, 1, 0}, Vec3{1, 1, 0}};
+  split.indices = {0, 1, 2, 3, 4, 5};
+  const auto merged = analyze_topology(split);
+  CHECK(merged.vertices == 4);              // the shared edge is one edge, not two
+  CHECK(merged.edges.size() == 5);          // four sides and the diagonal
+  CHECK(merged.triangles == 2);
+  CHECK(merged.euler() == 1);               // a quad is a disc
+  CHECK(merged.merged[1] == merged.merged[3]);  // the same point, the same id
+  CHECK(merged.merged[2] == merged.merged[4]);
+  CHECK(merged.merged[0] != merged.merged[1]);
+
+  // The same mesh with the second triangle a centimetre away is *two* triangles that touch nothing:
+  // six vertices, six edges, and Euler says two components instead of one disc.
+  ObjMesh apart = split;
+  apart.positions[3] = Vec3{1.01f, 0, 0};
+  apart.positions[4] = Vec3{0, 1.01f, 0};
+  apart.positions[5] = Vec3{1.01f, 1.01f, 0};
+  const auto separated = analyze_topology(apart);
+  CHECK(separated.vertices == 6);
+  CHECK(separated.edges.size() == 6);
+  CHECK(separated.euler() == 2);
+
+  // A hair is not a distance: the same two triangles a millionth of a unit apart are one surface, because
+  // that is what a ring closing on `cos(2*pi)` looks like.
+  ObjMesh close = split;
+  for (std::uint32_t index = 3; index < 6; ++index) close.positions[index].x += 1e-6f;
+  const auto nearly = analyze_topology(close);
+  CHECK(nearly.vertices == 4);
+  CHECK(nearly.euler() == 1);
+
+  // The tolerance is a *distance*, not a grid: these two vertices are a fiftieth of a tolerance apart,
+  // but they sit on either side of a cell boundary (0.99e-5 and 1.01e-5 for a tolerance of 1e-5), so a
+  // rounding lookup would have called them two. The neighbouring-cell search merges them.
+  ObjMesh boundary;
+  boundary.positions = {Vec3{0.99e-5f, 0, 0}, Vec3{1.01e-5f, 0, 0}, Vec3{0, 1, 0}};
+  boundary.indices = {0, 1, 2};
+  const auto straddled = analyze_topology(boundary, 1e-5f);
+  CHECK(straddled.vertices == 2);
+
+  // An empty mesh is not an error: no vertices, no edges, no triangles, and an Euler number that says
+  // nothing rather than something wrong.
+  const ObjMesh empty;
+  const auto nothing = analyze_topology(empty);
+  CHECK(nothing.vertices == 0);
+  CHECK(nothing.edges.empty());
+  CHECK(nothing.euler() == 0);
+
+  // A triangle that names the same vertex twice has no edge of length zero to report - and the mesh with
+  // one is not silently turned into a shape with a loop.
+  ObjMesh collapsed;
+  collapsed.positions = {Vec3{0, 0, 0}, Vec3{1, 0, 0}, Vec3{0, 1, 0}};
+  collapsed.indices = {0, 0, 1};
+  const auto degenerate = analyze_topology(collapsed);
+  CHECK(degenerate.edges.size() == 1);  // just 0 -> 1, not a pair of loops
+}
+
 void run_all() {
   test_a_triangle_becomes_one_triangle();
   test_a_quad_becomes_two_triangles_and_is_counted();
@@ -367,6 +432,7 @@ void run_all() {
   test_the_group_line_does_not_split_an_object();
   test_normals_are_kept_per_object();
   test_counting_and_objects_agree();
+  test_the_topology_merges_what_the_mesh_splits();
 }
 
 }  // namespace

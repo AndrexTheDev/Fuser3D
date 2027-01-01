@@ -1086,6 +1086,22 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    Fläche null — bei 32 und bei 3 Seiten). 312 Checks in `test_scene`, 1713 in `test_headless`, 49.320
    insgesamt.
 
+   *Vorhanden (neu):* **das Mesh kennt seine Kanten** — `geometry::analyze_topology` misst die *Form*
+   statt des Speichers: Vertices auf demselben Punkt sind ein Vertex, und was übrig bleibt, sind Ecken,
+   Kanten und Flächen. `scene.info` meldet pro Objekt `edges` und `euler`. Vier Entscheidungen: **gemessen
+   wird die Form** (der Würfel hat 24 gespeicherte Vertices und 8 Ecken — die Duplikate sind eine
+   Schattierungs-Entscheidung, keine Topologie; über die gespeicherten Indizes hätte er 36 unverbundene
+   Kanten); **die Toleranz ist ein Abstand, kein Raster** (ein Ring, der auf `cos(2*pi)` schließt, liegt
+   ulps neben `cos(0)`, also wird mit Toleranz verschmolzen — und die Suche sieht die 27 Nachbarzellen an,
+   statt zu runden, sonst hinge die Antwort davon ab, wo das Modell steht); **Kanten liegen auf den
+   Dreiecken** (die Diagonale eines Vierecks ist eine Kante; Vierecke zu behaupten wäre erfundene Daten);
+   und **Euler ist die Frage, die man stellen wollte** (`V - E + F` = 2 geschlossen, 1 für eine Scheibe,
+   1 für jeden Riss: ein Würfel ohne ein Dreieck liest 1 — die billigste Antwort auf „ist mein Modell
+   wasserdicht?"). Geprüft an allen vier Primitives und an handgebauten Meshes (zwei Dreiecke mit
+   geteilter Kante verschmelzen, ein Zentimeter Abstand nicht, ein Millionstel schon, zwei Punkte auf
+   verschiedenen Zellgrenzen auch). 126 Checks in `test_obj`, 322 in `test_scene`, 1729 in
+   `test_headless`, 49.363 insgesamt.
+
    Dazu `sculper/shell/input/ime.{h,cc}` für die Eingabemethoden. Die Regel, die zählt: **eine
    offene Komposition schluckt die Tastatur.** Enter schließt ab, Escape verwirft, alles andere
    gehört dem IME — sonst feuert das Tippen von „ni" in einer japanischen Komposition die Tasten N
