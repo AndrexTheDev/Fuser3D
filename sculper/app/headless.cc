@@ -352,7 +352,7 @@ constexpr OpInfo kOps[] = {
      "eye{x,y,z}, target{x,y,z}, fov, distance"},
     {"scene.light", "dx, dy, dz (number), ambient (number)", "direction{x,y,z}, ambient"},
     {"scene.background", "r, g, b (integer 0..255)", "r, g, b"},
-    {"scene.add", "primitive (cube|sphere|plane), size (number), at_x, at_y, at_z (number), r, g, b (integer)",
+    {"scene.add", "primitive (cube|sphere|plane|cylinder), size (number), at_x, at_y, at_z (number), r, g, b (integer), segments (integer 3..256, cylinder only)",
      "object, object_triangles, objects, scene_triangles, scene_vertices"},
     {"scene.import", "path (string), r, g, b (integer)", "object, vertices, triangles, quads, ngons, bad_faces, skipped, bytes"},
     {"scene.export", "path (string)",
@@ -1775,15 +1775,18 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
     std::int64_t r = 200;
     std::int64_t g = 200;
     std::int64_t b = 205;
+    // `segments`: how many sides a cylinder has. Zero means "the shape's own default", because a caller
+    // that adds a cube has no opinion about the count and should not have to have one.
+    std::int64_t segments = 0;
     if (!optional_string("primitive", &primitive_name, &present)) {
       ok = false;
     } else if (!present || primitive_name.empty()) {
-      failure = "\"primitive\" is required: cube, sphere or plane";
+      failure = "\"primitive\" is required: cube, sphere, plane or cylinder";
       ok = false;
     } else if (!need_real("size", &size, false) || !need_real("at_x", &at_x, false) ||
                !need_real("at_y", &at_y, false) || !need_real("at_z", &at_z, false) ||
                !need_integer("r", &r, false) || !need_integer("g", &g, false) ||
-               !need_integer("b", &b, false)) {
+               !need_integer("b", &b, false) || !need_integer("segments", &segments, false)) {
       ok = false;
     } else if (r < 0 || r > 255 || g < 0 || g > 255 || b < 0 || b > 255) {
       failure = "colours are integers from 0 to 255";
@@ -1791,7 +1794,16 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
     } else {
       render::Primitive primitive = render::Primitive::kCube;
       if (!render::parse_primitive(primitive_name, &primitive)) {
-        failure = "unknown primitive \"" + primitive_name + "\" - cube, sphere or plane";
+        failure = "unknown primitive \"" + primitive_name + "\" - cube, sphere, plane or cylinder";
+        ok = false;
+      } else if (segments < 0) {
+        failure = "\"segments\" is a count of sides, not a negative number";
+        ok = false;
+      } else if (segments != 0 && primitive != render::Primitive::kCylinder) {
+        // A knob that the shape does not read would be a number the caller believes they set. Saying so
+        // is the same rule the scene follows for a triangle budget it cannot honour.
+        failure = "\"segments\" only means something for a cylinder - a " +
+                  std::string(render::primitive_name(primitive)) + " has no sides";
         ok = false;
       } else {
         std::string reason;
@@ -1799,7 +1811,9 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
                                static_cast<std::uint8_t>(b), 255};
         const geometry::Vec3 at{static_cast<float>(at_x), static_cast<float>(at_y),
                                 static_cast<float>(at_z)};
-        if (!scene_.add_primitive(primitive, static_cast<float>(size), at, base, &reason)) {
+        render::PrimitiveShape shape;
+        if (segments > 0) shape.segments = static_cast<std::uint32_t>(segments);
+        if (!scene_.add_primitive(primitive, static_cast<float>(size), at, base, &reason, shape)) {
           failure = reason;
           ok = false;
         } else {

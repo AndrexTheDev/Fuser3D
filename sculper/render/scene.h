@@ -39,10 +39,19 @@
 
 namespace sculper::render {
 
-enum class Primitive : std::uint8_t { kCube, kSphere, kPlane };
+enum class Primitive : std::uint8_t { kCube, kSphere, kPlane, kCylinder };
 
 const char* primitive_name(Primitive primitive);
 bool parse_primitive(std::string_view name, Primitive* primitive);
+
+/// How far a shape's own knobs go: today one number, the count of sides of a cylinder. It has a default
+/// so that every caller that only says "a cube, this big" keeps saying exactly that; a shape that ignores
+/// the knob does not read it, and the layer above refuses to pass it on (see the headless `scene.add`).
+struct PrimitiveShape {
+  std::uint32_t segments = 32;  ///< a cylinder's sides; Blender's default is 32
+  static constexpr std::uint32_t kMinSegments = 3;    ///< two sides is a card, not a cylinder
+  static constexpr std::uint32_t kMaxSegments = 256;  ///< beyond this the triangles buy nothing
+};
 
 /// One object: geometry plus the colour it is shaded with.
 struct SceneObject {
@@ -114,10 +123,11 @@ class Scene {
   shell::Rgba& background() { return background_; }
   const shell::Rgba& background() const { return background_; }
 
-  /// A built-in shape: a cube of `size` (edge length), a sphere of radius `size/2`, or a plane of
-  /// `size` in the XY plane facing up. `at` is the centre.
+  /// A built-in shape: a cube of `size` (edge length), a sphere of radius `size/2`, a plane of `size`
+  /// in the XY plane facing up, or a cylinder of radius `size` and height `2 * size` (Blender's default
+  /// proportions: radius 1, depth 2). `at` is the centre.
   bool add_primitive(Primitive primitive, float size, const Vec3& at, const shell::Rgba& base,
-                     std::string* error);
+                     std::string* error, const PrimitiveShape& shape = PrimitiveShape{});
 
   /// Geometry from elsewhere: an OBJ file's text, already parsed or not.
   bool add_mesh(ObjMesh mesh, std::string name, const shell::Rgba& base, std::string* error);
@@ -225,5 +235,9 @@ ObjMesh build_cube(float size, const Vec3& at);
 ObjMesh build_sphere(float radius, const Vec3& at, std::uint32_t segments = 32,
                      std::uint32_t rings = 16);
 ObjMesh build_plane(float size, const Vec3& at);
+/// A closed cylinder: radius `radius`, height `2 * half_height`, `segments` sides. The side is smooth and
+/// the caps are flat, so the rim exists twice - the same split the cube makes at its corners, decided the
+/// other way round.
+ObjMesh build_cylinder(float radius, float half_height, const Vec3& at, std::uint32_t segments);
 
 }  // namespace sculper::render
