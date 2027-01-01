@@ -269,6 +269,20 @@ std::uint32_t Scene::hidden_count() const {
   return total;
 }
 
+bool Scene::remove_object(std::size_t object) {
+  if (object >= objects_.size()) return false;
+  objects_.erase(objects_.begin() + static_cast<std::ptrdiff_t>(object));
+  // One object fewer is a different picture and a different document: the revision is what a picture
+  // cache and the undo stack's shape test read, so it moves here for the same reason a move moves it.
+  ++revision_;
+  return true;
+}
+
+void Scene::replace_objects(std::vector<SceneObject> objects) {
+  objects_ = std::move(objects);
+  ++revision_;
+}
+
 bool Scene::set_positions(std::size_t object, const std::vector<Vec3>& positions) {
   if (object >= objects_.size()) return false;
   std::vector<Vec3>& target = objects_[object].mesh.positions;

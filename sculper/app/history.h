@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 the Sculper contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// The undo stack, and the reason it is a stack of *vertex positions* instead of a list of diffs.
+// The undo stack, and the reason it is a stack of *document states* instead of a list of diffs.
 //
 // A transform is the first operation in this build that changes a document and then *stops*. Until it
 // existed, every edit was "add an object" or "select something", and neither needs an undo: a selection
@@ -12,11 +12,11 @@
 //
 //   * **Snapshots, not commands.** A command list ("translate by v") is smaller, and it is also a second
 //     implementation of every operator: the undo of a move is a move backwards, which has to be right in
-//     exactly the cases where the forward one is. A snapshot of the vertices is a few kilobytes for the
-//     worst case this build allows and exactly correct for any operation that moves geometry - including
+//     exactly the cases where the forward one is. A snapshot of the document is a few kilobytes for the
+//     worst case this build allows and exactly correct for any operation that changes it - including
 //     the ones a later step writes. When scenes get big enough that this is the wrong trade, it is a
 //     trade with a number behind it, and this comment is what a later step gets to argue with.
-//   * **Vertices only, because that is what an operator here edits.** The camera, the light, the
+//   * **The document, because that is what an operator here edits.** The camera, the light, the
 //     background and the selection are *not* in a step. That is deliberate - see the note at the bottom.
 //     Hiding joined the step late and on purpose: it is neither an edit of the geometry nor a view of it,
 //     it is a flag of the document that a `Ctrl+Z` has to be able to take back with the picture it belongs
@@ -63,16 +63,26 @@ class History {
   /// half-undone document nobody can read. Visibility is here for the same reason and not because it is
   /// geometry: `H` is the first step that changes *only* that, and a `Ctrl+Z` which brought the geometry
   /// back but left the object hidden would restore a picture nobody had made.
+  /// The objects of a document, whole: vertices, normals, triangles, name, colour and whether the object
+  /// is shown. Whole, and not one list per property, because a step that restored only *some* of an
+  /// object would be a state nobody made - the first version of this struct kept the vertices and the
+  /// normals, and a deletion brought back two point clouds with no triangles in them: the report said
+  /// `triangles: 0`, which is exactly what a half-restored mesh is. A copy of the object list cannot
+  /// forget a field that a later step adds.
   struct MeshState {
-    std::vector<std::vector<geometry::Vec3>> positions;
-    std::vector<std::vector<geometry::Vec3>> normals;
-    std::vector<bool> hidden;
+    std::vector<render::SceneObject> objects;
   };
 
-  /// One step: the mesh of the document *before* it, and what to call it.
+  /// One step: the document *before* it, and what to call it. `whole` says the step restores the object
+  /// list itself - the shape - and not only the data inside it: `X`/`Del` is the first operation whose
+  /// undo has to make objects exist again, and a step that is one list of vertices short cannot. A whole
+  /// step therefore applies to any document (it *is* the document), which is safe only because every
+  /// door that changes the shape forgets the history before a stale step could be applied - see the note
+  /// at the top of `application.cc` where `forget_history` is called.
   struct Step {
     std::string label;
     MeshState mesh;
+    bool whole = false;
   };
 
   /// Forgets everything - a new document has no history, and an old history that outlives its document
@@ -83,9 +93,10 @@ class History {
   /// because by the time it ends the document is no longer what it was.
   static MeshState snapshot(const render::Scene& scene);
 
-  /// Records one step: `before` is what `snapshot` returned, `label` names the operation. Recording
-  /// invalidates the redo stack, because the future that was undone no longer follows from this present.
-  void record(std::string_view label, MeshState before);
+  /// Records one step: `before` is what `snapshot` returned, `label` names the operation, and `whole`
+  /// marks a step that restores the object list too (`X`/`Del`). Recording invalidates the redo stack,
+  /// because the future that was undone no longer follows from this present.
+  void record(std::string_view label, MeshState before, bool whole = false);
 
   /// Puts the top step's mesh back into `document` - vertices and normals, the whole of what a step
   /// holds - and moves it to the redo stack. False when there
@@ -98,8 +109,8 @@ class History {
   std::uint32_t redo_depth() const { return static_cast<std::uint32_t>(redo_.size()); }
   /// What `Ctrl+Z` would undo, or an empty string when there is nothing.
   const std::string& label() const;
-  /// Whether a step could be applied to this document right now: same object count, same vertex counts.
-  /// False means `Ctrl+Z` would have nothing it can honestly do.
+  /// Whether a step could be applied to this document right now: same object count, same vertex counts -
+  /// or a whole step, which carries the document it restores and needs no check.
   bool fits(const render::Scene& document) const;
 
  private:

@@ -1020,6 +1020,92 @@ void test_scene_normals_writes_the_directions_the_faces_give() {
   std::filesystem::remove(path, ignored);
 }
 
+void test_x_deletes_over_the_channel_and_the_undo_makes_the_object_exist_again() {
+  // `object.delete` through the channel: the first operation here that makes the document *shorter*, and
+  // therefore the first step whose undo has to make an object exist again. The witness is `scene.info`
+  // after the undo - same name, same twelve triangles, same edges - because that is exactly what the
+  // first version of this step got wrong: it put the vertices back and left them without triangles.
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"window\",\"width\":900,\"height\":600}", &result, &error));
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":2}", &result, &error));
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"sphere\",\"size\":1,\"at_x\":2}",
+            &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.select\",\"index\":0}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(contains(result, "\"viewport_triangles\":972"));
+  const std::string before = string_field(result, "viewport_hash");
+  CHECK(!before.empty());
+
+  // `X`, from `Object Mode`, and the drain says what it did: one operator, one step, one object fewer.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"x\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operator\":\"object.delete\""));
+  CHECK(contains(result, "\"undo\":1"));
+  CHECK(contains(result, "\"objects\":1"));
+  CHECK(contains(result, "\"undo_label\":\"Delete\""));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(contains(result, "\"viewport_triangles\":960"));
+  CHECK(string_field(result, "viewport_hash") != before);
+  CHECK(run(session, "{\"op\":\"scene.info\"}", &result, &error));
+  CHECK(contains(result, "\"count\":1"));
+  CHECK(contains(result, "\"name\":\"sphere 1\""));
+  CHECK(!contains(result, "\"name\":\"cube 2\""));
+
+  // One undo: the object is back *whole*, and the report proves it with the numbers a point cloud does
+  // not have - twelve triangles, eighteen edges, Euler two.
+  CHECK(run(session, "{\"op\":\"edit.undo\"}", &result, &error));
+  CHECK(contains(result, "\"undone\":true"));
+  CHECK(contains(result, "\"objects\":2"));
+  CHECK(run(session, "{\"op\":\"scene.info\"}", &result, &error));
+  CHECK(contains(result, "\"name\":\"cube 2\""));
+  CHECK(contains(result, "\"triangles\":12"));
+  CHECK(contains(result, "\"edges\":18"));
+  CHECK(contains(result, "\"count\":2"));
+  CHECK(contains(result, "\"triangles\":972"));
+  // The redo takes it away again and says how many are left.
+  CHECK(run(session, "{\"op\":\"edit.redo\"}", &result, &error));
+  CHECK(contains(result, "\"redone\":true"));
+  CHECK(contains(result, "\"objects\":1"));
+  CHECK(contains(result, "\"label\":\"Delete\""));
+  CHECK(run(session, "{\"op\":\"edit.undo\"}", &result, &error));
+
+  // `Del` is the other row of the same keymap, and `shift` is the "delete globally" twin: both answer
+  // with the same operator, because an object here owns its mesh and there is no second user to keep.
+  CHECK(run(session, "{\"op\":\"frame.select\",\"index\":1}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"delete\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operator\":\"object.delete\""));
+  CHECK(contains(result, "\"objects\":1"));
+  CHECK(run(session, "{\"op\":\"edit.undo\"}", &result, &error));
+  // The undo dropped the selection (a step never restores one), so the row needs a selection again -
+  // which is also the honest check of the refusal above.
+  CHECK(run(session, "{\"op\":\"frame.select\",\"index\":0}", &result, &error));
+  CHECK(run(session,
+            "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"x\",\"shift\":true}", &result,
+            &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operator\":\"object.delete\""));
+  CHECK(contains(result, "\"objects\":1"));
+  CHECK(run(session, "{\"op\":\"edit.undo\"}", &result, &error));
+
+  // Everything goes: an empty scene is a document the reports still describe, and the picture is the
+  // background.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"a\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"x\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"objects\":0"));
+  CHECK(run(session, "{\"op\":\"scene.info\"}", &result, &error));
+  CHECK(contains(result, "\"count\":0"));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(contains(result, "\"viewport_triangles\":0"));
+  CHECK(run(session, "{\"op\":\"edit.undo\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"scene.info\"}", &result, &error));
+  CHECK(contains(result, "\"count\":2"));
+}
+
 void test_h_hides_over_the_channel_and_the_report_says_how_many() {
   // The `H` pair from the reference's `Object Mode` map, through the channel a script uses. The picture is
   // the witness that hiding is not deleting: the cube's twelve triangles leave the frame, the sphere's
@@ -3518,6 +3604,7 @@ int main() {
   test_a_second_g_slides_the_corner_the_hand_names();
   test_scene_normals_writes_the_directions_the_faces_give();
   test_h_hides_over_the_channel_and_the_report_says_how_many();
+  test_x_deletes_over_the_channel_and_the_undo_makes_the_object_exist_again();
   test_shift_n_recalculates_the_normals_over_the_channel();
   test_scene_info_says_whether_a_shape_is_closed();
   test_a_frame_can_be_read_as_text();

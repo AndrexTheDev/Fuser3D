@@ -1461,9 +1461,10 @@ void test_the_keyboard_is_data_not_a_switch() {
   CHECK(app.selection_count() == 2);
   CHECK(app.last_operator() == "object.select_all");
 
-  // The operator table itself: thirty-seven names, and the ones that are ours are namespaced so they
+  // The operator table itself: thirty-eight names, and the ones that are ours are namespaced so they
   // cannot be mistaken for Blender operators.
-  CHECK(sculper::app::operator_count() == 37);
+  CHECK(sculper::app::operator_count() == 38);
+  CHECK(sculper::app::find_operator("object.delete") == sculper::app::Operator::kDelete);
   CHECK(sculper::app::find_operator("object.hide_view_set") == sculper::app::Operator::kHide);
   CHECK(sculper::app::find_operator("object.hide_view_clear") == sculper::app::Operator::kShowHidden);
   CHECK(sculper::app::find_operator("sculper.recalculate_normals") ==
@@ -2665,8 +2666,9 @@ void test_the_axes_of_the_transform_map_mask_the_move() {
   CHECK(app.last_operation().empty());
   CHECK(app.transform_constraint() == TransformAxis::kNone);
 
-  // Outside a move the keys are the reference's own: `X` in `Object Mode` is `object.delete`, which this
-  // build does not implement, so the event is refused - and a refused key does not constrain anything.
+  // Outside a move the keys are the reference's own: `X` in `Object Mode` is `object.delete`, and with
+  // nothing selected it is refused with its name - a refused key does not constrain anything either.
+  app.clear_selection();
   CHECK(app.handle(press(Key::X)).refused == 1);
   CHECK(app.last_operator() == "object.delete");
   CHECK(app.transform_constraint() == TransformAxis::kNone);
@@ -5103,6 +5105,151 @@ void test_h_hides_the_selection_and_alt_h_brings_it_back() {
   CHECK(app.hidden_count() == 0);
 }
 
+void test_x_deletes_the_selection_and_one_undo_brings_it_back() {
+  // `object.delete`, the four rows around `X` and `Del` in the reference's `Object Mode` map. This is the
+  // first operation in this build that makes the document *shorter*, and that is the whole difficulty:
+  // the undo step of a move holds vertices, and vertices one object short cannot take a deletion back.
+  // The step therefore carries the object list itself (`History::Step::whole`), and the test asks the
+  // three questions a user would: did the right object go, is the picture honest afterwards, and does one
+  // `Ctrl+Z` bring back the object *whole* - triangles, name, colour, visibility.
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1200, 700), &reason));
+  sculper::render::Scene scene;
+  CHECK(add_cube(scene, &reason));
+  CHECK(scene.add_primitive(sculper::render::Primitive::kSphere, 1.0f,
+                            sculper::render::Vec3{2.5f, 0.0f, 0.0f}, Rgba{190, 120, 90, 255}, &reason));
+  CHECK(scene.add_primitive(sculper::render::Primitive::kCube, 1.0f,
+                            sculper::render::Vec3{0.0f, 2.5f, 0.0f}, Rgba{120, 190, 90, 255}, &reason));
+  app.set_scene(&scene);
+  app.render();
+  const auto press = [](Key key, sculper::shell::input::ModifierMask mods = 0u) {
+    Event event;
+    event.kind = EventKind::KeyPress;
+    event.key = key;
+    event.mods = mods;
+    return event;
+  };
+  using sculper::shell::input::kAlt;
+  using sculper::shell::input::kShift;
+  CHECK(app.object_count() == 3);
+  const std::uint32_t triangles_before = scene.triangles();
+
+  // Nothing selected: `X` refuses with its name and takes no step.
+  CHECK(app.handle(press(Key::X)).refused == 1);
+  CHECK(app.last_operator() == "object.delete");
+  CHECK(app.undo_depth() == 0);
+  CHECK(app.object_count() == 3);
+
+  // Two objects selected, `X` deletes both as *one* step: a deletion is one operation, not one per
+  // object - otherwise bringing back what a single key took would need two undos.
+  CHECK(app.select(0, false, &reason));
+  CHECK(app.select(2, true, &reason));
+  CHECK(app.selection_count() == 2);
+  CHECK(app.handle(press(Key::X)).operators == 1);
+  CHECK(app.last_operator() == "object.delete");
+  CHECK(app.object_count() == 1);
+  CHECK(app.undo_depth() == 1);
+  CHECK(app.undo_label() == "Delete");
+  // The survivor is the sphere, and the indices below it are renumbered: what is at 0 is the object that
+  // was at 1. A selection of the deleted objects is empty - nothing points at an object that is gone.
+  CHECK(scene.objects()[0].name == "sphere 1");
+  CHECK(app.selection_count() == 0);
+  CHECK(!app.is_selected(0));
+  CHECK(scene.triangles() == 960);
+
+  // One undo, and the document is what it was: same names, same triangles, same colours - a step that
+  // brought back the vertices but not the triangles would be a point cloud, and one that brought back
+  // objects painted grey would be somebody else's document.
+  CHECK(app.undo());
+  CHECK(app.object_count() == 3);
+  CHECK(scene.objects()[0].name == "cube 2");
+  CHECK(scene.objects()[2].name == "cube 1");  // the name the scene gave it, not a new one
+  CHECK(scene.triangles() == triangles_before);
+  CHECK((scene.objects()[2].base == Rgba{120, 190, 90, 255}));
+  // The selection does not come back: a step restores the document, and a selection nobody saw is not
+  // part of it (the same rule `H` follows).
+  CHECK(app.selection_count() == 0);
+  // And the redo knows both directions: it deletes again, and the text on the stack is still "Delete".
+  CHECK(app.redo());
+  CHECK(app.object_count() == 1);
+  CHECK(app.undo_label() == "Delete");
+  CHECK(app.undo());
+  CHECK(app.object_count() == 3);
+
+  // `Del` is the other row of the reference, and it is the same operator.
+  CHECK(app.select(1, false, &reason));
+  CHECK(app.handle(press(Key::Delete)).operators == 1);
+  CHECK(app.last_operator() == "object.delete");
+  CHECK(app.object_count() == 2);
+  CHECK(scene.objects()[0].name == "cube 2");
+  CHECK(scene.objects()[1].name == "cube 1");
+  CHECK(app.undo());
+
+  // `Shift+X` and `Shift+Del` are the reference's "delete globally" rows: the data goes with the object
+  // for every user of it. Nothing here shares a mesh - every object owns its own - so the `Shift` row is
+  // the same operation, answered rather than counted as a missing feature.
+  CHECK(app.select(1, false, &reason));
+  CHECK(app.handle(press(Key::X, kShift)).operators == 1);
+  CHECK(app.object_count() == 2);
+  CHECK(app.undo());
+  CHECK(app.object_count() == 3);
+
+  // Hidden objects are not selected by `A`, so `X` cannot take them: hiding protects an object from a
+  // deletion it was never asked for. And a hidden object that *is* deleted comes back hidden.
+  CHECK(app.handle(press(Key::H)).refused == 1);  // nothing selected: nothing to hide
+  CHECK(app.select(0, false, &reason));
+  CHECK(app.handle(press(Key::H)).operators == 1);  // hides the cube
+  CHECK(app.hidden_count() == 1);
+  CHECK(app.handle(press(Key::A)).operators == 1);
+  CHECK(app.selection_count() == 2);  // the two visible ones
+  CHECK(app.handle(press(Key::X)).operators == 1);
+  CHECK(app.object_count() == 1);  // the hidden cube survived the deletion of everything else
+  CHECK(app.hidden_count() == 1);
+  CHECK(app.undo());
+  CHECK(app.object_count() == 3);
+  CHECK(app.hidden_count() == 1);  // hidden comes back hidden: the step is the document
+  CHECK(app.handle(press(Key::H, kAlt)).operators == 1);  // show again
+  CHECK(app.hidden_count() == 0);
+
+  // It all goes: an empty scene is a document, not an error. The picture is the background and the
+  // framing has nothing to frame.
+  CHECK(app.handle(press(Key::A)).operators == 1);
+  CHECK(app.handle(press(Key::X)).operators == 1);
+  CHECK(app.object_count() == 0);
+  CHECK(scene.bounds().empty);
+  CHECK(app.handle(press(Key::A)).operators == 1);  // nothing left to select
+  CHECK(app.selection_count() == 0);
+  CHECK(app.undo());
+  CHECK(app.object_count() == 3);
+  CHECK(app.select(0, false, &reason));  // and the document is usable again
+
+  // During a transform the key refuses: the move owns the vertices of the objects it drags, and deleting
+  // one of them would leave a step that writes into an object that is not there any more.
+  // `Del` and not `X` for the test: during a move `X` is the modal map's `AXIS_X`, which is a different
+  // answer to a different question (see the constraint tests).
+  CHECK(app.handle(press(Key::G)).operators == 1);
+  CHECK(app.handle(press(Key::Delete)).refused == 1);
+  CHECK(app.last_operator() == "object.delete");
+  CHECK(app.object_count() == 3);
+  CHECK(app.handle(press(Key::Escape)).cancelled == 1);
+  CHECK(app.object_count() == 3);
+
+  // The reference's popup flag is not something this build can honour: `confirm` asks for a dialog, and
+  // there is none, so the operator refuses by name instead of deleting without asking.
+  CHECK(app.run_operator("object.delete", "[[\"confirm\",true]]") ==
+        sculper::app::OperatorResult::kUnknown);
+  CHECK(app.object_count() == 3);
+  // A flag that is not a boolean is a refusal too, not a silent default.
+  CHECK(app.run_operator("object.delete", "[[\"use_global\",7]]") ==
+        sculper::app::OperatorResult::kUnknown);
+  CHECK(app.run_operator("object.delete", "[[\"use_global\",true]]") ==
+        sculper::app::OperatorResult::kDone);
+  CHECK(app.object_count() == 2);
+  CHECK(app.undo());
+  CHECK(app.object_count() == 3);
+}
+
 void test_a_cancelled_move_leaves_no_step() {
   Application app;
   std::string reason;
@@ -5406,6 +5553,7 @@ void run_all() {
   test_shift_n_puts_the_normals_back_after_a_slide();
   test_shift_n_takes_the_panel_away_from_the_move_below();
   test_h_hides_the_selection_and_alt_h_brings_it_back();
+  test_x_deletes_the_selection_and_one_undo_brings_it_back();
   test_a_cancelled_move_leaves_no_step();
   test_the_history_is_bounded_and_a_new_edit_forgets_the_future();
   test_a_new_document_forgets_the_history();

@@ -949,6 +949,54 @@ void test_a_hidden_object_is_not_in_the_picture_but_still_in_the_document() {
   CHECK((scene.bounds().min.x == -1.0f));
 }
 
+void test_an_object_can_leave_the_list_and_the_list_can_come_back() {
+  // The two doors `X`/`Del` and its undo need: one removes an object, the other puts the whole list back.
+  // They are scene doors and not application doors because both are changes to the *document*, and the
+  // scene is where the document lives. What the test asks is what a caller relies on: the indices above
+  // the removed one move down, the counts follow the list, and the revision moves in both directions -
+  // a picture cache that missed the removal would keep a picture with one object too many.
+  Scene scene;
+  std::string error;
+  CHECK(scene.add_primitive(Primitive::kCube, 2.0f, Vec3{}, Rgba{200, 200, 205, 255}, &error));
+  CHECK(scene.add_primitive(Primitive::kSphere, 1.0f, Vec3{2.5f, 0.0f, 0.0f},
+                            Rgba{190, 120, 90, 255}, &error));
+  const std::vector<sculper::render::SceneObject> whole = scene.objects();
+  CHECK(scene.objects().size() == 2);
+  CHECK(scene.triangles() == 972);
+
+  CHECK(!scene.remove_object(2));  // an index that is not there is a refusal, not a no-op
+  CHECK(scene.objects().size() == 2);
+  const std::uint64_t before = scene.revision();
+  CHECK(scene.remove_object(0));
+  CHECK(scene.objects().size() == 1);
+  CHECK(scene.revision() > before);
+  CHECK(scene.objects()[0].name == "sphere 1");  // the sphere was at 1 and is at 0 now
+  CHECK(scene.triangles() == 960);
+  // A click finds the object that moved down, because the ray walks the list and not a remembered index:
+  // the sphere is at 0 now, and the id of a hit is the index in the document.
+  float sx = 0.0f;
+  float sy = 0.0f;
+  CHECK(project_point(scene.camera(), 160, 120, Vec3{2.5f, 0.0f, 0.0f}, &sx, &sy));
+  CHECK(scene.pick(scene.camera(), 160, 120, sx, sy).object == 0);
+
+  const std::uint64_t after = scene.revision();
+  scene.replace_objects(whole);
+  CHECK(scene.objects().size() == 2);
+  CHECK(scene.revision() > after);
+  CHECK(scene.objects()[0].name == "cube 2");
+  CHECK(scene.objects()[1].name == "sphere 1");
+  CHECK(scene.triangles() == 972);
+  CHECK((scene.objects()[1].base == Rgba{190, 120, 90, 255}));  // the colour came back with the list
+  // The hidden flag travels with the object too: a document that came back has the same objects, shown
+  // or not, as the one that went away.
+  CHECK(scene.set_hidden(1, true));
+  const std::vector<sculper::render::SceneObject> with_hidden = scene.objects();
+  CHECK(scene.remove_object(1));
+  scene.replace_objects(with_hidden);
+  CHECK(scene.objects()[1].hidden);
+  CHECK(scene.hidden_count() == 1);
+}
+
 void test_a_scene_survives_a_trip_through_its_own_writer() {
   // The claim this rests on: what comes out of the writer and goes back in through the reader is the
   // same model - the same triangles, the same numbers, and the same picture. Without it "the move is
@@ -1158,6 +1206,7 @@ void run_all() {
   test_a_rectangle_finds_what_is_inside_it();
   test_a_rectangle_is_a_spatial_query_not_a_visibility_one();
   test_a_hidden_object_is_not_in_the_picture_but_still_in_the_document();
+  test_an_object_can_leave_the_list_and_the_list_can_come_back();
   test_a_band_can_touch_or_enclose();
   test_an_enclosing_band_does_not_take_what_it_cannot_see();
 }
