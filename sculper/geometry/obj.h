@@ -57,6 +57,49 @@ struct ObjMesh {
   Box bounds() const;
 };
 
+/// An edge of the *merged* mesh: two vertex ids, smaller first, so that an edge is a set and not a
+/// direction - the two triangles along a seam must name it the same way.
+struct MeshEdge {
+  std::uint32_t a = 0;
+  std::uint32_t b = 0;
+};
+
+/// What a mesh *is*, as opposed to how its vertices are stored.
+///
+/// A primitive here duplicates vertices on purpose: the cube has 24 of them, four per face, because a
+/// shared corner would carry one averaged normal and round the box. That is a *shading* decision, and a
+/// topology question ("what is next to what") has to look past it - otherwise a cube has 36 edges, one
+/// per triangle side, and no neighbour knows another. So the analysis merges vertices that sit on the
+/// same point and counts what is left.
+///
+/// Three decisions:
+///
+///   * **Merged by position, with a tolerance.** Two vertices closer than `tolerance` are one vertex.
+///     Exact equality would not do: a ring that closes on `cos(2*pi)` sits a few ulps away from
+///     `cos(0)`, and a seam that the arithmetic forgot is not a seam the user can see.
+///
+///   * **The tolerance is a distance, not a grid.** Rounding positions to a grid would split two points
+///     nine tenths of `tolerance` apart across a cell boundary - a merge that depends on where the model
+///     happens to stand. The lookup searches the neighbouring cells instead, so the answer is a distance.
+///
+///   * **Edges are counted on the triangles.** A quad is two triangles here, and its diagonal is an
+///     edge: the mesh really is a triangle list, and pretending to know quads would be inventing data
+///     nobody stored.
+struct MeshTopology {
+  /// For every vertex index, the id of the vertex it merged into.
+  std::vector<std::uint32_t> merged;
+  std::uint32_t vertices = 0;   ///< after merging
+  std::uint32_t triangles = 0;  ///< as stored
+  std::vector<MeshEdge> edges;  ///< unique, over merged ids
+
+  /// `V - E + F`: two for anything closed, one for a disc, and something else wherever the surface has
+  /// a hole, a tear or a second component. The cheapest check there is that a shape is what it claims:
+  /// a cube with one triangle missing reads one, not two.
+  std::int64_t euler() const;
+};
+
+MeshTopology analyze_topology(const ObjMesh& mesh, float tolerance = 1e-5f);
+
 /// One object of a file: the name its `o` line declared, and its own mesh.
 struct ObjObject {
   std::string name;  ///< the `o` line's name, empty when the file declared none

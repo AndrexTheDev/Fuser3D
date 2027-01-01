@@ -260,6 +260,42 @@ void test_the_scene_refuses_a_cylinder_it_cannot_build() {
   CHECK(scene.objects().size() == before);
 }
 
+void test_a_closed_shape_has_euler_two() {
+  // `V - E + F` is the cheapest question a mesh can be asked: is this a closed surface? The cube in your
+  // head has 12 edges; the mesh that is stored has 18, because every face is two triangles and each
+  // diagonal is an edge of one. With 8 corners, 18 edges and 12 triangles the answer is two. The
+  // primitives are stored with duplicated vertices on purpose
+  // (a normal per face), so the count has to merge them first; that merge is what makes the question
+  // answerable at all.
+  using sculper::geometry::analyze_topology;
+  const auto cube = analyze_topology(build_cube(2.0f, Vec3{}));
+  CHECK(cube.vertices == 8);      // 24 stored, 8 where they are
+  CHECK(cube.edges.size() == 18);  // 12 box edges and 6 face diagonals
+  CHECK(cube.triangles == 12);
+  CHECK(cube.euler() == 2);
+
+  const auto sphere = analyze_topology(build_sphere(1.0f, Vec3{}));
+  CHECK(sphere.euler() == 2);  // the two poles and the seam of the rings merge into one surface
+
+  const auto cylinder = analyze_topology(build_cylinder(1.0f, 1.0f, Vec3{}, 32));
+  CHECK(cylinder.vertices == 66);  // two rims of 32 and two cap centres
+  CHECK(cylinder.euler() == 2);    // two flat discs and a tube, glued along the rims
+
+  // A plane is a disc: one, not two. Euler is not "closedness" but the shape's own arithmetic, and a
+  // test that only ever saw two would not prove that.
+  const auto plane = analyze_topology(build_plane(2.0f, Vec3{}));
+  CHECK(plane.euler() == 1);
+
+  // Take one triangle out of the cube and it stops being closed - one hole, and Euler says one. This is
+  // the measurement a script wants when it asks "is my model watertight?".
+  ObjMesh holed = build_cube(2.0f, Vec3{});
+  holed.indices.resize(holed.indices.size() - 3);
+  CHECK(analyze_topology(holed).euler() == 1);
+  // ... and two triangles out, from different faces, is two holes: -1 for each one taken away.
+  holed.indices.resize(holed.indices.size() - 6);
+  CHECK(analyze_topology(holed).euler() == 0);
+}
+
 void test_the_scene_refuses_instead_of_truncating() {
   Scene scene(sculper::render::SceneLimits{4, 200, 200});
   std::string error;
@@ -1006,6 +1042,7 @@ void run_all() {
   test_a_plane_faces_up();
   test_a_cylinder_has_curved_sides_and_flat_caps();
   test_the_scene_refuses_a_cylinder_it_cannot_build();
+  test_a_closed_shape_has_euler_two();
   test_the_scene_refuses_instead_of_truncating();
   test_an_obj_file_reaches_the_scene();
   test_a_scene_survives_a_trip_through_its_own_writer();

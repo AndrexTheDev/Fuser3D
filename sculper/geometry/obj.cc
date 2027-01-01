@@ -6,7 +6,10 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <unordered_map>
+#include <unordered_set>
 #include <utility>
+#include <vector>
 
 namespace sculper::geometry {
 namespace {
@@ -126,6 +129,112 @@ Box ObjMesh::bounds() const {
   Box box;
   for (const Vec3& position : positions) box.grow(position);
   return box;
+}
+
+std::int64_t MeshTopology::euler() const {
+  return static_cast<std::int64_t>(vertices) - static_cast<std::int64_t>(edges.size()) +
+         static_cast<std::int64_t>(triangles);
+}
+
+namespace {
+
+/// The id a vertex has before it has been merged into one: no vertex, so the first candidate is welcome.
+constexpr std::uint32_t kNoVertex = 0xFFFFFFFFu;
+
+/// A cell of the lookup grid. The tolerance is a *distance*, so the search looks at the twenty-seven
+/// cells around a point: rounding alone would split two vertices that are a hair apart but on either
+/// side of a cell boundary, and the merge would depend on where the model stands.
+struct Cell {
+  std::int64_t x = 0;
+  std::int64_t y = 0;
+  std::int64_t z = 0;
+
+  bool operator==(const Cell& other) const { return x == other.x && y == other.y && z == other.z; }
+};
+
+struct CellHash {
+  std::size_t operator()(const Cell& cell) const {
+    // Three large odd primes, mixed: the coordinates are small integers in every model anybody builds,
+    // and a plain xor would collide on the diagonal (x == y == z) - which is exactly the axis a cube
+    // sits on.
+    const std::uint64_t x = static_cast<std::uint64_t>(cell.x) * 73856093ull;
+    const std::uint64_t y = static_cast<std::uint64_t>(cell.y) * 19349663ull;
+    const std::uint64_t z = static_cast<std::uint64_t>(cell.z) * 83492791ull;
+    return static_cast<std::size_t>(x ^ y ^ z);
+  }
+};
+
+std::int64_t cell_of(float value, float tolerance) {
+  const double scaled = static_cast<double>(value) / static_cast<double>(tolerance);
+  // A finite model stays inside the range; rounding is deliberately not "towards zero", because a cell
+  // that owns [-tol/2, +tol/2) is the one a neighbour search expects.
+  return static_cast<std::int64_t>(std::floor(scaled));
+}
+
+}  // namespace
+
+MeshTopology analyze_topology(const ObjMesh& mesh, float tolerance) {
+  MeshTopology topology;
+  topology.triangles = mesh.triangles();
+  topology.merged.assign(mesh.positions.size(), 0);
+  if (mesh.positions.empty()) return topology;
+  if (!(tolerance > 0.0f)) tolerance = 1e-5f;
+  const float squared_tolerance = tolerance * tolerance;
+
+  std::unordered_map<Cell, std::vector<std::uint32_t>, CellHash> cells;
+  // A group is tested against the position of the vertex that *started* it, never against its newest
+  // member: otherwise a chain of points, each within tolerance of the next, would collapse into one
+  // across a distance nobody asked to merge (A and C are two tolerances apart, not one).
+  std::vector<Vec3> merged_positions;
+  merged_positions.reserve(mesh.positions.size());
+  for (std::size_t index = 0; index < mesh.positions.size(); ++index) {
+    const Vec3& position = mesh.positions[index];
+    const Cell cell{cell_of(position.x, tolerance), cell_of(position.y, tolerance),
+                    cell_of(position.z, tolerance)};
+    std::uint32_t found = kNoVertex;
+    for (std::int64_t dx = -1; dx <= 1 && found == kNoVertex; ++dx) {
+      for (std::int64_t dy = -1; dy <= 1 && found == kNoVertex; ++dy) {
+        for (std::int64_t dz = -1; dz <= 1 && found == kNoVertex; ++dz) {
+          const auto bucket = cells.find(Cell{cell.x + dx, cell.y + dy, cell.z + dz});
+          if (bucket == cells.end()) continue;
+          for (std::uint32_t candidate : bucket->second) {
+            const Vec3 offset = merged_positions[candidate] - position;
+            if (dot(offset, offset) <= squared_tolerance) {
+              found = candidate;
+              break;
+            }
+          }
+        }
+      }
+    }
+    if (found == kNoVertex) {
+      found = static_cast<std::uint32_t>(merged_positions.size());
+      merged_positions.push_back(position);
+      cells[cell].push_back(found);
+    }
+    topology.merged[index] = found;
+  }
+  topology.vertices = static_cast<std::uint32_t>(merged_positions.size());
+
+  // Unique edges over the *merged* ids, sorted so that a shared edge is one edge. The key is one number,
+  // because an edge list that is looked up as a pair needs a hash for the pair anyway.
+  std::unordered_set<std::uint64_t> seen;
+  seen.reserve(static_cast<std::size_t>(topology.triangles) * 3);
+  for (std::size_t index = 0; index + 2 < mesh.indices.size(); index += 3) {
+    const std::uint32_t corners[3] = {topology.merged[mesh.indices[index + 0]],
+                                      topology.merged[mesh.indices[index + 1]],
+                                      topology.merged[mesh.indices[index + 2]]};
+    for (std::uint32_t side = 0; side < 3; ++side) {
+      std::uint32_t a = corners[side];
+      std::uint32_t b = corners[(side + 1) % 3];
+      if (a == b) continue;  // a triangle that collapsed onto a line has no edge to report
+      if (a > b) std::swap(a, b);
+      const std::uint64_t key = (static_cast<std::uint64_t>(a) << 32) | static_cast<std::uint64_t>(b);
+      if (!seen.insert(key).second) continue;
+      topology.edges.push_back(MeshEdge{a, b});
+    }
+  }
+  return topology;
 }
 
 namespace {
