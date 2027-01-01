@@ -183,6 +183,15 @@ class Scene {
   /// its own bookkeeping and this door cannot do it for them.
   bool remove_object(std::size_t object);
 
+  /// Copies objects - the door `Shift+D` opens. Each copy keeps the mesh, the colour and the visibility
+  /// and gets a name of its own (`cube 2` becomes `cube 2.001`), because two objects with one name are a
+  /// document nobody can talk about, and the lowest free number is the reference's own convention.
+  /// `created` receives the indices of the copies in the order asked for; the call is all-or-nothing like
+  /// every other door into the document, and false comes with a sentence (an index that is not there, or
+  /// a scene whose budget the copies would cross).
+  bool duplicate_objects(const std::vector<std::int32_t>& objects, std::vector<std::int32_t>* created,
+                         std::string* error);
+
   /// Replaces the whole object list - the door a step that *deleted* something needs, because a list of
   /// vertex positions one object short cannot take a deletion back. The objects come from this scene's
   /// own history, so the budget `add_*` checks is already satisfied: nothing here is truncated, and no

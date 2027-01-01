@@ -1461,10 +1461,15 @@ void test_the_keyboard_is_data_not_a_switch() {
   CHECK(app.selection_count() == 2);
   CHECK(app.last_operator() == "object.select_all");
 
-  // The operator table itself: thirty-eight names, and the ones that are ours are namespaced so they
+  // The operator table itself: thirty-nine names, and the ones that are ours are namespaced so they
   // cannot be mistaken for Blender operators.
-  CHECK(sculper::app::operator_count() == 38);
+  CHECK(sculper::app::operator_count() == 39);
   CHECK(sculper::app::find_operator("object.delete") == sculper::app::Operator::kDelete);
+  CHECK(sculper::app::find_operator("object.duplicate_move") == sculper::app::Operator::kDuplicate);
+  // The `Alt` row of the same key is deliberately *not* an operator here: a linked duplicate shares its
+  // mesh, and this build has nothing to share - the name is refused rather than answered with a copy
+  // that is not linked.
+  CHECK(sculper::app::find_operator("object.duplicate_move_linked") == sculper::app::Operator::kNone);
   CHECK(sculper::app::find_operator("object.hide_view_set") == sculper::app::Operator::kHide);
   CHECK(sculper::app::find_operator("object.hide_view_clear") == sculper::app::Operator::kShowHidden);
   CHECK(sculper::app::find_operator("sculper.recalculate_normals") ==
@@ -5250,6 +5255,147 @@ void test_x_deletes_the_selection_and_one_undo_brings_it_back() {
   CHECK(app.object_count() == 3);
 }
 
+void test_shift_d_copies_the_selection_and_moves_it_as_one_step() {
+  // `object.duplicate_move`, `Shift+D` in the reference's `Object Mode` map: two things in one gesture -
+  // the copies and the move that follows - and, in the reference, one undo step. That is the whole
+  // design: a step that held only the move would leave the copies in the document with no way back, so
+  // the step is the document from *before* the copies (`History::Step::whole`, the door `X` opened),
+  // while the move's own snapshot is the one `Esc` restores - `Esc` cancels the move, not the copy.
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1200, 700), &reason));
+  sculper::render::Scene scene;
+  CHECK(add_cube(scene, &reason));
+  app.set_scene(&scene);
+  app.render();
+  const auto press = [](Key key, sculper::shell::input::ModifierMask mods = 0u) {
+    Event event;
+    event.kind = EventKind::KeyPress;
+    event.key = key;
+    event.mods = mods;
+    return event;
+  };
+  const auto move = [](std::int32_t x, std::int32_t y) {
+    Event event;
+    event.kind = EventKind::PointerMove;
+    event.key = Key::None;
+    event.x = x;
+    event.y = y;
+    return event;
+  };
+  using sculper::shell::input::kAlt;
+  using sculper::shell::input::kShift;
+  const sculper::shell::Rect picture = app.viewport_rect();
+  const std::int32_t centre_x = picture.x + picture.w / 2;
+  const std::int32_t centre_y = picture.y + picture.h / 2;
+
+  // Nothing selected: the key refuses with its name and starts nothing.
+  CHECK(app.handle(press(Key::D, kShift)).refused == 1);
+  CHECK(app.last_operator() == "object.duplicate_move");
+  CHECK(app.object_count() == 1);
+  CHECK(!app.modal_active());
+
+  // A copy and a move: the copy exists the moment the key goes down, the move is open, and the drain
+  // would report both - which is what the reference's modal duplicate does.
+  CHECK(app.select(0, false, &reason));
+  CHECK(app.handle(press(Key::D, kShift)).operators == 1);
+  CHECK(app.last_operator() == "object.duplicate_move");
+  CHECK(app.object_count() == 2);
+  CHECK(app.modal_active());
+  // The copy is selected, not the original: the hand that pressed the key is holding the copies.
+  CHECK(app.selection_count() == 1);
+  CHECK(app.is_selected(1));
+  CHECK(!app.is_selected(0));
+  // The name is the reference's own convention, and the copy is a *copy*: same mesh, own triangles.
+  CHECK(scene.objects()[1].name == "cube 2.001");
+  CHECK(scene.objects()[1].mesh.indices.size() == scene.objects()[0].mesh.indices.size());
+  CHECK((scene.objects()[1].base == scene.objects()[0].base));
+
+  // Moved and confirmed: one step, named after the key and not after the transformation it ran.
+  app.handle(move(centre_x + 90, centre_y - 40));
+  CHECK(app.handle(press(Key::Enter)).operators == 1);
+  CHECK(app.undo_depth() == 1);
+  CHECK(app.undo_label() == "Duplicate");
+  CHECK(!app.modal_active());
+  CHECK(app.object_count() == 2);
+  // `F9` has nothing to adjust: the panel rewrites the vertices of the objects a step remembers, and the
+  // copy did not exist when this step was taken.
+  CHECK(app.last_operation().empty());
+  CHECK(scene.objects()[1].mesh.positions != scene.objects()[0].mesh.positions);  // the move happened
+
+  // One `Ctrl+Z` and both halves are gone - the copy *and* its position. A step that had only the move
+  // would leave a second cube sitting exactly on the first.
+  CHECK(app.undo());
+  CHECK(app.object_count() == 1);
+  CHECK(app.undo_depth() == 0);
+  CHECK(app.redo());
+  CHECK(app.object_count() == 2);
+  CHECK(app.undo());
+
+  // `Esc` cancels the move and keeps the copy, exactly like the reference: the key made objects, and a
+  // cancelled move does not unmake them - but they are still one step.
+  CHECK(app.select(0, false, &reason));
+  CHECK(app.handle(press(Key::D, kShift)).operators == 1);
+  app.handle(move(centre_x + 120, centre_y));
+  CHECK(app.handle(press(Key::Escape)).cancelled == 1);
+  CHECK(app.object_count() == 2);
+  CHECK(app.undo_depth() == 1);
+  CHECK(app.undo_label() == "Duplicate");
+  // ... and the copy stands where the original stands: the cancel put the vertices back, and the copy is
+  // a cube on a cube - the state a `Ctrl+Z` then removes.
+  CHECK(scene.objects()[1].mesh.positions == scene.objects()[0].mesh.positions);
+  CHECK(app.undo());
+  CHECK(app.object_count() == 1);
+
+  // The numbering counts up, and a copy of a copy does not grow a second suffix: `cube 2` → `cube 2.001`
+  // → `cube 2.002`, never `cube 2.001.001`. The lowest free number wins, so deleting the first copy
+  // hands its number out again instead of counting to a thousand.
+  CHECK(app.select(0, false, &reason));
+  CHECK(app.handle(press(Key::D, kShift)).operators == 1);
+  CHECK(app.handle(press(Key::Enter)).operators == 1);
+  CHECK(app.object_count() == 2);
+  CHECK(scene.objects()[1].name == "cube 2.001");
+  CHECK(app.handle(press(Key::D, kShift)).operators == 1);  // the copy is selected
+  CHECK(app.handle(press(Key::Enter)).operators == 1);
+  CHECK(app.object_count() == 3);
+  CHECK(scene.objects()[1].name == "cube 2.001");
+  CHECK(scene.objects()[2].name == "cube 2.002");
+  CHECK(app.undo());
+  CHECK(app.undo());
+  CHECK(app.object_count() == 1);
+
+  // The copies are independent objects: moving one leaves the other where it was. That is the difference
+  // to `object.duplicate_move_linked`, which this build refuses by name (see below) instead of answering
+  // with a copy that does not share anything.
+  CHECK(app.select(0, false, &reason));
+  CHECK(app.handle(press(Key::D, kShift)).operators == 1);
+  app.handle(move(centre_x + 150, centre_y));
+  CHECK(app.handle(press(Key::Enter)).operators == 1);
+  const sculper::geometry::Vec3 original = scene.objects()[0].mesh.positions[0];
+  CHECK(scene.objects()[1].mesh.positions[0] != original);
+  CHECK((scene.objects()[0].mesh.positions[0] == original));
+  CHECK(app.undo());
+  CHECK(app.object_count() == 1);
+
+  // During a transform the key refuses: the move owns the vertices it drags, and a copy of them would be
+  // a second set of indices inside one step.
+  CHECK(app.select(0, false, &reason));
+  CHECK(app.handle(press(Key::G)).operators == 1);
+  CHECK(app.handle(press(Key::D, kShift)).refused == 1);
+  CHECK(app.last_operator() == "object.duplicate_move");
+  CHECK(app.object_count() == 1);
+  CHECK(app.handle(press(Key::Escape)).cancelled == 1);
+
+  // `Alt+D` is the reference's *linked* duplicate: the copies would share their mesh, so editing one
+  // would edit the other. This build has nothing to share yet, so the row keeps its name and refuses -
+  // answering it with an ordinary copy would turn "linked" into a word that means nothing.
+  CHECK(app.select(0, false, &reason));
+  CHECK(app.handle(press(Key::D, kAlt)).refused == 1);
+  CHECK(app.last_operator() == "object.duplicate_move_linked");
+  CHECK(app.object_count() == 1);
+  CHECK(app.undo_depth() == 0);
+}
+
 void test_a_cancelled_move_leaves_no_step() {
   Application app;
   std::string reason;
@@ -5554,6 +5700,7 @@ void run_all() {
   test_shift_n_takes_the_panel_away_from_the_move_below();
   test_h_hides_the_selection_and_alt_h_brings_it_back();
   test_x_deletes_the_selection_and_one_undo_brings_it_back();
+  test_shift_d_copies_the_selection_and_moves_it_as_one_step();
   test_a_cancelled_move_leaves_no_step();
   test_the_history_is_bounded_and_a_new_edit_forgets_the_future();
   test_a_new_document_forgets_the_history();

@@ -665,6 +665,10 @@ class Application {
   /// `object.hide_view_clear` - `Alt+H`: every hidden object back, one undo step, nothing selected.
   /// False when nothing was hidden, because a step over an unchanged document is a step too many.
   bool show_hidden();
+  /// `object.duplicate_move` - `Shift+D`: copy the selection, select the copies and start a move on them,
+  /// all as one undo step. False when nothing is selected, while a transform runs, or when the copies
+  /// would cross the scene's budget.
+  bool duplicate_selection(const shell::input::Event& event);
   /// `object.delete` - `X` and `Del`. Removes every selected object in one undo step and keeps the
   /// selection of what stayed (renumbered, because removing an object moves the indices above it).
   /// False when nothing is selected: a key that would take a step over an unchanged document is a key
@@ -840,6 +844,12 @@ class Application {
     /// The whole document - vertices *and* normals - before the session began: the undo step and the
     /// `Esc` both come from here.
     std::optional<History::MeshState> before{};
+    /// `Shift+D`: this move belongs to a duplication, and the copies are already in the document. Then
+    /// `before` is *not* the state to undo to - it is the document with the copies, because `Esc` cancels
+    /// the move and not the duplication (the reference keeps the copies where they are) - and the step
+    /// that `Ctrl+Z` takes is `duplicate_before`, the document from before them.
+    bool duplicated = false;
+    std::optional<History::MeshState> duplicate_before{};
     /// Whether a switch of the transformation (`G`/`R`/`S` mid-drag) has already baked a picture into
     /// the originals. The numbers of the *current* mode then no longer describe the whole change - the
     /// step is still one step, and telling "the hand did something" from "the hand did nothing" needs
