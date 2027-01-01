@@ -53,11 +53,77 @@ std::string format_size(float value) {
 
 }  // namespace
 
+ObjMesh build_cylinder(float radius, float half_height, const Vec3& at, std::uint32_t segments) {
+  ObjMesh mesh;
+  // Two surfaces with two kinds of normal, and they cannot share a vertex: the side is curved, so its
+  // normals point away from the axis, and a cap is flat, so every one of its normals points straight up.
+  // A shared rim vertex would carry one averaged normal and shade a knife edge into a round shoulder -
+  // the same split the cube makes at its corners, decided the other way round. `size` is the radius and
+  // the height is twice it, which is Blender's own default cylinder (radius 1, depth 2).
+  const float pi = 3.14159265358979323846f;
+  const auto ring_angle = [&](std::uint32_t segment) {
+    return 2.0f * pi * static_cast<float>(segment) / static_cast<float>(segments);
+  };
+  // The side: one ring above, one below, closed around - `segment + 1` wraps to 0, because a cylinder
+  // whose last quad is missing is a shape with a seam that catches the light.
+  for (std::uint32_t segment = 0; segment < segments; ++segment) {
+    const float angle = ring_angle(segment);
+    const Vec3 outward{std::cos(angle), std::sin(angle), 0.0f};
+    mesh.positions.push_back(at + outward * radius + Vec3{0.0f, 0.0f, -half_height});
+    mesh.normals.push_back(outward);
+  }
+  for (std::uint32_t segment = 0; segment < segments; ++segment) {
+    const float angle = ring_angle(segment);
+    const Vec3 outward{std::cos(angle), std::sin(angle), 0.0f};
+    mesh.positions.push_back(at + outward * radius + Vec3{0.0f, 0.0f, half_height});
+    mesh.normals.push_back(outward);
+  }
+  const std::uint32_t bottom_ring = 0;
+  const std::uint32_t top_ring = segments;
+  for (std::uint32_t segment = 0; segment < segments; ++segment) {
+    const std::uint32_t next = (segment + 1) % segments;
+    // Counter-clockwise seen from outside: bottom, next bottom, next top, top.
+    mesh.indices.push_back(bottom_ring + segment);
+    mesh.indices.push_back(bottom_ring + next);
+    mesh.indices.push_back(top_ring + next);
+    mesh.indices.push_back(bottom_ring + segment);
+    mesh.indices.push_back(top_ring + next);
+    mesh.indices.push_back(top_ring + segment);
+  }
+  // The caps: a fan around a centre vertex each, one normal for the whole disc. The rim is a *second*
+  // set of vertices at the same positions, so the flat normal does not bleed into the curved side.
+  for (std::uint32_t cap = 0; cap < 2; ++cap) {
+    const float direction = cap == 0 ? -1.0f : 1.0f;  // -Z first, then +Z
+    const Vec3 normal{0.0f, 0.0f, direction};
+    const std::uint32_t rim = static_cast<std::uint32_t>(mesh.positions.size());
+    for (std::uint32_t segment = 0; segment < segments; ++segment) {
+      const float angle = ring_angle(segment);
+      const Vec3 outward{std::cos(angle), std::sin(angle), 0.0f};
+      mesh.positions.push_back(at + outward * radius + Vec3{0.0f, 0.0f, direction * half_height});
+      mesh.normals.push_back(normal);
+    }
+    const std::uint32_t centre = static_cast<std::uint32_t>(mesh.positions.size());
+    mesh.positions.push_back(at + Vec3{0.0f, 0.0f, direction * half_height});
+    mesh.normals.push_back(normal);
+    for (std::uint32_t segment = 0; segment < segments; ++segment) {
+      const std::uint32_t next = (segment + 1) % segments;
+      // The fan's winding follows the cap's own normal: the lower disc is counter-clockwise seen from
+      // below, which is the opposite order from the upper one.
+      mesh.indices.push_back(centre);
+      mesh.indices.push_back(cap == 0 ? rim + next : rim + segment);
+      mesh.indices.push_back(cap == 0 ? rim + segment : rim + next);
+    }
+  }
+  return mesh;
+}
+
+
 const char* primitive_name(Primitive primitive) {
   switch (primitive) {
     case Primitive::kCube: return "cube";
     case Primitive::kSphere: return "sphere";
     case Primitive::kPlane: return "plane";
+    case Primitive::kCylinder: return "cylinder";
   }
   return "cube";
 }
@@ -74,6 +140,10 @@ bool parse_primitive(std::string_view name, Primitive* primitive) {
   }
   if (name == "plane") {
     *primitive = Primitive::kPlane;
+    return true;
+  }
+  if (name == "cylinder") {
+    *primitive = Primitive::kCylinder;
     return true;
   }
   return false;
@@ -258,9 +328,22 @@ bool Scene::add_mesh(ObjMesh mesh, std::string name, const shell::Rgba& base, st
 }
 
 bool Scene::add_primitive(Primitive primitive, float size, const Vec3& at, const shell::Rgba& base,
-                          std::string* error) {
+                          std::string* error, const PrimitiveShape& shape) {
   if (!(size > 0.0f) || !geometry::is_finite(at)) {
     if (error != nullptr) *error = "a primitive needs a size greater than zero and a finite position";
+    return false;
+  }
+  // A cylinder with two sides is a card standing on its edge and one with a million buys nothing but
+  // triangles, so the range is refused *by name* - the same rule as the scene's triangle budget: a
+  // number that is not used is said out loud, not clamped into something the caller did not ask for.
+  if (primitive == Primitive::kCylinder &&
+      (shape.segments < PrimitiveShape::kMinSegments ||
+       shape.segments > PrimitiveShape::kMaxSegments)) {
+    if (error != nullptr) {
+      *error = "a cylinder needs " + std::to_string(PrimitiveShape::kMinSegments) + " to " +
+               std::to_string(PrimitiveShape::kMaxSegments) + " segments, not " +
+               std::to_string(shape.segments);
+    }
     return false;
   }
   ObjMesh mesh;
@@ -273,6 +356,10 @@ bool Scene::add_primitive(Primitive primitive, float size, const Vec3& at, const
       break;
     case Primitive::kPlane:
       mesh = build_plane(size, at);
+      break;
+    case Primitive::kCylinder:
+      // Radius `size`, height `2 * size` - the proportions of Blender's own default cylinder.
+      mesh = build_cylinder(size, size, at, shape.segments);
       break;
   }
   const std::string name = std::string(primitive_name(primitive)) + " " + format_size(size);

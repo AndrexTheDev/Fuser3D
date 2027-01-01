@@ -1072,6 +1072,20 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    ohne Kette zu bauen wäre ein Schalter über ein Feature, das es nicht gibt — die Zeilen bleiben gezählt,
    bis es ein Rig gibt. Dasselbe für die beiden `NODE_ATTACH_*`-Zeilen (kein Node-Editor) und für
    `STRIP_CLAMP_TOGGLE`/`VERT_EDGE_SLIDE` (keine Strips, keine Kanten-Auswahl).
+   *Vorhanden (neu):* **der Zylinder** — das vierte Primitiv und das erste mit einem Regler: `scene.add`
+   kennt `segments` (3..256, Standard 32), `size` ist der Radius und die Höhe das Doppelte — Blenders eigene
+   Standardproportionen (Radius 1, Tiefe 2). Vier Entscheidungen: **zwei Oberflächen, zwei Normalen** (die
+   Seite trägt radiale, glatte Normalen, die Deckel eine einzige Richtung ±Z, also existiert der Rand
+   zweimal — dieselbe Trennung, die der Würfel an seinen Ecken macht, nur andersherum entschieden);
+   **4n + 2 Vertices, 4n Dreiecke** (zwei Ringe für die Seite, zwei für die Deckelränder, zwei Mittelpunkte;
+   2n Seiten-Quads und je ein n-Eck-**Fächer** pro Deckel, weil ein Mesh hier Dreiecke kennt und ein n-Gon
+   keine Fläche ist); **der Regler wird geprüft, nicht geschluckt** (zwei Seiten ist eine Karte, dreihundert
+   kauft unsichtbare Dreiecke — beides wird mit der Zahl abgelehnt, und `segments` an einem Würfel ist ein
+   Satz statt eines stillen Zusatzes); und **die Form wird ohne Pixel geprüft** (jede Normale zeigt nach
+   außen, jedes Dreieck windet mit ihr, kein Vertex liegt zwischen Achse und Rand, kein Dreieck hat
+   Fläche null — bei 32 und bei 3 Seiten). 312 Checks in `test_scene`, 1713 in `test_headless`, 49.320
+   insgesamt.
+
    Dazu `sculper/shell/input/ime.{h,cc}` für die Eingabemethoden. Die Regel, die zählt: **eine
    offene Komposition schluckt die Tastatur.** Enter schließt ab, Escape verwirft, alles andere
    gehört dem IME — sonst feuert das Tippen von „ni" in einer japanischen Komposition die Tasten N

@@ -56,6 +56,7 @@ using sculper::geometry::ObjMesh;
 using sculper::geometry::normalized;
 using sculper::geometry::Vec3;
 using sculper::render::build_cube;
+using sculper::render::build_cylinder;
 using sculper::render::build_plane;
 using sculper::render::build_sphere;
 using sculper::render::camera_ray;
@@ -150,6 +151,113 @@ void test_a_plane_faces_up() {
   for (const Vec3& normal : plane.normals) CHECK(normal.z == 1.0f);
   const auto box = plane.bounds();
   CHECK(box.max.x == 2.0f && box.min.x == -2.0f);
+}
+
+void test_a_cylinder_has_curved_sides_and_flat_caps() {
+  // Two surfaces with two kinds of normal in one mesh: the side carries a radial normal, the caps carry
+  // one straight up or down, and the rim therefore exists twice. A cylinder whose rim was shared would
+  // shade its edges into a round shoulder - a shape nobody asked for.
+  const std::uint32_t segments = 32;
+  const ObjMesh cylinder = build_cylinder(1.0f, 1.0f, Vec3{}, segments);
+  // Two rings for the side, two rings for the rims, and two centres: 4n + 2 vertices.
+  CHECK(cylinder.positions.size() == 4 * segments + 2);
+  CHECK(cylinder.normals.size() == cylinder.positions.size());
+  // 2n quads on the side (2n * 2 triangles) and one n-triangle fan per cap.
+  CHECK(cylinder.triangles() == 4 * segments);
+  check_outward(cylinder, Vec3{}, "cylinder");
+
+  // Every vertex sits on the radius or on the axis, and its z is one of the two caps.
+  const auto box = cylinder.bounds();
+  CHECK(std::fabs(box.min.z + 1.0f) < 1e-5f && std::fabs(box.max.z - 1.0f) < 1e-5f);
+  CHECK(std::fabs(box.max.x - 1.0f) < 1e-5f && std::fabs(box.min.x + 1.0f) < 1e-5f);
+  bool on_the_surface = true;
+  bool unit_normals = true;
+  std::uint32_t side_normals = 0;
+  std::uint32_t cap_normals = 0;
+  for (std::size_t index = 0; index < cylinder.positions.size(); ++index) {
+    const Vec3& position = cylinder.positions[index];
+    const float radius = std::sqrt(position.x * position.x + position.y * position.y);
+    // A vertex of a cylinder is on the rim or on the axis, never in between: anything else would be a
+    // cone, a dome or a rounding nobody asked for.
+    const bool on_rim = std::fabs(radius - 1.0f) < 1e-4f;
+    const bool on_axis = radius < 1e-4f;
+    if (!on_rim && !on_axis) on_the_surface = false;
+    const Vec3& normal = cylinder.normals[index];
+    if (std::fabs(sculper::geometry::length(normal) - 1.0f) > 1e-4f) unit_normals = false;
+    if (normal.z == 0.0f) {
+      ++side_normals;
+      // A side normal points straight away from the axis, at the vertex it belongs to.
+      const Vec3 radial = Vec3{position.x, position.y, 0.0f};
+      if (dot(normalized(radial), normal) < 0.999f) unit_normals = false;
+    } else {
+      ++cap_normals;
+      if (std::fabs(std::fabs(normal.z) - 1.0f) > 1e-6f) unit_normals = false;
+    }
+  }
+  CHECK(on_the_surface);
+  CHECK(unit_normals);
+  CHECK(side_normals == 2 * segments);  // one ring above, one below
+  CHECK(cap_normals == 2 * segments + 2);
+  // The centres are the only vertices on the axis.
+  std::uint32_t on_axis = 0;
+  for (const Vec3& position : cylinder.positions) {
+    if (position.x == 0.0f && position.y == 0.0f) ++on_axis;
+  }
+  CHECK(on_axis == 2);
+
+  // No degenerate triangles: a quad on the side and a fan triangle on a cap all have area.
+  std::uint32_t wasted = 0;
+  for (std::size_t index = 0; index + 2 < cylinder.indices.size(); index += 3) {
+    const Vec3 a = cylinder.positions[cylinder.indices[index + 0]];
+    const Vec3 b = cylinder.positions[cylinder.indices[index + 1]];
+    const Vec3 c = cylinder.positions[cylinder.indices[index + 2]];
+    if (sculper::geometry::length(cross(b - a, c - a)) < 1e-6f) ++wasted;
+  }
+  CHECK(wasted == 0);
+
+  // The knob: fewer sides, fewer triangles - and the ring still closes, which the outward check above
+  // proves for the default and this one proves for a coarse shape.
+  const ObjMesh coarse = build_cylinder(1.0f, 1.0f, Vec3{}, 3);
+  CHECK(coarse.positions.size() == 4 * 3 + 2);
+  CHECK(coarse.triangles() == 4 * 3);
+  check_outward(coarse, Vec3{}, "three-sided cylinder");
+}
+
+void test_the_scene_refuses_a_cylinder_it_cannot_build() {
+  Scene scene;
+  std::string error;
+  // Radius `size`, height twice that - and the name says which shape and how big, like the others.
+  sculper::render::PrimitiveShape shape;
+  shape.segments = 8;
+  CHECK(scene.add_primitive(Primitive::kCylinder, 2.0f, Vec3{}, Rgba{200, 200, 205, 255}, &error,
+                            shape));
+  CHECK(scene.objects().size() == 1);
+  CHECK(scene.objects()[0].name == "cylinder 2");
+  CHECK(scene.objects()[0].mesh.triangles() == 32);       // 4 * 8
+  CHECK(scene.objects()[0].mesh.positions.size() == 34);  // 4 * 8 + 2
+  const auto box = scene.bounds();
+  CHECK(std::fabs(box.max.z - 2.0f) < 1e-5f);  // radius 2, height 4
+
+  // The default is Blender's own thirty-two sides.
+  CHECK(scene.add_primitive(Primitive::kCylinder, 1.0f, Vec3{}, Rgba{200, 200, 205, 255}, &error));
+  CHECK(scene.objects()[1].mesh.triangles() == 128);
+
+  // Two sides is a card, a thousand is a triangle bill nobody reads: both are refused *with the number*,
+  // and the scene is left exactly as it was.
+  const std::size_t before = scene.objects().size();
+  sculper::render::PrimitiveShape two;
+  two.segments = 2;
+  error.clear();
+  CHECK(!scene.add_primitive(Primitive::kCylinder, 1.0f, Vec3{}, Rgba{200, 200, 205, 255}, &error,
+                             two));
+  CHECK(error.find("3") != std::string::npos && error.find("256") != std::string::npos);
+  CHECK(error.find("not 2") != std::string::npos);
+  sculper::render::PrimitiveShape many;
+  many.segments = 300;
+  CHECK(!scene.add_primitive(Primitive::kCylinder, 1.0f, Vec3{}, Rgba{200, 200, 205, 255}, &error,
+                             many));
+  CHECK(error.find("not 300") != std::string::npos);
+  CHECK(scene.objects().size() == before);
 }
 
 void test_the_scene_refuses_instead_of_truncating() {
@@ -896,6 +1004,8 @@ void run_all() {
   test_a_cube_is_twelve_triangles_with_edges();
   test_a_sphere_is_smooth_and_closed();
   test_a_plane_faces_up();
+  test_a_cylinder_has_curved_sides_and_flat_caps();
+  test_the_scene_refuses_a_cylinder_it_cannot_build();
   test_the_scene_refuses_instead_of_truncating();
   test_an_obj_file_reaches_the_scene();
   test_a_scene_survives_a_trip_through_its_own_writer();

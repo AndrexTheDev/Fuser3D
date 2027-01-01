@@ -403,6 +403,64 @@ void test_the_window_shows_the_model_and_says_which_frame_drew_it() {
   std::filesystem::remove("sculper-test-flat.png", ignored);
 }
 
+void test_a_cylinder_arrives_with_its_sides() {
+  // The fourth primitive, and the first one with a knob: `segments`. The claims are the counts a caller
+  // can check before a pixel exists, the refusal of a knob the shape does not read, and that the picture
+  // of it is a picture - a cylinder that renders as a flat card would pass a triangle count.
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"window\",\"width\":900,\"height\":600}", &result, &error));
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cylinder\",\"size\":2}", &result, &error));
+  CHECK(contains(result, "\"object\":\"cylinder 2\""));
+  CHECK(contains(result, "\"object_triangles\":128"));  // 4 * 32 sides + caps, Blender's default
+  CHECK(contains(result, "\"scene_vertices\":130"));    // 4 * 32 + the two cap centres
+  CHECK(contains(result, "\"scene_triangles\":128"));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(contains(result, "\"viewport_triangles\":128"));
+  CHECK(string_field(result, "viewport_hash") != "0000000000000000");
+  const std::string coarse_picture = string_field(result, "viewport_hash");
+
+  // A coarser one is a different object with its own counts, and a different picture - the knob does
+  // something, and it is not a number that is stored and forgotten. Its own scene, because a smaller
+  // cylinder standing *inside* the first one would be hidden by it and prove nothing about the picture.
+  CHECK(run(session, "{\"op\":\"scene.reset\"}", &result, &error));
+  CHECK(run(session,
+            "{\"op\":\"scene.add\",\"primitive\":\"cylinder\",\"size\":2,\"segments\":8}",
+            &result, &error));
+  CHECK(contains(result, "\"object_triangles\":32"));   // 4 * 8
+  CHECK(contains(result, "\"scene_vertices\":34"));     // 4 * 8 + the two cap centres
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(string_field(result, "viewport_hash") != coarse_picture);
+
+  // Refusals, each with the number and the parameter's name in the sentence: two sides is a card, three
+  // hundred is a triangle bill, and a cube has no sides at all - a knob that is not read is a number the
+  // caller believes they set.
+  CHECK(!run(session, "{\"op\":\"scene.add\",\"primitive\":\"cylinder\",\"segments\":2}", &result,
+             &error));
+  CHECK(error.find("3 to 256") != std::string::npos);
+  CHECK(error.find("not 2") != std::string::npos);
+  CHECK(!run(session, "{\"op\":\"scene.add\",\"primitive\":\"cylinder\",\"segments\":300}",
+             &result, &error));
+  CHECK(error.find("not 300") != std::string::npos);
+  CHECK(!run(session, "{\"op\":\"scene.add\",\"primitive\":\"cylinder\",\"segments\":-4}", &result,
+             &error));
+  CHECK(error.find("negative") != std::string::npos);
+  CHECK(!run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"segments\":8}", &result,
+             &error));
+  CHECK(error.find("\"segments\"") != std::string::npos);
+  CHECK(error.find("cube has no sides") != std::string::npos);
+  CHECK(!run(session, "{\"op\":\"scene.add\",\"primitive\":\"cylinder\",\"segments\":\"many\"}",
+             &result, &error));
+  CHECK(error.find("segments") != std::string::npos);
+
+  // The list of shapes a wrong name is measured against has grown by one, and it is the last line of the
+  // sentence - which is how a caller finds out what this build can build.
+  CHECK(!run(session, "{\"op\":\"scene.add\",\"primitive\":\"cone\"}", &result, &error));
+  CHECK(error.find("cylinder") != std::string::npos);
+  CHECK(error.find("cone") != std::string::npos);
+}
+
 void test_a_frame_can_be_read_as_text() {
   // The channel for an agent that cannot open a PNG: the frame is already in memory, and
   // `frame.inspect` reads it into characters, a palette and two fingerprints. No window of a chat
@@ -3103,6 +3161,7 @@ int main() {
   test_a_too_small_resize_is_refused_and_changes_nothing();
   test_layout_and_display_list_are_readable();
   test_the_window_shows_the_model_and_says_which_frame_drew_it();
+  test_a_cylinder_arrives_with_its_sides();
   test_a_frame_can_be_read_as_text();
   test_the_reading_refuses_what_it_cannot_read();
   test_a_click_selects_the_object_under_it();

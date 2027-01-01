@@ -12,7 +12,7 @@
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
 > SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files, Blenders eigene
 > Python-Testsuite und der Keymap-Abgleich — zusammen ein Performance-Vertrag mit 880
-> Python-Tests, 49.259 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
+> Python-Tests, 49.320 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
 > ASan+UBSan+LSan, ein zweiter Compiler (clang), die Pyflakes-Regeln für Python, mypy über alle
 > Werkzeuge (Produktionscode bei null Fehlern), die
 > SDNA-Parität gegen die Referenz und ein Gate, das die **hier genannten Zahlen** mit dem
@@ -154,7 +154,7 @@ printf '%s\n' \
 ```
 
 Elf Befehle gehören dazu: `scene.reset`, `scene.camera`, `scene.light`, `scene.background`,
-`scene.add` (Würfel, Kugel, Ebene), `scene.import` (OBJ), `scene.info`, `scene.pick`, `view.render`,
+`scene.add` (Würfel, Kugel, Ebene, Zylinder), `scene.import` (OBJ), `scene.info`, `scene.pick`, `view.render`,
 `view.write`, `view.inspect`.
 `scene.*` braucht kein Fenster — ein Modell ist keine Oberfläche. `samples` ist 1, 2 oder 4:
 Supersampling mit Box-Filter, weil eine Kante in 320 Pixeln sonst eine Treppe ist.
@@ -1496,6 +1496,41 @@ $ printf '%s\n' '{"op":"window","width":900,"height":600}' \
                '{"op":"input.event","kind":"key","key":"n"}' '{"op":"input.drain"}' | sculper --headless
 # … "operator":"transform.rotate","modal_name":"rotate","rotate_normals":true,"angle":104.866
 # … "operator":"sculper.rotate_normals","modal_name":"rotate","rotate_normals":false,"angle":104.866
+```
+
+### Der Zylinder hat zwei Oberflächen
+
+Drei Primitives gab es seit dem Anfang: Würfel, Kugel, Ebene. Der Zylinder ist der vierte — und der erste
+mit einem Regler. `scene.add` kennt dafür ein Feld `segments`; die Form selbst hat zwei Oberflächen, die
+verschieden sind, und das ist die ganze Entscheidung.
+
+* **Radius und Höhe.** `size` ist der Radius, die Höhe das Doppelte — die Proportionen von Blenders eigenem
+  Standard-Zylinder (Radius 1, Tiefe 2). Ein zweiter Regler für die Höhe wäre eine zweite Zahl, die niemand
+  gesetzt hat; wer eine andere Höhe will, skaliert sie hinterher.
+* **Zwei Oberflächen, zwei Normalen.** Die Seite ist gekrümmt, also trägt sie radiale Normalen (glatt); die
+  Deckel sind flach, also tragen sie eine einzige Richtung (±Z). Der Rand existiert deshalb **zweimal** —
+  dieselbe Trennung, die der Würfel an seinen Ecken macht, nur andersherum entschieden: dort ist alles
+  flach, hier ist eine Hälfte rund.
+* **4n + 2 Vertices, 4n Dreiecke.** Zwei Ringe für die Seite, zwei für die Ränder der Deckel und zwei
+  Mittelpunkte; dazu 2n Quads auf der Seite und je ein n-Eck-Fächer pro Deckel. Die Deckel sind **Fächer**
+  und keine n-Gons, weil ein Mesh hier Dreiecke kennt und ein Fünfeck keine Fläche ist, die der Rasterizer
+  füllt. Bei 32 Seiten sind das 130 Vertices und 128 Dreiecke.
+* **Der Regler wird geprüft, nicht geschluckt.** `segments` gilt von 3 bis 256: zwei Seiten sind eine
+  Karte, die auf der Kante steht, und dreihundert kaufen Dreiecke, die niemand sieht. Beides wird **mit der
+  Zahl** abgelehnt, und ein `segments` an einem Würfel ist kein stiller Zusatz, sondern ein Satz: „a cube
+  has no sides". Die Regel ist dieselbe wie beim Dreiecksbudget der Szene — nichts wird gekürzt und nichts
+  ignoriert.
+
+```
+$ printf '%s\n' '{"op":"window","width":900,"height":600}' \
+               '{"op":"scene.add","primitive":"cylinder","size":2}' \
+               '{"op":"scene.add","primitive":"cylinder","size":1,"segments":8,"at_x":3}' \
+               '{"op":"frame.render"}' | sculper --headless
+# … "object":"cylinder 2","object_triangles":128,"scene_vertices":130
+# … "object":"cylinder 1","object_triangles":32,"scene_vertices":164,"scene_triangles":160
+# … "viewport_triangles":160,"viewport_pixels":137994,"viewport_hash":"44a86435bfe05401"
+$ … '{"op":"scene.add","primitive":"cube","segments":8}'
+# … "ok":false,"error":"\"segments\" only means something for a cylinder - a cube has no sides"
 ```
 
 ### Was man verschiebt, kann man auch wegschreiben
