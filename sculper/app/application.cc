@@ -1505,6 +1505,20 @@ bool Application::end_move(bool apply) {
                                  move_.dragged_originals[index]);
       }
     }
+    // `Esc` cancels the *move*, not the duplication: the copies stay where they stand, which is exactly
+    // what the reference does - and they stay as one step, because objects that appeared without one
+    // would be objects nobody can take back.
+    if (move_.duplicated && move_.duplicate_before.has_value()) {
+      history_.record("Duplicate", std::move(*move_.duplicate_before), true);
+      last_op_ = LastOperation{};
+    }
+  } else if (move_.duplicated && move_.duplicate_before.has_value()) {
+    // A duplicate is an operation even when the hand did not move: the copies exist, and they are in the
+    // document as it stands. The step is the document from before them (`whole`: there are objects it
+    // never knew), and `F9` has nothing to adjust - the panel rewrites the vertices of the objects a step
+    // remembers, and these objects did not exist when the step was taken.
+    history_.record("Duplicate", std::move(*move_.duplicate_before), true);
+    last_op_ = LastOperation{};
   } else if (move_.before.has_value() && changed && !rotating && !scaling) {
     // One step, taken once, at the end: `Ctrl+Z` after a move goes back to before it, and not to the
     // step in the middle. A move that never moved anything leaves no step - an undo that undoes nothing
@@ -1563,6 +1577,8 @@ bool Application::end_move(bool apply) {
     last_op_ = LastOperation{};
   }
   move_.before.reset();
+  move_.duplicated = false;
+  move_.duplicate_before.reset();
   pop_modal_layer();
   // The offset belongs to the move, not to the last picture it made: with the move over, a script that
   // asks where it stands gets zero, and a confirmed move is read off the scene.
@@ -2111,6 +2127,35 @@ bool Application::show_hidden() {
   history_.record("Show Hidden", std::move(*before));
   last_op_ = LastOperation{};
   viewport_key_ = 0;
+  return true;
+}
+
+bool Application::duplicate_selection(const shell::input::Event& event) {
+  if (document_ == nullptr || selection_.empty()) return false;
+  if (modal_ != ModalOp::kNone) return false;
+  // The snapshot is the document *before* the copies, and it is the step: `Ctrl+Z` after `Shift+D` has to
+  // remove what the key created, and a step over the move alone would leave the copies behind with no way
+  // back. The move's own snapshot (`move_.before`, taken by `begin_move`) is the state *with* the copies,
+  // which is what `Esc` needs - the reference cancels the move, not the duplication.
+  History::MeshState before = History::snapshot(*document_);
+  std::vector<std::int32_t> created;
+  std::string reason;
+  if (!document_->duplicate_objects(selection_, &created, &reason)) return false;
+  // The copies become the selection, in the order they were asked for: the hand that just pressed
+  // `Shift+D` is holding the copies, not the originals - `G` then moves what this key made.
+  selection_ = created;
+  // The move starts where the pointer already stands, exactly like `G`: a key carries no position, and
+  // the modal anchors on the hand. `begin_move` also takes the snapshot that `Esc` restores.
+  if (!begin_move(event, ModalOp::kTranslate)) {
+    // No modal to run - a build without the transform map, or a selection the move could not read. The
+    // copies are in the document either way, so the step is taken now rather than dropped on the floor.
+    history_.record("Duplicate", std::move(before), true);
+    last_op_ = LastOperation{};
+    viewport_key_ = 0;
+    return true;
+  }
+  move_.duplicated = true;
+  move_.duplicate_before = std::move(before);
   return true;
 }
 
@@ -3433,6 +3478,17 @@ OperatorResult Application::run_operator(std::string_view name, std::string_view
       }
       if (modal_ != ModalOp::kNone) return OperatorResult::kUnknown;
       if (!hide(unselected)) return OperatorResult::kUnknown;
+      return OperatorResult::kDone;
+    }
+    case Operator::kDuplicate: {
+      // `Shift+D`, `object.duplicate_move` in the reference's `Object Mode` map. The `Alt` row beside it
+      // (`object.duplicate_move_linked`) is *not* answered here on purpose: a linked duplicate shares its
+      // mesh, so editing one edits the other - a promise this build cannot keep while every object owns
+      // its triangles. Answering the row with an ordinary copy would be the quiet kind of lie: a key that
+      // says "linked" and produces an independent object. So it stays counted until meshes can be shared.
+      if (event == nullptr) return OperatorResult::kUnknown;  // no pointer to start the move from
+      if (modal_ != ModalOp::kNone) return OperatorResult::kUnknown;
+      if (!duplicate_selection(*event)) return OperatorResult::kUnknown;
       return OperatorResult::kDone;
     }
     case Operator::kDelete: {

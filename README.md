@@ -12,7 +12,7 @@
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
 > SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files, Blenders eigene
 > Python-Testsuite und der Keymap-Abgleich — zusammen ein Performance-Vertrag mit 880
-> Python-Tests, 50.063 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
+> Python-Tests, 50.232 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
 > ASan+UBSan+LSan, ein zweiter Compiler (clang), die Pyflakes-Regeln für Python, mypy über alle
 > Werkzeuge (Produktionscode bei null Fehlern), die
 > SDNA-Parität gegen die Referenz und ein Gate, das die **hier genannten Zahlen** mit dem
@@ -402,7 +402,7 @@ wäre. Die Tasten sind inzwischen Daten — der Abschnitt darunter.
 Im Shell-Code steht kein `if (ctrl && key == 'S')`. Eine Taste ist ein Ereignis, das Ereignis geht
 durch einen **Stapel von Keymaps**, und was herauskommt, ist ein Operatorname. Die Keymaps sind
 Blenders eigene, aus `sdna/keymap-5.2.json` generiert: 280 Keymaps, 3.095 Bindings. Die Anwendung hatte
-damit drei Operatoren (heute achtunddreißig, siehe die nächsten Abschnitte). Der Abstand zwischen 3.095 und drei
+damit drei Operatoren (heute neununddreißig, siehe die nächsten Abschnitte). Der Abstand zwischen 3.095 und drei
 ist der Punkt dieses Schritts — er wird **gezählt**, nicht überspielt.
 
 ```
@@ -1758,6 +1758,54 @@ $ printf '%s\n' '{"op":"window","width":900,"height":600}' \
 # … "undone":true,"objects":2
 # … "name":"cube 2",…,"triangles":12,"edges":18,"euler":2,"count":2
 #   (ein Undo bringt das Objekt *ganz* zurück — zwölf Dreiecke, achtzehn Kanten, keine Punktwolke)
+```
+
+### `Shift+D` kopiert und schiebt — in einem Zug, in einem Schritt
+
+`Shift+D` ist in Blenders `Object Mode` `object.duplicate_move`, und der Name sagt schon, dass es zwei
+Dinge auf einmal sind: **kopieren** und **die Kopie verschieben**. Die Kopie existiert in dem Moment, in
+dem die Taste heruntergeht, und der Zug, der danach läuft, ist die gewöhnliche Transformation aus den
+vorigen Abschnitten — mit Modalkarte, Achsen, `Shift` als Feinkontrolle und `Esc`.
+
+* **Ein Schritt, und zwar der ältere.** `Ctrl+Z` nach `Shift+D` muss die Kopie **und** ihre Position
+  wegnehmen. Eine Stufe über den Zug allein würde die Kopie im Dokument lassen — ein zweiter Würfel, der
+  genau auf dem ersten steht und den niemand mehr los wird. Die Stufe ist deshalb das Dokument *vor* den
+  Kopien (der `whole`-Schritt aus dem `X`-Abschnitt), und der Schnappschuss des Zuges ist der Zustand
+  *mit* den Kopien: `Esc` bricht den Zug ab, nicht das Kopieren.
+* **`Esc` lässt die Kopien stehen.** Genau wie in der Referenz: die Taste hat Objekte gemacht, und ein
+  abgebrochener Zug macht sie nicht ungeschehen. Sie stehen dann auf den Originalen — und bleiben eine
+  Stufe, weil Objekte ohne Stufe Objekte wären, die niemand zurücknehmen kann.
+* **Die Kopie ist die Auswahl.** Nach `Shift+D` hält die Hand die Kopie, nicht das Original: das nächste
+  `G` bewegt das, was die Taste gerade gemacht hat, und der Bericht nennt die Kopie als Auswahl.
+* **Jede Kopie bekommt einen eigenen Namen** — `cube 2` → `cube 2.001`, die Konvention der Referenz. Eine
+  Zahlenfolge nach dem letzten Punkt ist ein Zähler: die Kopie einer Kopie heißt `cube 2.002` und nicht
+  `cube 2.001.001`, und die **niedrigste freie** Zahl gewinnt, damit eine gelöschte `.001` wieder vergeben
+  wird, statt dass die Nummern ins Nichts wachsen.
+* **Kopiert wird tief, nicht geteilt.** Jedes Objekt besitzt hier seine Dreiecke; eine Kopie, die sie
+  *teilte*, wäre der verlinkte Duplikat-Fall. Deshalb bleibt `Alt+D` (`object.duplicate_move_linked`) eine
+  **gezählte** Zeile und wird mit ihrem Namen abgelehnt: „verlinkt" ist ein Versprechen über geteilte
+  Daten, und eine Taste, die „verlinkt" sagt und ein unabhängiges Objekt erzeugt, ist die stille Art von
+  Lüge. Anders als bei `use_global` an `X`, wo es wirklich keinen Unterschied gibt.
+* **`F9` hat hier nichts zu justieren.** Der Justier-Kasten schreibt die Vertices zurück, die eine Stufe
+  kennt — und diese Objekte gab es nicht, als die Stufe entstand. Der Bericht sagt das (`last_operation`
+  bleibt leer), statt einen Kasten über Objekte zu öffnen, die er nicht kennt.
+
+Der Bericht: `input.drain` meldet die Taste (`object.duplicate_move`), den laufenden Zug
+(`modal_name:"translate"`), `undo:0` solange die Hand führt, und nach dem Bestätigen **eine** Stufe
+`"Duplicate"` mit `objects` — zwei Objekte, obwohl `Ctrl+Z` nur eins zurücklässt. Ein neuer Operator
+(neununddreißig).
+
+```
+$ printf '%s\n' '{"op":"window","width":900,"height":600}' \
+               '{"op":"scene.add","primitive":"cube","size":2}' \
+               '{"op":"frame.select","index":0}' \
+               '{"op":"input.event","kind":"key","key":"d","shift":true}' '{"op":"input.drain"}' \
+               '{"op":"input.event","kind":"move","x":540,"y":300}' \
+               '{"op":"input.event","kind":"key","key":"enter"}' '{"op":"input.drain"}' | sculper --headless
+# … "operator":"object.duplicate_move","modal_name":"translate","undo":0,"objects":2,"selection":1
+#   (die Kopie existiert schon, der Zug läuft noch: noch keine Stufe)
+# … "undo":1,"objects":2,"undo_label":"Duplicate"
+#   (ein Schritt für beides — die Kopie und die Stelle, an die sie geschoben wurde)
 ```
 
 ### Der Zylinder hat zwei Oberflächen

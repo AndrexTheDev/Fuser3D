@@ -362,6 +362,84 @@ bool Scene::add_mesh(ObjMesh mesh, std::string name, const shell::Rgba& base, st
   return true;
 }
 
+namespace {
+
+/// The name a copy gets. `cube 2` becomes `cube 2.001`, not `cube 2` again: two objects with one name are
+/// a document nobody can talk about, and the reference's own convention is a three-digit suffix. A stem
+/// that already ends in a dot and a run of digits is cut back first, so a copy of a copy reads
+/// `cube 2.002` and not `cube 2.001.001` - and the lowest free number wins, which means a deleted `.001`
+/// is handed out again instead of the numbers growing forever.
+std::string copy_name(const std::string& name, std::vector<std::string>& taken) {
+  std::string stem = name;
+  const std::size_t dot = stem.rfind('.');
+  if (dot != std::string::npos && dot + 1 < stem.size() &&
+      stem.find_first_not_of("0123456789", dot + 1) == std::string::npos) {
+    stem = stem.substr(0, dot);
+  }
+  for (int number = 1; number < 1000; ++number) {
+    // The suffix is built as text, not with `snprintf`: a three-digit field in a small buffer is a
+    // format string a compiler has to prove safe, and this one cannot (an `int` may be eleven characters
+    // wide) - the warning it raises is about the *format*, not about this loop's range.
+    std::string digits = std::to_string(number);
+    while (digits.size() < 3U) digits.insert(digits.begin(), '0');
+    const std::string candidate = stem + "." + digits;
+    bool used = false;
+    for (const std::string& other : taken) {
+      if (other == candidate) {
+        used = true;
+        break;
+      }
+    }
+    if (!used) {
+      taken.push_back(candidate);
+      return candidate;
+    }
+  }
+  // A thousand copies of one name: the suffix is out of room, so the number itself becomes the name and
+  // the document stays readable. Refusing here would be a refusal about a counter, not about the model.
+  const std::string fallback = stem + "." + std::to_string(taken.size() + 1);
+  taken.push_back(fallback);
+  return fallback;
+}
+
+}  // namespace
+
+bool Scene::duplicate_objects(const std::vector<std::int32_t>& objects,
+                              std::vector<std::int32_t>* created, std::string* error) {
+  if (created != nullptr) created->clear();
+  if (objects.empty()) return true;  // nothing asked for, nothing copied: an empty set is not an error
+  std::vector<std::string> taken;
+  taken.reserve(objects_.size() + objects.size());
+  for (const SceneObject& object : objects_) taken.push_back(object.name);
+  std::vector<SceneObject> copies;
+  copies.reserve(objects.size());
+  for (const std::int32_t index : objects) {
+    if (index < 0 || static_cast<std::size_t>(index) >= objects_.size()) {
+      if (error != nullptr) *error = "no object at index " + std::to_string(index);
+      return false;
+    }
+    const SceneObject& source = objects_[static_cast<std::size_t>(index)];
+    SceneObject copy;
+    copy.name = copy_name(source.name, taken);
+    // A deep copy of the mesh, not a shared one: an object here owns its triangles, and a copy that
+    // shared them would be the linked duplicate the reference spells `duplicate_move_linked` - a promise
+    // this build does not make (see the note in `application.cc`).
+    copy.mesh = source.mesh;
+    copy.base = source.base;
+    copy.hidden = source.hidden;
+    copies.push_back(std::move(copy));
+  }
+  const std::size_t first = objects_.size();
+  if (!add_objects(std::move(copies), error)) return false;  // the budget is checked against the total
+  if (created != nullptr) {
+    created->reserve(objects_.size());
+    for (std::size_t offset = 0; offset < objects.size(); ++offset) {
+      created->push_back(static_cast<std::int32_t>(first + offset));
+    }
+  }
+  return true;
+}
+
 bool Scene::add_primitive(Primitive primitive, float size, const Vec3& at, const shell::Rgba& base,
                           std::string* error, const PrimitiveShape& shape) {
   if (!(size > 0.0f) || !geometry::is_finite(at)) {

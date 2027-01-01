@@ -1020,6 +1020,103 @@ void test_scene_normals_writes_the_directions_the_faces_give() {
   std::filesystem::remove(path, ignored);
 }
 
+void test_shift_d_copies_over_the_channel_and_one_undo_takes_the_copy_back() {
+  // `object.duplicate_move` through the channel. Two things happen at once and the report has to say so
+  // in the right order: the key copies (the document already has two objects while the modal runs, and
+  // the drain reports the copy as the selection), and the modal that follows is an ordinary translate -
+  // `modal_name` says `translate`, and `undo` stays 0 until the hand is done. Then it is *one* step whose
+  // label is `Duplicate`, because `Ctrl+Z` after `Shift+D` has to take the copy and its position away.
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"window\",\"width\":900,\"height\":600}", &result, &error));
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":2}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.select\",\"index\":0}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  const std::string before = string_field(result, "viewport_hash");
+  CHECK(!before.empty());
+
+  // Nothing selected is a refusal with the key's own name.
+  CHECK(run(session, "{\"op\":\"frame.select\",\"index\":0,\"clear\":true}", &result, &error));
+  CHECK(run(session,
+            "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"d\",\"shift\":true}", &result,
+            &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"refused\":1"));
+  CHECK(contains(result, "\"operator\":\"object.duplicate_move\""));
+  CHECK(run(session, "{\"op\":\"scene.info\"}", &result, &error));
+  CHECK(contains(result, "\"count\":1"));
+
+  // The copy exists the moment the key goes down, the move is open, and the copy is what is selected.
+  CHECK(run(session, "{\"op\":\"frame.select\",\"index\":0}", &result, &error));
+  CHECK(run(session,
+            "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"d\",\"shift\":true}", &result,
+            &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operator\":\"object.duplicate_move\""));
+  CHECK(contains(result, "\"modal_name\":\"translate\""));
+  CHECK(contains(result, "\"objects\":2"));
+  CHECK(contains(result, "\"undo\":0"));  // the gesture is not over yet
+  CHECK(contains(result, "\"selection\":1"));
+  CHECK(run(session, "{\"op\":\"scene.info\"}", &result, &error));
+  CHECK(contains(result, "\"name\":\"cube 2.001\""));
+  CHECK(contains(result, "\"count\":2"));
+
+  // A move and `Enter`: one step, named after the key.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"move\",\"x\":540,\"y\":300}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"enter\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"modal_name\":\"none\""));
+  CHECK(contains(result, "\"undo\":1"));
+  CHECK(contains(result, "\"undo_label\":\"Duplicate\""));
+  CHECK(contains(result, "\"objects\":2"));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(string_field(result, "viewport_hash") != before);
+  CHECK(contains(result, "\"viewport_triangles\":24"));
+
+  // One undo takes the copy and its place away; the redo brings both back.
+  CHECK(run(session, "{\"op\":\"edit.undo\"}", &result, &error));
+  CHECK(contains(result, "\"objects\":1"));
+  CHECK(run(session, "{\"op\":\"scene.info\"}", &result, &error));
+  CHECK(contains(result, "\"count\":1"));
+  CHECK(!contains(result, "\"name\":\"cube 2.001\""));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(contains(result, "\"viewport_triangles\":12"));
+  CHECK(run(session, "{\"op\":\"edit.redo\"}", &result, &error));
+  CHECK(contains(result, "\"objects\":2"));
+  CHECK(contains(result, "\"label\":\"Duplicate\""));
+  CHECK(run(session, "{\"op\":\"edit.undo\"}", &result, &error));
+
+  // `Esc` cancels the move and keeps the copy - the reference's own behaviour - and the copy is still one
+  // step, so nothing appears in the document that a `Ctrl+Z` could not take back.
+  CHECK(run(session, "{\"op\":\"frame.select\",\"index\":0}", &result, &error));
+  CHECK(run(session,
+            "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"d\",\"shift\":true}", &result,
+            &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"move\",\"x\":500,\"y\":320}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"escape\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operator\":\"sculper.gesture_cancel\""));
+  CHECK(contains(result, "\"objects\":2"));
+  CHECK(contains(result, "\"undo\":1"));
+  CHECK(contains(result, "\"undo_label\":\"Duplicate\""));
+  CHECK(run(session, "{\"op\":\"edit.undo\"}", &result, &error));
+  CHECK(contains(result, "\"objects\":1"));
+
+  // The `Alt` row beside `Shift+D` is a *linked* duplicate, and this build has no shared data to link: the
+  // row keeps its name and refuses instead of answering with a copy that is not linked.
+  CHECK(run(session, "{\"op\":\"frame.select\",\"index\":0}", &result, &error));
+  CHECK(run(session,
+            "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"d\",\"alt\":true}", &result,
+            &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"refused\":1"));
+  CHECK(contains(result, "\"operator\":\"object.duplicate_move_linked\""));
+  CHECK(contains(result, "\"objects\":1"));
+}
+
 void test_x_deletes_over_the_channel_and_the_undo_makes_the_object_exist_again() {
   // `object.delete` through the channel: the first operation here that makes the document *shorter*, and
   // therefore the first step whose undo has to make an object exist again. The witness is `scene.info`
@@ -3605,6 +3702,7 @@ int main() {
   test_scene_normals_writes_the_directions_the_faces_give();
   test_h_hides_over_the_channel_and_the_report_says_how_many();
   test_x_deletes_over_the_channel_and_the_undo_makes_the_object_exist_again();
+  test_shift_d_copies_over_the_channel_and_one_undo_takes_the_copy_back();
   test_shift_n_recalculates_the_normals_over_the_channel();
   test_scene_info_says_whether_a_shape_is_closed();
   test_a_frame_can_be_read_as_text();

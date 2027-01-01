@@ -997,6 +997,70 @@ void test_an_object_can_leave_the_list_and_the_list_can_come_back() {
   CHECK(scene.hidden_count() == 1);
 }
 
+void test_a_copy_gets_a_name_of_its_own_and_its_own_triangles() {
+  // The door `Shift+D` opens, at the level where the document lives: a copy is a *new object* - its own
+  // name, its own list of triangles, the colour and visibility of the one it came from - and the numbering
+  // is the reference's (`cube 2` → `cube 2.001`), because two objects with one name are a document nobody
+  // can talk about. A copy of a copy does not grow a second suffix, and the lowest free number wins.
+  Scene scene;
+  std::string error;
+  CHECK(scene.add_primitive(Primitive::kCube, 2.0f, Vec3{}, Rgba{200, 150, 90, 255}, &error));
+  CHECK(scene.set_hidden(0, true));  // a hidden original: the copy is hidden too, or the copy would appear
+  std::vector<std::int32_t> created;
+  CHECK(scene.duplicate_objects({0}, &created, &error));
+  CHECK(created.size() == 1);
+  CHECK(created[0] == 1);
+  CHECK(scene.objects().size() == 2);
+  CHECK(scene.objects()[1].name == "cube 2.001");
+  CHECK(scene.objects()[1].hidden);
+  CHECK((scene.objects()[1].base == Rgba{200, 150, 90, 255}));
+  CHECK(scene.objects()[1].mesh.indices.size() == scene.objects()[0].mesh.indices.size());
+  CHECK(scene.objects()[1].mesh.positions.size() == scene.objects()[0].mesh.positions.size());
+  // Own triangles, not a shared list: writing the copy leaves the original alone, which is exactly the
+  // promise `object.duplicate_move_linked` would not be able to keep.
+  CHECK(scene.objects()[1].mesh.positions.data() != scene.objects()[0].mesh.positions.data());
+  CHECK(scene.objects()[0].name == "cube 2");
+
+  // Counting up, and a copy of a copy stays in the same series.
+  CHECK(scene.duplicate_objects({1}, &created, &error));
+  CHECK(scene.objects()[2].name == "cube 2.002");
+  CHECK(scene.duplicate_objects({2}, &created, &error));
+  CHECK(scene.objects()[3].name == "cube 2.003");
+  // The lowest free number wins: the `.001` is gone, so the next copy takes its place instead of the
+  // series counting to a thousand.
+  CHECK(scene.remove_object(1));
+  CHECK(scene.duplicate_objects({0}, &created, &error));
+  CHECK(scene.objects().back().name == "cube 2.001");
+  // A run of digits after the last dot is a counter, whatever its length - so `cube 2.5` belongs to the
+  // `cube 2` series (its stem is `cube 2`) and its copy takes the lowest free number there, `.001`. The
+  // alternative, appending to whatever the name happens to be, would turn `cube 2.5` into `cube 2.5.001`
+  // and leave two naming schemes in one document.
+  Scene dotted;
+  CHECK(dotted.add_mesh(build_cube(2.0f, Vec3{}), "cube 2.5", Rgba{200, 200, 205, 255}, &error));
+  CHECK(dotted.duplicate_objects({0}, &created, &error));
+  CHECK(dotted.objects()[1].name == "cube 2.001");
+  // ... and a name that is only a suffix is its own stem.
+  Scene nameless;
+  CHECK(nameless.add_mesh(build_cube(2.0f, Vec3{}), "1.001", Rgba{200, 200, 205, 255}, &error));
+  CHECK(nameless.duplicate_objects({0}, &created, &error));
+  CHECK(nameless.objects()[1].name == "1.002");
+
+  // An index that is not there is a refusal with a sentence, and nothing is added: the door is
+  // all-or-nothing like every other one.
+  const std::size_t count = scene.objects().size();
+  CHECK(!scene.duplicate_objects({0, 99}, &created, &error));
+  CHECK(scene.objects().size() == count);
+  CHECK(error.find("99") != std::string::npos);
+  // ... and the budget is checked against the total the copies would make, not object by object: a scene
+  // with room for one more cube refuses the second copy by name.
+  Scene tight(sculper::render::SceneLimits{3, 400000, 400000});
+  CHECK(tight.add_primitive(Primitive::kCube, 2.0f, Vec3{}, Rgba{200, 200, 205, 255}, &error));
+  CHECK(tight.duplicate_objects({0}, &created, &error));   // two objects, one slot left
+  CHECK(tight.duplicate_objects({0, 1}, &created, &error) == false);  // two copies would need two
+  CHECK(tight.objects().size() == 2);
+  CHECK(error.find("object") != std::string::npos || error.find("budget") != std::string::npos);
+}
+
 void test_a_scene_survives_a_trip_through_its_own_writer() {
   // The claim this rests on: what comes out of the writer and goes back in through the reader is the
   // same model - the same triangles, the same numbers, and the same picture. Without it "the move is
@@ -1207,6 +1271,7 @@ void run_all() {
   test_a_rectangle_is_a_spatial_query_not_a_visibility_one();
   test_a_hidden_object_is_not_in_the_picture_but_still_in_the_document();
   test_an_object_can_leave_the_list_and_the_list_can_come_back();
+  test_a_copy_gets_a_name_of_its_own_and_its_own_triangles();
   test_a_band_can_touch_or_enclose();
   test_an_enclosing_band_does_not_take_what_it_cannot_see();
 }

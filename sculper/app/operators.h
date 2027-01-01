@@ -155,6 +155,12 @@ enum class Operator : std::uint8_t {
   /// `view3d.view_camera`: the picture through the *scene's* camera, which is also the way back from a
   /// lost view - the reason the shell's own `sculper.view_reset` row is gone again.
   kViewCamera,
+  /// `object.duplicate_move`: `Shift+D` in the reference's `Object Mode` keymap. Two things in one
+  /// gesture - the copies and the move that follows - and one undo step, because a step that held only
+  /// the move would leave the copies behind a `Ctrl+Z` the user expected to remove them. The `Alt` row
+  /// beside it (`object.duplicate_move_linked`) is deliberately *not* here: a linked duplicate shares its
+  /// data, and this build has nothing to share yet - see the note at `duplicate_selection`.
+  kDuplicate,
   /// `object.delete`: `X` and `Del` in the reference's `Object Mode` keymap, each with a `Shift` twin
   /// that means "delete the data too". This is the first operation here that makes the document
   /// *shorter*, so its undo step has to restore the object list itself and not only the vertices in it

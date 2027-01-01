@@ -1198,6 +1198,27 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    Headless-Sprache kennt den Tastennamen `delete`. Ein neuer Operator (achtunddreißig). 3149 Checks in
    `test_application`, 1.972 in `test_headless`, 415 in `test_scene`, 50.063 insgesamt.
 
+   *Vorhanden (neu):* **`Shift+D` kopiert und schiebt** — `object.duplicate_move`, die Gegenfrage zu `X`:
+   die erste Operation, die das Dokument *vergrößert*, und die erste, die zwei Dinge in einem Zug tut
+   (kopieren, dann die Kopie verschieben). Fünf Entscheidungen: **ein Schritt, und zwar der ältere**
+   (`Ctrl+Z` muss die Kopie *und* ihre Stelle wegnehmen; eine Stufe über den Zug allein ließe einen
+   zweiten Würfel auf dem ersten stehen, also ist die Stufe das Dokument vor den Kopien — der
+   `whole`-Schritt aus dem vorigen Kapitel — und der Schnappschuss des Zuges ist der Zustand *mit* den
+   Kopien, den `Esc` zurückholt); **`Esc` lässt die Kopien stehen** (die Taste hat Objekte gemacht, ein
+   abgebrochener Zug macht sie nicht ungeschehen — sie bleiben trotzdem eine Stufe, sonst gäbe es Objekte
+   ohne Rückweg); **die Kopie ist die Auswahl** (das nächste `G` bewegt, was die Taste gerade gemacht hat);
+   **jede Kopie bekommt einen eigenen Namen** (`cube 2` → `cube 2.001`, eine Zahlenfolge nach dem letzten
+   Punkt ist ein Zähler, die Kopie einer Kopie heißt `.002` und nicht `.001.001`, und die niedrigste freie
+   Zahl gewinnt, damit eine gelöschte Nummer wieder vergeben wird); und **`F9` hat nichts zu justieren**
+   (der Kasten schreibt Vertices zurück, die eine Stufe kennt — diese Objekte gab es nicht, als sie
+   entstand). Kopiert wird tief und nicht geteilt, deshalb bleibt `Alt+D`
+   (`object.duplicate_move_linked`) **gezählt** und wird mit seinem Namen abgelehnt: „verlinkt" ist ein
+   Versprechen über geteilte Daten, und eines, das dieser Bau mit einem eigenen Mesh pro Objekt nicht
+   halten kann — anders als `use_global` an `X`, wo es wirklich keinen Unterschied gibt. Die Szene hat
+   dafür eine Tür (`Scene::duplicate_objects`: Budget geprüft, alles oder nichts, Namen vergeben) und ein
+   neuer Operator ist es auch (neununddreißig). 3221 Checks in `test_application`, 2035 in
+   `test_headless`, 449 in `test_scene`, 50.232 insgesamt.
+
    Dazu `sculper/shell/input/ime.{h,cc}` für die Eingabemethoden. Die Regel, die zählt: **eine
    offene Komposition schluckt die Tastatur.** Enter schließt ab, Escape verwirft, alles andere
    gehört dem IME — sonst feuert das Tippen von „ni" in einer japanischen Komposition die Tasten N
