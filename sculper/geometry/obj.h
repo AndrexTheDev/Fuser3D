@@ -104,6 +104,45 @@ struct MeshTopology {
 
 MeshTopology analyze_topology(const ObjMesh& mesh, float tolerance = 1e-5f);
 
+/// What a recalculation found: the normals it would write, and how many corners it could not measure.
+///
+/// The normals are *derived* here and *stored* in the mesh - which is not a contradiction but the reason
+/// the transform map has a `ROTATE_NORMALS` row at all: a rotation writes the normals because they are
+/// data of this mesh, not a shade the renderer keeps. A vertex slide therefore leaves them where they
+/// point (it moved one point, and a point does not orient a face), and this function is the command that
+/// puts them back in line with the geometry.
+struct RecalculatedNormals {
+  std::vector<Vec3> normals;    ///< one per *stored* vertex, so it can be written back as it is
+  std::uint32_t vertices = 0;   ///< stored vertices that had geometry to measure
+  std::uint32_t triangles = 0;  ///< faces that contributed (degenerate ones do not)
+  /// Stored normals left as they were, because nothing was measured there - or, for a mesh that stores no
+  /// normals at all, every one of them.
+  std::uint32_t kept = 0;
+};
+
+/// Recomputes every vertex normal from the triangles that share that *stored* vertex. Four decisions:
+///
+///   * **The normal belongs to the stored vertex, not to the merged corner.** The topology of the last
+///     steps merges the cube's three copies of a corner, and that is right for the *shape* - but the
+///     duplication is a shading decision, and it is the reason the copies exist at all ("a shared corner
+///     would carry one averaged normal and round the box"). Averaging across the merge would undo exactly
+///     that: every cube would become a ball, and every seam every generator drew would silently close.
+///     So this function does not merge. A seam survives a recalculation because the mesh says it should.
+///
+///   * **Weighted by area, not by angle.** The sum of the un-normalized face normals (`cross(b-a, c-a)`,
+///     which is twice the area times the direction) is the gradient of the surface's area: a big triangle
+///     counts for as much surface as it is, and a sliver cannot outvote it.
+///
+///   * **Degenerate faces do not vote.** A triangle with no area has no direction, and normalizing its zero
+///     vector would give a NaN that poisons every neighbour it was added to.
+///
+///   * **Where nothing is measured, the old normal stays.** A vertex whose triangles all collapsed has no
+///     direction to compute, and inventing one - (0,0,1) is the usual invention - would be a direction
+///     nobody measured: it keeps what it had, and `kept` says so. A mesh that stores *no* normals at all is
+///     the same answer one step earlier: every vertex is `kept`, nothing is measured, because a mesh cannot
+///     take an array a file never gave it.
+RecalculatedNormals recalculate_normals(const ObjMesh& mesh);
+
 /// One object of a file: the name its `o` line declared, and its own mesh.
 struct ObjObject {
   std::string name;  ///< the `o` line's name, empty when the file declared none

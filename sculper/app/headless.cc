@@ -360,6 +360,7 @@ constexpr OpInfo kOps[] = {
     {"scene.info", "", "objects[{name,triangles,vertices,edges,euler,vertex_normals,r,g,b}], count, triangles, vertices, edges, bounds, camera, light, background"},
     {"view.render", "width, height (integer), samples (1|2|4)", "width, height, samples, triangles, drawn, culled, clipped, pixels, hash"},
     {"view.write", "path (string, .png or .ppm)", "path, format, width, height, samples, file_bytes, surface_bytes, hash"},
+    {"scene.normals", "", "objects, triangles, vertices, changed, kept"},
     {"scene.pick", "x, y (number), width, height (integer, default 320x240)", "hit, object, name, triangle, distance, point{x,y,z}, x, y, width, height"},
     {"frame.pick", "x, y (integer, window pixels), add (flag)", "hit, object, name, add, selection, selection_count, selection_names"},
     {"frame.select", "index (integer), add (flag), clear (flag)", "selection, selection_count, selection_names"},
@@ -1952,6 +1953,38 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
         }
       }
     }
+  } else if (ok && command.op == "scene.normals") {
+    // The command the slide leaves behind: a moved corner does not orient the faces around it, so a script
+    // that edits a mesh calls this to make the stored normals agree with the geometry again. Every object,
+    // not just a selected one - over this channel a script edits the document, not a selection.
+    std::int64_t triangles = 0;
+    std::int64_t vertices = 0;
+    std::int64_t changed = 0;
+    std::int64_t kept = 0;
+    for (std::size_t index = 0; index < scene_.objects().size(); ++index) {
+      const geometry::ObjMesh& mesh = scene_.objects()[index].mesh;
+      // A mesh that stores no normals cannot take any (the scene's door refuses to grow the array): its
+      // vertices are `kept`, not a silent success.
+      if (mesh.normals.size() != mesh.positions.size()) {
+        kept += static_cast<std::int64_t>(mesh.positions.size());
+        continue;
+      }
+      const geometry::RecalculatedNormals recalculated = geometry::recalculate_normals(mesh);
+      triangles += static_cast<std::int64_t>(recalculated.triangles);
+      vertices += static_cast<std::int64_t>(recalculated.vertices);
+      kept += static_cast<std::int64_t>(recalculated.kept);
+      // What actually changed, not what was looked at: a second call says zero, which is the cheapest
+      // proof that the command is a function of the geometry and not of its own output.
+      if (recalculated.normals != mesh.normals) {
+        for (std::size_t vertex = 0; vertex < mesh.normals.size(); ++vertex) {
+          if (mesh.normals[vertex] != recalculated.normals[vertex]) ++changed;
+        }
+        scene_.set_normals(index, recalculated.normals);
+      }
+    }
+    fields = "\"objects\":" + integer_text(static_cast<std::int64_t>(scene_.objects().size())) +
+             ",\"triangles\":" + integer_text(triangles) + ",\"vertices\":" + integer_text(vertices) +
+             ",\"changed\":" + integer_text(changed) + ",\"kept\":" + integer_text(kept);
   } else if (ok && command.op == "scene.info") {
     std::string objects;
     std::int64_t edges_total = 0;

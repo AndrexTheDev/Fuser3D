@@ -12,7 +12,7 @@
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
 > SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files, Blenders eigene
 > Python-Testsuite und der Keymap-Abgleich — zusammen ein Performance-Vertrag mit 880
-> Python-Tests, 49.553 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
+> Python-Tests, 49.734 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
 > ASan+UBSan+LSan, ein zweiter Compiler (clang), die Pyflakes-Regeln für Python, mypy über alle
 > Werkzeuge (Produktionscode bei null Fehlern), die
 > SDNA-Parität gegen die Referenz und ein Gate, das die **hier genannten Zahlen** mit dem
@@ -433,9 +433,12 @@ Vier Entscheidungen, die den Stapel ausmachen:
   kein Loch — der Stapel bleibt an ihr stehen und meldet `swallowed`.
 * **Escape ist unsere Zeile, und sie ist namespaced.** Blender hat keine globale
   Escape-Bindung: Escape ist die `CANCEL`-Zeile der *modalen* Keymap, die gerade oben liegt. Diesen
-  Build gibt es ohne Modals, also trägt die Shell-Keymap eine Zeile, und sie heißt
+  Build gibt es ohne Modals, also trägt die Shell-Keymap diese Zeile, und sie heißt
   `sculper.gesture_cancel` — ein Name, der nicht mit einem Blender-Operator verwechselt werden kann
-  und in einem Dump-Vergleich als Zugabe erscheint, nicht als Abweichung.
+  und in einem Dump-Vergleich als Zugabe erscheint, nicht als Abweichung. Sie ist nicht die einzige
+  geblieben: `Shift+N` (`sculper.recalculate_normals`) hat seine Zeile in `Mesh` — einer Schicht, die
+  es hier nicht gibt —, und eine Taste ohne Operator wäre ein Loch mit einem Namen. Zwei Zeilen, und
+  beide haben einen Grund, den die Referenz für diesen Build nicht liefern kann.
 * **Modifikatoren gelten exakt.** `A` wählt alles aus, `Shift+A` ist in der Referenz `wm.call_menu` —
   und wird deshalb abgelehnt, mit genau diesem Namen. Ein Wildcard-Fallback würde aus jedem
   unbekannten `Ctrl+<Taste>` einen Werkzeugwechsel machen.
@@ -1542,7 +1545,8 @@ $ … '{"op":"input.event","kind":"move","x":560,"y":260}' '{"op":"input.drain"}
 Ein drittes `G` gibt den Zug wieder frei — die Ecke bleibt, wo die Hand sie gelassen hat, und der nächste
 Zug ist wieder eine Verschiebung. `Shift` macht den Schritt feiner (ein Zehntel des Wegs, wie überall in
 diesem Modal), `X`/`Y`/`Z` beschränken den Weg auf eine Achse, und die Normalen bleiben, wo sie zeigen: eine
-Schiebung schreibt eine Ecke, und eine Fläche neu zu orientieren ist ein eigener Befehl.
+Schiebung schreibt eine Ecke, und eine Fläche neu zu orientieren ist ein eigener Befehl — `Shift+N`, im
+Abschnitt „Ein `Shift+N` rechnet die Normalen nach".
 
 ### Ein Mesh kennt seine Kanten
 
@@ -1576,6 +1580,60 @@ $ printf '%s\n' '{"op":"scene.add","primitive":"cube","size":2}' \
 # … "count":1,"triangles":12,"vertices":24,"edges":18,"bounds":{…
 $ … '{"op":"scene.add","primitive":"plane","size":2}'
 # … "edges":5,"euler":1            (eine Scheibe: vier Seiten und die Diagonale)
+```
+
+### Ein `Shift+N` rechnet die Normalen nach
+
+Eine Schiebung schreibt einen Punkt, und die Flächen daneben zeigen weiter in die alte Richtung: das Mesh
+speichert seine Normalen (sie sind Daten, nicht Schatten — deshalb hat die Rotation eine Zeile
+`ROTATE_NORMALS`), und eine Schiebung rührt sie nicht an. Die Referenz antwortet mit `Shift+N`,
+`mesh.normals_make_consistent` in der Keymap `Mesh`. Dieses Programm hat kein `Mesh` — es hat keinen
+Edit-Modus — also sitzt die Zeile in der Shell-Keymap, mit derselben Taste und demselben Verb; der Operator
+dahinter heißt `sculper.recalculate_normals`, weil er schmaler ist als sein Vorbild: er leitet die
+Richtungen aus der Windung ab und dreht keine Flächen um.
+
+* **Die Normale gehört dem gespeicherten Vertex, nicht der verschmolzenen Ecke.** Die Topologie des
+  vorigen Abschnitts fasst die drei Kopien einer Würfelecke zusammen, und das ist für die *Form* richtig —
+  aber die Verdopplung ist eine Schattierungsentscheidung, und über die Naht zu mitteln würde genau sie
+  zurücknehmen: aus jedem Würfel würde eine Kugel, und jede Naht, die ein Generator absichtlich gezogen
+  hat, ginge still zu. Ein Würfel bleibt nach `Shift+N` ein Würfel; eine Kugel bleibt glatt.
+* **Gewichtet wird nach Fläche, nicht nach Winkel.** Die Summe der *unnormalisierten* Flächennormalen
+  (`cross(b−a, c−a)`, also zweimal die Fläche mal Richtung) ist der Gradient der Oberfläche: ein großes
+  Dreieck zählt so viel, wie es Fläche hat, und ein Splitter kann es nicht überstimmen. Ein Test mischt
+  eine Fläche 2 gegen eine Fläche 0,02: der kleine Beitrag ist da, aber er ist ein Prozent, nicht die
+  Hälfte.
+* **Entartete Dreiecke wählen nicht mit.** Ein Dreieck ohne Fläche hat keine Richtung; seinen Nullvektor zu
+  normalisieren ergäbe ein NaN, das jeden Nachbarn vergiftet.
+* **Wo nichts zu messen ist, bleibt das Alte.** Eine Ecke, deren Dreiecke alle kollabiert sind, behält ihre
+  Normale, und ein Mesh, das *gar keine* Normalen speichert (eine importierte OBJ ohne `vn`), nimmt auch
+  keine: die Tür, die die Liste schreibt, wächst nicht, und ein Befehl, der hier eine Messung meldete,
+  behauptete einen Schreibvorgang, den es nicht gibt — jede solche Ecke ist `kept`. Das ist ein gemeldetes
+  Loch, keine erfundene Richtung. Auf diesem Weg findet der Zähler übrigens zwei Leichen in
+  `build_sphere`: die Polreihen werden als volle Reihe geschrieben, und je ein Vertex davon wird von keinem
+  Dreieck benannt. Das ist eine Zahl, die vorher niemand hatte, und sie wird nicht stillschweigend
+  repariert (die Indizes zu ändern wäre ein anderer Schritt).
+* **Nichts geändert, nichts zu widerrufen.** Der Befehl schreibt nur, was sich unterscheidet: auf einem
+  Würfel, dessen Normalen schon stimmen, ist `changed` null und es entsteht **kein** Undo-Schritt — ein
+  Schritt über ein unverändertes Mesh wäre einer, den man zweimal zurücknehmen muss. Ein zweiter Druck auf
+  `Shift+N` ist deshalb immer folgenlos, und das ist der billigste Beweis, dass die Funktion von der
+  Geometrie abhängt und nicht von ihrer eigenen Ausgabe.
+
+Die Taste ist eine Stufe, kein Teil der Schiebung: `Ctrl+Z` nimmt zuerst die Schattierung zurück (die Ecke
+bleibt, wo die Schiebung sie gelassen hat) und dann die Schiebung. Während ein Zug läuft, verweigert sie
+sich mit ihrem Namen — ein zweiter Schreiber auf dem Mesh wäre eine Normalenliste über eine Form, die sich
+gerade bewegt. Und weil `F9` die Operation *oben auf dem Stapel* justiert, nimmt eine geschriebene Stufe dem
+Zug darunter den Kasten: `F9` antwortet weiter (die Taste gibt es), öffnet aber nichts — ein Kasten über
+einem Zug, den eine andere Stufe verdeckt, würde Geometrie unter einem Schritt umschreiben, den er nie
+gesehen hat. Ein Druck ohne etwas zu schreiben lässt den Stapel stehen, und der Kasten gehört weiter dem Zug.
+
+```
+$ printf '%s\n' '{"op":"scene.add","primitive":"cube","size":2}' \
+               '{"op":"scene.normals"}' '{"op":"scene.normals"}' | sculper --headless
+# … "objects":1,"triangles":12,"vertices":24,"changed":0,"kept":0
+#   (ein Würfel sagt schon, was seine Dreiecke sagen: 24 Ecken gemessen, 0 zu ändern)
+$ … '{"op":"scene.add","primitive":"sphere","size":1}' '{"op":"scene.normals"}'
+# … "objects":2,"triangles":972,"vertices":583,"changed":559,"kept":2
+#   (radiale Normalen sind nicht die Flächennormalen; die zwei `kept` sind die unbenutzten Polvertices)
 ```
 
 ### Der Zylinder hat zwei Oberflächen

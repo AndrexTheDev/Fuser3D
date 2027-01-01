@@ -238,6 +238,50 @@ MeshTopology analyze_topology(const ObjMesh& mesh, float tolerance) {
   return topology;
 }
 
+RecalculatedNormals recalculate_normals(const ObjMesh& mesh) {
+  RecalculatedNormals result;
+  result.normals.resize(mesh.positions.size());
+  if (mesh.positions.empty()) return result;
+  // A mesh that stores no normals cannot take any: `Scene::set_normals` refuses to grow an array a file
+  // never had, because growing it would be invented shading data. Nothing is measured then - `kept` says
+  // that every vertex stays as it is, which is a number instead of a silence.
+  if (mesh.normals.size() != mesh.positions.size()) {
+    result.kept = static_cast<std::uint32_t>(mesh.positions.size());
+    return result;
+  }
+  // One accumulator per *stored* vertex: the copies a generator kept apart are shaded apart, and this
+  // function must not be the thing that closes a seam the mesh drew on purpose.
+  std::vector<Vec3> sum(mesh.positions.size());
+  for (std::size_t index = 0; index + 2 < mesh.indices.size(); index += 3) {
+    const std::uint32_t corners[3] = {mesh.indices[index + 0], mesh.indices[index + 1],
+                                      mesh.indices[index + 2]};
+    if (corners[0] >= mesh.positions.size() || corners[1] >= mesh.positions.size() ||
+        corners[2] >= mesh.positions.size()) {
+      continue;  // an index that names nothing is not a face this function may measure
+    }
+    const Vec3& a = mesh.positions[corners[0]];
+    const Vec3 face = cross(mesh.positions[corners[1]] - a, mesh.positions[corners[2]] - a);
+    // The length of the cross product is twice the area, which is the weight: the face normal is *not*
+    // normalized before it is added, or every triangle would count the same however small it is.
+    if (!(dot(face, face) > 0.0f)) continue;  // no area, no direction - and no NaN to poison a neighbour
+    ++result.triangles;
+    for (std::uint32_t corner : corners) sum[corner] = sum[corner] + face;
+  }
+  for (std::size_t index = 0; index < mesh.positions.size(); ++index) {
+    const float length = geometry::length(sum[index]);
+    if (length > 0.0f) {
+      result.normals[index] = sum[index] * (1.0f / length);
+      ++result.vertices;
+      continue;
+    }
+    // Nothing to measure: the normal the mesh had stays, and `kept` says so instead of turning a hole into
+    // an invented direction.
+    result.normals[index] = mesh.normals[index];
+    ++result.kept;
+  }
+  return result;
+}
+
 namespace {
 
 ObjReport read_internal(const char* text, std::size_t size, ObjMesh* out,

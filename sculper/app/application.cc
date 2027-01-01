@@ -167,19 +167,32 @@ bool Application::setup_keymaps(std::string* reason) {
   user_keymap_.emplace("Sculper", user_bindings_.data(),
                        static_cast<std::uint32_t>(user_bindings_.size()));
   user_keymap_->set_scope("EMPTY", "WINDOW");
-  // One row, and the reason it is ours: Blender has no global Escape binding. Escape is the `CANCEL`
-  // entry of whichever modal keymap is on top, and this build has no modals - so the honest row says
-  // `sculper.gesture_cancel`, a name that cannot be mistaken for Blender's.
+  // Two rows, and each has a reason the reference cannot supply for *this* build.
+  //
+  // The first: Blender has no global Escape binding. Escape is the `CANCEL` entry of whichever modal
+  // keymap is on top, and this build has no modals - so the honest row says `sculper.gesture_cancel`, a
+  // name that cannot be mistaken for Blender's.
   Binding cancel;
   cancel.key = Key::Escape;
   cancel.value = KeyValue::Press;
   cancel.op = operator_name(Operator::kGestureCancel);
-  // One row, and it is back to being the only one: the `Home` row this keymap carried for one step
-  // (`sculper.view_reset`) is gone, because the reference has a better answer - `Home -> view3d.view_all`
-  // frames everything, and `Numpad0 -> view3d.view_camera` is the way back to the scene's own camera. A
-  // binding of our own that the reference can express is a binding of ours that should not exist.
-  if (!user_keymap_->add(cancel)) {
-    if (reason != nullptr) *reason = "the shell's own keymap refused its one row";
+  // The second: `Shift+N` is `mesh.normals_make_consistent` in the reference's `Mesh` keymap, and `Mesh`
+  // is edit mode - a layer this build does not have, because it has no edit mode at all. Key and verb are
+  // the reference's; the operator behind the row is ours and narrower (it derives the normals from the
+  // winding, it does not flip faces to make them consistent), because a row naming an operator this build
+  // does not have would be a hole with a name.
+  Binding normals;
+  normals.key = Key::N;
+  normals.mods = shell::input::kShift;
+  normals.value = KeyValue::Press;
+  normals.op = operator_name(Operator::kRecalculateNormals);
+  // The `Home` row this keymap carried for one step (`sculper.view_reset`) is gone and stays gone: a
+  // binding of our own that the reference *can* express - `Home -> view3d.view_all` frames everything,
+  // `Numpad0 -> view3d.view_camera` is the way back to the scene's own camera - is one that should not
+  // exist. Neither row above can be expressed that way: one has no reference binding at all, the other
+  // sits in a layer that is missing here.
+  if (!user_keymap_->add(cancel) || !user_keymap_->add(normals)) {
+    if (reason != nullptr) *reason = "the shell's own keymap refused one of its two rows";
     return false;
   }
   if (!keymaps_.push(*user_keymap_)) {
@@ -2056,6 +2069,37 @@ void Application::apply_slide() {
   viewport_key_ = 0;
 }
 
+bool Application::recalculate_normals() {
+  if (document_ == nullptr || selection_.empty()) return false;
+  // A transform owns the mesh while it runs: it writes positions from its own copy of them, and a second
+  // writer in the middle of a slide would be a normals array about a shape that does not exist yet.
+  if (modal_ != ModalOp::kNone) return false;
+  std::optional<History::MeshState> before;
+  std::uint32_t written = 0;
+  for (std::int32_t object : selection_) {
+    if (object < 0 || static_cast<std::size_t>(object) >= document_->objects().size()) continue;
+    const geometry::ObjMesh& mesh = document_->objects()[static_cast<std::size_t>(object)].mesh;
+    // A mesh that never had normals takes none - the scene's door refuses to grow the array, and a
+    // recalculation does not go around that door. Such an object cannot produce a step.
+    if (mesh.normals.size() != mesh.positions.size()) continue;
+    const geometry::RecalculatedNormals result = geometry::recalculate_normals(mesh);
+    // The comparison is the step's admission ticket: writing the same bytes again would move the version
+    // counter of the document and invalidate a picture that is still right.
+    if (result.normals == mesh.normals) continue;
+    if (!before.has_value()) before = History::snapshot(*document_);
+    document_->set_normals(static_cast<std::size_t>(object), result.normals);
+    ++written;
+  }
+  if (written == 0) return true;  // nothing to write is an answer, not a failure: the mesh is consistent
+  history_.record("Recalculate Normals", std::move(*before));
+  // The last operation is the one on top of the stack, and this step is not a transform: `F9` must not go
+  // on offering the move below it - re-applying that would rewrite geometry underneath a step it never
+  // saw. A press that wrote nothing does *not* come here, and the panel keeps the move it belongs to.
+  last_op_ = LastOperation{};
+  viewport_key_ = 0;
+  return true;
+}
+
 bool Application::open_redo_last() {
   if (document_ == nullptr || !last_op_.valid) return false;
   if (redo_open_) return true;  // a second `F9` while the panel is open is the same panel
@@ -3261,6 +3305,14 @@ OperatorResult Application::run_operator(std::string_view name, std::string_view
       if (!camera.usable()) return OperatorResult::kUnknown;
       camera_ = camera;
       view_moved_ = true;
+      return OperatorResult::kDone;
+    }
+    case Operator::kRecalculateNormals: {
+      // `Shift+N`. The operator is ours by name (the reference's is `mesh.normals_make_consistent` in the
+      // `Mesh` keymap, which this build does not push) and narrow by promise: it derives the normals from
+      // the winding instead of flipping faces. Without a selection there is nothing to recalculate, and the
+      // refusal names the operator - silence would be a key that does nothing without saying so.
+      if (!recalculate_normals()) return OperatorResult::kUnknown;
       return OperatorResult::kDone;
     }
     case Operator::kViewCamera:
