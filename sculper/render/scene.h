@@ -58,6 +58,12 @@ struct SceneObject {
   std::string name;
   ObjMesh mesh;
   shell::Rgba base{200, 200, 205, 255};
+  /// `H` sets this: the object is still *in the document* - it is counted, exported and listed - but the
+  /// picture, the click, the rubber band and the framing do not see it. That is what separates hiding from
+  /// deleting: nothing is lost, and `Alt+H` brings it back without an import. The flag lives here and not
+  /// in the application because it is data of the file (Blender's `hide_viewport` is saved with the scene),
+  /// and a viewer that kept it apart would show two different documents for the same file.
+  bool hidden = false;
 };
 
 /// What a click found. `object` is an index into `objects()`, -1 for "nothing there".
@@ -162,6 +168,14 @@ class Scene {
   /// The same for the vertex normals: a turn can rotate them with the geometry (`N`), and a step that
   /// undid the positions but kept the turned normals would shade the old picture into the new one.
   bool set_normals(std::size_t object, const std::vector<Vec3>& normals);
+
+  /// Hides or shows one object. False when the index is not in the scene. A flag that does not change is
+  /// not an error and does not bump the revision: a picture that shows the same thing must not be thrown
+  /// away because somebody said `H` twice.
+  bool set_hidden(std::size_t object, bool hidden);
+  /// How many objects the picture does not show - one number, because a caller that asks per object in a
+  /// loop is how a report ends up disagreeing with itself.
+  std::uint32_t hidden_count() const;
 
   std::uint32_t triangles() const;
   std::uint32_t vertices() const;

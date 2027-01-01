@@ -155,6 +155,12 @@ enum class Operator : std::uint8_t {
   /// `view3d.view_camera`: the picture through the *scene's* camera, which is also the way back from a
   /// lost view - the reason the shell's own `sculper.view_reset` row is gone again.
   kViewCamera,
+  /// `object.hide_view_set` and `object.hide_view_clear`: the two halves of `H` in the reference's
+  /// `Object Mode` keymap - hide what is selected (or, with `Shift`, what is not) and bring everything
+  /// back. The rows carry the reference's own property (`unselected`), so the two `H` rows name one
+  /// operator with two arguments instead of two operators for one verb.
+  kHide,
+  kShowHidden,
   /// `sculper.recalculate_normals`: recompute the stored vertex normals from the triangles around them.
   /// The reference's verb is `mesh.normals_make_consistent` in the `Mesh` keymap (`Shift+N`), and this
   /// build has no `Mesh` layer - it has no edit mode at all. The *verb* is the same and the *key* is the

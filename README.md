@@ -12,7 +12,7 @@
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
 > SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files, Blenders eigene
 > Python-Testsuite und der Keymap-Abgleich — zusammen ein Performance-Vertrag mit 880
-> Python-Tests, 49.734 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
+> Python-Tests, 49.900 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
 > ASan+UBSan+LSan, ein zweiter Compiler (clang), die Pyflakes-Regeln für Python, mypy über alle
 > Werkzeuge (Produktionscode bei null Fehlern), die
 > SDNA-Parität gegen die Referenz und ein Gate, das die **hier genannten Zahlen** mit dem
@@ -402,7 +402,7 @@ wäre. Die Tasten sind inzwischen Daten — der Abschnitt darunter.
 Im Shell-Code steht kein `if (ctrl && key == 'S')`. Eine Taste ist ein Ereignis, das Ereignis geht
 durch einen **Stapel von Keymaps**, und was herauskommt, ist ein Operatorname. Die Keymaps sind
 Blenders eigene, aus `sdna/keymap-5.2.json` generiert: 280 Keymaps, 3.095 Bindings. Die Anwendung hatte
-damit drei Operatoren (heute vierunddreißig, siehe die nächsten Abschnitte). Der Abstand zwischen 3.095 und drei
+damit drei Operatoren (heute siebenunddreißig, siehe die nächsten Abschnitte). Der Abstand zwischen 3.095 und drei
 ist der Punkt dieses Schritts — er wird **gezählt**, nicht überspielt.
 
 ```
@@ -1635,6 +1635,67 @@ $ … '{"op":"scene.add","primitive":"sphere","size":1}' '{"op":"scene.normals"}
 # … "objects":2,"triangles":972,"vertices":583,"changed":559,"kept":2
 #   (radiale Normalen sind nicht die Flächennormalen; die zwei `kept` sind die unbenutzten Polvertices)
 ```
+
+### `H` versteckt, `Alt+H` holt zurück
+
+Die `Object Mode`-Keymap der Referenz hat drei Zeilen, die dieses Programm bisher nur **gezählt** hat:
+
+| Taste | Zeile | hier |
+| --- | --- | --- |
+| `H` | `object.hide_view_set` (`unselected=false`) | **übernommen** — versteckt die Auswahl |
+| `Shift+H` | `object.hide_view_set` (`unselected=true`) | **übernommen** — dieselbe Zeile, die andere Frage |
+| `Alt+H` | `object.hide_view_clear` | **übernommen** — holt alles zurück |
+
+Der interessante Teil ist nicht die Taste, sondern der Ort der Flagge. „Versteckt" ist eine Eigenschaft des
+**Dokuments**, nicht des Betrachters: sie sitzt am Objekt in der Szene, geht durch Export und Import, steht
+in `scene.info` und wird von einem Undo-Schritt mit den Vertexdaten zusammen wiederhergestellt. Ein
+Viewer-Flag („dieses Objekt nicht zeichnen") wäre billiger zu bauen und würde genau die Datei belügen, die
+man weitergibt — ein Objekt, das im Bild fehlt und in der Sicherung auftaucht.
+
+* **Versteckt ist nicht gelöscht.** Alle Zahlen bleiben: `scene.info` listet das Objekt weiter, `count`,
+  `triangles` und `vertices` der Szene ändern sich nicht, und der Export schreibt es mit. Was sich ändert,
+  ist der Blick darauf: `render` überspringt es (die zwölf Dreiecke des Würfels verlassen das Bild, die
+  neunhundertsechzig der Kugel bleiben), `pick_ray` trifft es nicht, das Gummiband greift es nicht, und
+  `bounds()` — also `Home` — rahmt es nicht. Alles vier fragen dieselbe Flagge, damit ein Klick nicht
+  findet, was das Bild nicht zeigt.
+* **Was man nicht sieht, ist nicht ausgewählt.** Beim Verstecken fällt das Versteckte aus der Auswahl;
+  sonst würde ein `G` danach etwas bewegen, das niemand im Bild hat. Aus demselben Grund wählt `A` (und
+  `Ctrl+I`) nur Sichtbares, und `select(index)` verweigert ein verstecktes Objekt mit einem Satz, der den
+  Weg zurück nennt: „object 1 is hidden — `Alt+H` shows it again".
+* **Eine Taste, zwei Fragen — und ein zweites Verb.** `unselected` steht in der Referenz selbst, also
+  antwortet **ein** Operator auf beide Zeilen: `H` versteckt die Auswahl, `Shift+H` alles andere, was das
+  Bild zeigt. `Alt+H` ist der andere Operator, weil die Referenz ihn so nennt. Nichts zu tun ist dabei
+  keine stille Stufe, sondern ein `refused` mit dem Operatornamen — ein `H` über einer leeren Auswahl
+  erzeugt keinen Schritt, den man zweimal zurücknehmen müsste.
+* **Nur echte Änderungen sind eine Stufe.** Die Historie legt die Flagge neben die Vertices in denselben
+  Schnappschuss (`History::MeshState`), also stellt ein `Ctrl+Z` beides zusammen wieder her — nie eine
+  Form, die sich bewegt hat, mit einer Sichtbarkeit von vorher. Ein `Alt+H` ohne Verstecktes ist wieder
+  `refused`; ein zweites `H` auf demselben Zustand ebenso. Während ein Zug läuft, verweigern sich beide
+  Tasten mit ihrem Namen: der Zug besitzt die Vertices, und ein Objekt, das ihm unter den Händen
+  verschwindet, hinterließe eine Stufe über ein halbes Dokument.
+
+Der Bericht trägt die Zahl an drei Stellen: `scene.info` pro Objekt `hidden` und einmal für die Szene,
+`input.drain` ein Feld `hidden`, und `edit.undo`/`edit.redo` dasselbe — ein Skript, das über ein
+Verstecken zurückgeht, will die Zahl sehen, ohne ein zweites Mal zu fragen. Zwei neue Operatoren
+(`object.hide_view_set`, `object.hide_view_clear`, damit siebenunddreißig), keine neue Zeile der
+`Transform Modal Map`: die Tasten liegen in `Object Mode` und in der Shell-Keymap, wie `Esc` und `Shift+N`.
+
+```
+$ printf '%s\n' '{"op":"window","width":900,"height":600}' \
+               '{"op":"scene.add","primitive":"cube","size":2}' \
+               '{"op":"scene.add","primitive":"sphere","size":1,"at_x":2}' \
+               '{"op":"frame.select","index":1}' \
+               '{"op":"input.event","kind":"key","key":"h","shift":true}' \
+               '{"op":"input.drain"}' '{"op":"scene.info"}' | sculper --headless
+# … "operator":"object.hide_view_set","undo":1,"hidden":1,"undo_label":"Hide"
+#   (die Kugel war die Auswahl, also verschwindet der Würfel — 972 → 960 Dreiecke im Bild)
+# … "name":"cube 2",…,"vertex_normals":true,"hidden":true … "count":2,"hidden":1,"triangles":972
+#   (das Dokument hat weiter zwei Objekte: Verstecken ist keine Löschung)
+```
+
+Und der Rückweg ist derselbe Weg: `Alt+H` ist der zweite Schritt (`"undo_label":"Show Hidden"`), und der
+nächste `frame.render` trägt **denselben** `viewport_hash` wie vor dem Verstecken — gleiche Geometrie,
+gleiche Kamera, gleiche Auswahl, gleiches Bild.
 
 ### Der Zylinder hat zwei Oberflächen
 

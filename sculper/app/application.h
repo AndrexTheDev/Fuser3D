@@ -219,6 +219,12 @@ class Application {
   /// The selection in click order, the active object last. Read by the report, which names objects
   /// instead of only counting them.
   const std::vector<std::int32_t>& selection_objects() const { return selection_; }
+  /// How many objects the picture does not show: `H` hides, `Alt+H` shows, and the report has one number
+  /// instead of a flag per object - a caller that asks object by object is how a report disagrees with
+  /// itself.
+  std::uint32_t hidden_count() const {
+    return document_ == nullptr ? 0 : document_->hidden_count();
+  }
   /// True when `object` is part of the selection - what the overlay's handles and the picture's
   /// silhouette both read, so the two cannot disagree.
   bool is_selected(std::int32_t object) const;
@@ -640,6 +646,15 @@ class Application {
   /// back to the flat turn), baking the picture as it stands into the originals first, exactly like a
   /// switch of the mode. The step count does not change - this is the same session.
   bool toggle_trackball();
+  /// `object.hide_view_set` - `H` and `Shift+H` in the reference's `Object Mode` keymap. `unselected`
+  /// is the operator's own property: false hides the selection, true hides everything *else*, which is
+  /// why two rows on one verb are one operator with an argument. One undo step, and what was hidden is
+  /// no longer selected - a selection the picture does not show would let `G` move something nobody can
+  /// look at. False when nothing was there to hide (no selection, or everything already hidden).
+  bool hide(bool unselected);
+  /// `object.hide_view_clear` - `Alt+H`: every hidden object back, one undo step, nothing selected.
+  /// False when nothing was hidden, because a step over an unchanged document is a step too many.
+  bool show_hidden();
   /// `sculper.recalculate_normals` - `Shift+N`, the reference's `mesh.normals_make_consistent` in the
   /// layer this build does not have. Writes the derived normals of every selected object and takes one
   /// undo step, but only if something changed: a key that would produce an undo step over an unchanged

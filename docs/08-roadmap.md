@@ -1150,6 +1150,29 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    —, aber ein neuer Operator (fünfunddreißig). 2995 Checks in `test_application`, 1861 in
    `test_headless`, 168 in `test_obj`, 49.734 insgesamt.
 
+   *Vorhanden (neu):* **`H` versteckt, `Alt+H` holt zurück** — die drei Zeilen der `Object Mode`-Keymap,
+   die dieses Programm bisher nur gezählt hat (`object.hide_view_set` mit `unselected` false und true,
+   `object.hide_view_clear`). Der interessante Teil ist nicht die Taste, sondern der Ort der Flagge; fünf
+   Entscheidungen: **die Sichtbarkeit gehört dem Dokument, nicht dem Betrachter** (sie sitzt am Objekt in
+   der Szene, geht durch Export und Import und steht in `scene.info` — ein Viewer-Flag „dieses Objekt
+   nicht zeichnen" wäre billiger und würde die Datei belügen, die man weitergibt); **versteckt ist nicht
+   gelöscht** (alle Zahlen bleiben, nur der Blick ändert sich: `render` überspringt das Objekt, `pick_ray`
+   trifft es nicht, das Band greift es nicht, `bounds()` und damit `Home` rahmen es nicht — alle vier
+   fragen dieselbe Flagge, damit ein Klick nicht findet, was das Bild nicht zeigt); **was man nicht sieht,
+   ist nicht ausgewählt** (das Versteckte fällt aus der Auswahl, `A` und `Ctrl+I` sehen nur Sichtbares,
+   und `select(index)` verweigert mit dem Weg zurück — sonst bewegte ein `G` etwas, das niemand im Bild
+   hat); **eine Taste, zwei Fragen** (`unselected` steht in der Referenz selbst, also antwortet ein
+   Operator auf `H` und `Shift+H`; nichts zu tun ist ein `refused` mit Namen und keine stille Stufe, und
+   während eines Zugs verweigern sich beide, weil der Zug die Vertices besitzt); und **nur echte
+   Änderungen sind eine Stufe** (die Historie legt die Flagge in denselben Schnappschuss wie die
+   Vertices, `Ctrl+Z` stellt beides zusammen wieder her — nie eine bewegte Form mit einer Sichtbarkeit von
+   vorher). Der Bericht trägt die Zahl an drei Stellen: `scene.info` pro Objekt `hidden` und einmal für
+   die Szene, `input.drain` ein Feld `hidden`, und `edit.undo`/`edit.redo` dasselbe, damit ein Skript über
+   ein Verstecken zurückgehen kann, ohne ein zweites Mal zu fragen. Keine neue Zeile der Transform Modal
+   Map — die Tasten liegen in `Object Mode` und in der Shell-Keymap wie `Esc` und `Shift+N` —, aber zwei
+   neue Operatoren (sechsunddreißig und siebenunddreißig). 3067 Checks in `test_application`, 1914 in
+   `test_headless`, 392 in `test_scene`, 49.900 insgesamt.
+
    Dazu `sculper/shell/input/ime.{h,cc}` für die Eingabemethoden. Die Regel, die zählt: **eine
    offene Komposition schluckt die Tastatur.** Enter schließt ab, Escape verwirft, alles andere
    gehört dem IME — sonst feuert das Tippen von „ni" in einer japanischen Komposition die Tasten N

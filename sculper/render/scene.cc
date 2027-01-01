@@ -251,6 +251,24 @@ bool Scene::set_normals(std::size_t object, const std::vector<Vec3>& normals) {
   return true;
 }
 
+bool Scene::set_hidden(std::size_t object, bool hidden) {
+  if (object >= objects_.size()) return false;
+  if (objects_[object].hidden == hidden) return true;
+  objects_[object].hidden = hidden;
+  // The revision is what a picture cache keys on: an object that went away from the picture is a new
+  // picture, and a cache that kept the old one would show an object that is hidden.
+  ++revision_;
+  return true;
+}
+
+std::uint32_t Scene::hidden_count() const {
+  std::uint32_t total = 0;
+  for (const SceneObject& object : objects_) {
+    if (object.hidden) ++total;
+  }
+  return total;
+}
+
 bool Scene::set_positions(std::size_t object, const std::vector<Vec3>& positions) {
   if (object >= objects_.size()) return false;
   std::vector<Vec3>& target = objects_[object].mesh.positions;
@@ -285,6 +303,9 @@ std::uint32_t Scene::vertices() const {
 Box Scene::bounds() const {
   Box box;
   for (const SceneObject& object : objects_) {
+    // Hidden objects are not framed: `Home` on a scene with one hidden giant would keep the view zoomed
+    // out to nothing, and the object that costs the zoom is the one nobody can see.
+    if (object.hidden) continue;
     for (const Vec3& position : object.mesh.positions) box.grow(position);
   }
   return box;
@@ -498,6 +519,12 @@ bool Scene::render(std::int32_t width, std::int32_t height, std::uint32_t sample
   RasterStats total;
   std::int32_t index = 0;
   for (const SceneObject& object : objects_) {
+    // A hidden object is not drawn - and the id keeps counting, because that id is the object's index in
+    // the document and the outline buffer has to agree with the report about which object is which.
+    if (object.hidden) {
+      ++index;
+      continue;
+    }
     RasterStats one;
     if (!renderer.draw_mesh(camera, light_, object.base, object.mesh, index, &one)) {
       if (error != nullptr) {
@@ -565,6 +592,7 @@ std::vector<std::int32_t> Scene::objects_in_rect(const Camera& camera, std::int3
   std::vector<std::int32_t> found;
   if (rect.empty() || width <= 0 || height <= 0) return found;
   for (std::size_t index = 0; index < objects_.size(); ++index) {
+    if (objects_[index].hidden) continue;  // a band cannot grab what the picture does not show
     geometry::Box box;
     for (const Vec3& position : objects_[index].mesh.positions) box.grow(position);
     if (box.empty) continue;
@@ -651,6 +679,7 @@ PickHit Scene::pick_ray(const Ray& ray) const {
   float nearest = 0.0f;
   for (std::size_t object_index = 0; object_index < objects_.size(); ++object_index) {
     const SceneObject& object = objects_[object_index];
+    if (object.hidden) continue;  // a click cannot grab what the picture does not show
     const ObjMesh& mesh = object.mesh;
     const std::size_t vertex_count = mesh.positions.size();
     for (std::size_t triangle = 0; triangle + 2 < mesh.indices.size(); triangle += 3) {

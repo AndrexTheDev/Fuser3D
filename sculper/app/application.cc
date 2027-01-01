@@ -2069,6 +2069,51 @@ void Application::apply_slide() {
   viewport_key_ = 0;
 }
 
+bool Application::hide(bool unselected) {
+  if (document_ == nullptr) return false;
+  std::optional<History::MeshState> before;
+  std::uint32_t hidden = 0;
+  for (std::size_t index = 0; index < document_->objects().size(); ++index) {
+    if (document_->objects()[index].hidden) continue;  // already gone; `H` has nothing to add
+    const bool selected = is_selected(static_cast<std::int32_t>(index));
+    // `unselected` is the reference's own property: the plain row hides what is selected, the `Shift`
+    // row hides what is not. One verb, two questions, and the keymap row says which one it asks.
+    if (selected == unselected) continue;
+    if (!before.has_value()) before = History::snapshot(*document_);
+    document_->set_hidden(index, true);
+    ++hidden;
+  }
+  if (hidden == 0) return false;
+  // What is hidden is not selected: a selection the picture does not show is a set of objects a `G`
+  // would move with nothing to look at, and the band could never take them back.
+  selection_.erase(std::remove_if(selection_.begin(), selection_.end(),
+                                  [this](std::int32_t object) {
+                                    return document_->objects()[static_cast<std::size_t>(object)].hidden;
+                                  }),
+                   selection_.end());
+  history_.record("Hide", std::move(*before));
+  last_op_ = LastOperation{};  // `F9` belongs to the top of the stack, and this step is not a transform
+  viewport_key_ = 0;
+  return true;
+}
+
+bool Application::show_hidden() {
+  if (document_ == nullptr) return false;
+  std::optional<History::MeshState> before;
+  std::uint32_t shown = 0;
+  for (std::size_t index = 0; index < document_->objects().size(); ++index) {
+    if (!document_->objects()[index].hidden) continue;
+    if (!before.has_value()) before = History::snapshot(*document_);
+    document_->set_hidden(index, false);
+    ++shown;
+  }
+  if (shown == 0) return false;
+  history_.record("Show Hidden", std::move(*before));
+  last_op_ = LastOperation{};
+  viewport_key_ = 0;
+  return true;
+}
+
 bool Application::recalculate_normals() {
   if (document_ == nullptr || selection_.empty()) return false;
   // A transform owns the mesh while it runs: it writes positions from its own copy of them, and a second
@@ -3168,7 +3213,13 @@ bool Application::begin_navigation(ViewMode mode, const shell::input::Event& eve
 
 void Application::apply_select_all(SelectAction action) {
   const std::size_t count = document_ == nullptr ? 0 : document_->objects().size();
-  const bool everything = count != 0 && selection_.size() == count;
+  // Selecting all is selecting all *the picture shows*: a hidden object that jumps into the selection by
+  // `A` would be an object the user cannot see, cannot click away again and would move with the next `G`.
+  std::size_t visible = 0;
+  for (std::size_t index = 0; index < count; ++index) {
+    if (!document_->objects()[index].hidden) ++visible;
+  }
+  const bool everything = visible != 0 && selection_.size() == visible;
   switch (action) {
     case SelectAction::kDeselect:
       clear_selection();
@@ -3176,6 +3227,7 @@ void Application::apply_select_all(SelectAction action) {
     case SelectAction::kSelect:
       selection_.clear();
       for (std::size_t index = 0; index < count; ++index) {
+        if (document_->objects()[index].hidden) continue;
         selection_.push_back(static_cast<std::int32_t>(index));
       }
       return;
@@ -3191,6 +3243,7 @@ void Application::apply_select_all(SelectAction action) {
       return;
     case SelectAction::kInvert:
       for (std::size_t index = 0; index < count; ++index) {
+        if (document_->objects()[index].hidden) continue;
         const auto object = static_cast<std::int32_t>(index);
         if (is_selected(object)) {
           selection_.erase(std::remove(selection_.begin(), selection_.end(), object),
@@ -3305,6 +3358,27 @@ OperatorResult Application::run_operator(std::string_view name, std::string_view
       if (!camera.usable()) return OperatorResult::kUnknown;
       camera_ = camera;
       view_moved_ = true;
+      return OperatorResult::kDone;
+    }
+    case Operator::kHide: {
+      // `H` and `Shift+H`. The row's argument is the reference's own property (`unselected`), which is
+      // why one operator answers both rows - and why a missing argument is the plain row and not an
+      // error. During a transform the key refuses: the move owns those vertices, and hiding an object
+      // out from under it would leave a step that describes half a document.
+      bool unselected = false;
+      if (has_arg(args, "unselected") && !read_bool_arg(args, "unselected", &unselected)) {
+        return OperatorResult::kUnknown;
+      }
+      if (modal_ != ModalOp::kNone) return OperatorResult::kUnknown;
+      if (!hide(unselected)) return OperatorResult::kUnknown;
+      return OperatorResult::kDone;
+    }
+    case Operator::kShowHidden: {
+      // `Alt+H`, `object.hide_view_clear`. With nothing hidden there is no picture to change and no
+      // step to take, so the answer is a refusal that carries the operator's name - the same honesty as
+      // an `H` with nothing selected: a key that does nothing has to say so.
+      if (modal_ != ModalOp::kNone) return OperatorResult::kUnknown;
+      if (!show_hidden()) return OperatorResult::kUnknown;
       return OperatorResult::kDone;
     }
     case Operator::kRecalculateNormals: {
@@ -3974,6 +4048,14 @@ bool Application::select(std::int32_t object, bool add, std::string* error) {
     if (error != nullptr) {
       *error = "object " + std::to_string(object) + " is not in the scene, which has " +
                std::to_string(document_->objects().size());
+    }
+    return false;
+  }
+  if (document_->objects()[static_cast<std::size_t>(object)].hidden) {
+    // A hidden object is not selectable - by index as little as by click: the picture does not show it,
+    // and a selection the user cannot see is a `G` that moves something invisible.
+    if (error != nullptr) {
+      *error = "object " + std::to_string(object) + " is hidden - `Alt+H` shows it again";
     }
     return false;
   }
