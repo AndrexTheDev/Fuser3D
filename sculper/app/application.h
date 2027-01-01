@@ -640,6 +640,12 @@ class Application {
   /// back to the flat turn), baking the picture as it stands into the originals first, exactly like a
   /// switch of the mode. The step count does not change - this is the same session.
   bool toggle_trackball();
+  /// `sculper.recalculate_normals` - `Shift+N`, the reference's `mesh.normals_make_consistent` in the
+  /// layer this build does not have. Writes the derived normals of every selected object and takes one
+  /// undo step, but only if something changed: a key that would produce an undo step over an unchanged
+  /// mesh would be a step the user has to undo twice. False without a selection, or while a transform owns
+  /// the mesh.
+  bool recalculate_normals();
   /// `G`'s second press, the reference's shadowed `VERT_EDGE_SLIDE` row: the corner the hand names starts
   /// walking along one of its edges, and a third press hands the move back to the free kind - baking the
   /// picture as it stands first, so neither direction jumps the model. False where there is no corner to

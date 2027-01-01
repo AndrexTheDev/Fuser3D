@@ -1351,7 +1351,14 @@ void test_the_keyboard_is_data_not_a_switch() {
   CHECK(app.keymaps().at(4).name() == "Object Non-modal");
   CHECK(app.keymaps().at(5).name() == "Window");
   CHECK(app.user_keymap() != nullptr);
-  CHECK(app.user_keymap()->size() == 1);  // Escape: the shell has exactly one row of its own
+  // Two rows of our own: Escape (Blender has no global one) and `Shift+N`, whose layer - the reference's
+  // `Mesh` keymap - this build does not push because it has no edit mode. Same key, same verb, one layer
+  // further down; the operator behind it is ours and narrower (see the normals test).
+  CHECK(app.user_keymap()->size() == 2);
+  CHECK(app.user_keymap()->at(0).key == Key::Escape);
+  CHECK(app.user_keymap()->at(1).key == Key::N);
+  CHECK(app.user_keymap()->at(1).mods == sculper::shell::input::kShift);
+  CHECK(std::string_view(app.user_keymap()->at(1).op) == "sculper.recalculate_normals");
 
   // A: `object.select_all` with `action="SELECT"`, resolved out of Blender's own data. The operator is
   // ours; the binding is not.
@@ -1456,7 +1463,9 @@ void test_the_keyboard_is_data_not_a_switch() {
 
   // The operator table itself: thirty-two names, and the ones that are ours are namespaced so they
   // cannot be mistaken for Blender operators.
-  CHECK(sculper::app::operator_count() == 34);
+  CHECK(sculper::app::operator_count() == 35);
+  CHECK(sculper::app::find_operator("sculper.recalculate_normals") ==
+        sculper::app::Operator::kRecalculateNormals);
   CHECK(sculper::app::find_operator("sculper.rotate_normals") ==
         sculper::app::Operator::kRotateNormals);
   CHECK(sculper::app::find_operator("sculper.snap_source") ==
@@ -4714,7 +4723,8 @@ void test_a_second_g_slides_a_corner_along_its_edge() {
   CHECK(scene.objects()[0].mesh.positions == before);
 
   // `Shift` makes the step finer, and the normals stay where they point: a slide writes one corner of one
-  // shape, and recalculating a surface's directions is a different command (this build has none).
+  // shape, and recalculating a surface's directions is a *different* command with a key of its own
+  // (`Shift+N`, see the test below) - one key, one decision, and the slide does not decide the shading.
   app.handle(pointer(EventKind::PointerMove, centre_x + 140, centre_y - 40));
   const float plain = app.slide_factor();
   CHECK(plain > 0.0f);
@@ -4762,6 +4772,202 @@ void test_a_second_g_slides_a_corner_along_its_edge() {
   CHECK(scene.objects()[0].mesh.positions != slid);   // a travel moves the whole selection again
   CHECK(app.handle(press(Key::Escape)).cancelled == 1);
   CHECK(scene.objects()[0].mesh.positions == before);
+}
+
+void test_shift_n_puts_the_normals_back_after_a_slide() {
+  // The command a slide leaves behind. A slide writes positions - the three copies of a corner walk
+  // along one edge - and the faces around them turn, but the normals those faces are shaded with stay
+  // where they pointed. The reference keeps the repair in the `Mesh` keymap (`Shift+N`,
+  // `mesh.normals_make_consistent`), a layer this build does not have; the key is the same, the operator
+  // behind it is `sculper.recalculate_normals` - narrower by name because it derives the directions from
+  // the winding instead of flipping faces, and documented here so the row is not a hole with a key.
+  using sculper::shell::input::kShift;
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1200, 700), &reason));
+  sculper::render::Scene scene;
+  CHECK(add_cube(scene, &reason));
+  app.set_scene(&scene);
+  app.render();
+  const sculper::shell::Rect picture = app.viewport_rect();
+  const std::int32_t centre_x = picture.x + picture.w / 2;
+  const std::int32_t centre_y = picture.y + picture.h / 2;
+  const auto pointer = [](EventKind kind, std::int32_t x, std::int32_t y) {
+    Event event;
+    event.kind = kind;
+    event.key = Key::None;
+    event.x = x;
+    event.y = y;
+    return event;
+  };
+  const auto press = [](Key key) {
+    Event event;
+    event.kind = EventKind::KeyPress;
+    event.key = key;
+    return event;
+  };
+  const auto shift_n = []() {
+    Event event;
+    event.kind = EventKind::KeyPress;
+    event.key = Key::N;
+    event.mods = kShift;
+    return event;
+  };
+
+  // Without a selection there is nothing to recalculate, and the refusal carries the operator's name:
+  // a key that does nothing has to say so.
+  CHECK(app.handle(shift_n()).refused == 1);
+  CHECK(app.last_operator() == "sculper.recalculate_normals");
+  CHECK(app.undo_depth() == 0);
+
+  // With one, on a cube whose stored normals are already the face normals, the key answers and writes
+  // nothing: it is not "rewrite everything", it is "make them agree", and they already do. No step - an
+  // undo over an unchanged mesh would be a step the user has to undo twice.
+  CHECK(app.handle(press(Key::A)).operators == 1);
+  const std::vector<Vec3> before = scene.objects()[0].mesh.positions;
+  const std::vector<Vec3> normals_before = scene.objects()[0].mesh.normals;
+  CHECK(app.handle(shift_n()).operators == 1);
+  CHECK(app.last_operator() == "sculper.recalculate_normals");
+  CHECK(app.undo_depth() == 0);
+  CHECK(scene.objects()[0].mesh.normals == normals_before);
+
+  // A slide, then: the corner walks, and the normals stay. That is the state the reference's `Shift+N`
+  // exists for - and the test measures both halves of it.
+  app.handle(pointer(EventKind::PointerMove, centre_x + 60, centre_y - 40));
+  CHECK(app.handle(press(Key::G)).operators == 1);
+  CHECK(app.handle(press(Key::G)).operators == 1);
+  app.handle(pointer(EventKind::PointerMove, centre_x + 140, centre_y - 40));
+  CHECK(app.slide_factor() > 0.0f);
+  CHECK(app.handle(press(Key::Enter)).operators == 1);
+  CHECK(app.undo_depth() == 1);
+  CHECK(scene.objects()[0].mesh.positions != before);
+  CHECK(scene.objects()[0].mesh.normals == normals_before);  // one corner moved, no direction did
+  const sculper::geometry::RecalculatedNormals expected =
+      sculper::geometry::recalculate_normals(scene.objects()[0].mesh);
+  CHECK(expected.normals != scene.objects()[0].mesh.normals);  // the faces turned, the normals did not
+
+  // `Shift+N` writes exactly what the geometry says - the same numbers a fresh calculation gives, not
+  // merely directions that look right - and it is one undo step of its own.
+  CHECK(app.handle(shift_n()).operators == 1);
+  CHECK(app.undo_depth() == 2);
+  CHECK(app.undo_label() == "Recalculate Normals");
+  CHECK(scene.objects()[0].mesh.normals == expected.normals);
+  CHECK(expected.kept == 0);   // a cube has no corner without a face around it
+  CHECK(expected.vertices == 24);
+  CHECK(scene.objects()[0].mesh.positions != before);  // the shape is untouched: this key is about shading
+  // A second press has nothing left to write, and takes no second step.
+  CHECK(app.handle(shift_n()).operators == 1);
+  CHECK(app.undo_depth() == 2);
+  CHECK(scene.objects()[0].mesh.normals == expected.normals);
+
+  // Undo takes the normals back and leaves the moved corner alone - the step is the shading, not the
+  // shape - and a second undo is the slide.
+  CHECK(app.undo());
+  CHECK(scene.objects()[0].mesh.normals == normals_before);
+  CHECK(scene.objects()[0].mesh.positions != before);
+  CHECK(app.undo());
+  CHECK(scene.objects()[0].mesh.positions == before);
+  CHECK(app.undo_depth() == 0);
+
+  // A transform in flight owns the mesh: the key refuses while a move is open instead of writing a
+  // second normal array about a shape that is still moving.
+  CHECK(app.handle(press(Key::G)).operators == 1);
+  app.handle(pointer(EventKind::PointerMove, centre_x + 80, centre_y - 30));
+  CHECK(app.handle(shift_n()).refused == 1);
+  CHECK(app.last_operator() == "sculper.recalculate_normals");
+  CHECK(scene.objects()[0].mesh.normals == normals_before);
+  CHECK(app.handle(press(Key::Escape)).cancelled == 1);  // ... and the move is still the move
+  CHECK(app.undo_depth() == 0);
+}
+
+void test_shift_n_takes_the_panel_away_from_the_move_below() {
+  // The first edit in this build that is *not* a transformation and still lands a step: `F9` adjusts the
+  // operation on top of the undo stack, so a normals step has to take the panel away from the move below
+  // it - re-applying that move would rewrite geometry under a step it never saw. And the other half:
+  // a press that writes nothing leaves the stack alone, and the panel keeps the move it belongs to.
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1200, 700), &reason));
+  sculper::render::Scene scene;
+  CHECK(scene.add_primitive(sculper::render::Primitive::kSphere, 2.0f,
+                            sculper::render::Vec3{}, Rgba{190, 120, 90, 255}, &reason));
+  app.set_scene(&scene);
+  app.render();
+  const sculper::shell::Rect picture = app.viewport_rect();
+  const std::int32_t centre_x = picture.x + picture.w / 2;
+  const std::int32_t centre_y = picture.y + picture.h / 2;
+  const auto pointer = [](EventKind kind, std::int32_t x, std::int32_t y) {
+    Event event;
+    event.kind = kind;
+    event.key = Key::None;
+    event.x = x;
+    event.y = y;
+    return event;
+  };
+  const auto press = [](Key key) {
+    Event event;
+    event.kind = EventKind::KeyPress;
+    event.key = key;
+    return event;
+  };
+  const auto shift_n = []() {
+    Event event;
+    event.kind = EventKind::KeyPress;
+    event.key = Key::N;
+    event.mods = sculper::shell::input::kShift;
+    return event;
+  };
+
+  CHECK(app.pick(centre_x, centre_y));
+  CHECK(app.handle(press(Key::G)).operators == 1);
+  app.handle(pointer(EventKind::PointerMove, centre_x + 80, centre_y - 40));
+  CHECK(app.handle(press(Key::Enter)).operators == 1);
+  CHECK(app.undo_depth() == 1);
+  CHECK(app.last_operation() == "translate");
+  // A sphere's stored normals are radial and its triangles' are not quite, so this press has work to do.
+  CHECK(app.handle(shift_n()).operators == 1);
+  CHECK(app.undo_depth() == 2);
+  CHECK(app.undo_label() == "Recalculate Normals");
+  CHECK(app.last_operation().empty());
+  // `F9` still answers - the key exists - but it opens nothing: there is no operation on top of the stack
+  // that a panel could adjust, and pretending otherwise would move geometry under the new step.
+  CHECK(app.handle(press(Key::F9)).operators == 1);
+  CHECK(!app.redo_panel_open());
+  CHECK(app.undo_depth() == 2);
+
+  // Undo the normals: the move is on top again, and `F9` finds it - with the numbers it was confirmed
+  // with, because the normals step did not touch them.
+  CHECK(app.undo());
+  CHECK(app.undo_depth() == 1);
+  CHECK(app.handle(press(Key::Enter)).operators == 0);  // no modal is open: nothing to confirm
+  CHECK(app.undo());
+
+  // The other half, on its own application (an application keeps its stack): a press with nothing to
+  // write takes no step, so the move below stays adjustable and `F9` still finds it.
+  Application cube_app;
+  CHECK(cube_app.open(settings_for(1200, 700), &reason));
+  sculper::render::Scene cube_scene;
+  CHECK(add_cube(cube_scene, &reason));
+  cube_app.set_scene(&cube_scene);
+  cube_app.render();
+  const sculper::shell::Rect cube_picture = cube_app.viewport_rect();
+  const std::int32_t cube_x = cube_picture.x + cube_picture.w / 2;
+  const std::int32_t cube_y = cube_picture.y + cube_picture.h / 2;
+  CHECK(cube_app.pick(cube_x, cube_y));
+  CHECK(cube_app.handle(press(Key::G)).operators == 1);
+  cube_app.handle(pointer(EventKind::PointerMove, cube_x + 80, cube_y - 40));
+  CHECK(cube_app.handle(press(Key::Enter)).operators == 1);
+  CHECK(cube_app.undo_depth() == 1);
+  CHECK(cube_app.handle(press(Key::F9)).operators == 1);
+  CHECK(cube_app.redo_panel_open());  // the move is adjustable
+  CHECK(cube_app.handle(press(Key::Escape)).cancelled == 1);
+  CHECK(!cube_app.redo_panel_open());
+  CHECK(cube_app.last_operation() == "translate");
+  // The cube's normals already say what its triangles say, so this press writes nothing and takes no
+  // step - and the move stays the operation `F9` would adjust.
+  CHECK(cube_app.handle(shift_n()).operators == 1);
+  CHECK(cube_app.undo_depth() == 1);
+  CHECK(cube_app.last_operation() == "translate");
 }
 
 void test_a_cancelled_move_leaves_no_step() {
@@ -5064,6 +5270,8 @@ void run_all() {
   test_n_says_whether_the_normals_turn();
   test_alt_hands_the_middle_button_to_the_view();
   test_a_second_g_slides_a_corner_along_its_edge();
+  test_shift_n_puts_the_normals_back_after_a_slide();
+  test_shift_n_takes_the_panel_away_from_the_move_below();
   test_a_cancelled_move_leaves_no_step();
   test_the_history_is_bounded_and_a_new_edit_forgets_the_future();
   test_a_new_document_forgets_the_history();

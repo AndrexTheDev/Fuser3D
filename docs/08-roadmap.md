@@ -1071,7 +1071,8 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    Auto-IK auf **Knochen**. Dieses Dokument hält an keiner Stelle Arme oder Bones; einen Kettenlängen-Regler
    ohne Kette zu bauen wäre ein Schalter über ein Feature, das es nicht gibt — die Zeilen bleiben gezählt,
    bis es ein Rig gibt. Dasselbe für die beiden `NODE_ATTACH_*`-Zeilen (kein Node-Editor) und für
-   `STRIP_CLAMP_TOGGLE`/`VERT_EDGE_SLIDE` (keine Strips, keine Kanten-Auswahl).
+   `STRIP_CLAMP_TOGGLE` (keine Strips) — `VERT_EDGE_SLIDE` stand hier, bis der dreiundsiebzigste Schritt
+   ihm eine Antwort gab.
    *Vorhanden (neu):* **der Zylinder** — das vierte Primitiv und das erste mit einem Regler: `scene.add`
    kennt `segments` (3..256, Standard 32), `size` ist der Radius und die Höhe das Doppelte — Blenders eigene
    Standardproportionen (Radius 1, Tiefe 2). Vier Entscheidungen: **zwei Oberflächen, zwei Normalen** (die
@@ -1119,6 +1120,35 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    Die Topologie des vorigen Schritts ist dabei nicht schmückendes Beiwerk, sondern die Voraussetzung:
    ohne verschmolzene Ecken und ihre Kanten gäbe es nichts, woran eine Ecke entlanglaufen könnte. 2911
    Checks in `test_application`, 1792 in `test_headless`, 49.553 insgesamt.
+   *Vorhanden (neu):* **ein `Shift+N` rechnet die Normalen nach** — die Folge der Schiebung: sie schreibt
+   einen Punkt, und die Flächen daneben zeigen weiter in die alte Richtung, weil die Normalen Daten des
+   Meshes sind (deshalb hat die Drehung ihre `ROTATE_NORMALS`-Zeile). Die Referenz antwortet mit
+   `mesh.normals_make_consistent` in der Keymap `Mesh` — eine Schicht, die dieses Programm nicht hat, weil
+   es keinen Edit-Modus hat —, also liegt die Zeile mit *derselben Taste und demselben Verb* in der
+   Shell-Keymap, hinter `sculper.recalculate_normals`; der Name ist schmaler als das Vorbild, weil der
+   Operator die Richtungen aus der Windung ableitet und keine Flächen umdreht. Vier Entscheidungen: **die
+   Normale gehört dem gespeicherten Vertex, nicht der verschmolzenen Ecke** (die Topologie fasst die drei
+   Kopien einer Würfelecke zusammen, und das ist für die *Form* richtig — über die Naht zu mitteln würde
+   aber die Schattierungsentscheidung zurücknehmen, für die die Kopien existieren: aus jedem Würfel würde
+   eine Kugel); **gewichtet wird nach Fläche, nicht nach Winkel** (die Summe der unnormalisierten
+   Flächennormalen ist der Flächengradient — ein Splitter mit einem Prozent Fläche zählt ein Prozent, nicht
+   die Hälfte); **entartete Dreiecke wählen nicht mit** (ein Nullvektor normalisiert wäre ein NaN, das
+   jeden Nachbarn vergiftet); und **wo nichts zu messen ist, bleibt das Alte** (`kept` zählt die Löcher;
+   ein Mesh, das gar keine Normalen speichert, nimmt auch keine, weil die Tür, die die Liste schreibt, nicht
+   wächst — ein Befehl, der dort eine Messung meldete, behauptete einen Schreibvorgang, den es nicht gibt —
+   dabei findet der Zähler zwei Leichen in `build_sphere`: die Polreihen werden als volle Reihe geschrieben,
+   und je ein Vertex davon benennt kein Dreieck; repariert wird das nicht, denn die Indizes zu ändern wäre
+   ein anderer Schritt). Geschrieben wird nur, was sich unterscheidet: auf einem Würfel, dessen Normalen
+   schon stimmen, ist `changed` null und es entsteht **kein** Undo-Schritt, ein zweiter Druck ist folgenlos,
+   und `Ctrl+Z` nimmt zuerst die Schattierung und dann die Schiebung zurück; `F9` antwortet danach, öffnet
+   aber nichts mehr — es justiert die Operation *oben* auf dem Stapel, und ein Kasten über dem Zug darunter
+   würde Geometrie unter einer Stufe umschreiben, die er nie gesehen hat (ein Druck ohne etwas zu schreiben
+   lässt den Stapel stehen und den Kasten beim Zug). Für Skripte gibt es
+   `scene.normals` (Bericht: `objects`, `triangles`, `vertices`, `changed`, `kept`); die Taste verweigert
+   sich mit ihrem Namen ohne Auswahl und während eines Zugs (ein zweiter Schreiber über eine Form, die sich
+   gerade bewegt). Keine neue Zeile der Transform Modal Map — die Taste liegt in der Shell-Keymap wie `Esc`
+   —, aber ein neuer Operator (fünfunddreißig). 2995 Checks in `test_application`, 1861 in
+   `test_headless`, 168 in `test_obj`, 49.734 insgesamt.
 
    Dazu `sculper/shell/input/ime.{h,cc}` für die Eingabemethoden. Die Regel, die zählt: **eine
    offene Komposition schluckt die Tastatur.** Enter schließt ab, Escape verwirft, alles andere

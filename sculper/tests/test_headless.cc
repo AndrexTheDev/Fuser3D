@@ -963,6 +963,151 @@ void test_a_second_g_slides_the_corner_the_hand_names() {
   CHECK(contains(result, "\"undo_label\":\"Move\""));
 }
 
+void test_scene_normals_writes_the_directions_the_faces_give() {
+  // The command a slide leaves behind, for a script: `scene.normals`. It reports what it found, and the
+  // interesting number is `kept` - the corners nothing measured, which keep the normal they had instead of
+  // receiving an invented direction. The sphere turns out to have two of them: it stores a full row of
+  // vertices at each pole, and one vertex of each row is named by no triangle. That is a hole in the mesh
+  // the count now reports; it is *not* silently filled with (0,0,1), which is what a renderer's default
+  // would do to it.
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"window\",\"width\":900,\"height\":600}", &result, &error));
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":2}", &result, &error));
+  // A cube's stored normals already *are* the face normals, so there is nothing to write: the command is
+  // "make them agree", not "replace them", and an honest report says `changed` zero.
+  CHECK(run(session, "{\"op\":\"scene.normals\"}", &result, &error));
+  CHECK(contains(result, "\"objects\":1"));
+  CHECK(contains(result, "\"triangles\":12"));
+  CHECK(contains(result, "\"vertices\":24"));
+  CHECK(contains(result, "\"changed\":0"));
+  CHECK(contains(result, "\"kept\":0"));
+
+  // The sphere's stored normals are radial; the face normals are not, because a latitude ring's faces are
+  // not quite coplanar with the direction it sits in. So the recalculation writes every one of them.
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"sphere\",\"size\":1}", &result, &error));
+  CHECK(run(session, "{\"op\":\"scene.normals\"}", &result, &error));
+  CHECK(contains(result, "\"objects\":2"));
+  CHECK(contains(result, "\"triangles\":972"));
+  CHECK(contains(result, "\"vertices\":583"));
+  CHECK(contains(result, "\"changed\":559"));
+  CHECK(contains(result, "\"kept\":2"));
+  // The second time there is nothing left to change, which is the cheapest proof that the command is a
+  // function of the geometry and not of its own output.
+  CHECK(run(session, "{\"op\":\"scene.normals\"}", &result, &error));
+  CHECK(contains(result, "\"changed\":0"));
+
+  // A mesh that stores no normals - an imported OBJ without `vn` - takes none: every vertex of it is
+  // `kept`, and `scene.info` says the mesh still has no vertex normals. A command that reported a
+  // measurement here would be claiming a write it never made.
+  const std::filesystem::path path = "sculper-test-nonormals.obj";
+  {
+    std::ofstream file(path.string(), std::ios::binary);
+    file << "o flat\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
+  }
+  CHECK(run(session, "{\"op\":\"scene.reset\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"scene.import\",\"path\":\"" + path.string() + "\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"scene.normals\"}", &result, &error));
+  CHECK(contains(result, "\"objects\":1"));
+  CHECK(contains(result, "\"triangles\":0"));
+  CHECK(contains(result, "\"vertices\":0"));
+  CHECK(contains(result, "\"changed\":0"));
+  CHECK(contains(result, "\"kept\":3"));
+  CHECK(run(session, "{\"op\":\"scene.info\"}", &result, &error));
+  CHECK(contains(result, "\"vertex_normals\":false"));
+  std::error_code ignored;
+  std::filesystem::remove(path, ignored);
+}
+
+void test_shift_n_recalculates_the_normals_over_the_channel() {
+  // The key, and the picture as the witness: a slide leaves the directions where they pointed, `Shift+N`
+  // puts them back, and the two are different pictures of the same shape. The step is named after the
+  // command, not after the move it follows, because it is a step of its own - one undo takes the shading
+  // back and leaves the moved corner alone.
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"window\",\"width\":900,\"height\":600}", &result, &error));
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":2}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.select\",\"index\":0}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  const std::string flat = string_field(result, "viewport_hash");
+  CHECK(!flat.empty());
+
+  // The slide, the shortest way: a corner of the cube walks along one of its edges and the step is kept.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"move\",\"x\":480,\"y\":260}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"g\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"g\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"slide\":true"));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"move\",\"x\":560,\"y\":260}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(real_field(result, "slide_factor") > 0.0);
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"enter\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"undo\":1"));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  const std::string slid = string_field(result, "viewport_hash");
+  CHECK(slid != flat);
+  // The witness is the file, not the picture: this build's shading rounds to a byte and the front face
+  // is fully lit, so a ten-degree turn of one normal is invisible there. The OBJ is not: the cube's
+  // front face says `vn 0 -1 0` while it is flat, and says something else the moment the slide tilted it.
+  const std::filesystem::path path = "sculper-test-normals.obj";
+  const auto export_text = [&](std::string* text) {
+    text->clear();
+    if (!run(session, "{\"op\":\"scene.export\",\"path\":\"" + path.string() + "\"}", &result, &error)) {
+      return false;
+    }
+    std::ifstream file(path.string(), std::ios::binary);
+    if (!file.good()) return false;
+    std::string line;
+    while (std::getline(file, line)) *text += line + "\n";
+    return true;
+  };
+  std::string written;
+  CHECK(export_text(&written));
+  // The normals are where the slide left them - which is the state the key exists for, and the reason the
+  // press below has something to write.
+  CHECK(contains(written, "vn 0 -1 0"));
+
+  // `Shift+N`. The key is the reference's (`Mesh`, `mesh.normals_make_consistent`); the operator behind it
+  // is ours and named so, and the report of the drain names it.
+  CHECK(run(session,
+            "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"n\",\"shift\":true}", &result,
+            &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operator\":\"sculper.recalculate_normals\""));
+  CHECK(contains(result, "\"refused\":0"));
+  CHECK(contains(result, "\"undo\":2"));
+  CHECK(contains(result, "\"undo_label\":\"Recalculate Normals\""));
+  CHECK(export_text(&written));
+  CHECK(!contains(written, "vn 0 -1 0"));  // the front face now says which way it leans
+
+  // A second press has nothing left to write: no new step.
+  CHECK(run(session,
+            "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"n\",\"shift\":true}", &result,
+            &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operator\":\"sculper.recalculate_normals\""));
+  CHECK(contains(result, "\"undo\":2"));
+
+  // The two undos, in order: the shading first, then the corner. The first leaves the shape where the
+  // slide put it and puts the stale normals back - the file says so - and the second is the slide.
+  CHECK(run(session, "{\"op\":\"edit.undo\"}", &result, &error));
+  CHECK(contains(result, "\"ok\":true"));
+  CHECK(export_text(&written));
+  CHECK(contains(written, "vn 0 -1 0"));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(string_field(result, "viewport_hash") == slid);
+  CHECK(run(session, "{\"op\":\"edit.undo\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(string_field(result, "viewport_hash") == flat);
+  std::error_code ignored;
+  std::filesystem::remove(path, ignored);
+}
+
 void test_events_go_through_a_queue_like_a_window_would() {
   // The window's path without a window: `input.event` fills the queue, `input.drain` empties it into
   // the application. The difference from `pointer.*` is where the events come from - and the fact
@@ -3286,6 +3431,8 @@ int main() {
   test_the_window_shows_the_model_and_says_which_frame_drew_it();
   test_a_cylinder_arrives_with_its_sides();
   test_a_second_g_slides_the_corner_the_hand_names();
+  test_scene_normals_writes_the_directions_the_faces_give();
+  test_shift_n_recalculates_the_normals_over_the_channel();
   test_scene_info_says_whether_a_shape_is_closed();
   test_a_frame_can_be_read_as_text();
   test_the_reading_refuses_what_it_cannot_read();

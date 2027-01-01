@@ -316,6 +316,88 @@ void test_the_group_line_does_not_split_an_object() {
   CHECK(objects[0].mesh.triangles() == 2);
 }
 
+void test_recalculating_the_normals_derives_them_and_never_merges() {
+  // Two triangles in two different planes that meet at one point - and that point is stored *twice*,
+  // once per triangle, the way a cube stores a corner once per face. The shape has one corner there;
+  // the shading has two, and the recalculation has to respect that: one normal per copy, and each copy
+  // takes its direction only from the triangles that name *it*.
+  using sculper::geometry::ObjMesh;
+  using sculper::geometry::recalculate_normals;
+  using sculper::geometry::Vec3;
+  ObjMesh cubeish;
+  cubeish.positions = {Vec3{0, 1, 1}, Vec3{1, 0, 1}, Vec3{1, 1, 1},   // the +Z triangle
+                       Vec3{1, 1, 1}, Vec3{1, 0, 1}, Vec3{1, 1, 0}};  // the +X triangle, own copies
+  cubeish.indices = {0, 1, 2, 3, 4, 5};
+  // The stored normals are wrong on purpose: one direction for all six corners, which is what a mesh
+  // that was rotated about a stale axis looks like.
+  cubeish.normals.assign(6, Vec3{0, 1, 0});
+  const auto recalculated = recalculate_normals(cubeish);
+  CHECK(recalculated.normals.size() == 6);
+  CHECK(recalculated.triangles == 2);
+  CHECK(recalculated.vertices == 6);  // every stored vertex saw a face
+  CHECK(recalculated.kept == 0);
+  for (std::size_t index = 0; index < 3; ++index) {
+    CHECK((recalculated.normals[index] == Vec3{0, 0, 1}));
+  }
+  for (std::size_t index = 3; index < 6; ++index) {
+    CHECK((recalculated.normals[index] == Vec3{1, 0, 0}));
+  }
+  // The point (1,1,1) is the interesting pair: the same position, two normals, because the mesh stored
+  // two vertices there. What the topology would merge, the normals must not.
+  CHECK((cubeish.positions[2] == cubeish.positions[3]));
+  CHECK(!(recalculated.normals[2] == recalculated.normals[3]));
+
+  // The direction is weighted by area, not by angle: one stored vertex shared by a triangle of area 2
+  // pointing +Z and one of area 0.02 pointing +X. Angle weighting would split the answer in half
+  // (0.707 on each axis); area weighting lets the big face dominate, so x *is* nonzero but small.
+  ObjMesh weighted;
+  weighted.positions = {Vec3{0, 0, 0}, Vec3{2, 0, 0}, Vec3{0, 2, 0},
+                        Vec3{0, 0.2f, 0}, Vec3{0, 0, 0.2f}};
+  weighted.indices = {0, 1, 2, 0, 3, 4};
+  weighted.normals.assign(5, Vec3{0, 1, 0});  // wrong on purpose: a mesh takes normals only if it has the slot
+  const auto mixed = recalculate_normals(weighted);
+  CHECK(mixed.triangles == 2);
+  CHECK(mixed.normals[0].x > 0.0f);        // the small face is not thrown away
+  CHECK(mixed.normals[0].x < 0.02f);       // ... but it does not get a vote as large as its angle
+  CHECK(mixed.normals[0].y == 0.0f);
+  CHECK(mixed.normals[0].z > 0.99f);
+  CHECK(std::fabs(sculper::geometry::length(mixed.normals[0]) - 1.0f) < 1e-5f);
+  CHECK((mixed.normals[1] == Vec3{0, 0, 1}));  // the big face's own corners are exactly its normal
+  CHECK((mixed.normals[3] == Vec3{1, 0, 0}));
+  // A function of the geometry, not of its own output: run it again over the result and it says the same.
+  ObjMesh again = weighted;
+  again.normals = mixed.normals;
+  CHECK(recalculate_normals(again).normals == mixed.normals);
+
+  // A triangle with no area has no direction to give. Its corners keep what they had and are counted:
+  // the alternative is normalizing a zero vector, which is a NaN that spreads to every neighbour.
+  ObjMesh collapsed;
+  collapsed.positions = {Vec3{0, 0, 0}, Vec3{1, 0, 0}, Vec3{2, 0, 0}};
+  collapsed.indices = {0, 1, 2};
+  collapsed.normals.assign(3, Vec3{0, 0, 1});
+  const auto nothing = recalculate_normals(collapsed);
+  CHECK(nothing.triangles == 0);
+  CHECK(nothing.vertices == 0);
+  CHECK(nothing.kept == 3);
+  for (const auto& normal : nothing.normals) CHECK((normal == Vec3{0, 0, 1}));
+
+  // A mesh that stores *no* normals is the same answer one step earlier: nothing is measured, because a
+  // mesh cannot take an array a file never gave it - every vertex is `kept`, and the derived normals stay
+  // zero. (This build invents (0,0,1) nowhere: a light that hits nothing is a shade, not a normal.)
+  ObjMesh bare = collapsed;
+  bare.normals.clear();
+  const auto invented_nothing = recalculate_normals(bare);
+  CHECK(invented_nothing.kept == 3);
+  CHECK(invented_nothing.vertices == 0);
+  CHECK(invented_nothing.triangles == 0);
+  for (const auto& normal : invented_nothing.normals) CHECK((normal == Vec3{}));
+
+  // An empty mesh is not an error: it is a mesh with no corners to orient.
+  const auto empty = recalculate_normals(ObjMesh{});
+  CHECK(empty.normals.empty());
+  CHECK(empty.triangles == 0 && empty.vertices == 0 && empty.kept == 0);
+}
+
 void test_normals_are_kept_per_object() {
   const std::string text =
       "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 0\n"
@@ -440,6 +522,7 @@ void run_all() {
   test_normals_are_kept_per_object();
   test_counting_and_objects_agree();
   test_the_topology_merges_what_the_mesh_splits();
+  test_recalculating_the_normals_derives_them_and_never_merges();
 }
 
 }  // namespace

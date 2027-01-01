@@ -155,6 +155,12 @@ enum class Operator : std::uint8_t {
   /// `view3d.view_camera`: the picture through the *scene's* camera, which is also the way back from a
   /// lost view - the reason the shell's own `sculper.view_reset` row is gone again.
   kViewCamera,
+  /// `sculper.recalculate_normals`: recompute the stored vertex normals from the triangles around them.
+  /// The reference's verb is `mesh.normals_make_consistent` in the `Mesh` keymap (`Shift+N`), and this
+  /// build has no `Mesh` layer - it has no edit mode at all. The *verb* is the same and the *key* is the
+  /// same; the name is ours because the narrower one is: this build derives the normals from the winding,
+  /// it does not flip faces to make the winding consistent, and a name that promised that would be a lie.
+  kRecalculateNormals,
   kCount
 };
 
