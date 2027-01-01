@@ -215,6 +215,7 @@ MeshTopology analyze_topology(const ObjMesh& mesh, float tolerance) {
     topology.merged[index] = found;
   }
   topology.vertices = static_cast<std::uint32_t>(merged_positions.size());
+  topology.points = std::move(merged_positions);
 
   // Unique edges over the *merged* ids, sorted so that a shared edge is one edge. The key is one number,
   // because an edge list that is looked up as a pair needs a hash for the pair anyway.

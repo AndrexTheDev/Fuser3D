@@ -714,9 +714,9 @@ bool Application::begin_move(const shell::input::Event& event, ModalOp op) {
   // below - the vertices are remembered as they were, every step is computed from that memory, and the
   // snapshot is what the undo step will hold if the move is confirmed.
   auto* scene = document_;
-  // One snapshot per move, not per press: `G` while a move is open re-anchors it (the pointer starts
-  // again from where it is), and the step `Ctrl+Z` takes must still be the state from *before* the
-  // whole move, not from the middle of it.
+  // One snapshot per move, not per press: a move that becomes a slide and a move that becomes a turn are
+  // still one move, and the step `Ctrl+Z` takes must be the state from *before* the whole session, not
+  // from the middle of it.
   if (!move_.before.has_value()) move_.before = History::snapshot(*document_);
   move_.objects.clear();
   move_.originals.clear();
@@ -764,6 +764,15 @@ bool Application::begin_move(const shell::input::Event& event, ModalOp op) {
   move_.trackball_angle = 0.0f;
   move_.trackball_x = 0;
   move_.trackball_y = 0;
+  move_.slide = false;
+  move_.slide_slot = -1;
+  move_.slide_vertex = -1;
+  move_.slide_copies.clear();
+  move_.slide_edges.clear();
+  move_.slide_targets.clear();
+  move_.slide_from = geometry::Vec3{};
+  move_.slide_edge = -1;
+  move_.slide_factor = 0.0f;
   move_.source_vertex = -1;
   move_.original_normals.clear();
   for (std::int32_t object : move_.objects) {
@@ -1285,10 +1294,14 @@ void Application::reapply_move() {
   // A neutral number is the originals, and it is written out verbatim instead of computed: `pivot +
   // (vertex - pivot)` is not always the same bits as `vertex`, and a switch of the transformation (which
   // starts the new mode at zero) must not move the model by a rounding step while it hands over.
+  // A slide's neutral state is a factor of zero (or no edge yet), not an offset of zero: the offset stays
+  // zero for the whole slide, and reading it would take the picture back to the originals under the
+  // hand's own motion.
   const bool neutral = modal_ == ModalOp::kRotate
                            ? std::abs(rotation_radians()) < 1e-9f
                            : modal_ == ModalOp::kScale ? std::abs(scale_factor() - 1.0f) < 1e-9f
-                                                       : geometry::length(move_.offset) == 0.0f;
+                           : move_.slide ? (move_.slide_edge < 0 || !(move_.slide_factor > 0.0f))
+                                         : geometry::length(move_.offset) == 0.0f;
   if (neutral) {
     for (std::size_t index = 0; index < move_.objects.size(); ++index) {
       document_->set_positions(static_cast<std::size_t>(move_.objects[index]), move_.originals[index]);
@@ -1339,6 +1352,10 @@ void Application::reapply_move() {
     return;
   }
   if (modal_ != ModalOp::kTranslate) return;
+  if (move_.slide) {
+    apply_slide();
+    return;
+  }
   const WeightedMove weighted{&move_.objects,    &move_.originals,         &move_.dragged,
                               &move_.dragged_originals, move_.offset,     move_.pivot,
                               move_.falloff,     move_.proportional};
@@ -1350,6 +1367,13 @@ void Application::reapply_move() {
 
 void Application::move_pointer(std::int32_t x, std::int32_t y) {
   if (modal_ != ModalOp::kTranslate) return;
+  // A slide is not a travel: the hand's offset is measured against the corner's edges, not written into
+  // the whole selection. Everything below is about the free move - the mask, the grid, the sources - and
+  // none of it describes a fraction of an edge.
+  if (move_.slide) {
+    slide_pointer(x, y);
+    return;
+  }
   // The mask first, then the grid: a constrained move snaps along its own axis only, and the components
   // the mask zeroed stay exactly zero instead of becoming a snapped zero.
   geometry::Vec3 travel = masked(offset_for(x - move_.start_x, y - move_.start_y), move_.constraint);
@@ -1427,9 +1451,11 @@ bool Application::end_move(bool apply) {
   // The current mode's number says what *it* did, and a switch has baked earlier modes into the
   // originals - so a turned-then-scaled session that ends on a factor of one still moved geometry.
   const float turned = move_.trackball ? move_.trackball_angle : move_.angle;
-  const bool changed = move_.baked || (rotating   ? std::abs(turned) > 1e-6f
-                                       : scaling ? std::abs(scale_factor() - 1.0f) > 1e-6f
-                                                 : geometry::length(move_.offset) > 0.0f);
+  const bool changed =
+      move_.baked || (rotating   ? std::abs(turned) > 1e-6f
+                      : scaling  ? std::abs(scale_factor() - 1.0f) > 1e-6f
+                      : move_.slide ? move_.slide_factor > 0.0f
+                                    : geometry::length(move_.offset) > 0.0f);
   if (!apply) {
     // The *session* snapshot, not the originals: a switch of the transformation (`G`/`R`/`S` mid-drag)
     // re-bakes the picture as it stands into the originals, so restoring those would cancel only the
@@ -1473,20 +1499,28 @@ bool Application::end_move(bool apply) {
     history_.record("Move", std::move(*move_.before));
     // ... and the operation stays adjustable: `F9` re-reads these originals and this offset, and an
     // adjustment rewrites the same objects - which is why it cannot produce a second undo step.
-    last_op_.valid = true;
-    last_op_.kind = TransformKind::kTranslate;
-    last_op_.name = "translate";
-    last_op_.objects = move_.objects;
-    last_op_.originals = move_.originals;
-    last_op_.original_normals = move_.original_normals;
-    last_op_.rotate_normals = move_.rotate_normals;
-    last_op_.offset = move_.offset;
-    last_op_.constraint = move_.constraint;
-    last_op_.proportional = move_.proportional;
-    last_op_.pivot = move_.pivot;
-    last_op_.falloff = move_.falloff;
-    last_op_.dragged = move_.dragged;
-    last_op_.dragged_originals = move_.dragged_originals;
+    if (move_.slide) {
+      // ... unless the step was a *slide*. The panel adjusts one number that it re-applies to whole
+      // objects; a slide's number is a fraction of an edge between two corners, and the panel's offset is
+      // zero for it - re-applying that would write the picture from before the slide and quietly undo it.
+      // So the step is kept for undo and `F9` says there is nothing here to adjust, which is true.
+      last_op_ = LastOperation{};
+    } else {
+      last_op_.valid = true;
+      last_op_.kind = TransformKind::kTranslate;
+      last_op_.name = "translate";
+      last_op_.objects = move_.objects;
+      last_op_.originals = move_.originals;
+      last_op_.original_normals = move_.original_normals;
+      last_op_.rotate_normals = move_.rotate_normals;
+      last_op_.offset = move_.offset;
+      last_op_.constraint = move_.constraint;
+      last_op_.proportional = move_.proportional;
+      last_op_.pivot = move_.pivot;
+      last_op_.falloff = move_.falloff;
+      last_op_.dragged = move_.dragged;
+      last_op_.dragged_originals = move_.dragged_originals;
+    }
   } else if (move_.before.has_value() && changed) {
     // A rotation and a scale are one step each, and they are adjustable like a move: the panel knows
     // which number it is adjusting because the step says so.
@@ -1538,6 +1572,15 @@ bool Application::end_move(bool apply) {
   move_.trackball = false;
   move_.trackball_axis = geometry::Vec3{};
   move_.trackball_angle = 0.0f;
+  move_.slide = false;
+  move_.slide_slot = -1;
+  move_.slide_vertex = -1;
+  move_.slide_copies.clear();
+  move_.slide_edges.clear();
+  move_.slide_targets.clear();
+  move_.slide_from = geometry::Vec3{};
+  move_.slide_edge = -1;
+  move_.slide_factor = 0.0f;
   move_.original_normals.clear();
   move_.rotate_normals = true;
   move_.passthrough_nav = false;
@@ -1700,14 +1743,18 @@ void Application::reapply_derived() {
 
 void Application::bake_picture() {
   // The picture as it stands becomes the new starting point: a switch keeps what the hand has already
-  // done and puts the next mode on top of it. That is the same rule a second `G` follows (it re-reads the
-  // originals), and it is why switching does not jump the model.
+  // done and puts the next mode on top of it. The second `G` - the slide - bakes for the same reason, and
+  // so does a slide handing the move back to the free kind: it is why neither jump the model.
   const bool had_translation = modal_ == ModalOp::kTranslate && geometry::length(move_.offset) > 0.0f;
   const bool had_rotation =
       modal_ == ModalOp::kRotate &&
       std::abs(move_.trackball ? move_.trackball_angle : move_.angle) > 1e-6f;
   const bool had_scale = modal_ == ModalOp::kScale && std::abs(move_.factor - 1.0f) > 1e-6f;
-  if (had_translation || had_rotation || had_scale) move_.baked = true;
+  // A slide leaves no number in `offset` (its number is a fraction of an edge), but the picture it made is
+  // real - so it is part of what a bake hands over, and a session that slid and then turned has moved
+  // geometry even if the turn ends at zero.
+  const bool had_slide = move_.slide && move_.slide_factor > 0.0f;
+  if (had_translation || had_rotation || had_scale || had_slide) move_.baked = true;
   for (std::size_t index = 0; index < move_.objects.size(); ++index) {
     const std::int32_t object = move_.objects[index];
     if (object < 0 || static_cast<std::size_t>(object) >= document_->objects().size()) continue;
@@ -1732,6 +1779,17 @@ void Application::bake_picture() {
   move_.last_radius = 0.0f;
   move_.radius_started = false;
   move_.trackball_angle = 0.0f;
+  // A slide is a way of *being* in the move, not a number of it: the picture it left is baked above, and
+  // the mode the session is in is the free one again. Whichever mode comes next starts its own numbers.
+  move_.slide = false;
+  move_.slide_slot = -1;
+  move_.slide_vertex = -1;
+  move_.slide_copies.clear();
+  move_.slide_edges.clear();
+  move_.slide_targets.clear();
+  move_.slide_from = geometry::Vec3{};
+  move_.slide_edge = -1;
+  move_.slide_factor = 0.0f;
   // The pivot moves with the picture: the turn and the falloff both measure from the selection's own
   // centre, and after a translation the centre is not where the session found it. Recomputed from the
   // baked originals, which are the picture as it stands.
@@ -1762,6 +1820,10 @@ bool Application::switch_transform(ModalOp op) {
   // match wins here exactly as it does for the `PageUp` rows. So the row it cannot push is answered one
   // level up, by the operator the first row calls: `R` while `R` runs starts the ball.
   if (op == ModalOp::kRotate && modal_ == ModalOp::kRotate) return toggle_trackball();
+  // ... and the same on `G`: the reference's other `G` row is `VERT_EDGE_SLIDE`, and the keymap can only
+  // hold `TRANSLATE` - so the second `G` is read here, by the operator the first row calls. A third press
+  // hands the move back to the free kind; both directions bake first, so neither jumps the model.
+  if (op == ModalOp::kTranslate && modal_ == ModalOp::kTranslate) return toggle_slide();
   bake_picture();
   // A turn nobody switched into is a flat turn: the ball belongs to the rotation that started it.
   move_.trackball = false;
@@ -1803,6 +1865,195 @@ bool Application::toggle_trackball() {
   reapply_move();
   viewport_key_ = 0;
   return true;
+}
+
+bool Application::slide_corner(std::int32_t* slot, std::uint32_t* vertex) const {
+  if (document_ == nullptr || slot == nullptr || vertex == nullptr) return false;
+  if (move_.objects.empty()) return false;
+  // The hand names the corner in *pixels of the picture*, not in world space: two corners at different
+  // depths can stand on the same pixel, and the one that is drawn there is the one the user means. The
+  // window-to-picture arithmetic is the inverse of the blit, the same one a click uses.
+  float pointer_x = 0.0f;
+  float pointer_y = 0.0f;
+  bool on_picture = false;
+  if (pointer_seen_ && viewport_image_.valid() && !viewport_rect_.empty()) {
+    pointer_x = (static_cast<float>(pointer_at_.x - viewport_rect_.x) + 0.5f) *
+                    static_cast<float>(viewport_image_.width()) /
+                    static_cast<float>(viewport_rect_.w) -
+                0.5f;
+    pointer_y = (static_cast<float>(pointer_at_.y - viewport_rect_.y) + 0.5f) *
+                    static_cast<float>(viewport_image_.height()) /
+                    static_cast<float>(viewport_rect_.h) -
+                0.5f;
+    on_picture = true;
+  }
+  const render::Camera camera = view_camera();
+  float best = 0.0f;
+  std::int32_t best_slot = -1;
+  std::uint32_t best_vertex = 0;
+  for (std::size_t index = 0; index < move_.objects.size(); ++index) {
+    const std::size_t object = static_cast<std::size_t>(move_.objects[index]);
+    if (object >= document_->objects().size()) continue;
+    const geometry::MeshTopology topology = geometry::analyze_topology(document_->objects()[object].mesh);
+    for (std::uint32_t id = 0; id < topology.vertices; ++id) {
+      float distance = 0.0f;
+      if (on_picture) {
+        float px = 0.0f;
+        float py = 0.0f;
+        if (!render::project_point(camera, viewport_image_.width(), viewport_image_.height(),
+                                   topology.points[id], &px, &py)) {
+          continue;  // behind the eye: no pixel to point at
+        }
+        const float dx = px - pointer_x;
+        const float dy = py - pointer_y;
+        distance = std::sqrt(dx * dx + dy * dy);
+      } else {
+        // No pointer, no picture: the corner nearest the selection's own centre is the one position that
+        // is not a guess about the user's hand - the same rule `begin_move` follows for its anchor.
+        distance = geometry::length(topology.points[id] - move_.pivot);
+      }
+      if (best_slot < 0 || distance < best) {
+        best = distance;
+        best_slot = static_cast<std::int32_t>(index);
+        best_vertex = id;
+      }
+    }
+  }
+  if (best_slot < 0) return false;
+  *slot = best_slot;
+  *vertex = best_vertex;
+  return true;
+}
+
+bool Application::toggle_slide() {
+  if (modal_ != ModalOp::kTranslate || document_ == nullptr) return false;
+  if (!transform_modal_keymap_.has_value()) return false;
+  if (move_.slide) {
+    // The third `G`: the corner stays where the hand left it and the move is free again. Baking is what
+    // keeps the model from jumping - the baked picture is the anchor of the next event.
+    bake_picture();
+    viewport_key_ = 0;
+    return true;
+  }
+  std::int32_t slot = -1;
+  std::uint32_t vertex = 0;
+  if (!slide_corner(&slot, &vertex)) return false;
+  const std::size_t object = static_cast<std::size_t>(move_.objects[static_cast<std::size_t>(slot)]);
+  if (object >= document_->objects().size()) return false;
+  // The corner and its edges come from the *shape* (the topology of the last step), not from the stored
+  // vertices: the cube keeps three copies of every corner - one per face - and sliding a single copy would
+  // open the seam the duplication exists for. `slide_copies` is that answer.
+  const geometry::MeshTopology topology = geometry::analyze_topology(document_->objects()[object].mesh);
+  if (vertex >= topology.points.size()) return false;
+  std::vector<std::int32_t> copies;
+  for (std::size_t index = 0; index < topology.merged.size(); ++index) {
+    if (topology.merged[index] == vertex) copies.push_back(static_cast<std::int32_t>(index));
+  }
+  if (copies.empty()) return false;
+  std::vector<geometry::MeshEdge> edges;
+  std::vector<geometry::Vec3> targets;
+  for (const geometry::MeshEdge& edge : topology.edges) {
+    if (edge.a == vertex) {
+      edges.push_back(geometry::MeshEdge{edge.a, edge.b});
+      targets.push_back(topology.points[edge.b]);
+    } else if (edge.b == vertex) {
+      edges.push_back(geometry::MeshEdge{edge.b, edge.a});
+      targets.push_back(topology.points[edge.a]);
+    }
+  }
+  // A corner with no edge is a point, and a point cannot slide: the honest answer is a refusal with the
+  // operator's name instead of a flag nobody could see move.
+  if (edges.empty()) return false;
+  bake_picture();
+  move_.slide = true;
+  move_.slide_slot = slot;
+  move_.slide_vertex = static_cast<std::int32_t>(vertex);
+  move_.slide_copies = std::move(copies);
+  move_.slide_edges = std::move(edges);
+  move_.slide_targets = std::move(targets);
+  move_.slide_from = topology.points[vertex];
+  move_.slide_edge = -1;
+  move_.slide_factor = 0.0f;
+  viewport_key_ = 0;  // the flag is part of the report, and the picture is the same one
+  return true;
+}
+
+void Application::slide_pointer(std::int32_t x, std::int32_t y) {
+  if (modal_ != ModalOp::kTranslate || !move_.slide) return;
+  if (move_.slide_edges.empty()) return;
+  // The hand's travel in world units, masked by an *explicit* constraint only: `X`/`Y`/`Z` still says
+  // which components the hand may use, while the automatic constraint has nothing to add - the edge is
+  // the axis of a slide. The grid is not consulted either: a step of one world unit has no meaning as a
+  // fraction of an edge, and snapping the fraction would pin it at zero.
+  const geometry::Vec3 travel =
+      masked(offset_for(x - move_.start_x, y - move_.start_y), move_.constraint);
+  // A hand that has not moved names no direction, and an edge chosen without one would be a guess: the
+  // slide says "no edge yet" until the first travel, and a hand that comes *back* to where it grabbed the
+  // corner is the corner at home - zero, on the edge it was already on.
+  if (geometry::length(travel) == 0.0f) {
+    if (move_.slide_edge < 0) return;
+    move_.slide_factor = 0.0f;
+    reapply_move();
+    return;
+  }
+  // The edge the hand points along best wins, not the nearest one: a corner has several edges, and which
+  // of them the hand means is the direction it travels. An edge it points *along* beats one it points
+  // against even at the same angle - a cube's corner has edges pointing both ways, and taking the largest
+  // projection regardless of its sign would let the opposite one win a tie and leave the corner standing
+  // still while the hand moved. Only when the hand points against every edge is there nothing to walk
+  // towards, and the factor is the zero the clamp makes of it.
+  std::int32_t forward = -1;
+  float forward_amount = 0.0f;
+  std::int32_t any = -1;
+  float any_amount = 0.0f;
+  for (std::size_t index = 0; index < move_.slide_edges.size(); ++index) {
+    const geometry::Vec3 along = move_.slide_targets[index] - move_.slide_from;
+    const float length = geometry::length(along);
+    if (!(length > 1e-6f)) continue;  // a neighbour on the same point is no edge to slide along
+    const float amount = geometry::dot(travel, along * (1.0f / length));
+    const std::int32_t edge = static_cast<std::int32_t>(index);
+    if (any < 0 || std::abs(amount) > std::abs(any_amount)) {
+      any = edge;
+      any_amount = amount;
+    }
+    if (amount > 0.0f && (forward < 0 || amount > forward_amount)) {
+      forward = edge;
+      forward_amount = amount;
+    }
+  }
+  const std::int32_t best = forward >= 0 ? forward : any;
+  if (best < 0) return;
+  const float amount = forward >= 0 ? forward_amount : any_amount;
+  const float length =
+      geometry::length(move_.slide_targets[static_cast<std::size_t>(best)] - move_.slide_from);
+  // The factor is absolute and clamped: the corner walks from itself (0) to its neighbour (1) and stops
+  // there - past the neighbour it would be a `G`, and a fraction of an edge is the whole of a slide.
+  float factor = amount / length;
+  if (factor < 0.0f) factor = 0.0f;
+  if (factor > 1.0f) factor = 1.0f;
+  move_.slide_edge = best;
+  move_.slide_factor = factor;
+  reapply_move();
+}
+
+void Application::apply_slide() {
+  if (document_ == nullptr || !move_.slide) return;
+  if (move_.slide_slot < 0 || move_.slide_edge < 0) return;
+  const std::size_t slot = static_cast<std::size_t>(move_.slide_slot);
+  const std::size_t edge = static_cast<std::size_t>(move_.slide_edge);
+  if (slot >= move_.objects.size() || slot >= move_.originals.size()) return;
+  if (edge >= move_.slide_targets.size()) return;
+  const std::vector<geometry::Vec3>& originals = move_.originals[slot];
+  // One corner, one travel: every stored copy moves by the same delta, which is what keeps the shading
+  // seams closed while the shape changes.
+  const geometry::Vec3 delta = (move_.slide_targets[edge] - move_.slide_from) * move_.slide_factor;
+  std::vector<geometry::Vec3> moved = originals;
+  for (std::int32_t copy : move_.slide_copies) {
+    if (copy < 0 || static_cast<std::size_t>(copy) >= moved.size()) continue;
+    moved[static_cast<std::size_t>(copy)] = originals[static_cast<std::size_t>(copy)] + delta;
+  }
+  document_->set_positions(static_cast<std::size_t>(move_.objects[slot]), moved);
+  viewport_key_ = 0;
 }
 
 bool Application::open_redo_last() {
@@ -3088,8 +3339,10 @@ OperatorResult Application::run_operator(std::string_view name, std::string_view
     case Operator::kSnapSource: {
       // `A` and `Ctrl+A` are `ADD_SNAP`, `Alt+A` is `REMOVE_SNAP`: the point under the hand becomes a
       // source, or the nearest one goes again. A script calling this has no pointer, and guessing one
-      // would place a source in a spot nobody chose.
-      if (modal_ != ModalOp::kTranslate) return OperatorResult::kUnknown;
+      // would place a source in a spot nobody chose. A slide does not snap - its number is a fraction of
+      // an edge, and a point to snap onto would be a promise the slide cannot keep - so the row refuses
+      // there instead of counting a source nothing reads.
+      if (modal_ != ModalOp::kTranslate || move_.slide) return OperatorResult::kUnknown;
       if (event == nullptr) return OperatorResult::kUnknown;
       bool remove = false;
       if (has_arg(args, "action")) {
@@ -3125,8 +3378,10 @@ OperatorResult Application::run_operator(std::string_view name, std::string_view
     }
     case Operator::kSnapSourceEdit: {
       // `B`: the point a snap lands on a source is the pivot by default and the selection's nearest
-      // vertex while this is on. Fixed at the press, so the point does not wander with the hand.
-      if (modal_ != ModalOp::kTranslate) return OperatorResult::kUnknown;
+      // vertex while this is on. Fixed at the press, so the point does not wander with the hand. Not
+      // during a slide, for the same reason as `A`: a slide's corner is the one the hand names, and a
+      // second one to snap with would be two answers to one question.
+      if (modal_ != ModalOp::kTranslate || move_.slide) return OperatorResult::kUnknown;
       if (move_.source_vertex >= 0) {
         move_.source_vertex = -1;
         reapply_derived();
@@ -3160,8 +3415,10 @@ OperatorResult Application::run_operator(std::string_view name, std::string_view
       bool plane = false;
       if (has_arg(args, "plane") && !read_bool_arg(args, "plane", &plane)) return OperatorResult::kUnknown;
       // A turn has its axis already (the view direction, or the ball's own) and a scale has its mask;
-      // the automatic constraint is a statement about a *travel*, so it answers where there is one.
-      if (modal_ != ModalOp::kTranslate) return OperatorResult::kUnknown;
+      // the automatic constraint is a statement about a *travel*, so it answers where there is one. A
+      // slide's axis is the edge the corner walks along - a button that names an axis has nothing to add
+      // to a direction that is already given, so the row refuses instead of reporting a state nobody reads.
+      if (modal_ != ModalOp::kTranslate || move_.slide) return OperatorResult::kUnknown;
       bool held = false;
       // A mouse button presses and releases as a *pointer* event and a key as a key event; the state is
       // the same question either way, which is what `ANY` in the reference means.

@@ -88,6 +88,10 @@ struct MeshEdge {
 struct MeshTopology {
   /// For every vertex index, the id of the vertex it merged into.
   std::vector<std::uint32_t> merged;
+  /// Where each merged vertex *is*, indexed by merged id: the position of the vertex that started the
+  /// group. A corner that is stored three times is one point, and a caller that has to measure with it
+  /// (the slide walks from a corner to its neighbour) should not have to look for one of the copies.
+  std::vector<Vec3> points;
   std::uint32_t vertices = 0;   ///< after merging
   std::uint32_t triangles = 0;  ///< as stored
   std::vector<MeshEdge> edges;  ///< unique, over merged ids

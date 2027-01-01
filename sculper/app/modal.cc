@@ -84,6 +84,10 @@ bool transform_row_is_snap_toggle(std::string_view value) { return value == "SNA
 
 bool transform_row_is_trackball(std::string_view value) { return value == "TRACKBALL"; }
 
+bool transform_row_is_vert_edge_slide(std::string_view value) {
+  return value == "VERT_EDGE_SLIDE";
+}
+
 bool transform_row_is_constraint_off(std::string_view value) { return value == "CONS_OFF"; }
 
 bool transform_row_is_rotate_normals(std::string_view value) { return value == "ROTATE_NORMALS"; }

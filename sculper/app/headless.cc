@@ -376,7 +376,7 @@ constexpr OpInfo kOps[] = {
     {"input.event", "kind (press|move|release|key|keyup|wheel), x, y (integer, window pixels), button (left|right|middle), key (name), wheel (integer notches), axis (vertical|horizontal), shift, alt, ctrl (flags)",
      "queued, kind, pending, merged, dropped, cancelled"},
     {"input.drain", "",
-     "events, clicks, bands, cancelled, unhandled, keys, operators, refused, swallowed, operator, keymap, tool, box_armed, toolbar, modal, modal_name, undo, redo, undo_label, last_operation, redo_panel, constraint, precision, snap, snap_enabled, autoconstrain, autoconstrain_plane, snap_sources, snap_source_edit, rotate_normals, passthrough, trackball, angle, factor, proportional, falloff, offset{x,y,z}, nav, view_moved, view_yaw, view_pitch, view_distance, found, selection, selection_count, selection_names, pending"},
+     "events, clicks, bands, cancelled, unhandled, keys, operators, refused, swallowed, operator, keymap, tool, box_armed, toolbar, modal, modal_name, undo, redo, undo_label, last_operation, redo_panel, constraint, precision, snap, snap_enabled, autoconstrain, autoconstrain_plane, snap_sources, snap_source_edit, rotate_normals, passthrough, trackball, slide, slide_factor, slide_vertex, slide_edge{a,b}, angle, factor, proportional, falloff, offset{x,y,z}, nav, view_moved, view_yaw, view_pitch, view_distance, found, selection, selection_count, selection_names, pending"},
     {"frame.box", "x0, y0, x1, y1 (integer, window pixels), add, subtract, enclose (flags)", "objects, op, band, add, subtract, enclose, selection, selection_count, selection_names"},
     {"scene.box", "x0, y0, x1, y1 (number), width, height (integer, default 320x240), enclose (flag)", "objects, band, indices, names, x0, y0, x1, y1, width, height"},
     {"view.inspect", "columns (8..160), rows (0..120), colours (0..8)", "region, rect, columns, rows, pixels, mean_luma, distinct_colours, distinct_capped, colours[{rgba,permille}], ramp, hash, dhash, ahash, ascii"},
@@ -1373,6 +1373,14 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
       ok = false;
     } else {
       const app::InputOutcome outcome = application_->drain(queue_);
+      // The slide's edge is two ids or none: -1 twice is the honest answer for a move that is not sliding,
+      // and one place that decides it keeps the object from ever naming half an edge.
+      std::uint32_t slide_edge_a_id = 0;
+      std::uint32_t slide_edge_b_id = 0;
+      const bool sliding =
+          application_->slide_edge(&slide_edge_a_id, &slide_edge_b_id);
+      const std::int64_t slide_edge_a = sliding ? static_cast<std::int64_t>(slide_edge_a_id) : -1;
+      const std::int64_t slide_edge_b = sliding ? static_cast<std::int64_t>(slide_edge_b_id) : -1;
       fields = "\"events\":" + integer_text(outcome.received) +
                ",\"clicks\":" + integer_text(outcome.clicks) +
                ",\"bands\":" + integer_text(outcome.bands) +
@@ -1406,6 +1414,12 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
                ",\"rotate_normals\":" + flag_text(application_->rotate_normals()) +
                ",\"passthrough\":" + flag_text(application_->nav_passthrough()) +
                ",\"trackball\":" + flag_text(application_->trackball()) +
+               ",\"slide\":" + flag_text(application_->slide()) +
+               ",\"slide_factor\":" +
+               real_text(static_cast<double>(application_->slide_factor())) +
+               ",\"slide_vertex\":" + integer_text(application_->slide_vertex()) +
+               ",\"slide_edge\":{\"a\":" + integer_text(slide_edge_a) +
+               ",\"b\":" + integer_text(slide_edge_b) + "}" +
                ",\"angle\":" + real_text(static_cast<double>(application_->rotation_degrees())) +
                ",\"factor\":" + real_text(static_cast<double>(application_->scale_factor())) +
                ",\"proportional\":" + flag_text(application_->proportional_active()) +

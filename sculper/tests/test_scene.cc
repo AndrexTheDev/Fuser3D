@@ -273,6 +273,13 @@ void test_a_closed_shape_has_euler_two() {
   CHECK(cube.edges.size() == 18);  // 12 box edges and 6 face diagonals
   CHECK(cube.triangles == 12);
   CHECK(cube.euler() == 2);
+  CHECK(cube.points.size() == 8);  // and the eight corners come with their positions
+  // ... eight *distinct* ones: the merge folded the stored copies together and nothing else.
+  for (std::size_t left = 0; left < cube.points.size(); ++left) {
+    for (std::size_t right = left + 1; right < cube.points.size(); ++right) {
+      CHECK(sculper::geometry::length(cube.points[left] - cube.points[right]) > 0.5f);
+    }
+  }
 
   const auto sphere = analyze_topology(build_sphere(1.0f, Vec3{}));
   CHECK(sphere.euler() == 2);  // the two poles and the seam of the rings merge into one surface

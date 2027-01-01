@@ -325,6 +325,26 @@ class Application {
   /// world vector *in* the view plane, which is the whole difference to the flat turn (that one turns
   /// about the view direction itself).
   bool trackball() const { return move_.trackball; }
+  /// Whether the move in flight has become a *slide* (`G` a second time, the reference's `VERT_EDGE_SLIDE`
+  /// row) and, if so, where it stands: the corner as a merged id, the edge it is on (two merged ids, the
+  /// corner first) and how far along that edge the hand has taken it - zero at the corner, one at the
+  /// neighbour. Numbers of the *shape*, not of the pointer: a report can show them, and a test can check
+  /// that the corner really sits on the segment.
+  bool slide() const { return move_.slide; }
+  std::int32_t slide_vertex() const { return move_.slide ? move_.slide_vertex : -1; }
+  /// The edge in use, corner first; false when no edge is in use - including a slide that has not been
+  /// dragged yet, where `slide_edge` is still -1 and there is no edge to name.
+  bool slide_edge(std::uint32_t* a, std::uint32_t* b) const {
+    if (!move_.slide || move_.slide_edge < 0 ||
+        static_cast<std::size_t>(move_.slide_edge) >= move_.slide_edges.size()) {
+      return false;
+    }
+    const geometry::MeshEdge& edge = move_.slide_edges[static_cast<std::size_t>(move_.slide_edge)];
+    if (a != nullptr) *a = edge.a;
+    if (b != nullptr) *b = edge.b;
+    return true;
+  }
+  float slide_factor() const { return move_.slide ? move_.slide_factor : 0.0f; }
   /// The automatic constraint (`MouseMiddle`): on while the button is held, and its `Shift` twin asks for
   /// the plane across the axis instead. The axis itself is not stored - it is read off the travel every
   /// time, so a hand that changes direction changes the axis with it.
@@ -620,6 +640,22 @@ class Application {
   /// back to the flat turn), baking the picture as it stands into the originals first, exactly like a
   /// switch of the mode. The step count does not change - this is the same session.
   bool toggle_trackball();
+  /// `G`'s second press, the reference's shadowed `VERT_EDGE_SLIDE` row: the corner the hand names starts
+  /// walking along one of its edges, and a third press hands the move back to the free kind - baking the
+  /// picture as it stands first, so neither direction jumps the model. False where there is no corner to
+  /// slide (a move that is not a translation, or a selection without vertices).
+  bool toggle_slide();
+  /// The pointer moved while a slide is open: the travel the hand has made is measured against every edge
+  /// of the corner, the edge it points along best wins, and the factor is the projection over that edge's
+  /// length, clamped to [0, 1]. Absolute, like every other number of the modal: the hand back at the
+  /// anchor is the corner back at its starting point.
+  void slide_pointer(std::int32_t x, std::int32_t y);
+  /// Writes the slide: the corner's stored copies move together to `slide_from + t * (target - from)`.
+  void apply_slide();
+  /// The corner the hand names, as a slot in `objects` plus a merged id: the corner nearest the pointer on
+  /// the picture, or - without a pointer - the one nearest the pivot. False when the selection has no
+  /// vertices at all, where the honest answer is that there is nothing to slide.
+  bool slide_corner(std::int32_t* slot, std::uint32_t* vertex) const;
   /// The pointer moved while a scale is open: the factor is the hand's distance to the pivot over the
   /// distance it had when `S` went down.
   void scale_pointer(std::int32_t x, std::int32_t y);
@@ -796,6 +832,24 @@ class Application {
     float trackball_angle = 0.0f;
     std::int32_t trackball_x = 0;
     std::int32_t trackball_y = 0;
+    /// The slide: `G` pressed *while* a move runs is the reference's other `G` row, `VERT_EDGE_SLIDE`. A
+    /// corner of the shape walks along one of its edges instead of the whole selection walking freely.
+    /// The corner is the merged one (the topology's answer to "which of the three stored vertices is this
+    /// corner"), so `slide_copies` holds every stored index that belongs to it - move one of them and the
+    /// seam tears. `slide_edges` are its edges as merged ids, `slide_targets` where the other end of each
+    /// one *was* when the slide began (the picture is baked at that moment, so the targets are the baked
+    /// corners), and `slide_from` the corner itself.
+    bool slide = false;
+    std::int32_t slide_slot = -1;   ///< which of `objects` the corner belongs to
+    std::int32_t slide_vertex = -1; ///< the merged id, for the report
+    std::vector<std::int32_t> slide_copies;
+    std::vector<geometry::MeshEdge> slide_edges;
+    std::vector<geometry::Vec3> slide_targets;
+    geometry::Vec3 slide_from{};
+    /// Which of `slide_edges` the hand is on, and how far along it: 0 at the corner it started from, 1 at
+    /// the neighbour. A slide stops there - past the neighbour it would be a `G`, not a slide.
+    std::int32_t slide_edge = -1;
+    float slide_factor = 0.0f;
     /// `B`: which vertex of the selection a snap lands on a source, as an index into the flattened
     /// originals; `-1` means the pivot (the default, and the answer after a second `B`). Fixed when the
     /// key goes down, so the point a snap aims does not wander while the hand moves.

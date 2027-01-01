@@ -65,11 +65,12 @@ constexpr std::uint32_t kPushedModalRows = 3;
 /// *point* to snap onto (`A`, `Alt+A`, `Ctrl+A`, `B`), the one that says the mesh is not only its
 /// vertices (`N`) and the one that hands the view its buttons back while a transform runs (`Alt`,
 /// `PASSTHROUGH_NAVIGATE`). The rest is the transform tool's own vocabulary - the IK chain length,
-/// `TRACKBALL`, the strip clamp and the edge slide - and is counted rather than pushed. Two of those
-/// counted rows are nevertheless *answered*: `TRACKBALL` shares its chord with `ROTATE`, and the
-/// operator behind `ROTATE` is what reads the second press (see `transform_row_is_trackball`); the two
-/// `NODE_ATTACH_*` rows share `Alt` with `PASSTHROUGH_NAVIGATE`, which is the state they would name if
-/// this build had a node editor to attach to (it does not).
+/// `TRACKBALL`, the strip clamp and the edge slide - and is counted rather than pushed. Three of those
+/// counted rows are nevertheless *answered*: `TRACKBALL` shares its chord with `ROTATE` and
+/// `VERT_EDGE_SLIDE` shares its chord with `TRANSLATE`, and the operators behind the first rows are what
+/// read the second press (see `transform_row_is_trackball` and `transform_row_is_vert_edge_slide`); the
+/// two `NODE_ATTACH_*` rows share `Alt` with `PASSTHROUGH_NAVIGATE`, which is the state they would name
+/// if this build had a node editor to attach to (it does not).
 constexpr std::uint32_t kTransformModalRows = 56;
 constexpr std::uint32_t kPushedTransformRows = 39;
 
@@ -136,6 +137,13 @@ bool transform_row_is_switch(std::string_view value);
 /// calls knows the second press, and the second `R` during a turn starts the ball. A row that a keymap
 /// cannot express and an operator can is still a row this build answers.
 bool transform_row_is_trackball(std::string_view value);
+
+/// `VERT_EDGE_SLIDE` - the same story on `G`: the map has two rows on the key (`TRANSLATE` and the
+/// slide), and a keymap keeps the first. The second press therefore belongs to the operator behind the
+/// first row, which turns the move into a slide along one edge of the corner the hand names. That this
+/// row can be answered at all is what the *topology* made possible: without the merged corners and their
+/// edges there was nothing to slide along, which is why it was purely counted before.
+bool transform_row_is_vert_edge_slide(std::string_view value);
 
 /// `CONS_OFF` - `C`, the row that takes a constraint back. A constraint is a mask, so releasing it is
 /// releasing a mask: the explicit one from `X`/`Y`/`Z` *and* the automatic one from `MouseMiddle`, both

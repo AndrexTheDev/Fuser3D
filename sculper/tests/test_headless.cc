@@ -869,6 +869,100 @@ std::string text_field(const std::string& json, const std::string& key) {
   return json.substr(start, end - start);
 }
 
+void test_a_second_g_slides_the_corner_the_hand_names() {
+  // `VERT_EDGE_SLIDE`, the second of the reference's two `G` rows. Over the text channel: a `slide` flag
+  // and three numbers of the *shape* - the corner, the edge it walks along and how far along it the hand
+  // has taken it - plus the promise every other row of this map makes: the switch itself moves nothing.
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"window\",\"width\":900,\"height\":600}", &result, &error));
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":2}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.select\",\"index\":0}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  const std::string flat = string_field(result, "viewport_hash");
+  // The hand stands near the middle of the picture, where a corner of the cube is drawn.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"move\",\"x\":480,\"y\":260}", &result, &error));
+
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"g\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"modal_name\":\"translate\""));
+  CHECK(contains(result, "\"slide\":false"));
+  CHECK(contains(result, "\"slide_vertex\":-1"));
+
+  // The second `G`: the move is a slide now, nothing has been dragged, and the picture is the one the
+  // move started on - the switch moved no corner.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"g\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operator\":\"sculper.transform_switch\""));
+  CHECK(contains(result, "\"modal\":true"));
+  CHECK(contains(result, "\"slide\":true"));
+  CHECK(contains(result, "\"slide_factor\":0.000"));
+  CHECK(contains(result, "\"slide_edge\":{\"a\":-1,\"b\":-1}"));  // no edge until the hand moves
+  const std::int64_t corner = static_cast<std::int64_t>(real_field(result, "slide_vertex"));
+  CHECK(corner >= 0);
+  CHECK(contains(result, "\"undo\":0"));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(string_field(result, "viewport_hash") == flat);
+
+  // A drag: the corner walks along one of its edges, and the offset stays zero - a slide's number is a
+  // fraction of an edge, not a travel. The picture changes, because the shape did.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"move\",\"x\":560,\"y\":260}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"slide\":true"));
+  CHECK(real_field(result, "slide_factor") > 0.0);
+  CHECK(real_field(result, "slide_factor") <= 1.0);
+  CHECK(offset_field(result) == "\"x\":0.000,\"y\":0.000,\"z\":0.000");
+  const std::int64_t edge_a = static_cast<std::int64_t>(real_field(result, "a"));
+  const std::int64_t edge_b = static_cast<std::int64_t>(real_field(result, "b"));
+  CHECK(edge_a == corner);                    // the corner names itself first
+  CHECK(edge_b >= 0);
+  CHECK(edge_b != edge_a);
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  const std::string slid = string_field(result, "viewport_hash");
+  CHECK(slid != flat);
+
+  // `Enter` while the slide is still on keeps the step - one step, named like the move it belongs to -
+  // and `F9` has nothing to adjust: the panel turns one number over whole objects, and a slide's number
+  // is between two corners. "Nothing to adjust" is an answer, not a refusal (the key still answers).
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"enter\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"modal\":false"));
+  CHECK(contains(result, "\"undo\":1"));
+  CHECK(contains(result, "\"undo_label\":\"Move\""));
+  CHECK(contains(result, "\"last_operation\":\"\""));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"f9\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"redo_panel\":false"));
+
+  // And the undo puts the whole picture back: the same hash, because it is the same model and camera.
+  CHECK(run(session, "{\"op\":\"edit.undo\"}", &result, &error));
+  CHECK(contains(result, "\"ok\":true"));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(string_field(result, "viewport_hash") == flat);
+
+  // A third `G` hands the move back to the free kind: the flag goes, the picture stays - the corner keeps
+  // the place the slide gave it, and the step that follows is still one step.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"move\",\"x\":480,\"y\":260}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"g\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"g\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"move\",\"x\":560,\"y\":260}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"slide\":true"));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"g\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"slide\":false"));
+  CHECK(contains(result, "\"modal\":true"));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(string_field(result, "viewport_hash") == slid);
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"enter\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"undo\":1"));
+  CHECK(contains(result, "\"undo_label\":\"Move\""));
+}
+
 void test_events_go_through_a_queue_like_a_window_would() {
   // The window's path without a window: `input.event` fills the queue, `input.drain` empties it into
   // the application. The difference from `pointer.*` is where the events come from - and the fact
@@ -3191,6 +3285,7 @@ int main() {
   test_layout_and_display_list_are_readable();
   test_the_window_shows_the_model_and_says_which_frame_drew_it();
   test_a_cylinder_arrives_with_its_sides();
+  test_a_second_g_slides_the_corner_the_hand_names();
   test_scene_info_says_whether_a_shape_is_closed();
   test_a_frame_can_be_read_as_text();
   test_the_reading_refuses_what_it_cannot_read();

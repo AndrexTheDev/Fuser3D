@@ -12,7 +12,7 @@
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
 > SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files, Blenders eigene
 > Python-Testsuite und der Keymap-Abgleich — zusammen ein Performance-Vertrag mit 880
-> Python-Tests, 49.363 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
+> Python-Tests, 49.553 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
 > ASan+UBSan+LSan, ein zweiter Compiler (clang), die Pyflakes-Regeln für Python, mypy über alle
 > Werkzeuge (Produktionscode bei null Fehlern), die
 > SDNA-Parität gegen die Referenz und ein Gate, das die **hier genannten Zahlen** mit dem
@@ -1497,6 +1497,52 @@ $ printf '%s\n' '{"op":"window","width":900,"height":600}' \
 # … "operator":"transform.rotate","modal_name":"rotate","rotate_normals":true,"angle":104.866
 # … "operator":"sculper.rotate_normals","modal_name":"rotate","rotate_normals":false,"angle":104.866
 ```
+
+### Ein zweites `G` schiebt eine Ecke
+
+Die Referenz hat zwei Zeilen auf `G`: `TRANSLATE` und `VERT_EDGE_SLIDE`. Eine Keymap hält nur eine, also
+gehört die zweite dem Operator, den die erste ruft — dieselbe Regel, nach der ein zweites `R` die Kugel
+startet. Bis zum vorigen Schritt hatte die Zeile nichts, worauf sie sich beziehen konnte: ohne Kanten gibt
+es nichts, woran eine Ecke entlanglaufen kann. Jetzt gibt es sie, und die zweite `G`-Zeile ist keine
+gezählte Zeile mehr, sondern eine Antwort.
+
+* **Die Ecke nennt die Hand.** Dieses Programm hat keinen Edit-Modus, in dem man Vertices auswählt — also
+  ist die Ecke die, auf die der Zeiger zeigt (die nächste im *Bild*, nicht im Raum: zwei Ecken in
+  verschiedener Tiefe können auf demselben Pixel stehen, und gemeint ist die, die dort gezeichnet ist).
+  Ohne Zeiger ist es die Ecke an der Mitte der Auswahl. Und verschoben wird die **verschmolzene** Ecke:
+  der Würfel speichert jede dreimal, einmal pro Fläche — eine einzelne Kopie zu schieben risse die Naht
+  auf, für die die Verdopplung überhaupt existiert.
+* **Die Kante wählt der Weg.** Eine Ecke hat mehrere Kanten; welche gemeint ist, sagt die Richtung, in die
+  die Hand zieht (die größte Projektion). Eine Kante, *auf* die der Weg zeigt, schlägt eine, gegen die er
+  zeigt, auch bei gleichem Winkel — sonst gewänne an einer Würfelecke die Gegenrichtung den Gleichstand und
+  die Ecke stünde still, während die Hand sich bewegt. Die Kante darf während des Zugs wechseln.
+* **Eine Schiebung endet am Nachbarn.** Der Faktor ist die Projektion über die Länge der Kante, geklemmt
+  auf 0…1: bei 1 steht die Ecke auf ihrem Nachbarn. Darüber hinaus wäre es kein Schieben mehr, sondern ein
+  `G` mit einer Achse.
+* **Der Kasten hat hier nichts zu drehen.** `F9` bietet nach einer Schiebung keine Einstellung an: der
+  Kasten dreht *eine* Zahl und schreibt sie über ganze Objekte zurück, und die Zahl einer Schiebung liegt
+  zwischen zwei Ecken — den Offset, den er zurückrechnen würde, ist null, und das würde die Schiebung
+  stillschweigend rückgängig machen. „Nichts einzustellen" ist die ehrliche Antwort; die Stufe selbst
+  bleibt im Undo stehen (`Move`, wie jeder Zug).
+
+```
+$ printf '%s\n' '{"op":"window","width":900,"height":600}' \
+               '{"op":"scene.add","primitive":"cube","size":2}' \
+               '{"op":"frame.select","index":0}' \
+               '{"op":"input.event","kind":"move","x":480,"y":260}' \
+               '{"op":"input.event","kind":"key","key":"g"}' \
+               '{"op":"input.event","kind":"key","key":"g"}' \
+               '{"op":"input.drain"}' | sculper --headless
+# … "modal_name":"translate","slide":true,"slide_factor":0.000,"slide_vertex":1,
+#     "slide_edge":{"a":-1,"b":-1} …              (noch keine Kante: die Hand hat sich nicht bewegt)
+$ … '{"op":"input.event","kind":"move","x":560,"y":260}' '{"op":"input.drain"}'
+# … "slide_factor":0.264,"slide_edge":{"a":1,"b":2},"offset":{"x":0.000,"y":0.000,"z":0.000} …
+```
+
+Ein drittes `G` gibt den Zug wieder frei — die Ecke bleibt, wo die Hand sie gelassen hat, und der nächste
+Zug ist wieder eine Verschiebung. `Shift` macht den Schritt feiner (ein Zehntel des Wegs, wie überall in
+diesem Modal), `X`/`Y`/`Z` beschränken den Weg auf eine Achse, und die Normalen bleiben, wo sie zeigen: eine
+Schiebung schreibt eine Ecke, und eine Fläche neu zu orientieren ist ein eigener Befehl.
 
 ### Ein Mesh kennt seine Kanten
 
