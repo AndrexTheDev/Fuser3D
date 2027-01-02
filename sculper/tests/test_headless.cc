@@ -1020,6 +1020,79 @@ void test_scene_normals_writes_the_directions_the_faces_give() {
   std::filesystem::remove(path, ignored);
 }
 
+void test_ctrl_j_joins_over_the_channel_and_the_report_says_which_object_survived() {
+  // `object.join` through the channel. What a script has to be able to see is not "the join happened" but
+  // *which* object survived - the active one, the last one selected - because everything a script does
+  // afterwards (a move, a rename, a render) hangs on that index.
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"window\",\"width\":900,\"height\":600}", &result, &error));
+  CHECK(run(session,
+            "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":2,\"at_x\":0}", &result, &error));
+  CHECK(run(session,
+            "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":2,\"at_x\":4}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  const std::string before = string_field(result, "viewport_hash");
+  CHECK(!before.empty());
+
+  // One object is not a join: the key refuses with its name, and nothing is in the undo stack.
+  CHECK(run(session, "{\"op\":\"frame.select\",\"index\":0,\"clear\":true}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.select\",\"index\":0}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"j\",\"ctrl\":true}",
+            &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"refused\":1"));
+  CHECK(contains(result, "\"operator\":\"object.join\""));
+  CHECK(contains(result, "\"objects\":2"));
+  CHECK(contains(result, "\"undo\":0"));
+
+  // Two objects, the second one selected last and therefore active: it survives, the first one is
+  // swallowed, and the document has one object with both cubes in it.
+  CHECK(run(session, "{\"op\":\"frame.select\",\"index\":1,\"add\":true}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"j\",\"ctrl\":true}",
+            &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operators\":1"));
+  CHECK(contains(result, "\"operator\":\"object.join\""));
+  CHECK(contains(result, "\"objects\":1"));
+  CHECK(contains(result, "\"undo\":1"));
+  CHECK(contains(result, "\"undo_label\":\"Join\""));
+  CHECK(contains(result, "\"selection_count\":1"));
+  CHECK(run(session, "{\"op\":\"scene.info\"}", &result, &error));
+  CHECK(contains(result, "\"count\":1"));
+  CHECK(contains(result, "\"vertices\":48"));
+  CHECK(contains(result, "\"triangles\":24"));
+  // The picture shows both cubes: a join that copied the indices instead of moving them would show one
+  // cube at twice the brightness, and a hash alone would not say which.
+  CHECK(run(session, "{\"op\":\"scene.box\",\"x0\":-10,\"y0\":-10,\"x1\":10,\"y1\":10}",
+            &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.render\"}", &result, &error));
+  CHECK(string_field(result, "viewport_hash") != before);
+
+  // One `Ctrl+Z` gives the swallowed object back with its own triangles, and the redo merges again.
+  CHECK(run(session, "{\"op\":\"edit.undo\"}", &result, &error));
+  CHECK(contains(result, "\"objects\":2"));
+  CHECK(contains(result, "\"undo\":0"));
+  CHECK(run(session, "{\"op\":\"scene.info\"}", &result, &error));
+  CHECK(contains(result, "\"count\":2"));
+  CHECK(contains(result, "{\"name\":\"cube 2\",\"triangles\":12,\"vertices\":24"));
+  CHECK(run(session, "{\"op\":\"edit.redo\"}", &result, &error));
+  CHECK(contains(result, "\"objects\":1"));
+  CHECK(contains(result, "\"label\":\"Join\""));
+
+  // A third object and a `Ctrl+J` with only that one selected is a refusal again: the operator never
+  // joins what a script did not select.
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"sphere\",\"size\":2}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.select\",\"index\":1,\"clear\":true}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.select\",\"index\":1}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"j\",\"ctrl\":true}",
+            &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"refused\":1"));
+  CHECK(contains(result, "\"objects\":2"));
+}
+
 void test_shift_d_copies_over_the_channel_and_one_undo_takes_the_copy_back() {
   // `object.duplicate_move` through the channel. Two things happen at once and the report has to say so
   // in the right order: the key copies (the document already has two objects while the modal runs, and
@@ -3703,6 +3776,7 @@ int main() {
   test_h_hides_over_the_channel_and_the_report_says_how_many();
   test_x_deletes_over_the_channel_and_the_undo_makes_the_object_exist_again();
   test_shift_d_copies_over_the_channel_and_one_undo_takes_the_copy_back();
+  test_ctrl_j_joins_over_the_channel_and_the_report_says_which_object_survived();
   test_shift_n_recalculates_the_normals_over_the_channel();
   test_scene_info_says_whether_a_shape_is_closed();
   test_a_frame_can_be_read_as_text();

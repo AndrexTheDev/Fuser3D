@@ -166,6 +166,11 @@ enum class Operator : std::uint8_t {
   /// *shorter*, so its undo step has to restore the object list itself and not only the vertices in it
   /// (see `History::Step::whole`).
   kDelete,
+  /// `object.join`: `Ctrl+J` in the reference's `Object Mode` keymap, and the second operation that makes
+  /// the document *shorter* - the counterpart of `X` that keeps what the objects were made of. The
+  /// **active** object (the last one clicked) survives and swallows the others, which is the reference's
+  /// own rule and the reason the selection's order had to be kept all along.
+  kJoin,
   /// `object.hide_view_set` and `object.hide_view_clear`: the two halves of `H` in the reference's
   /// `Object Mode` keymap - hide what is selected (or, with `Shift`, what is not) and bring everything
   /// back. The rows carry the reference's own property (`unselected`), so the two `H` rows name one

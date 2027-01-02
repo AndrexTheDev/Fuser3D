@@ -192,6 +192,22 @@ class Scene {
   bool duplicate_objects(const std::vector<std::int32_t>& objects, std::vector<std::int32_t>* created,
                          std::string* error);
 
+  /// Joins objects - the door `Ctrl+J` opens. `survivor` keeps its name, its colour and its visibility, and
+  /// its mesh gains the triangles of `others`; the others leave the document.
+  ///
+  /// Three rules, and each one is a decision rather than an implementation detail. **Nothing is welded:**
+  /// the reference's join does not merge vertices either, and welding the touching faces of two cubes would
+  /// change the surface where they meet - that is a different operator with a different name. **The order
+  /// is the document's, not the caller's:** the same set of objects joined twice has to produce the same
+  /// mesh, so the parts are appended in scene order, and a caller who selected them in another order gets
+  /// the same bytes. **A join cannot cross a budget:** it conserves triangles and vertices - the document
+  /// counts the same corners afterwards, only in fewer objects - so the only limits it could touch are the
+  /// ones it lowers. The call is all-or-nothing like every other door; false comes with a sentence (an
+  /// index that is not there, one object named twice, a lone object, or participants whose normals
+  /// disagree: a mesh shaded per vertex and one shaded per triangle cannot become one mesh without
+  /// inventing the half that is missing).
+  bool join_objects(std::int32_t survivor, const std::vector<std::int32_t>& others, std::string* error);
+
   /// Replaces the whole object list - the door a step that *deleted* something needs, because a list of
   /// vertex positions one object short cannot take a deletion back. The objects come from this scene's
   /// own history, so the budget `add_*` checks is already satisfied: nothing here is truncated, and no

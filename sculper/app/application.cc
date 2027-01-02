@@ -2196,6 +2196,38 @@ bool Application::delete_selection() {
   return true;
 }
 
+bool Application::join_selection() {
+  // Two objects are the smallest join there is. One object joined with nothing is that object, and a
+  // history step for it would be a step that changed nothing - so it is a refusal with a name, not a
+  // silent success.
+  if (document_ == nullptr || selection_.size() < 2) return false;
+  // A transform owns the vertices of the objects it moves (it writes them from its own copy); joining one
+  // of those into another would leave the move writing into an object that is gone.
+  if (modal_ != ModalOp::kNone) return false;
+  // The active object - the last one clicked - is the one that survives, and it is the reference's own
+  // rule. It is also why the selection has kept its click order since the beginning: without it there is
+  // no answer to "which of these two cubes keeps the name".
+  const std::int32_t active = selection_.back();
+  std::vector<std::int32_t> others(selection_.begin(), selection_.end() - 1);
+  History::MeshState before = History::snapshot(*document_);
+  std::string reason;
+  if (!document_->join_objects(active, others, &reason)) return false;
+  // The survivor moves down by one for every object below it that left; the rest of the list closes up.
+  std::int32_t survivor = active;
+  for (const std::int32_t object : others) {
+    if (object < active) --survivor;
+  }
+  // What is left is the survivor alone, and it is the active object: the next `G` moves the merged mesh
+  // and not the objects that are no longer there.
+  selection_.assign(1, survivor);
+  // A step over a *shape* of the document, like `X`: the live document no longer says how many objects it
+  // had, and an undo that only rewrote the survivor's vertices would leave the others deleted.
+  history_.record("Join", std::move(before), true);
+  last_op_ = LastOperation{};  // `F9` adjusts a transform's numbers, and a join has none to adjust
+  viewport_key_ = 0;
+  return true;
+}
+
 bool Application::recalculate_normals() {
   if (document_ == nullptr || selection_.empty()) return false;
   // A transform owns the mesh while it runs: it writes positions from its own copy of them, and a second
@@ -3489,6 +3521,15 @@ OperatorResult Application::run_operator(std::string_view name, std::string_view
       if (event == nullptr) return OperatorResult::kUnknown;  // no pointer to start the move from
       if (modal_ != ModalOp::kNone) return OperatorResult::kUnknown;
       if (!duplicate_selection(*event)) return OperatorResult::kUnknown;
+      return OperatorResult::kDone;
+    }
+    case Operator::kJoin: {
+      // `Ctrl+J`, `object.join` in the reference's `Object Mode` map: the second operation that makes the
+      // document shorter, and the only one that keeps what the objects were made of. The active object
+      // survives, the others' triangles move into it - as separate corners, because welding the touching
+      // faces of two cubes is a different operation under a different name.
+      if (modal_ != ModalOp::kNone) return OperatorResult::kUnknown;
+      if (!join_selection()) return OperatorResult::kUnknown;
       return OperatorResult::kDone;
     }
     case Operator::kDelete: {
