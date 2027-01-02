@@ -1461,12 +1461,18 @@ void test_the_keyboard_is_data_not_a_switch() {
   CHECK(app.selection_count() == 2);
   CHECK(app.last_operator() == "object.select_all");
 
-  // The operator table itself: forty names, and the ones that are ours are namespaced so they
+  // The operator table itself: forty-one names, and the ones that are ours are namespaced so they
   // cannot be mistaken for Blender operators.
-  CHECK(sculper::app::operator_count() == 40);
+  CHECK(sculper::app::operator_count() == 41);
   CHECK(sculper::app::find_operator("object.delete") == sculper::app::Operator::kDelete);
   CHECK(sculper::app::find_operator("object.duplicate_move") == sculper::app::Operator::kDuplicate);
   CHECK(sculper::app::find_operator("object.join") == sculper::app::Operator::kJoin);
+  CHECK(sculper::app::find_operator("object.location_clear") ==
+        sculper::app::Operator::kClearLocation);
+  // `Alt+R` and `Alt+S` are *not* operators, deliberately: no rotation and no scale are stored in this
+  // build, so a row that claimed to clear them would promise state that does not exist.
+  CHECK(sculper::app::find_operator("object.rotation_clear") == sculper::app::Operator::kNone);
+  CHECK(sculper::app::find_operator("object.scale_clear") == sculper::app::Operator::kNone);
   // The `Alt` row of the same key is deliberately *not* an operator here: a linked duplicate shares its
   // mesh, and this build has nothing to share - the name is refused rather than answered with a copy
   // that is not linked.
@@ -5256,6 +5262,134 @@ void test_x_deletes_the_selection_and_one_undo_brings_it_back() {
   CHECK(app.object_count() == 3);
 }
 
+void test_alt_g_puts_the_selection_back_on_the_origin() {
+  // `object.location_clear`, `Alt+G` in the reference's `Object Mode` map: the way back from a `G` that
+  // went too far. In Blender it sets `object.location` to zero; here an object has no transform at all -
+  // the vertices carry the shape - so "the location" has to be *defined*, and the definition this build
+  // uses is the centre of the object's box: the point `Home` frames it by and the point a report calls
+  // its place. Clearing the location therefore means moving the vertices until that centre stands on the
+  // origin, and it is the first operation that moves geometry without a pointer.
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1200, 700), &reason));
+  sculper::render::Scene scene;
+  CHECK(add_cube(scene, &reason));  // on the origin: nothing to clear
+  CHECK(scene.add_primitive(sculper::render::Primitive::kCube, 2.0f,
+                            sculper::render::Vec3{5.0f, 0.0f, 0.0f}, Rgba{210, 120, 90, 255}, &reason));
+  app.set_scene(&scene);
+  app.render();
+  const auto press = [](Key key, sculper::shell::input::ModifierMask mods = 0u) {
+    Event event;
+    event.kind = EventKind::KeyPress;
+    event.key = key;
+    event.mods = mods;
+    return event;
+  };
+  using sculper::shell::input::kAlt;
+  using sculper::shell::input::kCtrl;
+
+  // Nothing selected is a refusal with the key's own name; the two rows beside it are refusals with
+  // *their* names, because this build stores no rotation and no scale to set back.
+  CHECK(app.handle(press(Key::G, kAlt)).refused == 1);
+  CHECK(app.last_operator() == "object.location_clear");
+  CHECK(app.undo_depth() == 0);
+  CHECK(app.handle(press(Key::R, kAlt)).refused == 1);
+  CHECK(app.last_operator() == "object.rotation_clear");
+  CHECK(app.handle(press(Key::S, kAlt)).refused == 1);
+  CHECK(app.last_operator() == "object.scale_clear");
+  CHECK(app.undo_depth() == 0);
+
+  // Both cubes selected: the one on the origin is left byte for byte alone, the one at x = 5 comes back.
+  CHECK(app.handle(press(Key::A)).operators == 1);
+  CHECK(app.selection_count() == 2);
+  const std::vector<sculper::render::Vec3> untouched = scene.objects()[0].mesh.positions;
+  CHECK(scene.objects()[1].mesh.bounds().min.x == 4.0f);
+  CHECK(app.handle(press(Key::G, kAlt)).operators == 1);
+  CHECK(app.last_operator() == "object.location_clear");
+  CHECK(app.undo_depth() == 1);
+  CHECK(app.undo_label() == "Clear Location");
+  CHECK(app.last_operation().empty());  // a step with no numbers for `F9` to adjust
+  // The centred object was not rewritten (a step that touched it would be a step about nothing) ...
+  CHECK(scene.objects()[0].mesh.positions == untouched);
+  // ... and the other one stands on the origin now: its box reaches from -1 to +1, and its own shape did
+  // not change - the corners moved by the same vector, so the vertex *count* and every distance stay.
+  const sculper::geometry::Box box = scene.objects()[1].mesh.bounds();
+  CHECK(box.min.x == -1.0f);
+  CHECK(box.max.x == 1.0f);
+  CHECK(box.min.y == -1.0f);
+  CHECK(box.max.z == 1.0f);
+  CHECK(scene.objects()[1].mesh.positions.size() == 24);
+  // The colour is not touched: clearing a location is not a reset of the object.
+  CHECK((scene.objects()[1].base == Rgba{210, 120, 90, 255}));
+
+  // One `Ctrl+Z` puts it back exactly where it stood - the step holds the whole selection, not one object
+  // per step, so two objects are one press of the undo and one press of the redo.
+  CHECK(app.undo());
+  CHECK(scene.objects()[1].mesh.bounds().min.x == 4.0f);
+  CHECK(app.undo_depth() == 0);
+  CHECK(app.redo());
+  CHECK(scene.objects()[1].mesh.bounds().min.x == -1.0f);
+  CHECK(app.undo());
+
+  // Everything already on the origin: the operator runs (the key is answered, not refused) and takes *no*
+  // step, because a step that changed nothing would sit on the undo stack and undo a change nobody made.
+  CHECK(app.handle(press(Key::A)).operators == 1);
+  CHECK(app.handle(press(Key::G, kAlt)).operators == 1);  // the second cube comes home: one step
+  const std::uint32_t home = app.undo_depth();
+  CHECK(home == 1);
+  CHECK(app.handle(press(Key::G, kAlt)).operators == 1);  // nothing left to clear: no second step
+  CHECK(app.undo_depth() == home);
+  CHECK(app.undo_label() == "Clear Location");
+  CHECK(app.object_count() == 2);
+
+  // A selection of one is enough - `Alt+G` is not a group operation - and it moves only what is selected.
+  CHECK(app.select(1, false, &reason));
+  CHECK(app.handle(press(Key::G, kAlt)).operators == 1);
+  CHECK(scene.objects()[1].mesh.bounds().min.x == -1.0f);
+  CHECK(app.select(0, false, &reason));
+  CHECK(app.undo());
+  CHECK(scene.objects()[1].mesh.bounds().min.x == 4.0f);
+  CHECK(scene.objects()[0].mesh.bounds().min.x == -1.0f);
+
+  // A transform owns the vertices of the objects it moves, so the key is refused in the middle of one and
+  // the drag carries on: the pointer's move is still the pointer's.
+  CHECK(app.select(1, false, &reason));
+  CHECK(app.handle(press(Key::G)).operators == 1);
+  CHECK(app.modal_active());
+  CHECK(app.handle(press(Key::G, kAlt)).refused == 1);
+  CHECK(app.modal_active());
+  CHECK(app.handle(press(Key::Escape)).cancelled == 1);
+  CHECK(app.undo_depth() == 0);
+
+  // `clear_delta` is the reference's other half, and this build has no delta transform: the delta is
+  // always identity, so clearing it is an answer and not a step. The row is reached by rebinding the
+  // shell's own key, which is how a preferences editor would do it.
+  CHECK(app.select(1, false, &reason));
+  CHECK(app.user_keymap() != nullptr);
+  app.user_keymap()->at(0).op = "object.location_clear";
+  app.user_keymap()->at(0).args = "[[\"clear_delta\",true]]";
+  CHECK(app.handle(press(Key::Escape)).operators == 1);
+  CHECK(app.last_operator() == "object.location_clear");
+  CHECK(app.undo_depth() == 0);  // the undo above left nothing on the stack, and this added nothing
+  // The cube still stands where it stood: a cleared delta moves nothing, because there was never one.
+  CHECK(scene.objects()[1].mesh.bounds().min.x == 4.0f);
+  // The generator writes booleans bare, and a quoted `true` is not that shape: it is a refusal, not a
+  // default. The same rule the `unselected` and `use_global` rows follow.
+  app.user_keymap()->at(0).args = "[[\"clear_delta\",\"true\"]]";
+  CHECK(app.handle(press(Key::Escape)).refused == 1);
+  app.user_keymap()->at(0).args = "[[\"clear_delta\",yes]]";
+  CHECK(app.handle(press(Key::Escape)).refused == 1);
+  app.user_keymap()->at(0).op = "sculper.gesture_cancel";
+  app.user_keymap()->at(0).args = "";
+
+  // ... and the `Ctrl` twin of the same key is a different row: `Ctrl+Alt+G` is `collection.objects_remove`
+  // in the reference, which this build does not have, so it refuses instead of clearing a location.
+  CHECK(app.handle(press(Key::G, static_cast<sculper::shell::input::ModifierMask>(kAlt | kCtrl)))
+            .refused == 1);
+  CHECK(app.undo_depth() == 0);
+  CHECK(scene.objects()[1].mesh.bounds().min.x == 4.0f);
+}
+
 void test_ctrl_j_joins_the_selection_into_the_active_object() {
   // `object.join`, `Ctrl+J` in the reference's `Object Mode` map: the second operation that makes the
   // document *shorter*, and the only one that keeps what the objects were made of. The active object -
@@ -5832,6 +5966,7 @@ void run_all() {
   test_x_deletes_the_selection_and_one_undo_brings_it_back();
   test_shift_d_copies_the_selection_and_moves_it_as_one_step();
   test_ctrl_j_joins_the_selection_into_the_active_object();
+  test_alt_g_puts_the_selection_back_on_the_origin();
   test_a_cancelled_move_leaves_no_step();
   test_the_history_is_bounded_and_a_new_edit_forgets_the_future();
   test_a_new_document_forgets_the_history();

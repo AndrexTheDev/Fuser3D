@@ -17,6 +17,7 @@ constexpr OperatorEntry kOperators[] = {
     {"ed.redo", Operator::kRedo},
     {"ed.undo", Operator::kUndo},
     {"object.join", Operator::kJoin},
+    {"object.location_clear", Operator::kClearLocation},
     {"object.select_all", Operator::kSelectAll},
     {"screen.redo_last", Operator::kRedoLast},
     {"sculper.autoconstrain", Operator::kAutoConstrain},

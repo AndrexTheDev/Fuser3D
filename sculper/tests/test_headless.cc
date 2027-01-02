@@ -1020,6 +1020,78 @@ void test_scene_normals_writes_the_directions_the_faces_give() {
   std::filesystem::remove(path, ignored);
 }
 
+void test_alt_g_clears_a_location_over_the_channel() {
+  // `object.location_clear` through the channel: the key that moves geometry without a pointer, and
+  // the two rows beside it that this build cannot answer. A script needs two facts out of it - that the
+  // step exists (`undo_label`) and that the object really stands on the origin now, which `scene.info`'s
+  // bounds say and a picture hash cannot.
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"window\",\"width\":900,\"height\":600}", &result, &error));
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":2,\"at_x\":5}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.select\",\"index\":0}", &result, &error));
+
+  // The object stands at x = 5, so its box reaches from 4 to 6 - the reading before the key.
+  CHECK(run(session, "{\"op\":\"scene.info\"}", &result, &error));
+  CHECK(contains(result, "\"min\":{\"x\":4.000"));
+  CHECK(contains(result, "\"max\":{\"x\":6.000"));
+
+  // `Alt+G`: one step, named after the verb, and the object is home.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"g\",\"alt\":true}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operators\":1"));
+  CHECK(contains(result, "\"operator\":\"object.location_clear\""));
+  CHECK(contains(result, "\"undo\":1"));
+  CHECK(contains(result, "\"undo_label\":\"Clear Location\""));
+  CHECK(run(session, "{\"op\":\"scene.info\"}", &result, &error));
+  CHECK(contains(result, "\"min\":{\"x\":-1.000"));
+  CHECK(contains(result, "\"max\":{\"x\":1.000"));
+  // ... and the object is still one object with twelve triangles: clearing a location is a move, not a
+  // rebuild.
+  CHECK(contains(result, "\"count\":1"));
+  CHECK(contains(result, "\"triangles\":12"));
+
+  // One `Ctrl+Z` and it stands where it stood; the redo brings the cleared location back.
+  CHECK(run(session, "{\"op\":\"edit.undo\"}", &result, &error));
+  CHECK(contains(result, "\"undo\":0"));
+  CHECK(contains(result, "\"objects\":1"));
+  CHECK(run(session, "{\"op\":\"scene.info\"}", &result, &error));
+  CHECK(contains(result, "\"min\":{\"x\":4.000"));
+  CHECK(run(session, "{\"op\":\"edit.redo\"}", &result, &error));
+  CHECK(contains(result, "\"label\":\"Clear Location\""));
+  CHECK(run(session, "{\"op\":\"scene.info\"}", &result, &error));
+  CHECK(contains(result, "\"min\":{\"x\":-1.000"));
+
+  // The same key again changes nothing and takes no step: an object already on the origin has no
+  // location to clear, and a step for that would be a step that undoes nothing.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"g\",\"alt\":true}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operators\":1"));
+  CHECK(contains(result, "\"undo\":1"));  // still the one step from before
+
+  // Without a selection there is nothing to put back: a refusal with the key's own name.
+  CHECK(run(session, "{\"op\":\"frame.select\",\"clear\":true}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"g\",\"alt\":true}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"refused\":1"));
+  CHECK(contains(result, "\"operator\":\"object.location_clear\""));
+
+  // The two rows beside it keep their names and are refused: this build stores no rotation and no
+  // scale, so there is nothing for them to set back - and a key that answered `kDone` there would be a
+  // lie about state the document does not have.
+  CHECK(run(session, "{\"op\":\"frame.select\",\"index\":0}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"r\",\"alt\":true}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"refused\":1"));
+  CHECK(contains(result, "\"operator\":\"object.rotation_clear\""));
+  CHECK(contains(result, "\"undo\":1"));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"s\",\"alt\":true}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operator\":\"object.scale_clear\""));
+  CHECK(contains(result, "\"undo\":1"));
+}
+
 void test_ctrl_j_joins_over_the_channel_and_the_report_says_which_object_survived() {
   // `object.join` through the channel. What a script has to be able to see is not "the join happened" but
   // *which* object survived - the active one, the last one selected - because everything a script does
@@ -3777,6 +3849,7 @@ int main() {
   test_x_deletes_over_the_channel_and_the_undo_makes_the_object_exist_again();
   test_shift_d_copies_over_the_channel_and_one_undo_takes_the_copy_back();
   test_ctrl_j_joins_over_the_channel_and_the_report_says_which_object_survived();
+  test_alt_g_clears_a_location_over_the_channel();
   test_shift_n_recalculates_the_normals_over_the_channel();
   test_scene_info_says_whether_a_shape_is_closed();
   test_a_frame_can_be_read_as_text();

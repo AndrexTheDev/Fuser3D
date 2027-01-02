@@ -1242,6 +1242,26 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    Namen zurücklassen, der nie eindeutig war. Ein neuer Operator (vierzig). 3295 Checks in
    `test_application`, 2.080 in `test_headless`, 589 in `test_scene`, 50.491 insgesamt.
 
+   *Vorhanden (neu):* **`Alt+G` holt ein Objekt an den Ursprung** — `object.location_clear`, der Weg zurück
+   von einem `G`, das zu weit ging, und die erste Operation, die Geometrie *ohne Zeiger* bewegt. Die Arbeit
+   ist die Definition: in Blender setzt die Taste `object.location` auf null, hier hat ein Objekt keinen
+   Transform (die Eckpunkte tragen die Form), also ist **der Ort eines Objekts der Mittelpunkt seines
+   Kastens** — der Punkt, den `Home` rahmt und den der Bericht als Ort zeigt —, und ihn zu löschen heißt,
+   die Eckpunkte so zu verschieben, dass dieser Punkt im Weltursprung steht. Fünf Entscheidungen: **eine
+   Stufe für die ganze Auswahl** (`Clear Location`, und `F9` gehört dem Zug darunter); **ein Objekt, das
+   schon dort steht, wird byteweise nicht angefasst**; **nichts zu tun ist eine Antwort, keine Stufe**
+   (dieselbe Regel wie bei „Normale neu berechnen, es war schon richtig" — eine Stufe, die nichts geändert
+   hat, läge im Stapel und nähme eine Änderung zurück, die niemand gemacht hat); **`clear_delta` ist die
+   andere Hälfte der Referenz und hier die Antwort „war schon leer"** (dieses Build hat keinen
+   Delta-Transform, der Delta ist immer die Identität — Erfolg, keine Stufe, keine Bewegung; ein
+   *zitierter* `true` ist dagegen eine Ablehnung, weil der Generator Booleans nackt schreibt); und **`Alt+R`
+   und `Alt+S` sind keine Operatoren**: dieses Build speichert keine Drehung und keine Größe, eine Zeile,
+   die behauptet, sie zu löschen, wäre ein Versprechen über Zustand, den es nicht gibt — sie bleiben
+   gezählt und werden mit ihrem Namen abgelehnt, wie `Alt+D`, aber aus dem entgegengesetzten Grund: dort
+   gibt es die zweite Bedeutung nicht, hier gibt es den Zustand nicht, den die Taste meint. Ein neuer
+   Operator (einundvierzig). 3362 Checks in `test_application`, 2125 in `test_headless`, 589 in
+   `test_scene`, 50.603 insgesamt.
+
    Dazu `sculper/shell/input/ime.{h,cc}` für die Eingabemethoden. Die Regel, die zählt: **eine
    offene Komposition schluckt die Tastatur.** Enter schließt ab, Escape verwirft, alles andere
    gehört dem IME — sonst feuert das Tippen von „ni" in einer japanischen Komposition die Tasten N

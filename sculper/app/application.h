@@ -681,6 +681,13 @@ class Application {
   /// and no step) when fewer than two objects are selected or a transform is running: a transform owns the
   /// vertices of the objects it moves, and a join would erase one of them underneath it.
   bool join_selection();
+
+  /// `Alt+G`: puts every selected object back on the world origin - the way back from a `G` that went too
+  /// far. An object here has no transform (the vertices carry the shape), so its location is the centre of
+  /// its box and the operation moves the vertices until that centre stands on the origin. One step for the
+  /// whole selection, and none at all when everything is already centred: a step that changes nothing is a
+  /// step the user would find on the undo stack and wonder about.
+  bool clear_location();
   /// `sculper.recalculate_normals` - `Shift+N`, the reference's `mesh.normals_make_consistent` in the
   /// layer this build does not have. Writes the derived normals of every selected object and takes one
   /// undo step, but only if something changed: a key that would produce an undo step over an unchanged

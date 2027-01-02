@@ -166,6 +166,13 @@ enum class Operator : std::uint8_t {
   /// *shorter*, so its undo step has to restore the object list itself and not only the vertices in it
   /// (see `History::Step::whole`).
   kDelete,
+  /// `object.location_clear`: `Alt+G` in the reference's `Object Mode` keymap - the way back to the world
+  /// origin. In Blender it sets `object.location` to zero; here an object has no transform at all (the
+  /// vertices carry the shape), so its *location* is the centre of its box and clearing it means moving
+  /// the vertices until that centre stands on the origin. The `Alt+R` and `Alt+S` rows beside it are
+  /// deliberately not operators: this build stores no rotation and no scale, and a row that claimed to
+  /// clear them would be a promise about state that does not exist.
+  kClearLocation,
   /// `object.join`: `Ctrl+J` in the reference's `Object Mode` keymap, and the second operation that makes
   /// the document *shorter* - the counterpart of `X` that keeps what the objects were made of. The
   /// **active** object (the last one clicked) survives and swallows the others, which is the reference's
