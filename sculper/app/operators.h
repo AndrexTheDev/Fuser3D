@@ -173,6 +173,12 @@ enum class Operator : std::uint8_t {
   /// deliberately not operators: this build stores no rotation and no scale, and a row that claimed to
   /// clear them would be a promise about state that does not exist.
   kClearLocation,
+  kSubdivisionSet,
+  /// `object.subdivision_set`: `Ctrl+1`..`Ctrl+5` in the reference's `Object Mode` keymap - the first
+  /// operation that *adds* geometry instead of moving it. The level is Catmull-Clark, the scheme the
+  /// reference uses, but there is no modifier stack here: the level is applied to the vertices and the cage
+  /// is what it was. The price is stated where it is paid (see `subdivide_selection`): `Ctrl+2` after
+  /// `Ctrl+1` is a second round, and `Ctrl+0` - "no subdivision" - is refused instead of pretending.
   /// `object.join`: `Ctrl+J` in the reference's `Object Mode` keymap, and the second operation that makes
   /// the document *shorter* - the counterpart of `X` that keeps what the objects were made of. The
   /// **active** object (the last one clicked) survives and swallows the others, which is the reference's
@@ -232,6 +238,7 @@ const char* select_action_name(SelectAction action);
 /// not `true`/`false` - the caller decides whether an absent key is a default or a refusal, because
 /// `select_passthrough` may be absent while `deselect_all` must not be.
 bool read_bool_arg(std::string_view args, std::string_view key, bool* out);
+bool read_int_arg(std::string_view args, std::string_view key, int* out);
 
 /// True when the argument list *mentions* the key at all, whatever its value.
 bool has_arg(std::string_view args, std::string_view key);
@@ -239,6 +246,11 @@ bool has_arg(std::string_view args, std::string_view key);
 /// Reads one quoted string out of an argument list (`[["name","builtin.select_box"]]`). False when the
 /// key is absent or the value is not quoted - a tool id is a word, never a bare token.
 bool read_string_arg(std::string_view args, std::string_view key, std::string_view* out);
+
+/// The same for an integer property - `level` of `object.subdivision_set` is the first one this build
+/// reads. The scanner accepts an optional sign and digits and nothing else: a `1.0`, a quoted `"1"` or a
+/// word is a refusal, and the caller turns that into a refusal of the operator, not into a default. The
+/// generator writes integers bare, exactly like booleans.
 
 /// The verb a `view3d.select` / `view3d.select_box` argument list asks for, as the marquee wants it.
 ///

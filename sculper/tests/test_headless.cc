@@ -1020,6 +1020,68 @@ void test_scene_normals_writes_the_directions_the_faces_give() {
   std::filesystem::remove(path, ignored);
 }
 
+void test_ctrl_1_subdivides_over_the_channel() {
+  // `object.subdivision_set` through the channel. Two things are new here and both belong to the
+  // channel: the key *names* of the number row (`zero`..`five`, because `Ctrl+1`..`Ctrl+5` are the
+  // subdivision rows and a stream that could not say `two` could not reach them), and an operator
+  // that reads an integer out of a keymap row. The numbers a script checks are the geometry: 12
+  // triangles become 72 at level one and 288 at level two, from a cage that was welded first.
+  HeadlessSession session(ApplicationSettings{}, HeadlessLimits{});
+  std::string result;
+  std::string error;
+  CHECK(run(session, "{\"op\":\"window\",\"width\":900,\"height\":600}", &result, &error));
+  CHECK(run(session, "{\"op\":\"scene.add\",\"primitive\":\"cube\",\"size\":2}", &result, &error));
+  CHECK(run(session, "{\"op\":\"frame.select\",\"index\":0}", &result, &error));
+
+  // Level one: one step, named after the verb, and the cube has 38 vertices and 72 triangles.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"one\",\"ctrl\":true}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"operators\":1"));
+  CHECK(contains(result, "\"operator\":\"object.subdivision_set\""));
+  CHECK(contains(result, "\"undo\":1"));
+  CHECK(contains(result, "\"undo_label\":\"Subdivision\""));
+  CHECK(run(session, "{\"op\":\"scene.info\"}", &result, &error));
+  CHECK(contains(result, "\"triangles\":72"));
+  CHECK(contains(result, "\"vertices\":38"));
+  CHECK(contains(result, "\"count\":1"));
+
+  // One `Ctrl+Z` and the cube is back - 24 corners, as it was built; the redo subdivides again.
+  CHECK(run(session, "{\"op\":\"edit.undo\"}", &result, &error));
+  CHECK(contains(result, "\"undo\":0"));
+  CHECK(run(session, "{\"op\":\"scene.info\"}", &result, &error));
+  CHECK(contains(result, "\"triangles\":12"));
+  CHECK(contains(result, "\"vertices\":24"));
+  CHECK(run(session, "{\"op\":\"edit.redo\"}", &result, &error));
+  CHECK(contains(result, "\"label\":\"Subdivision\""));
+
+  // Level two on the *cube again*: undo twice first, because this build has no modifier stack - a
+  // second press would add a round instead of setting a level.
+  CHECK(run(session, "{\"op\":\"edit.undo\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"two\",\"ctrl\":true}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(run(session, "{\"op\":\"scene.info\"}", &result, &error));
+  CHECK(contains(result, "\"triangles\":288"));
+  CHECK(contains(result, "\"vertices\":146"));
+
+  // `Ctrl+0` asks for "no subdivision", which this build cannot be told: the level is in the
+  // vertices. A refusal with the operator's name, and the document stays as it is.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"zero\",\"ctrl\":true}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"refused\":1"));
+  CHECK(contains(result, "\"operator\":\"object.subdivision_set\""));
+  CHECK(contains(result, "\"undo\":1"));
+  CHECK(run(session, "{\"op\":\"scene.info\"}", &result, &error));
+  CHECK(contains(result, "\"triangles\":288"));
+
+  // The number row is spelled out, so a stream can say `six` - and `Ctrl+6` is not a row of the
+  // reference, so the event comes back `unhandled` rather than refused: nothing claimed it. A script can
+  // tell "this build has no answer" from "nothing is bound", and the two are different bugs.
+  CHECK(run(session, "{\"op\":\"input.event\",\"kind\":\"key\",\"key\":\"six\",\"ctrl\":true}", &result, &error));
+  CHECK(run(session, "{\"op\":\"input.drain\"}", &result, &error));
+  CHECK(contains(result, "\"unhandled\":1"));
+  CHECK(contains(result, "\"operators\":0"));
+}
+
 void test_alt_g_clears_a_location_over_the_channel() {
   // `object.location_clear` through the channel: the key that moves geometry without a pointer, and
   // the two rows beside it that this build cannot answer. A script needs two facts out of it - that the
@@ -3850,6 +3912,7 @@ int main() {
   test_shift_d_copies_over_the_channel_and_one_undo_takes_the_copy_back();
   test_ctrl_j_joins_over_the_channel_and_the_report_says_which_object_survived();
   test_alt_g_clears_a_location_over_the_channel();
+  test_ctrl_1_subdivides_over_the_channel();
   test_shift_n_recalculates_the_normals_over_the_channel();
   test_scene_info_says_whether_a_shape_is_closed();
   test_a_frame_can_be_read_as_text();

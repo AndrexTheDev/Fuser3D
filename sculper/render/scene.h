@@ -208,6 +208,22 @@ class Scene {
   /// inventing the half that is missing).
   bool join_objects(std::int32_t survivor, const std::vector<std::int32_t>& others, std::string* error);
 
+  /// Subdivides objects - the door `Ctrl+1`..`Ctrl+5` open, and the first operation here that *adds*
+  /// geometry instead of moving it. Each object's mesh is welded by position and then run through `level`
+  /// rounds of Catmull-Clark; the result replaces the object's triangles, with the quads triangulated and
+  /// the normals taken from the subdivided surface.
+  ///
+  /// Three things this door does *not* do, each one on purpose. **It keeps no level:** there is no
+  /// modifier stack in this build, so the level is applied to the vertices and cannot be read back - a
+  /// second call subdivides again. **It welds first** (see the note in `scene.cc`): the primitives carry
+  /// split corners - a cube has one corner per face - and a subdivision that did not join them would pull
+  /// six separate panels apart instead of rounding one cube. **It is all-or-nothing** against the scene's
+  /// budgets: a level 5 on every face of a sphere is a lot of triangles, and half a subdivision is a
+  /// document with two different shapes in it. `error` answers with a sentence: a level outside 1..5, an
+  /// index that is not there, an object twice in the list, or a result that would cross the budget.
+  bool subdivide_objects(const std::vector<std::int32_t>& objects, std::uint32_t level,
+                         std::string* error);
+
   /// Replaces the whole object list - the door a step that *deleted* something needs, because a list of
   /// vertex positions one object short cannot take a deletion back. The objects come from this scene's
   /// own history, so the budget `add_*` checks is already satisfied: nothing here is truncated, and no

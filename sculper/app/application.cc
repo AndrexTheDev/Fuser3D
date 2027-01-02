@@ -2265,6 +2265,22 @@ bool Application::clear_location() {
   return true;
 }
 
+bool Application::subdivide_selection(std::uint32_t level) {
+  if (document_ == nullptr || selection_.empty()) return false;
+  // A transform owns the vertices of the objects it moves, and a subdivision replaces them outright.
+  if (modal_ != ModalOp::kNone) return false;
+  History::MeshState before = History::snapshot(*document_);
+  std::string reason;
+  if (!document_->subdivide_objects(selection_, level, &reason)) return false;
+  // One step, and a `whole` one: the document has the same objects but not the same number of vertices in
+  // them, and a step that only rewrote the vertices of the objects a later step still remembers would be a
+  // step about a shape that no longer exists.
+  history_.record("Subdivision", std::move(before), true);
+  last_op_ = LastOperation{};  // a level cannot be adjusted afterwards: it is in the vertices now
+  viewport_key_ = 0;
+  return true;
+}
+
 bool Application::recalculate_normals() {
   if (document_ == nullptr || selection_.empty()) return false;
   // A transform owns the mesh while it runs: it writes positions from its own copy of them, and a second
@@ -3575,6 +3591,37 @@ OperatorResult Application::run_operator(std::string_view name, std::string_view
       if (clear_delta) return OperatorResult::kDone;  // nothing to clear: the delta was never there
       if (modal_ != ModalOp::kNone) return OperatorResult::kUnknown;
       if (!clear_location()) return OperatorResult::kUnknown;
+      return OperatorResult::kDone;
+    }
+    case Operator::kSubdivisionSet: {
+      // `Ctrl+1`..`Ctrl+5`, `object.subdivision_set` in the reference's `Object Mode` map - the first
+      // operation here that *adds* geometry instead of moving it, and the first operator that reads an
+      // integer property out of a keymap row. Three of the reference's four properties can be answered and
+      // one cannot:
+      //   * `level` is the round count, 1..5. `Ctrl+0` asks for "no subdivision", which this build cannot
+      //     be *told*: the level lives in the vertices, so there is no setting to set back to zero. It is
+      //     refused with the key's name instead of quietly doing nothing, and `Ctrl+Z` is the way back.
+      //   * `ensure_modifier` asks that the level survive as a modifier. There is no modifier stack here,
+      //     so the level is applied once and is in force - which is what the row is for. The flag is read
+      //     (a typo in it is a refusal) and answered by the bake itself.
+      //   * `relative` asks for a level *on top of* the one the object has. There is no stored level to be
+      //     relative to, so `relative:true` is refused rather than turned into an absolute one.
+      int level = 0;
+      bool ensure_modifier = false;
+      bool relative = false;
+      if (has_arg(args, "level") && !read_int_arg(args, "level", &level)) return OperatorResult::kUnknown;
+      if (has_arg(args, "ensure_modifier") &&
+          !read_bool_arg(args, "ensure_modifier", &ensure_modifier)) {
+        return OperatorResult::kUnknown;
+      }
+      if (has_arg(args, "relative") && !read_bool_arg(args, "relative", &relative)) {
+        return OperatorResult::kUnknown;
+      }
+      (void)ensure_modifier;
+      if (relative) return OperatorResult::kUnknown;
+      if (level < 1 || level > 5) return OperatorResult::kUnknown;
+      if (modal_ != ModalOp::kNone) return OperatorResult::kUnknown;
+      if (!subdivide_selection(static_cast<std::uint32_t>(level))) return OperatorResult::kUnknown;
       return OperatorResult::kDone;
     }
     case Operator::kJoin: {

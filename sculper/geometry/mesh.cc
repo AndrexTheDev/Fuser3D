@@ -315,4 +315,192 @@ double Mesh::signed_volume() const {
   return volume;
 }
 
+Mesh catmull_clark(const Mesh& cage, std::uint32_t levels) {
+  Mesh mesh = cage;
+  for (std::uint32_t level = 0; level < levels; ++level) {
+    const std::uint32_t vertex_count = mesh.vertex_count();
+    const std::uint32_t edge_count = mesh.edge_count();
+    const std::uint32_t polygon_count = mesh.polygon_count();
+    if (polygon_count == 0 || vertex_count == 0) break;
+    // The face points first: every polygon contributes its centroid, and nothing else about it.
+    std::vector<Vec3> face_points(polygon_count);
+    for (std::uint32_t polygon = 0; polygon < polygon_count; ++polygon) {
+      const Polygon& face = mesh.polygon(polygon);
+      double x = 0.0;
+      double y = 0.0;
+      double z = 0.0;
+      for (std::uint32_t offset = 0; offset < face.count; ++offset) {
+        const Vec3 position = mesh.position(mesh.corner(polygon, offset));
+        x += position.x;
+        y += position.y;
+        z += position.z;
+      }
+      const double corners = static_cast<double>(face.count);
+      face_points[polygon] = Vec3{static_cast<float>(x / corners), static_cast<float>(y / corners),
+                                  static_cast<float>(z / corners)};
+    }
+    // Which polygons sit on each edge, and how many do. Two is an interior edge, one is a boundary, three
+    // or more is the cage saying it is not a surface. The first two are kept; `uses` says whether that was
+    // all of them.
+    std::vector<std::uint32_t> edge_polygon(static_cast<std::size_t>(edge_count) * 2U, 0U);
+    std::vector<std::uint32_t> edge_uses(edge_count, 0U);
+    for (std::uint32_t polygon = 0; polygon < polygon_count; ++polygon) {
+      const Polygon& face = mesh.polygon(polygon);
+      for (std::uint32_t offset = 0; offset < face.count; ++offset) {
+        const std::uint32_t edge = mesh.loop(face.start + offset).edge;
+        if (edge_uses[edge] < 2U) {
+          edge_polygon[static_cast<std::size_t>(edge) * 2U + edge_uses[edge]] = polygon;
+        }
+        ++edge_uses[edge];
+      }
+    }
+    // The edge points: the average of the two ends and the two face points beside them, or the plain
+    // midpoint on a boundary - a boundary has no second face point, and inventing one would pull the edge
+    // into the surface.
+    std::vector<Vec3> edge_points(edge_count);
+    for (std::uint32_t edge = 0; edge < edge_count; ++edge) {
+      const Edge& line = mesh.edge(edge);
+      const Vec3 a = mesh.position(line.a);
+      const Vec3 b = mesh.position(line.b);
+      if (edge_uses[edge] >= 2U) {
+        const Vec3 first = face_points[edge_polygon[static_cast<std::size_t>(edge) * 2U]];
+        const Vec3 second = face_points[edge_polygon[static_cast<std::size_t>(edge) * 2U + 1U]];
+        edge_points[edge] = Vec3{(a.x + b.x + first.x + second.x) * 0.25f,
+                                 (a.y + b.y + first.y + second.y) * 0.25f,
+                                 (a.z + b.z + first.z + second.z) * 0.25f};
+      } else {
+        edge_points[edge] = Vec3{(a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f, (a.z + b.z) * 0.5f};
+      }
+    }
+    // The adjacency the vertex rule needs, built once: walking every polygon and every edge for every
+    // vertex would be quadratic, and a fourth level of a cube is already thousands of vertices.
+    std::vector<std::uint32_t> vertex_face_begin(static_cast<std::size_t>(vertex_count) + 1U, 0U);
+    for (std::uint32_t polygon = 0; polygon < polygon_count; ++polygon) {
+      const Polygon& face = mesh.polygon(polygon);
+      for (std::uint32_t offset = 0; offset < face.count; ++offset) {
+        ++vertex_face_begin[mesh.corner(polygon, offset) + 1U];
+      }
+    }
+    for (std::uint32_t vertex = 0; vertex < vertex_count; ++vertex) {
+      vertex_face_begin[vertex + 1U] += vertex_face_begin[vertex];
+    }
+    std::vector<std::uint32_t> vertex_faces(vertex_face_begin[vertex_count], 0U);
+    {
+      std::vector<std::uint32_t> cursor(vertex_face_begin.begin(), vertex_face_begin.end() - 1);
+      for (std::uint32_t polygon = 0; polygon < polygon_count; ++polygon) {
+        const Polygon& face = mesh.polygon(polygon);
+        for (std::uint32_t offset = 0; offset < face.count; ++offset) {
+          vertex_faces[cursor[mesh.corner(polygon, offset)]++] = polygon;
+        }
+      }
+    }
+    // The old vertices move: the interior rule pulls a corner towards its neighbours, the boundary rule
+    // leaves the outline of an open surface an outline.
+    std::vector<Vec3> moved(vertex_count);
+    std::vector<double> sum_x(vertex_count, 0.0);
+    std::vector<double> sum_y(vertex_count, 0.0);
+    std::vector<double> sum_z(vertex_count, 0.0);
+    std::vector<double> ring_x(vertex_count, 0.0);
+    std::vector<double> ring_y(vertex_count, 0.0);
+    std::vector<double> ring_z(vertex_count, 0.0);
+    std::vector<double> border_x(vertex_count, 0.0);
+    std::vector<double> border_y(vertex_count, 0.0);
+    std::vector<double> border_z(vertex_count, 0.0);
+    std::vector<std::uint32_t> valence(vertex_count, 0U);
+    std::vector<std::uint32_t> borders(vertex_count, 0U);
+    for (std::uint32_t vertex = 0; vertex < vertex_count; ++vertex) {
+      for (std::uint32_t slot = vertex_face_begin[vertex]; slot < vertex_face_begin[vertex + 1U];
+           ++slot) {
+        const Vec3 point = face_points[vertex_faces[slot]];
+        sum_x[vertex] += point.x;
+        sum_y[vertex] += point.y;
+        sum_z[vertex] += point.z;
+        ++valence[vertex];
+      }
+    }
+    for (std::uint32_t edge = 0; edge < edge_count; ++edge) {
+      const Edge& line = mesh.edge(edge);
+      const Vec3 a = mesh.position(line.a);
+      const Vec3 b = mesh.position(line.b);
+      // `R` is the average of the *midpoints* of the edges around the vertex, not of the edge points: the
+      // edge points already carry the smoothing, and the vertex rule must not count them twice.
+      const double mx = (static_cast<double>(a.x) + b.x) * 0.5;
+      const double my = (static_cast<double>(a.y) + b.y) * 0.5;
+      const double mz = (static_cast<double>(a.z) + b.z) * 0.5;
+      const std::uint32_t ends[2] = {line.a, line.b};
+      for (const std::uint32_t end : ends) {
+        ring_x[end] += mx;
+        ring_y[end] += my;
+        ring_z[end] += mz;
+        if (edge_uses[edge] == 1U) {
+          border_x[end] += mx;
+          border_y[end] += my;
+          border_z[end] += mz;
+          ++borders[end];
+        }
+      }
+    }
+    for (std::uint32_t vertex = 0; vertex < vertex_count; ++vertex) {
+      const Vec3 p = mesh.position(vertex);
+      const std::uint32_t around = valence[vertex];
+      if (borders[vertex] == 2U) {
+        // `(m1 + 6P + m2) / 8` - both boundary midpoints are already in the sum.
+        moved[vertex] = Vec3{static_cast<float>((border_x[vertex] + 6.0 * p.x) / 8.0),
+                             static_cast<float>((border_y[vertex] + 6.0 * p.y) / 8.0),
+                             static_cast<float>((border_z[vertex] + 6.0 * p.z) / 8.0)};
+      } else if (borders[vertex] != 0U || around == 0U) {
+        // A corner of a fan, or a vertex no polygon uses: it stays where it is. Moving it would change a
+        // boundary the surface does not have on both sides of it.
+        moved[vertex] = p;
+      } else {
+        const double n = static_cast<double>(around);
+        moved[vertex] = Vec3{
+            static_cast<float>((sum_x[vertex] / n + 2.0 * (ring_x[vertex] / n) + (n - 3.0) * p.x) / n),
+            static_cast<float>((sum_y[vertex] / n + 2.0 * (ring_y[vertex] / n) + (n - 3.0) * p.y) / n),
+            static_cast<float>((sum_z[vertex] / n + 2.0 * (ring_z[vertex] / n) + (n - 3.0) * p.z) / n)};
+      }
+    }
+    // The new mesh: the moved vertices keep their indices, then one point per polygon, then one per edge -
+    // an order a test can name, and the order that makes the corners below a lookup instead of a search.
+    const std::uint32_t face_base = vertex_count;
+    const std::uint32_t edge_base = vertex_count + polygon_count;
+    std::vector<Vec3> positions;
+    positions.reserve(static_cast<std::size_t>(edge_base) + edge_count);
+    positions.insert(positions.end(), moved.begin(), moved.end());
+    positions.insert(positions.end(), face_points.begin(), face_points.end());
+    positions.insert(positions.end(), edge_points.begin(), edge_points.end());
+    // One quad per corner: the corner, the point of the edge that leaves it, the face point, and the
+    // point of the edge that arrives. That order keeps the polygon's winding, which is what keeps the
+    // surface consistently oriented after the subdivision.
+    std::vector<std::uint32_t> sizes;
+    std::vector<std::uint32_t> corners;
+    sizes.reserve(mesh.loop_count());
+    corners.reserve(static_cast<std::size_t>(mesh.loop_count()) * 4U);
+    for (std::uint32_t polygon = 0; polygon < polygon_count; ++polygon) {
+      const Polygon& face = mesh.polygon(polygon);
+      for (std::uint32_t offset = 0; offset < face.count; ++offset) {
+        const std::uint32_t outgoing = mesh.loop(face.start + offset).edge;
+        const std::uint32_t incoming =
+            mesh.loop(face.start + (offset + face.count - 1U) % face.count).edge;
+        sizes.push_back(4);
+        corners.push_back(mesh.corner(polygon, offset));
+        corners.push_back(edge_base + outgoing);
+        corners.push_back(face_base + polygon);
+        corners.push_back(edge_base + incoming);
+      }
+    }
+    Mesh next = Mesh::from_faces(positions.data(), static_cast<std::uint32_t>(positions.size()),
+                                 sizes.data(), static_cast<std::uint32_t>(sizes.size()),
+                                 corners.data(), static_cast<std::uint32_t>(corners.size()));
+    if (!next.report().clean()) {
+      // The cage was already broken (a corner that spans nothing, an index that is not there). Stopping
+      // here and keeping the last good round is the honest answer: a further round would smooth a hole
+      // nobody asked for.
+      break;
+    }
+    mesh = std::move(next);
+  }
+  return mesh;
+}
+
 }  // namespace sculper::geometry
