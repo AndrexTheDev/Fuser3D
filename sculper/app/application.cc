@@ -2228,6 +2228,43 @@ bool Application::join_selection() {
   return true;
 }
 
+bool Application::clear_location() {
+  if (document_ == nullptr || selection_.empty()) return false;
+  // A transform owns the vertices of the objects it moves; a second writer in the middle of a drag would
+  // compute the centre of a shape that is halfway to somewhere else.
+  if (modal_ != ModalOp::kNone) return false;
+  std::optional<History::MeshState> before;
+  std::uint32_t moved = 0;
+  for (const std::int32_t object : selection_) {
+    if (object < 0 || static_cast<std::size_t>(object) >= document_->objects().size()) continue;
+    const geometry::ObjMesh& mesh = document_->objects()[static_cast<std::size_t>(object)].mesh;
+    // What "the location" of an object is in a build without transforms: the centre of its box - the point
+    // `Home` frames it by and the point the report calls its place. An object already there has nothing to
+    // clear; writing the same bytes again would move the document's revision for a picture that is still
+    // right.
+    const geometry::Box box = mesh.bounds();
+    const geometry::Vec3 centre{(box.min.x + box.max.x) * 0.5f, (box.min.y + box.max.y) * 0.5f,
+                                (box.min.z + box.max.z) * 0.5f};
+    if (centre.x == 0.0f && centre.y == 0.0f && centre.z == 0.0f) continue;
+    if (!before.has_value()) before = History::snapshot(*document_);
+    std::vector<geometry::Vec3> positions = mesh.positions;
+    for (geometry::Vec3& position : positions) {
+      position.x -= centre.x;
+      position.y -= centre.y;
+      position.z -= centre.z;
+    }
+    if (!document_->set_positions(static_cast<std::size_t>(object), positions)) continue;
+    ++moved;
+  }
+  // Nothing to clear is an answer, not a failure - the same rule a normals recalculation follows. A step
+  // for it would sit on the undo stack and undo a change that never happened.
+  if (moved == 0) return true;
+  history_.record("Clear Location", std::move(*before));
+  last_op_ = LastOperation{};  // a step with no numbers to adjust: `F9` belongs to the transform below it
+  viewport_key_ = 0;
+  return true;
+}
+
 bool Application::recalculate_normals() {
   if (document_ == nullptr || selection_.empty()) return false;
   // A transform owns the mesh while it runs: it writes positions from its own copy of them, and a second
@@ -3521,6 +3558,23 @@ OperatorResult Application::run_operator(std::string_view name, std::string_view
       if (event == nullptr) return OperatorResult::kUnknown;  // no pointer to start the move from
       if (modal_ != ModalOp::kNone) return OperatorResult::kUnknown;
       if (!duplicate_selection(*event)) return OperatorResult::kUnknown;
+      return OperatorResult::kDone;
+    }
+    case Operator::kClearLocation: {
+      // `Alt+G`, `object.location_clear` in the reference's `Object Mode` map: the way back to the origin.
+      // The row names no property, so the default applies - clear the *real* location. `clear_delta` is
+      // the reference's other half, and this build has no delta transform: the delta is always identity,
+      // so clearing it is an answer ("already clear") and not a step. The two rows beside it, `Alt+R` and
+      // `Alt+S`, are not operators at all: no rotation and no scale are stored here, and a row that said
+      // it cleared them would be a promise about state that does not exist.
+      bool clear_delta = false;
+      if (has_arg(args, "clear_delta") && !read_bool_arg(args, "clear_delta", &clear_delta)) {
+        return OperatorResult::kUnknown;
+      }
+      if (document_ == nullptr) return OperatorResult::kUnknown;
+      if (clear_delta) return OperatorResult::kDone;  // nothing to clear: the delta was never there
+      if (modal_ != ModalOp::kNone) return OperatorResult::kUnknown;
+      if (!clear_location()) return OperatorResult::kUnknown;
       return OperatorResult::kDone;
     }
     case Operator::kJoin: {

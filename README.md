@@ -12,7 +12,7 @@
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
 > SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files, Blenders eigene
 > Python-Testsuite und der Keymap-Abgleich — zusammen ein Performance-Vertrag mit 880
-> Python-Tests, 50.491 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
+> Python-Tests, 50.603 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
 > ASan+UBSan+LSan, ein zweiter Compiler (clang), die Pyflakes-Regeln für Python, mypy über alle
 > Werkzeuge (Produktionscode bei null Fehlern), die
 > SDNA-Parität gegen die Referenz und ein Gate, das die **hier genannten Zahlen** mit dem
@@ -402,7 +402,7 @@ wäre. Die Tasten sind inzwischen Daten — der Abschnitt darunter.
 Im Shell-Code steht kein `if (ctrl && key == 'S')`. Eine Taste ist ein Ereignis, das Ereignis geht
 durch einen **Stapel von Keymaps**, und was herauskommt, ist ein Operatorname. Die Keymaps sind
 Blenders eigene, aus `sdna/keymap-5.2.json` generiert: 280 Keymaps, 3.095 Bindings. Die Anwendung hatte
-damit drei Operatoren (heute vierzig, siehe die nächsten Abschnitte). Der Abstand zwischen 3.095 und drei
+damit drei Operatoren (heute einundvierzig, siehe die nächsten Abschnitte). Der Abstand zwischen 3.095 und drei
 ist der Punkt dieses Schritts — er wird **gezählt**, nicht überspielt.
 
 ```
@@ -1758,6 +1758,45 @@ $ printf '%s\n' '{"op":"window","width":900,"height":600}' \
 # … "undone":true,"objects":2
 # … "name":"cube 2",…,"triangles":12,"edges":18,"euler":2,"count":2
 #   (ein Undo bringt das Objekt *ganz* zurück — zwölf Dreiecke, achtzehn Kanten, keine Punktwolke)
+```
+
+### `Alt+G` holt ein Objekt an den Ursprung — und `Alt+R`/`Alt+S` bleiben gezählt
+
+`Alt+G` ist `object.location_clear`: der Weg zurück von einem `G`, das zu weit ging. In Blender setzt es
+`object.location` auf null. Hier hat ein Objekt **keinen Transform** — die Eckpunkte tragen die Form, und
+eine Bewegung schreibt sie um. Also muss erst definiert werden, *wo* ein Objekt steht:
+
+* **Der Ort eines Objekts ist der Mittelpunkt seines Kastens.** Das ist der Punkt, den `Home` rahmt und den
+  der Bericht als Ort zeigt. Ihn zu löschen heißt, die Eckpunkte so zu verschieben, dass dieser Punkt im
+  Weltursprung steht — die erste Operation, die Geometrie ohne Zeiger bewegt.
+* **Eine Stufe für die ganze Auswahl**, mit dem Etikett `Clear Location`. `F9` hat nichts zu justieren: der
+  Kasten gehört dem Zug darunter.
+* **Ein Objekt, das schon dort steht, wird nicht angefasst** — byteweise nicht. Und wenn die ganze Auswahl
+  schon zu Hause ist, ist die Taste *beantwortet* (`kDone`), aber es entsteht **keine** Stufe: eine Stufe,
+  die nichts geändert hat, läge im Undo-Stapel und würde eine Änderung zurücknehmen, die niemand gemacht
+  hat. Dieselbe Regel wie bei „Normale neu berechnen, es war schon richtig".
+* **`clear_delta` ist die andere Hälfte der Referenz** — und dieses Build hat keinen Delta-Transform. Der
+  Delta ist immer die Identität, also ist „Delta löschen" die Antwort „war schon leer": Erfolg, keine
+  Stufe, keine Bewegung. Ein **zitierter** `true` (`[["clear_delta","true"]]`) ist dabei keine Auslegung,
+  sondern eine Ablehnung: der Generator schreibt Booleans nackt, und jede andere Schreibweise ist nicht
+  diese Form.
+* **`Alt+R` und `Alt+S` sind keine Operatoren.** Dieses Build speichert keine Drehung und keine Größe —
+  eine Zeile, die behauptet, sie zu löschen, wäre ein Versprechen über Zustand, den es nicht gibt. Sie
+  bleiben gezählt und werden mit ihrem Namen abgelehnt (`object.rotation_clear`,
+  `object.scale_clear`), genau wie `Alt+D`. Der Unterschied zu `use_global` an `X` ist der Grund: dort
+  gibt es die zweite Bedeutung *wirklich nicht*, hier gibt es den Zustand nicht, den die Taste meint.
+
+Der Bericht: `input.drain` nennt `operator:"object.location_clear"` und die Stufe
+(`undo_label:"Clear Location"`, `undo:1`); `scene.info` zeigt das Objekt vorher mit `min.x:4.000`, nachher
+mit `min.x:-1.000` — und weiterhin `triangles:12`. Ein neuer Operator (einundvierzig).
+
+```
+$ printf '%s\n' '{"op":"window","width":900,"height":600}' \
+               '{"op":"scene.add","primitive":"cube","size":2,"at_x":5}' \
+               '{"op":"frame.select","index":0}' \
+               '{"op":"input.event","kind":"key","key":"g","alt":true}' '{"op":"input.drain"}' | sculper --headless
+# … "operator":"object.location_clear","undo":1,"undo_label":"Clear Location"
+#   (der Würfel von x=5 zurück auf den Ursprung: eine Stufe, keine Bewegung des Zeigers)
 ```
 
 ### `Ctrl+J` verschmilzt die Auswahl — der aktive Würfel frisst die anderen
