@@ -675,6 +675,12 @@ class Application {
   /// that lies about what it did. `Shift+X`/`Shift+Del` ask for "delete globally" in the reference; here
   /// an object owns its mesh, so there is no shared data to leave alone and the flag changes nothing.
   bool delete_selection();
+
+  /// `Ctrl+J`: joins the selection into the **active** object - the last one clicked, which keeps its name,
+  /// its colour and its place while the others' triangles move into it. Refused (with a name in the report
+  /// and no step) when fewer than two objects are selected or a transform is running: a transform owns the
+  /// vertices of the objects it moves, and a join would erase one of them underneath it.
+  bool join_selection();
   /// `sculper.recalculate_normals` - `Shift+N`, the reference's `mesh.normals_make_consistent` in the
   /// layer this build does not have. Writes the derived normals of every selected object and takes one
   /// undo step, but only if something changed: a key that would produce an undo step over an unchanged

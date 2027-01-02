@@ -12,7 +12,7 @@
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
 > SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files, Blenders eigene
 > Python-Testsuite und der Keymap-Abgleich — zusammen ein Performance-Vertrag mit 880
-> Python-Tests, 50.232 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
+> Python-Tests, 50.491 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
 > ASan+UBSan+LSan, ein zweiter Compiler (clang), die Pyflakes-Regeln für Python, mypy über alle
 > Werkzeuge (Produktionscode bei null Fehlern), die
 > SDNA-Parität gegen die Referenz und ein Gate, das die **hier genannten Zahlen** mit dem
@@ -402,7 +402,7 @@ wäre. Die Tasten sind inzwischen Daten — der Abschnitt darunter.
 Im Shell-Code steht kein `if (ctrl && key == 'S')`. Eine Taste ist ein Ereignis, das Ereignis geht
 durch einen **Stapel von Keymaps**, und was herauskommt, ist ein Operatorname. Die Keymaps sind
 Blenders eigene, aus `sdna/keymap-5.2.json` generiert: 280 Keymaps, 3.095 Bindings. Die Anwendung hatte
-damit drei Operatoren (heute neununddreißig, siehe die nächsten Abschnitte). Der Abstand zwischen 3.095 und drei
+damit drei Operatoren (heute vierzig, siehe die nächsten Abschnitte). Der Abstand zwischen 3.095 und drei
 ist der Punkt dieses Schritts — er wird **gezählt**, nicht überspielt.
 
 ```
@@ -1758,6 +1758,49 @@ $ printf '%s\n' '{"op":"window","width":900,"height":600}' \
 # … "undone":true,"objects":2
 # … "name":"cube 2",…,"triangles":12,"edges":18,"euler":2,"count":2
 #   (ein Undo bringt das Objekt *ganz* zurück — zwölf Dreiecke, achtzehn Kanten, keine Punktwolke)
+```
+
+### `Ctrl+J` verschmilzt die Auswahl — der aktive Würfel frisst die anderen
+
+`Ctrl+J` ist in Blenders `Object Mode` `object.join`, die zweite Operation, die das Dokument **kürzer**
+macht, und die einzige, die behält, woraus die Objekte gemacht waren. `X` nimmt die Dreiecke weg,
+`Ctrl+J` steckt sie in ein anderes Objekt.
+
+* **Das aktive Objekt überlebt.** Das ist das zuletzt angeklickte, weshalb die Auswahl seit dem ersten
+  Klick-Abschnitt ihre Klick-Reihenfolge behält: ohne sie gibt es keine Antwort auf „welcher der beiden
+  Würfel behält den Namen". Der Sieger behält Name, Farbe und Platz, seine Nachbarn verschwinden in ihm.
+* **Eine Stufe, und zwar die ältere** — dieselbe Regel wie bei `X`: ein Undo, das nur die Vertices des
+  Siegers zurückschreibt, ließe die verschluckten Objekte gelöscht. Die Stufe ist das Dokument *vor* dem
+  Verschmelzen (`whole`), und `F9` hat nichts zu justieren.
+* **Nichts wird verschweißt.** Die Referenz verschmilzt beim Join auch keine Vertices; zwei Würfel, die
+  sich berühren, teilen sich danach **keine** Fläche — das wäre ein anderer Operator mit einem anderen
+  Namen („Remove Doubles"), und er würde die Oberfläche genau dort ändern, wo die beiden Würfel
+  zusammenstoßen.
+* **Die Reihenfolge ist die des Dokuments, nicht die des Klicks.** Die Teile werden in Szenen-Reihenfolge
+  angehängt, damit dieselbe Menge Objekte zweimal verschmolzen dieselben Bytes ergibt; eine Reihenfolge,
+  die von der Auswahl abhinge, ließe zwei Läufe desselben Skripts über die Bytes streiten.
+* **Ein Join kann kein Budget sprengen.** Er *erhält* Dreiecke und Vertices — das Dokument zählt danach
+  dieselben Ecken, nur in weniger Objekten. Die einzigen Grenzen, die er berührt, senkt er.
+* **Alles oder nichts, mit Namen.** Ein einsames Objekt („ein Join braucht ein zweites Objekt"), ein Index,
+  den es nicht gibt, ein Objekt zweimal in einer Liste, oder Teilnehmer, deren Normalen nicht
+  zusammenpassen: pro Vertex schattiert und pro Dreieck schattiert lassen sich nicht zu *einem* Mesh
+  machen, ohne die fehlende Hälfte zu erfinden.
+* **Nebenbei fällt eine Namenslücke auf.** Zwei einzeln hinzugefügte Würfel heißen in diesem Build beide
+  `cube 2` (numeriert wird nur die Kopie), also kann ein Join einen Namen zurücklassen, der nie eindeutig
+  war. Das ist keine Eigenschaft des Joins, aber er ist die erste Operation, bei der man es sieht.
+
+Der Bericht: `input.drain` nennt `operator:"object.join"`, `objects` (eins weniger je verschlucktem
+Objekt), `undo_label:"Join"` und `selection_count:1` — der Sieger; `scene.info` zeigt ihn mit
+`vertices:48` und `triangles:24`. Ein neuer Operator (vierzig).
+
+```
+$ printf '%s\n' '{"op":"window","width":900,"height":600}' \
+               '{"op":"scene.add","primitive":"cube","size":2}' \
+               '{"op":"scene.add","primitive":"cube","size":2,"at_x":4}' \
+               '{"op":"frame.select","index":0}' '{"op":"frame.select","index":1,"add":true}' \
+               '{"op":"input.event","kind":"key","key":"j","ctrl":true}' '{"op":"input.drain"}' | sculper --headless
+# … "operator":"object.join","undo":1,"objects":1,"undo_label":"Join","selection_count":1
+#   (zwei Würfel, ein Objekt mit 48 Ecken - und eine Stufe, die beide zurückbringt)
 ```
 
 ### `Shift+D` kopiert und schiebt — in einem Zug, in einem Schritt

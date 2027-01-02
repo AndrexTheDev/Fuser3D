@@ -1219,6 +1219,29 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    neuer Operator ist es auch (neununddreißig). 3221 Checks in `test_application`, 2035 in
    `test_headless`, 449 in `test_scene`, 50.232 insgesamt.
 
+   *Vorhanden (neu):* **`Ctrl+J` verschmilzt die Auswahl** — `object.join`, die zweite Operation, die das
+   Dokument *kürzer* macht, und die einzige, die behält, woraus die Objekte gemacht waren. Sechs
+   Entscheidungen: **das aktive Objekt überlebt** (das zuletzt angeklickte — weshalb die Auswahl ihre
+   Klick-Reihenfolge behält: ohne sie gibt es keine Antwort auf „welcher der beiden Würfel behält den
+   Namen"); **eine Stufe, und zwar die ältere** (ein Undo, das nur die Vertices des Siegers zurückschreibt,
+   ließe die verschluckten Objekte gelöscht); **nichts wird verschweißt** (die Referenz verschmilzt beim
+   Join auch keine Vertices, und zwei Würfel, die sich berühren, teilen danach keine Fläche — das wäre ein
+   anderer Operator mit einem anderen Namen); **die Reihenfolge ist die des Dokuments** (die Teile werden
+   in Szenen-Reihenfolge angehängt, damit dieselbe Menge zweimal verschmolzen dieselben Bytes ergibt);
+   **ein Join kann kein Budget sprengen** (er *erhält* Dreiecke und Vertices — das Dokument zählt danach
+   dieselben Ecken, nur in weniger Objekten, und die einzigen Grenzen, die er berührt, senkt er); und
+   **alles oder nichts mit Namen** (ein einsames Objekt, ein Index, den es nicht gibt, ein Objekt zweimal
+   in einer Liste, oder Teilnehmer, deren Normalen nicht zusammenpassen: pro Vertex schattiert und pro
+   Dreieck schattiert lassen sich nicht zu einem Mesh machen, ohne die fehlende Hälfte zu erfinden). Der
+   riskanteste Teil ist eine Zeile: die Indizes der Teile werden um die Zahl der schon vorhandenen Ecken
+   *verschoben*, nicht kopiert — kopiert zeichnete der zweite Würfel die Ecken des ersten noch einmal, und
+   das Bild sähe plausibel aus; die Szene prüft es an den Bounds, der Test an jeder einzelnen Ecke. Der
+   Sieger verliert seinen Index, wenn Objekte unter ihm das Dokument verlassen (die Liste rückt nach), und
+   `join_selection` zählt das, statt es anzunehmen. Nebenbei fällt eine Namenslücke auf: zwei einzeln
+   hinzugefügte Würfel heißen beide `cube 2` — numeriert wird nur die Kopie —, also kann ein Join einen
+   Namen zurücklassen, der nie eindeutig war. Ein neuer Operator (vierzig). 3295 Checks in
+   `test_application`, 2.080 in `test_headless`, 589 in `test_scene`, 50.491 insgesamt.
+
    Dazu `sculper/shell/input/ime.{h,cc}` für die Eingabemethoden. Die Regel, die zählt: **eine
    offene Komposition schluckt die Tastatur.** Enter schließt ab, Escape verwirft, alles andere
    gehört dem IME — sonst feuert das Tippen von „ni" in einer japanischen Komposition die Tasten N

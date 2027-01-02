@@ -440,6 +440,85 @@ bool Scene::duplicate_objects(const std::vector<std::int32_t>& objects,
   return true;
 }
 
+bool Scene::join_objects(std::int32_t survivor, const std::vector<std::int32_t>& others,
+                         std::string* error) {
+  const std::size_t count = objects_.size();
+  if (survivor < 0 || static_cast<std::size_t>(survivor) >= count) {
+    if (error != nullptr) {
+      *error = "no object at index " + std::to_string(survivor) + " to join into";
+    }
+    return false;
+  }
+  if (others.empty()) {
+    // Joining one object with nothing is that object; a step for it would be a step that changes nothing,
+    // and the history's job is to hold changes.
+    if (error != nullptr) *error = "a join needs a second object";
+    return false;
+  }
+  std::vector<bool> member(count, false);
+  member[static_cast<std::size_t>(survivor)] = true;
+  for (const std::int32_t index : others) {
+    if (index < 0 || static_cast<std::size_t>(index) >= count) {
+      if (error != nullptr) *error = "no object at index " + std::to_string(index);
+      return false;
+    }
+    if (member[static_cast<std::size_t>(index)]) {
+      if (error != nullptr) {
+        *error = "the object at index " + std::to_string(index) + " is named twice in one join";
+      }
+      return false;
+    }
+    member[static_cast<std::size_t>(index)] = true;
+  }
+  // The document's order, not the click order: the mesh a join produces may not depend on the order in
+  // which somebody happened to click the objects.
+  std::vector<std::size_t> order;
+  order.reserve(others.size());
+  for (std::size_t index = 0; index < count; ++index) {
+    if (member[index] && index != static_cast<std::size_t>(survivor)) order.push_back(index);
+  }
+  const SceneObject& target = objects_[static_cast<std::size_t>(survivor)];
+  const bool with_normals = target.mesh.normals.size() == target.mesh.positions.size();
+  for (const std::size_t index : order) {
+    const ObjMesh& other = objects_[index].mesh;
+    if ((other.normals.size() == other.positions.size()) != with_normals) {
+      if (error != nullptr) {
+        *error = "object \"" + objects_[index].name +
+                 "\" has " + (with_normals ? "no vertex normals" : "vertex normals") +
+                 ", and a mesh shaded per triangle cannot become one with a mesh shaded per vertex";
+      }
+      return false;
+    }
+  }
+  // Everything is built in a local first: a merge that failed halfway would leave one object carrying
+  // corners that belong to objects still in the list - the one state a document must never be in.
+  ObjMesh merged;
+  merged.positions = target.mesh.positions;
+  if (with_normals) merged.normals = target.mesh.normals;
+  merged.indices = target.mesh.indices;
+  for (const std::size_t index : order) {
+    const ObjMesh& other = objects_[index].mesh;
+    // The indices are *offset*, not copied: a triangle of the second object that still pointed at corner
+    // 0..7 would draw the first object's shape a second time, and the picture would look plausible.
+    const std::uint32_t offset = static_cast<std::uint32_t>(merged.positions.size());
+    merged.positions.insert(merged.positions.end(), other.positions.begin(), other.positions.end());
+    if (with_normals) merged.normals.insert(merged.normals.end(), other.normals.begin(), other.normals.end());
+    merged.indices.reserve(merged.indices.size() + other.indices.size());
+    for (const std::uint32_t corner : other.indices) {
+      merged.indices.push_back(offset + corner);
+    }
+  }
+  objects_[static_cast<std::size_t>(survivor)].mesh = std::move(merged);
+  // Out with the rest, from the highest index down: removing renumbers everything above, and a list
+  // walked upwards would erase the neighbour of the one it meant after the first step.
+  for (auto it = order.rbegin(); it != order.rend(); ++it) {
+    objects_.erase(objects_.begin() + static_cast<std::ptrdiff_t>(*it));
+  }
+  // One revision for one operation, not one per object: what the picture has to redraw changed once.
+  ++revision_;
+  return true;
+}
+
 bool Scene::add_primitive(Primitive primitive, float size, const Vec3& at, const shell::Rgba& base,
                           std::string* error, const PrimitiveShape& shape) {
   if (!(size > 0.0f) || !geometry::is_finite(at)) {

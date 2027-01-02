@@ -1461,11 +1461,12 @@ void test_the_keyboard_is_data_not_a_switch() {
   CHECK(app.selection_count() == 2);
   CHECK(app.last_operator() == "object.select_all");
 
-  // The operator table itself: thirty-nine names, and the ones that are ours are namespaced so they
+  // The operator table itself: forty names, and the ones that are ours are namespaced so they
   // cannot be mistaken for Blender operators.
-  CHECK(sculper::app::operator_count() == 39);
+  CHECK(sculper::app::operator_count() == 40);
   CHECK(sculper::app::find_operator("object.delete") == sculper::app::Operator::kDelete);
   CHECK(sculper::app::find_operator("object.duplicate_move") == sculper::app::Operator::kDuplicate);
+  CHECK(sculper::app::find_operator("object.join") == sculper::app::Operator::kJoin);
   // The `Alt` row of the same key is deliberately *not* an operator here: a linked duplicate shares its
   // mesh, and this build has nothing to share - the name is refused rather than answered with a copy
   // that is not linked.
@@ -5255,6 +5256,135 @@ void test_x_deletes_the_selection_and_one_undo_brings_it_back() {
   CHECK(app.object_count() == 3);
 }
 
+void test_ctrl_j_joins_the_selection_into_the_active_object() {
+  // `object.join`, `Ctrl+J` in the reference's `Object Mode` map: the second operation that makes the
+  // document *shorter*, and the only one that keeps what the objects were made of. The active object -
+  // the last one clicked, which is why the selection has kept its click order since the beginning - eats
+  // the others: it keeps its name, its colour and its place, and its mesh gains their triangles.
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1200, 700), &reason));
+  sculper::render::Scene scene;
+  // Three cubes with three *names*: `add_primitive` names every cube `cube 2`, and a test about which
+  // object survives a join cannot be written against three objects that answer to the same name.
+  CHECK(add_cube(scene, &reason));
+  CHECK(scene.add_mesh(sculper::render::build_cube(2.0f, sculper::render::Vec3{5.0f, 0.0f, 0.0f}), "stone",
+                       Rgba{210, 120, 90, 255}, &reason));
+  CHECK(scene.add_mesh(sculper::render::build_cube(2.0f, sculper::render::Vec3{-5.0f, 0.0f, 0.0f}), "lamp",
+                       Rgba{90, 120, 210, 255}, &reason));
+  app.set_scene(&scene);
+  app.render();
+  const auto press = [](Key key, sculper::shell::input::ModifierMask mods = 0u) {
+    Event event;
+    event.kind = EventKind::KeyPress;
+    event.key = key;
+    event.mods = mods;
+    return event;
+  };
+  using sculper::shell::input::kCtrl;
+  using sculper::shell::input::kShift;
+
+  // Nothing selected is a refusal with the key's own name, and one object is the same refusal: joining
+  // one object with nothing is that object, and a step that changed nothing is not a step.
+  CHECK(app.handle(press(Key::J, kCtrl)).refused == 1);
+  CHECK(app.last_operator() == "object.join");
+  CHECK(app.object_count() == 3);
+  CHECK(app.undo_depth() == 0);
+  CHECK(app.select(1, false, &reason));
+  CHECK(app.handle(press(Key::J, kCtrl)).refused == 1);
+  CHECK(app.object_count() == 3);
+  CHECK(app.undo_depth() == 0);
+
+  // Two objects: the second one clicked survives, because the active object is what keeps the name.
+  CHECK(app.select(0, false, &reason));
+  CHECK(app.select(1, true, &reason));  // Shift-click: the selection grows, the active one is 1
+  CHECK(app.selection_count() == 2);
+  const std::string active_name = scene.objects()[1].name;
+  const Rgba active_base = scene.objects()[1].base;
+  CHECK(app.handle(press(Key::J, kCtrl)).operators == 1);
+  CHECK(app.last_operator() == "object.join");
+  CHECK(app.object_count() == 2);  // three objects minus the one that was swallowed
+  // The survivor is the active object, and it has moved down: the object below it left the document, so
+  // the list closes up and what was index 1 is index 0 now. That renumbering is the reason the survivor
+  // in `join_selection` is counted, not assumed.
+  CHECK(scene.objects()[0].name == active_name);
+  CHECK((scene.objects()[0].base == active_base));
+  // ... and it holds both cubes: 48 corners, 24 triangles, and the swallowed cube's corners are its own.
+  const sculper::geometry::ObjMesh& merged = scene.objects()[0].mesh;
+  CHECK(merged.positions.size() == 48);
+  CHECK(merged.indices.size() == 72);
+  CHECK(merged.triangles() == 24);
+  CHECK(merged.normals.size() == 48);
+  // The offsets are the whole point: if the second half of the indices still pointed at 0..23, the
+  // picture would show the same cube twice and look perfectly plausible. The bounds are what a reader
+  // can check: cube 0 stands at the origin, the survivor at x = 5, so the merged mesh reaches from
+  // -1-4 to +1+6 - a merged mesh that had copied the indices would be one cube wide.
+  const sculper::geometry::Box box = merged.bounds();
+  CHECK(box.min.x < -0.9f);
+  CHECK(box.max.x > 5.9f);
+  // The selection is the survivor alone: the next `G` moves the merged mesh, not objects that are gone.
+  CHECK(app.selection_count() == 1);
+  CHECK(app.is_selected(0));
+  // One step, and a step over the document's *shape*: an undo that only rewrote the survivor's vertices
+  // would leave the swallowed objects deleted.
+  CHECK(app.undo_depth() == 1);
+  CHECK(app.undo_label() == "Join");
+  CHECK(app.last_operation().empty());  // `F9` adjusts a transform's numbers, and a join has none
+  CHECK(app.undo());
+  CHECK(app.object_count() == 3);
+  CHECK(scene.objects()[1].name == active_name);
+  CHECK(scene.objects()[1].mesh.positions.size() == 24);
+  CHECK(app.redo());
+  CHECK(app.object_count() == 2);
+  CHECK(scene.objects()[0].mesh.positions.size() == 48);
+  CHECK(app.undo());
+  CHECK(app.object_count() == 3);
+
+  // Three at once: one step, two objects fewer, and the survivor is still the last one clicked.
+  CHECK(app.select(0, false, &reason));
+  CHECK(app.select(1, true, &reason));
+  CHECK(app.select(2, true, &reason));
+  CHECK(app.selection_count() == 3);
+  CHECK(app.handle(press(Key::J, kCtrl)).operators == 1);
+  CHECK(app.object_count() == 1);
+  CHECK(scene.objects()[0].name == "lamp");
+  CHECK(scene.objects()[0].mesh.positions.size() == 72);
+  CHECK(app.undo_depth() == 1);
+  CHECK(app.undo());
+  CHECK(app.object_count() == 3);
+  CHECK(app.undo_depth() == 0);
+
+  // A hidden object is never part of a join: it cannot be selected (`A` skips it, a click cannot reach
+  // it), and the merge must not pull it in through the back door.
+  CHECK(scene.set_hidden(2, true));
+  // `A` is the reference's own answer to "what is there": it replaces the selection with everything the
+  // picture shows, so the hidden object falls out of it without a special case here.
+  CHECK(app.handle(press(Key::A)).operators == 1);
+  CHECK(app.selection_count() == 2);
+  CHECK(app.handle(press(Key::J, kCtrl)).operators == 1);
+  CHECK(app.object_count() == 2);
+  // The hidden one survived the merge with its own triangles, and it is still hidden.
+  CHECK(scene.objects()[1].hidden);
+  CHECK(scene.objects()[1].mesh.positions.size() == 24);
+  CHECK(app.undo());
+  CHECK(app.object_count() == 3);
+  CHECK(scene.objects()[2].hidden);  // a `Ctrl+Z` gives back the visibility it had, not a shown object
+  CHECK(scene.set_hidden(2, false));
+  CHECK(app.handle(press(Key::A)).operators == 1);
+
+  // A transform owns the vertices of the objects it moves, so a join during one is refused rather than
+  // erasing an object underneath the move.
+  CHECK(app.select(0, false, &reason));
+  CHECK(app.select(1, true, &reason));
+  CHECK(app.handle(press(Key::G)).operators == 1);
+  CHECK(app.modal_active());
+  CHECK(app.handle(press(Key::J, kCtrl)).refused == 1);
+  CHECK(app.object_count() == 3);
+  CHECK(app.handle(press(Key::Escape)).cancelled == 1);
+  CHECK(app.object_count() == 3);
+  CHECK(app.undo_depth() == 0);
+}
+
 void test_shift_d_copies_the_selection_and_moves_it_as_one_step() {
   // `object.duplicate_move`, `Shift+D` in the reference's `Object Mode` map: two things in one gesture -
   // the copies and the move that follows - and, in the reference, one undo step. That is the whole
@@ -5701,6 +5831,7 @@ void run_all() {
   test_h_hides_the_selection_and_alt_h_brings_it_back();
   test_x_deletes_the_selection_and_one_undo_brings_it_back();
   test_shift_d_copies_the_selection_and_moves_it_as_one_step();
+  test_ctrl_j_joins_the_selection_into_the_active_object();
   test_a_cancelled_move_leaves_no_step();
   test_the_history_is_bounded_and_a_new_edit_forgets_the_future();
   test_a_new_document_forgets_the_history();

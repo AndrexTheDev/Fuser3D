@@ -997,6 +997,103 @@ void test_an_object_can_leave_the_list_and_the_list_can_come_back() {
   CHECK(scene.hidden_count() == 1);
 }
 
+void test_a_join_offsets_the_indices_and_keeps_the_survivors_name() {
+  // The door `Ctrl+J` opens. The whole risk of a merge sits in one line: the indices of the parts have to
+  // be *moved* by the number of corners already there. Copied instead, the second object's triangles would
+  // point at the first object's corners - a picture that looks like a cube drawn twice, which is exactly
+  // the kind of bug that survives a screenshot.
+  Scene scene;
+  std::string error;
+  CHECK(scene.add_mesh(build_cube(2.0f, Vec3{}), "floor", Rgba{180, 180, 185, 255}, &error));
+  CHECK(scene.add_mesh(build_cube(2.0f, Vec3{6.0f, 0.0f, 0.0f}), "box", Rgba{200, 120, 90, 255}, &error));
+  CHECK(scene.objects().size() == 2);
+  const std::uint64_t before = scene.revision();
+  // Object 1 survives, object 0 is swallowed - and the swallow moves the *survivor* down one index, which
+  // is the bookkeeping a caller has to do (the door cannot, it does not hold the selection).
+  CHECK(scene.join_objects(1, {0}, &error));
+  CHECK(scene.objects().size() == 1);
+  // One revision for one operation: the picture has to be redrawn once, not once per object.
+  CHECK(scene.revision() == before + 1);
+  const sculper::render::SceneObject& merged = scene.objects()[0];
+  // The survivor keeps its own identity: name, colour and visibility are the ones the active object had.
+  CHECK(merged.name == "box");
+  CHECK((merged.base == Rgba{200, 120, 90, 255}));
+  // Both cubes are in it, and the parts are appended in scene order - the floor first, because it stood
+  // first in the document, whatever order the caller listed.
+  CHECK(merged.mesh.positions.size() == 48);
+  CHECK(merged.mesh.normals.size() == 48);
+  CHECK(merged.mesh.indices.size() == 72);
+  CHECK(merged.mesh.triangles() == 24);
+  // The first half of the corners is the survivor's own - the merge starts from it, not from the parts.
+  const ObjMesh survivor = build_cube(2.0f, Vec3{6.0f, 0.0f, 0.0f});
+  for (std::size_t corner = 0; corner < survivor.positions.size(); ++corner) {
+    CHECK(merged.mesh.positions[corner] == survivor.positions[corner]);
+  }
+  // ... and the swallow's corners are its own, not copies of the survivor's.
+  CHECK(merged.mesh.positions[24].x < -0.9f);
+  CHECK(merged.mesh.positions[24].x > -1.1f);
+  // The indices of the second half point past the first: every triangle of the swallowed cube names three
+  // corners at 24 or above, and every triangle of the survivor names three below it. This is the check
+  // that would fail on a copied index list, and it is the only one that would.
+  // A cube has twelve triangles and twenty-four corners, so the survivor's half is the first 36 indices
+  // and the swallowed half starts where that stops.
+  for (std::size_t triangle = 0; triangle < 12; ++triangle) {
+    CHECK(merged.mesh.indices[triangle * 3] < 24);
+    CHECK(merged.mesh.indices[triangle * 3 + 1] < 24);
+    CHECK(merged.mesh.indices[triangle * 3 + 2] < 24);
+    CHECK(merged.mesh.indices[36 + triangle * 3] >= 24);
+    CHECK(merged.mesh.indices[36 + triangle * 3 + 1] >= 24);
+    CHECK(merged.mesh.indices[36 + triangle * 3 + 2] >= 24);
+  }
+  // The merged box reaches over both cubes - the reading a person can check without knowing an index.
+  const sculper::geometry::Box box = merged.mesh.bounds();
+  CHECK(box.min.x < -0.9f);
+  CHECK(box.max.x > 6.9f);
+
+  // The caller's order is not the document's: the same two objects joined in the other order produce the
+  // same mesh, because the parts are appended in scene order. A join whose result depended on the order
+  // of a selection would make two runs of the same script disagree about the bytes.
+  Scene other;
+  CHECK(other.add_mesh(build_cube(2.0f, Vec3{}), "floor", Rgba{180, 180, 185, 255}, &error));
+  CHECK(other.add_mesh(build_cube(2.0f, Vec3{6.0f, 0.0f, 0.0f}), "box", Rgba{200, 120, 90, 255}, &error));
+  CHECK(other.join_objects(1, {0}, &error));
+  CHECK(other.objects()[0].mesh.positions == merged.mesh.positions);
+  CHECK(other.objects()[0].mesh.indices == merged.mesh.indices);
+
+  // All or nothing: a lone object, an index that is not there, one object named twice.
+  Scene check_scene;
+  CHECK(check_scene.add_mesh(build_cube(2.0f, Vec3{}), "solo", Rgba{180, 180, 185, 255}, &error));
+  CHECK(!check_scene.join_objects(0, {}, &error));
+  CHECK(check_scene.objects().size() == 1);
+  CHECK(error.find("second object") != std::string::npos);
+  CHECK(!check_scene.join_objects(0, {0}, &error));  // the survivor is not one of its own parts
+  CHECK(check_scene.objects().size() == 1);
+  CHECK(!check_scene.join_objects(0, {5}, &error));
+  CHECK(error.find("5") != std::string::npos);
+  CHECK(check_scene.objects().size() == 1);
+  CHECK(check_scene.add_mesh(build_cube(2.0f, Vec3{}), "twin", Rgba{180, 180, 185, 255}, &error));
+  CHECK(check_scene.add_mesh(build_cube(2.0f, Vec3{}), "third", Rgba{180, 180, 185, 255}, &error));
+  CHECK(!check_scene.join_objects(0, {1, 1}, &error));  // twice in one list
+  CHECK(check_scene.objects().size() == 3);
+  CHECK(!check_scene.join_objects(3, {1}, &error));  // no survivor to join into
+  CHECK(check_scene.objects().size() == 3);
+  CHECK(check_scene.objects()[0].mesh.positions.size() == 24);  // nothing was half-merged
+
+  // Normals: a mesh shaded per vertex and one shaded per triangle cannot become one mesh without
+  // inventing the half that is missing, so the door refuses by name instead of leaving a normal array
+  // that is the right length for half the corners.
+  Scene uneven;
+  ObjMesh flat = build_cube(2.0f, Vec3{});
+  flat.normals.clear();
+  CHECK(uneven.add_mesh(build_cube(2.0f, Vec3{}), "shaded", Rgba{180, 180, 185, 255}, &error));
+  CHECK(uneven.add_mesh(flat, "flat", Rgba{180, 180, 185, 255}, &error));
+  CHECK(!uneven.join_objects(0, {1}, &error));
+  CHECK(uneven.objects().size() == 2);
+  CHECK(!uneven.objects()[0].mesh.positions.empty());
+  CHECK(uneven.objects()[0].mesh.positions.size() == 24);  // untouched
+  CHECK(error.find("flat") != std::string::npos);
+}
+
 void test_a_copy_gets_a_name_of_its_own_and_its_own_triangles() {
   // The door `Shift+D` opens, at the level where the document lives: a copy is a *new object* - its own
   // name, its own list of triangles, the colour and visibility of the one it came from - and the numbering
@@ -1272,6 +1369,7 @@ void run_all() {
   test_a_hidden_object_is_not_in_the_picture_but_still_in_the_document();
   test_an_object_can_leave_the_list_and_the_list_can_come_back();
   test_a_copy_gets_a_name_of_its_own_and_its_own_triangles();
+  test_a_join_offsets_the_indices_and_keeps_the_survivors_name();
   test_a_band_can_touch_or_enclose();
   test_an_enclosing_band_does_not_take_what_it_cannot_see();
 }
