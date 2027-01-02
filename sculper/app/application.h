@@ -688,6 +688,13 @@ class Application {
   /// whole selection, and none at all when everything is already centred: a step that changes nothing is a
   /// step the user would find on the undo stack and wonder about.
   bool clear_location();
+
+  /// `Ctrl+1`..`Ctrl+5`: subdivides the selection with `level` rounds of Catmull-Clark, and takes one step
+  /// for the whole selection. The price of a build without modifiers is paid here and stated in the code:
+  /// the level is applied to the vertices, so it cannot be read back - `Ctrl+2` after `Ctrl+1` is a second
+  /// round, not a level of two - and a shape-changing step is a `whole` step, because the live document no
+  /// longer has the same number of vertices in it.
+  bool subdivide_selection(std::uint32_t level);
   /// `sculper.recalculate_normals` - `Shift+N`, the reference's `mesh.normals_make_consistent` in the
   /// layer this build does not have. Writes the derived normals of every selected object and takes one
   /// undo step, but only if something changed: a key that would produce an undo step over an unchanged

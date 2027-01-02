@@ -1262,6 +1262,29 @@ Golden-Images gegen Referenz-Blender mit dokumentierter Toleranz.
    Operator (einundvierzig). 3362 Checks in `test_application`, 2125 in `test_headless`, 589 in
    `test_scene`, 50.603 insgesamt.
 
+   *Vorhanden (neu):* **`Ctrl+1…5` unterteilt die Auswahl** — `object.subdivision_set`, die erste
+   Operation, die Geometrie *erzeugt* statt sie zu verschieben, und der erste Operator, der eine
+   **Ganzzahl** aus einer Keymap-Zeile liest (`read_int_arg`; `1.0`, `"1"` und `one` sind Ablehnungen und
+   kein Standardwert). Das Schema ist **Catmull-Clark**, weil es das der Referenz *und* das richtige ist:
+   es ist für beliebige Vielecke definiert, unterteilt also Dreiecke wie Vierecke, und eine zweite Runde
+   arbeitet auf den Vierecken der ersten. Drei Geständnisse gehören dazu. **Der Käfig wird vorher
+   verschweißt** — ein Würfel kommt mit 24 Ecken an (eine pro Flächenecke, für die flache Normale), und
+   eine Unterteilung, die diese Indizes ernst nähme, zöge sechs unverbundene Blätter zu sechs runden
+   Scheiben auseinander; verschweißt wird nach *exakter* Gleichheit, weil zwei Ecken, die nur ungefähr
+   übereinstimmen, eine gebaute Naht sind. **Es gibt keinen Modifier-Stack** — das Level wandert in die
+   Eckpunkte und ist danach nicht ablesbar, also ist `Ctrl+1` zweimal eine zweite *Runde* statt eines
+   Levels von eins, `relative` wird abgelehnt (es gibt kein vorhandenes Level, relativ zu dem es wäre) und
+   `Ctrl+0` ebenfalls (es gibt keine Einstellung, die man auf null setzen könnte — `Ctrl+Z` ist der Weg
+   zurück), während `ensure_modifier` genau dadurch beantwortet ist, dass das Level danach wirkt. **Die
+   Stufe ist `whole`** (die Vertex-Zahl ändert sich) und das Budget wird gegen die Summe geprüft: eine
+   halbe Unterteilung wären zwei verschiedene Formen in einem Dokument. Die Zahlen sind nachprüfbar und im
+   Test festgenagelt: ein Würfel (8 verschweißte Ecken, 18 Kanten, 12 Dreiecke) hat bei Level 1 38
+   Eckpunkte und 72 Dreiecke, bei Level 2 146 und 288, und ein *Viereck*-Käfig ergibt nach einer Runde
+   exakt das Volumen **5/12** — die geschlossene Form aus der Literatur statt „sieht rund aus"; die
+   Kastenmaße bleiben bei Level 1 unverändert, weil ein Flächenpunkt auf seiner Fläche liegt. Der Kanal
+   kennt dafür jetzt die Zahlennamen `zero`…`nine`. Ein neuer Operator (zweiundvierzig). 3416 Checks in
+   `test_application`, 2162 in `test_headless`, 619 in `test_scene`, 418 in `test_mesh`, 50.764 insgesamt.
+
    Dazu `sculper/shell/input/ime.{h,cc}` für die Eingabemethoden. Die Regel, die zählt: **eine
    offene Komposition schluckt die Tastatur.** Enter schließt ab, Escape verwirft, alles andere
    gehört dem IME — sonst feuert das Tippen von „ni" in einer japanischen Komposition die Tasten N

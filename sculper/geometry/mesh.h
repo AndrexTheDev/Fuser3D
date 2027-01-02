@@ -171,4 +171,32 @@ class Mesh {
   MeshReport report_{};
 };
 
+/// Catmull-Clark subdivision: `levels` rounds of the reference's own scheme, on a cage of n-gons.
+///
+/// One round replaces every polygon with one quad per corner, which is why the algorithm is the one the
+/// reference uses and not a triangle scheme: it is defined for *any* polygon, so a cage of triangles and
+/// a cage of quads both subdivide, and a second round works on the quads the first one made.
+///
+/// The rules are the published ones, and each one has a job:
+///
+///  * **A face point is the centroid of its polygon.** It becomes the centre of the quads that replace
+///    the polygon, so a polygon contributes nothing but its middle.
+///  * **An edge point is the average of its two ends and the two face points beside it** - the reason a
+///    subdivided cube turns into a rounded shape instead of a bag of flat panels. An edge with only one
+///    polygon (a boundary) has no second face point and gets the plain midpoint; a non-manifold edge
+///    (three or more polygons) uses the first two and is *counted* in the report of the result, so the
+///    caller can see that the cage was not a surface.
+///  * **An old vertex moves to `(F + 2R + (n-3)P) / n`**, where `F` is the average of the face points
+///    around it, `R` the average of the *midpoints* of its edges and `n` its valence. That is the whole
+///    smoothing: a vertex with three neighbours moves further than one with six, which is what turns a
+///    cube's corners into the rounded ones and leaves a flat grid's inner vertices where they are.
+///  * **A vertex on a boundary moves to `(m1 + 6P + m2) / 8`**, with `m1`/`m2` the midpoints of its two
+///    boundary edges: the boundary of an open surface has to stay a boundary curve, and the interior rule
+///    would pull it inwards. A vertex with one boundary edge (a corner of a fan) stays where it is.
+///
+/// The result is a `Mesh`, so the caller decides what to do with the quads: the render mesh triangulates
+/// them, a test can ask for the polygons. Normals are not carried - a subdivided surface has its own, and
+/// `vertex_normal()` answers them.
+Mesh catmull_clark(const Mesh& cage, std::uint32_t levels);
+
 }  // namespace sculper::geometry

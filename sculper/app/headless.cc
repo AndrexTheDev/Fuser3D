@@ -478,6 +478,20 @@ bool named_key(const std::string& name, sculper::shell::input::Key* key) {
     *key = Key::Home;
     return true;
   }
+  // The number row, by its English names: `Ctrl+1`..`Ctrl+5` are the subdivision rows of the reference's
+  // `Object Mode` keymap, and a stream that could not say `two` could not reach them. Spelled out rather
+  // than as digits so that a stream never has to quote a key name into a number.
+  if (name == "zero" || name == "one" || name == "two" || name == "three" || name == "four" ||
+      name == "five" || name == "six" || name == "seven" || name == "eight" || name == "nine") {
+    static constexpr const char* kNames[10] = {"zero", "one",   "two",   "three", "four",
+                                               "five", "six",   "seven", "eight", "nine"};
+    for (std::uint16_t index = 0; index < 10U; ++index) {
+      if (name != kNames[index]) continue;
+      *key = static_cast<Key>(static_cast<std::uint16_t>(Key::Digit0) + index);
+      return true;
+    }
+    return false;
+  }
   // `Del` is the second key of `object.delete`: `X` and `Del` are one operator with four rows, and a
   // stream that could only say `x` could not reach the row that carries the other arguments.
   if (name == "delete") {
@@ -1356,7 +1370,8 @@ bool HeadlessSession::execute(const HeadlessCommand& command, std::string* resul
         } else if (!named_key(key_name, &event.key)) {
           failure = "\"key\" is not a name this layer knows: letters a-z, escape, space, enter, tab, "
                     "backspace, delete, home, pageup, pagedown, f9, leftshift, rightshift, leftalt, leftctrl, "
-                    "rightctrl, numpad0, numpad1, numpad3, numpad5, numpad7, numpaddecimal";
+                    "rightctrl, zero..nine, numpad0, numpad1, numpad3, numpad5, numpad7, "
+                    "numpaddecimal";
           ok = false;
         } else {
           // `key` is a press and `keyup` the release that ends it. The distinction exists because two

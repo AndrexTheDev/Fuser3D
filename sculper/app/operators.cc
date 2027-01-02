@@ -18,6 +18,7 @@ constexpr OperatorEntry kOperators[] = {
     {"ed.undo", Operator::kUndo},
     {"object.join", Operator::kJoin},
     {"object.location_clear", Operator::kClearLocation},
+    {"object.subdivision_set", Operator::kSubdivisionSet},
     {"object.select_all", Operator::kSelectAll},
     {"screen.redo_last", Operator::kRedoLast},
     {"sculper.autoconstrain", Operator::kAutoConstrain},
@@ -190,6 +191,41 @@ bool read_string_arg(std::string_view args, std::string_view key, std::string_vi
   std::size_t cursor = at + pattern.size();
   while (cursor < args.size() && (args[cursor] == ',' || args[cursor] == ' ')) ++cursor;
   return read_quoted(args, cursor, out) != std::string_view::npos;
+}
+
+bool read_int_arg(std::string_view args, std::string_view key, int* out) {
+  if (out == nullptr || key.empty()) return false;
+  std::string pattern;
+  pattern.reserve(key.size() + 2);
+  pattern.push_back('"');
+  pattern.append(key);
+  pattern.push_back('"');
+  const std::size_t at = args.find(pattern);
+  if (at == std::string_view::npos) return false;
+  std::size_t cursor = at + pattern.size();
+  while (cursor < args.size() && (args[cursor] == ',' || args[cursor] == ' ')) ++cursor;
+  // A bare integer, or nothing: no sign of a quote, a decimal point or a word has a meaning here. The
+  // value is checked against the operator's own range by the caller, because only the caller knows it.
+  if (cursor >= args.size()) return false;
+  bool negative = false;
+  if (args[cursor] == '-') {
+    negative = true;
+    ++cursor;
+  }
+  if (cursor >= args.size() || args[cursor] < '0' || args[cursor] > '9') return false;
+  int value = 0;
+  while (cursor < args.size() && args[cursor] >= '0' && args[cursor] <= '9') {
+    const int digit = args[cursor] - '0';
+    if (value > (2147483647 - digit) / 10) return false;  // an overflow is not a level
+    value = value * 10 + digit;
+    ++cursor;
+  }
+  // The digits have to end at a separator or at the end of the list - `12x` is not `12`.
+  if (cursor < args.size() && args[cursor] != ']' && args[cursor] != ',' && args[cursor] != ' ') {
+    return false;
+  }
+  *out = negative ? -value : value;
+  return true;
 }
 
 bool read_bool_arg(std::string_view args, std::string_view key, bool* out) {

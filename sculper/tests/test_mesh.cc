@@ -554,6 +554,109 @@ void test_triangles_are_polygons_too() {
         2);
 }
 
+void test_catmull_clark_turns_every_corner_into_a_quad() {
+  // The scheme `Ctrl+1`..`Ctrl+5` name: one round replaces each polygon with one quad per corner, so the
+  // counts are the first thing to be right. A triangulated cube (8 vertices, 18 edges, 12 triangles) has
+  // 36 corners, so one round makes 36 quads and 8 + 12 + 18 = 38 vertices - and stays a closed,
+  // consistently oriented surface, because a subdivision that opened a hole would be worse than none.
+  const std::vector<Vec3> positions = cube_positions();
+  std::vector<std::uint32_t> triangles;
+  const std::vector<std::uint32_t> corners = cube_corners();
+  for (std::uint32_t face = 0; face < 6; ++face) {
+    const std::uint32_t base = face * 4;
+    triangles.insert(triangles.end(), {corners[base + 0], corners[base + 1], corners[base + 2]});
+    triangles.insert(triangles.end(), {corners[base + 0], corners[base + 2], corners[base + 3]});
+  }
+  const Mesh cage = Mesh::from_triangles(positions.data(), 8, triangles.data(), 12);
+  const Mesh once = sculper::geometry::catmull_clark(cage, 1);
+  CHECK(once.report().clean());
+  CHECK(once.vertex_count() == 8 + 12 + 18);
+  CHECK(once.polygon_count() == 36);          // one quad per corner of the cage
+  CHECK(once.loop_count() == 36 * 4);
+  CHECK(once.edge_count() == 72);             // two quads meet on every interior edge
+  CHECK(once.is_manifold());
+  CHECK(once.is_consistently_oriented());
+  // Every edge of the result is used twice: a closed cage stays closed, and Euler's characteristic is the
+  // number that says so without looking at a picture.
+  CHECK(static_cast<std::int32_t>(once.vertex_count()) - static_cast<std::int32_t>(once.edge_count()) +
+            static_cast<std::int32_t>(once.polygon_count()) ==
+        2);
+  // The shape shrinks: the corners move inwards, so the volume of the subdivided cube is smaller than the
+  // cage's - the smoothing is what the operator is for, and a subdivision that *grew* an object would
+  // push it through everything next to it. The number is not round because the cage is triangulated: the
+  // diagonal of every face is a real edge with a real edge point, and those points hold the surface out.
+  CHECK(once.signed_volume() > 0.0);
+  CHECK(once.signed_volume() < cage.signed_volume());
+  CHECK_NEAR(once.signed_volume(), 0.620062, 1e-4);
+  // The *box* does not shrink at the first level, and that is not a bug: a face point is the centroid of
+  // its polygon and therefore lies **on** the face, so the subdivided surface still touches the cube's
+  // six planes. Only from the second level on does the outline pull inwards.
+  const Box box = once.bounds();
+  CHECK_NEAR(box.min.x, 0.0f, 1e-6f);
+  CHECK_NEAR(box.max.x, 1.0f, 1e-6f);
+  CHECK_NEAR(box.centre().x, 0.5f, 1e-5f);
+  CHECK_NEAR(box.centre().y, 0.5f, 1e-5f);
+  CHECK_NEAR(box.centre().z, 0.5f, 1e-5f);
+  const Box second = sculper::geometry::catmull_clark(cage, 2).bounds();
+  CHECK(second.min.x > box.min.x);
+  CHECK(second.max.x < box.max.x);
+
+  // A second round subdivides the quads the first one made, which is why the scheme is the reference's and
+  // not a triangle one: 36 quads with 144 corners make 144 quads.
+  const Mesh twice = sculper::geometry::catmull_clark(cage, 2);
+  CHECK(twice.report().clean());
+  CHECK(twice.polygon_count() == 144);
+  CHECK(twice.is_manifold());
+  CHECK(twice.signed_volume() < once.signed_volume());
+  // ... and the levels do not commute with a broken cage: zero levels is the cage itself, byte for byte.
+  const Mesh none = sculper::geometry::catmull_clark(cage, 0);
+  CHECK(none.vertex_count() == cage.vertex_count());
+  CHECK(none.polygon_count() == cage.polygon_count());
+  CHECK(none.position(0).x == cage.position(0).x);
+
+  // A quad cage (the shape the reference's own cube has) subdivides into four quads per face, and this is
+  // where the difference between the two cages shows: the same scheme, a different input.
+  std::uint32_t sizes[6] = {4, 4, 4, 4, 4, 4};
+  const Mesh quads = Mesh::from_faces(positions.data(), 8, sizes, 6, corners.data(), 24);
+  CHECK(quads.polygon_count() == 6);
+  const Mesh rounded = sculper::geometry::catmull_clark(quads, 1);
+  CHECK(rounded.polygon_count() == 24);
+  CHECK(rounded.vertex_count() == 8 + 6 + 12);
+  CHECK(rounded.is_manifold());
+  CHECK(rounded.signed_volume() < quads.signed_volume());
+  // The quad cage's result is *rounder* than the triangle cage's - and the number is exact: one level of
+  // Catmull-Clark on a unit cube gives a volume of 5/12, a closed form that has been in the textbooks
+  // since the scheme was published. That is the check this whole file is worth: not "it looks round", but
+  // the number a mathematician would predict.
+  CHECK_NEAR(rounded.signed_volume(), 5.0 / 12.0, 1e-6);
+  CHECK(rounded.signed_volume() < once.signed_volume());
+  // The triangular cage keeps the diagonal edges, and their edge points hold the surface *out*: the same
+  // scheme on a stiffer cage gives a fuller shape, not a different algorithm.
+  CHECK(rounded.vertex_count() < once.vertex_count());
+
+  // An open surface keeps its boundary: a single quad has four boundary edges, and its subdivided form has
+  // eight - the outline stays an outline instead of shrinking towards the middle.
+  std::uint32_t one = 4;
+  const std::uint32_t square[4] = {0, 1, 2, 3};
+  const Vec3 flat[4] = {Vec3{0, 0, 0}, Vec3{1, 0, 0}, Vec3{1, 1, 0}, Vec3{0, 1, 0}};
+  const Mesh sheet = Mesh::from_faces(flat, 4, &one, 1, square, 4);
+  const Mesh sheet_once = sculper::geometry::catmull_clark(sheet, 1);
+  CHECK(sheet_once.polygon_count() == 4);
+  CHECK(sheet_once.is_manifold());
+  std::uint32_t boundary = 0;
+  for (std::uint32_t edge = 0; edge < sheet_once.edge_count(); ++edge) {
+    if (sheet_once.is_boundary(edge)) ++boundary;
+  }
+  CHECK(boundary == 8);
+  // The corners of the open square are corners of a fan (two boundary edges), so they stay put; the
+  // surface does not pull itself inwards from its rim.
+  const Box sheet_box = sheet_once.bounds();
+  CHECK_NEAR(sheet_box.min.x, 0.0f, 1e-6f);
+  CHECK_NEAR(sheet_box.max.x, 1.0f, 1e-6f);
+  CHECK_NEAR(sheet_box.min.y, 0.0f, 1e-6f);
+  CHECK_NEAR(sheet_box.max.y, 1.0f, 1e-6f);
+}
+
 void test_a_large_grid_is_built_in_a_single_pass() {
   // A 40x40 grid of quads: 1 600 polygons, 41x41 vertices, 3 200 edges. The point is that the build
   // is linear and the edge hashing holds: a bug there shows up as 6 400 edges instead of 3 200.
@@ -695,6 +798,7 @@ void run_all() {
   test_the_bounds_are_the_bounds_of_a_cube();
   test_triangles_are_polygons_too();
   test_a_large_grid_is_built_in_a_single_pass();
+  test_catmull_clark_turns_every_corner_into_a_quad();
   test_a_polygon_that_uses_an_edge_twice_is_still_a_polygon();
   test_a_corner_that_repeats_its_neighbour_makes_no_edge();
   test_the_grid_normals_point_up_and_the_rim_leans_outwards();

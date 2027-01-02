@@ -997,6 +997,63 @@ void test_an_object_can_leave_the_list_and_the_list_can_come_back() {
   CHECK(scene.hidden_count() == 1);
 }
 
+void test_a_subdivision_welds_the_cage_and_the_budget_holds_the_door() {
+  // The door `Ctrl+1`..`Ctrl+5` open. Two things can go wrong here that a picture would not show: a cage
+  // that was *not* welded (a cube arrives with one corner per face, and a subdivision that took those
+  // indices seriously would pull six panels apart), and a door that wrote half of its work before the
+  // budget said no. Both are checked here, on numbers.
+  Scene scene;
+  std::string error;
+  CHECK(scene.add_primitive(Primitive::kCube, 2.0f, Vec3{}, Rgba{200, 150, 90, 255}, &error));
+  CHECK(scene.objects()[0].mesh.positions.size() == 24);  // split corners: one per face corner
+  CHECK(scene.objects()[0].mesh.triangles() == 12);
+  const std::uint64_t before = scene.revision();
+  // A level of zero is "no subdivision", which this build cannot be *told*: the level lives in the
+  // vertices. A level of six is a number nobody asked for. Both are refusals with a sentence, and neither
+  // touches the document.
+  CHECK(!scene.subdivide_objects({0}, 0, &error));
+  CHECK(error.find("1 to 5") != std::string::npos);
+  CHECK(!scene.subdivide_objects({0}, 6, &error));
+  CHECK(!scene.subdivide_objects({0, 0}, 1, &error));  // one object twice in one call
+  CHECK(error.find("twice") != std::string::npos);
+  CHECK(!scene.subdivide_objects({3}, 1, &error));
+  CHECK(scene.objects()[0].mesh.triangles() == 12);  // nothing was written by a refusal
+  CHECK(scene.revision() == before);
+
+  // One level of the *welded* cube: 8 corners, 18 edges, 12 triangles become 38 vertices and 36 quads -
+  // 72 triangles once the render mesh has its say. The weld is what makes that number: 24 unconnected
+  // corners would have given 24 separate patches.
+  CHECK(scene.subdivide_objects({0}, 1, &error));
+  CHECK(scene.revision() == before + 1);  // one operation, one revision
+  const sculper::render::SceneObject& smooth = scene.objects()[0];
+  CHECK(smooth.name == "cube 2");
+  CHECK((smooth.base == Rgba{200, 150, 90, 255}));  // a subdivision is not a new material
+  CHECK(smooth.mesh.positions.size() == 38);
+  CHECK(smooth.mesh.normals.size() == 38);  // one normal per vertex, from the subdivided surface
+  CHECK(smooth.mesh.triangles() == 72);
+  CHECK(scene.triangles() == 72);
+  // The subdivided cube is smaller than the cage - the smoothing pulled the corners in - and its normals
+  // are not the six flat directions of a cube any more.
+  const sculper::geometry::Box box = smooth.mesh.bounds();
+  CHECK(box.min.x == -1.0f);  // the face centres still lie on the original planes
+  CHECK(box.max.x == 1.0f);
+  CHECK(smooth.mesh.normals[0].x != 0.0f || smooth.mesh.normals[0].y != 0.0f);
+
+  // The budget is a door and not a suggestion: two cubes would need 144 triangles in a scene that allows
+  // 100, so *neither* is subdivided. Half a subdivision is two different shapes in one document, and no
+  // undo step could say which was which.
+  Scene tight(sculper::render::SceneLimits{4, 100, 400});
+  CHECK(tight.add_primitive(Primitive::kCube, 2.0f, Vec3{}, Rgba{200, 150, 90, 255}, &error));
+  CHECK(tight.add_primitive(Primitive::kCube, 2.0f, Vec3{5.0f, 0.0f, 0.0f},
+                            Rgba{200, 150, 90, 255}, &error));
+  CHECK(tight.subdivide_objects({0}, 1, &error));           // 12 -> 72 triangles: fits under 100
+  CHECK(tight.objects()[0].mesh.triangles() == 72);
+  CHECK(!tight.subdivide_objects({0, 1}, 1, &error));       // 72 + 72 + 12 more: over the limit
+  CHECK(tight.objects()[0].mesh.triangles() == 72);         // the first object was not touched again
+  CHECK(tight.objects()[1].mesh.triangles() == 12);
+  CHECK(error.find("triangles") != std::string::npos);
+}
+
 void test_a_join_offsets_the_indices_and_keeps_the_survivors_name() {
   // The door `Ctrl+J` opens. The whole risk of a merge sits in one line: the indices of the parts have to
   // be *moved* by the number of corners already there. Copied instead, the second object's triangles would
@@ -1370,6 +1427,7 @@ void run_all() {
   test_an_object_can_leave_the_list_and_the_list_can_come_back();
   test_a_copy_gets_a_name_of_its_own_and_its_own_triangles();
   test_a_join_offsets_the_indices_and_keeps_the_survivors_name();
+  test_a_subdivision_welds_the_cage_and_the_budget_holds_the_door();
   test_a_band_can_touch_or_enclose();
   test_an_enclosing_band_does_not_take_what_it_cannot_see();
 }

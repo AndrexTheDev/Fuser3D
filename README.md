@@ -12,7 +12,7 @@
 > Regeln in ausführbare Prüfungen verwandeln: Brand-Konformanz, Theme-Generierung, Build-Bootstrap,
 > SDNA-Konformanz, bpy-API-Diff, Add-on-Korpus, Exporter-Golden-Files, Blenders eigene
 > Python-Testsuite und der Keymap-Abgleich — zusammen ein Performance-Vertrag mit 880
-> Python-Tests, 50.603 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
+> Python-Tests, 50.764 C++-Checks und CI-Gates in `.github/workflows/quality.yml` — 22 Jobs, darunter
 > ASan+UBSan+LSan, ein zweiter Compiler (clang), die Pyflakes-Regeln für Python, mypy über alle
 > Werkzeuge (Produktionscode bei null Fehlern), die
 > SDNA-Parität gegen die Referenz und ein Gate, das die **hier genannten Zahlen** mit dem
@@ -402,7 +402,7 @@ wäre. Die Tasten sind inzwischen Daten — der Abschnitt darunter.
 Im Shell-Code steht kein `if (ctrl && key == 'S')`. Eine Taste ist ein Ereignis, das Ereignis geht
 durch einen **Stapel von Keymaps**, und was herauskommt, ist ein Operatorname. Die Keymaps sind
 Blenders eigene, aus `sdna/keymap-5.2.json` generiert: 280 Keymaps, 3.095 Bindings. Die Anwendung hatte
-damit drei Operatoren (heute einundvierzig, siehe die nächsten Abschnitte). Der Abstand zwischen 3.095 und drei
+damit drei Operatoren (heute zweiundvierzig, siehe die nächsten Abschnitte). Der Abstand zwischen 3.095 und drei
 ist der Punkt dieses Schritts — er wird **gezählt**, nicht überspielt.
 
 ```
@@ -1758,6 +1758,48 @@ $ printf '%s\n' '{"op":"window","width":900,"height":600}' \
 # … "undone":true,"objects":2
 # … "name":"cube 2",…,"triangles":12,"edges":18,"euler":2,"count":2
 #   (ein Undo bringt das Objekt *ganz* zurück — zwölf Dreiecke, achtzehn Kanten, keine Punktwolke)
+```
+
+### `Ctrl+1…5` unterteilt — die erste Operation, die Geometrie *erzeugt*
+
+`Ctrl+1` bis `Ctrl+5` sind `object.subdivision_set`: Catmull-Clark, das Schema der Referenz, mit dem Level
+aus der Tastenreihe. Vier Dinge sind daran Arbeit, und drei davon sind Geständnisse:
+
+* **Das Schema ist das der Referenz**, weil es das richtige ist: Catmull-Clark ist für *beliebige* Vielecke
+  definiert, also unterteilt es Dreiecke und Vierecke, und eine zweite Runde arbeitet auf den Vierecken der
+  ersten. Der Beweis, an dem der Test hängt: ein Würfelkäfig aus sechs Vierecken ergibt nach einer Runde
+  exakt das Volumen **5/12** — die geschlossene Form aus der Literatur, nicht „sieht rund aus".
+* **Der Käfig wird vorher verschweißt.** Ein Würfel kommt mit 24 Ecken an (eine pro Flächenecke, weil eine
+  flache Fläche ihre eigene Normale braucht). Eine Unterteilung, die diese Indizes ernst nähme, sähe sechs
+  unverbundene Blätter und zöge sie zu sechs runden Scheiben auseinander. Verschweißt wird nach **exakter**
+  Gleichheit: zwei Ecken, die aufs letzte Bit übereinstimmen, stehen an einem Ort; zwei, die nur ungefähr
+  übereinstimmen, sind eine Naht, die jemand gebaut hat — und die zu verschweißen würde Geometrie bewegen.
+* **Es gibt keinen Modifier-Stack.** Das Level wandert in die Eckpunkte und ist danach nicht mehr ablesbar.
+  Das ist der Preis, und er wird bezahlt, wo er anfällt: `Ctrl+1` zweimal ist eine **zweite Runde**, nicht
+  ein Level von eins, und `relative` („ein Level *über* dem vorhandenen") wird abgelehnt, weil es kein
+  vorhandenes gibt. `Ctrl+0` — „keine Unterteilung" — ist aus demselben Grund eine Ablehnung: es gibt keine
+  Einstellung, die man auf null setzen könnte; `Ctrl+Z` ist der Weg zurück. `ensure_modifier` dagegen ist
+  beantwortet: dass das Level *danach wirkt*, ist genau, was die Zeile will.
+* **Die Zahlen sind nachprüfbar.** Aus einem Würfel (8 verschweißte Ecken, 18 Kanten, 12 Dreiecke = 36
+  Ecken) werden bei Level 1 38 Eckpunkte und 36 Vierecke — 72 Dreiecke im Render-Mesh —, bei Level 2 146
+  Eckpunkte und 288 Dreiecke. Die Kastenmaße bleiben bei Level 1 **unverändert**: ein Flächenpunkt ist der
+  Schwerpunkt seiner Fläche und liegt damit *auf* ihr; erst ab Level 2 zieht sich der Umriss nach innen.
+* **Eine Stufe, alles oder nichts.** Ein Schritt `Subdivision` für die ganze Auswahl (`whole`, weil die
+  Vertex-Zahl sich ändert), und das Budget wird gegen die *Summe* geprüft: Level 5 auf einer Kugel sind
+  5.760 Dreiecke für ein Objekt, und eine halbe Unterteilung wären zwei verschiedene Formen in einem
+  Dokument.
+
+Nebenbei: `read_int_arg` ist der erste Leser für eine **Ganzzahl** aus einer Keymap-Zeile — `1.0`, `"1"`
+und `one` sind Ablehnungen, kein Standardwert; und der Kanal kennt jetzt die Zahlennamen `zero`…`nine`, weil
+sonst keine Zeile der Tastenreihe erreichbar wäre. Ein neuer Operator (zweiundvierzig).
+
+```
+$ printf '%s\n' '{"op":"window","width":900,"height":600}' \
+               '{"op":"scene.add","primitive":"cube","size":2}' \
+               '{"op":"frame.select","index":0}' \
+               '{"op":"input.event","kind":"key","key":"two","ctrl":true}' '{"op":"input.drain"}' | sculper --headless
+# … "operator":"object.subdivision_set","undo":1,"undo_label":"Subdivision"
+#   (aus 12 Dreiecken werden 288: 146 Eckpunkte, 144 Vierecke, zwei Runden Catmull-Clark)
 ```
 
 ### `Alt+G` holt ein Objekt an den Ursprung — und `Alt+R`/`Alt+S` bleiben gezählt

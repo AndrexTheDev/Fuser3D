@@ -1461,14 +1461,16 @@ void test_the_keyboard_is_data_not_a_switch() {
   CHECK(app.selection_count() == 2);
   CHECK(app.last_operator() == "object.select_all");
 
-  // The operator table itself: forty-one names, and the ones that are ours are namespaced so they
+  // The operator table itself: forty-two names, and the ones that are ours are namespaced so they
   // cannot be mistaken for Blender operators.
-  CHECK(sculper::app::operator_count() == 41);
+  CHECK(sculper::app::operator_count() == 42);
   CHECK(sculper::app::find_operator("object.delete") == sculper::app::Operator::kDelete);
   CHECK(sculper::app::find_operator("object.duplicate_move") == sculper::app::Operator::kDuplicate);
   CHECK(sculper::app::find_operator("object.join") == sculper::app::Operator::kJoin);
   CHECK(sculper::app::find_operator("object.location_clear") ==
         sculper::app::Operator::kClearLocation);
+  CHECK(sculper::app::find_operator("object.subdivision_set") ==
+        sculper::app::Operator::kSubdivisionSet);
   // `Alt+R` and `Alt+S` are *not* operators, deliberately: no rotation and no scale are stored in this
   // build, so a row that claimed to clear them would promise state that does not exist.
   CHECK(sculper::app::find_operator("object.rotation_clear") == sculper::app::Operator::kNone);
@@ -5262,6 +5264,113 @@ void test_x_deletes_the_selection_and_one_undo_brings_it_back() {
   CHECK(app.object_count() == 3);
 }
 
+void test_ctrl_1_subdivides_the_selection_with_catmull_clark() {
+  // `object.subdivision_set`, `Ctrl+1`..`Ctrl+5` in the reference's `Object Mode` map: the first operation
+  // here that *adds* geometry, and the first operator that reads an integer property out of a keymap row.
+  // The scheme is the reference's own (Catmull-Clark), the level is applied to the vertices because there
+  // is no modifier stack - and that price is what the test has to show as well as the shape.
+  Application app;
+  std::string reason;
+  CHECK(app.open(settings_for(1200, 700), &reason));
+  sculper::render::Scene scene;
+  CHECK(add_cube(scene, &reason));
+  app.set_scene(&scene);
+  app.render();
+  const auto press = [](Key key, sculper::shell::input::ModifierMask mods = 0u) {
+    Event event;
+    event.kind = EventKind::KeyPress;
+    event.key = key;
+    event.mods = mods;
+    return event;
+  };
+  using sculper::shell::input::kCtrl;
+
+  // Without a selection there is nothing to subdivide, and the key names itself in the report.
+  CHECK(app.handle(press(Key::Digit2, kCtrl)).refused == 1);
+  CHECK(app.last_operator() == "object.subdivision_set");
+  CHECK(app.undo_depth() == 0);
+  CHECK(scene.objects()[0].mesh.triangles() == 12);
+
+  // Level 2 on the cube: the welded cage has 8 corners, 18 edges and 12 triangles, so two rounds give 146
+  // vertices and 144 quads - 288 triangles, because the render mesh triangulates the quads two by two.
+  CHECK(app.select(0, false, &reason));
+  CHECK(app.handle(press(Key::Digit2, kCtrl)).operators == 1);
+  CHECK(app.last_operator() == "object.subdivision_set");
+  CHECK(app.object_count() == 1);  // a subdivision adds geometry, not objects
+  CHECK(app.selection_count() == 1);
+  CHECK(scene.objects()[0].mesh.positions.size() == 146);
+  CHECK(scene.objects()[0].mesh.triangles() == 288);
+  CHECK(app.undo_depth() == 1);
+  CHECK(app.undo_label() == "Subdivision");
+  // `F9` has nothing to adjust: the level is in the vertices now, and a panel that offered to change it
+  // would have to redo the subdivision from a cage that no longer exists.
+  CHECK(app.last_operation().empty());
+
+  // One `Ctrl+Z` gives the cube back, byte for byte; the redo subdivides again.
+  CHECK(app.undo());
+  CHECK(scene.objects()[0].mesh.positions.size() == 24);
+  CHECK(scene.objects()[0].mesh.triangles() == 12);
+  CHECK(app.redo());
+  CHECK(scene.objects()[0].mesh.positions.size() == 146);
+
+  // The price of a build without modifiers, stated as a test: `Ctrl+1` twice is *three* rounds, not one.
+  // The second press subdivides what is there, because the level cannot be read back out of the vertices.
+  CHECK(app.select(0, false, &reason));
+  CHECK(app.handle(press(Key::Digit1, kCtrl)).operators == 1);
+  CHECK(scene.objects()[0].mesh.triangles() > 288);
+  CHECK(app.undo_depth() == 2);
+  CHECK(app.undo());
+  CHECK(app.undo());
+  CHECK(scene.objects()[0].mesh.triangles() == 12);
+
+  // `Ctrl+0` asks for no subdivision - a *setting*, which this build cannot express. It is refused with
+  // the key's name rather than quietly doing nothing, and the document does not change.
+  CHECK(app.select(0, false, &reason));
+  CHECK(app.handle(press(Key::Digit0, kCtrl)).refused == 1);
+  CHECK(app.last_operator() == "object.subdivision_set");
+  CHECK(app.undo_depth() == 0);
+  CHECK(scene.objects()[0].mesh.triangles() == 12);
+
+  // A level above the reference's range is refused too: the rows offer one to five, and six would be a
+  // number this build invented rather than one the data names.
+  CHECK(app.user_keymap() != nullptr);
+  app.user_keymap()->at(0).op = "object.subdivision_set";
+  app.user_keymap()->at(0).args = "[[\"level\",6]]";
+  CHECK(app.handle(press(Key::Escape)).refused == 1);
+  // `relative` asks for a level on top of a stored one, and there is no stored one: refused, not turned
+  // into an absolute level.
+  app.user_keymap()->at(0).args = "[[\"level\",1],[\"relative\",true]]";
+  CHECK(app.handle(press(Key::Escape)).refused == 1);
+  CHECK(scene.objects()[0].mesh.triangles() == 12);
+  // ... and a level that is not an integer is a refusal of the argument, not a default: `one`, `1.0` and
+  // `"1"` are all not the shape the generator writes.
+  for (const char* spelling : {"[[\"level\",one]]", "[[\"level\",1.0]]", "[[\"level\",\"1\"]]"}) {
+    app.user_keymap()->at(0).args = spelling;
+    CHECK(app.handle(press(Key::Escape)).refused == 1);
+  }
+  // `ensure_modifier` is answered by the bake itself: the level *is* in force afterwards, which is what the
+  // row asks for. The flag is read, so a value that is not a boolean is a refusal.
+  app.user_keymap()->at(0).args = "[[\"ensure_modifier\",true],[\"level\",1]]";
+  CHECK(app.handle(press(Key::Escape)).operators == 1);
+  CHECK(scene.objects()[0].mesh.triangles() == 72);
+  CHECK(app.undo_depth() == 1);
+  CHECK(app.undo());
+  app.user_keymap()->at(0).op = "sculper.gesture_cancel";
+  app.user_keymap()->at(0).args = "";
+  CHECK(scene.objects()[0].mesh.triangles() == 12);
+
+  // A transform owns the vertices of the objects it moves, so the keys are refused in the middle of a
+  // drag and the drag carries on.
+  CHECK(app.select(0, false, &reason));
+  CHECK(app.handle(press(Key::G)).operators == 1);
+  CHECK(app.modal_active());
+  CHECK(app.handle(press(Key::Digit1, kCtrl)).refused == 1);
+  CHECK(app.modal_active());
+  CHECK(app.handle(press(Key::Escape)).cancelled == 1);
+  CHECK(app.undo_depth() == 0);
+  CHECK(scene.objects()[0].mesh.triangles() == 12);
+}
+
 void test_alt_g_puts_the_selection_back_on_the_origin() {
   // `object.location_clear`, `Alt+G` in the reference's `Object Mode` map: the way back from a `G` that
   // went too far. In Blender it sets `object.location` to zero; here an object has no transform at all -
@@ -5967,6 +6076,7 @@ void run_all() {
   test_shift_d_copies_the_selection_and_moves_it_as_one_step();
   test_ctrl_j_joins_the_selection_into_the_active_object();
   test_alt_g_puts_the_selection_back_on_the_origin();
+  test_ctrl_1_subdivides_the_selection_with_catmull_clark();
   test_a_cancelled_move_leaves_no_step();
   test_the_history_is_bounded_and_a_new_edit_forgets_the_future();
   test_a_new_document_forgets_the_history();

@@ -3,11 +3,16 @@
 
 #include "scene.h"
 
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
+#include <map>
 #include <string>
+#include <utility>
 #include <vector>
+
+#include "../geometry/mesh.h"
 
 namespace sculper::render {
 namespace {
@@ -515,6 +520,140 @@ bool Scene::join_objects(std::int32_t survivor, const std::vector<std::int32_t>&
     objects_.erase(objects_.begin() + static_cast<std::ptrdiff_t>(*it));
   }
   // One revision for one operation, not one per object: what the picture has to redraw changed once.
+  ++revision_;
+  return true;
+}
+
+namespace {
+
+/// The cage of a render mesh: the same triangles with the corners that stand in the *same place* joined.
+///
+/// The weld is what makes a subdivision of a primitive mean anything. A cube arrives with twenty-four
+/// corners - one per face corner, because a flat face needs its own normal - and a subdivision that took
+/// those indices at face value would see six unconnected quads and pull them apart into six rounded
+/// panels. Joining corners by exact equality is the narrow rule on purpose: two corners that agree to the
+/// last bit stand in one place, and two that agree only approximately are a **seam** somebody made, which
+/// welding would move. A primitive's corners are built from the same arithmetic, so they agree exactly.
+geometry::Mesh cage_of(const ObjMesh& mesh) {
+  std::map<std::array<float, 3>, std::uint32_t> seen;
+  std::vector<Vec3> positions;
+  std::vector<std::uint32_t> remap(mesh.positions.size(), 0);
+  for (std::size_t corner = 0; corner < mesh.positions.size(); ++corner) {
+    const Vec3& position = mesh.positions[corner];
+    const std::array<float, 3> key{position.x, position.y, position.z};
+    const auto found = seen.find(key);
+    if (found != seen.end()) {
+      remap[corner] = found->second;
+      continue;
+    }
+    const std::uint32_t index = static_cast<std::uint32_t>(positions.size());
+    seen.emplace(key, index);
+    remap[corner] = index;
+    positions.push_back(position);
+  }
+  std::vector<std::uint32_t> triangles;
+  triangles.reserve(mesh.indices.size());
+  for (const std::uint32_t index : mesh.indices) {
+    triangles.push_back(index < remap.size() ? remap[index] : 0U);
+  }
+  const std::uint32_t triangle_count = static_cast<std::uint32_t>(triangles.size() / 3U);
+  return geometry::Mesh::from_triangles(positions.data(), static_cast<std::uint32_t>(positions.size()),
+                                        triangles.data(), triangle_count);
+}
+
+/// The render mesh of a cage: every polygon as a triangle fan from its first corner, and the normals from
+/// the subdivided surface - `vertex_normal` is the area-weighted sum mesh.h documents, the same rule
+/// Blender's smooth shading uses, so a subdivided cube shades as the round thing it now is instead of as
+/// the six panels it used to be.
+ObjMesh render_mesh_of(const geometry::Mesh& cage) {
+  ObjMesh mesh;
+  mesh.positions.reserve(cage.vertex_count());
+  mesh.normals.reserve(cage.vertex_count());
+  for (std::uint32_t vertex = 0; vertex < cage.vertex_count(); ++vertex) {
+    mesh.positions.push_back(cage.position(vertex));
+    mesh.normals.push_back(cage.vertex_normal(vertex));
+  }
+  std::uint32_t triangles = 0;
+  for (std::uint32_t polygon = 0; polygon < cage.polygon_count(); ++polygon) {
+    if (cage.polygon(polygon).count >= 3) triangles += cage.polygon(polygon).count - 2U;
+  }
+  mesh.indices.reserve(static_cast<std::size_t>(triangles) * 3U);
+  for (std::uint32_t polygon = 0; polygon < cage.polygon_count(); ++polygon) {
+    const std::uint32_t corners = cage.polygon(polygon).count;
+    for (std::uint32_t offset = 1; offset + 1 < corners; ++offset) {
+      mesh.indices.push_back(cage.corner(polygon, 0));
+      mesh.indices.push_back(cage.corner(polygon, offset));
+      mesh.indices.push_back(cage.corner(polygon, offset + 1));
+    }
+  }
+  return mesh;
+}
+
+}  // namespace
+
+bool Scene::subdivide_objects(const std::vector<std::int32_t>& objects, std::uint32_t level,
+                              std::string* error) {
+  // The reference's row offers 1..5; a level of zero is "no subdivision", which this build cannot express
+  // as a *setting* (the level lives in the vertices), and a sixth level is a number nobody asked for. Both
+  // are refused by name instead of clamped into something the caller did not ask for.
+  if (level < 1U || level > 5U) {
+    if (error != nullptr) {
+      *error = "a subdivision level of " + std::to_string(level) + " is not a level: 1 to 5 is";
+    }
+    return false;
+  }
+  if (objects.empty()) return true;  // nothing asked for, nothing subdivided
+  std::vector<bool> named(objects_.size(), false);
+  for (const std::int32_t index : objects) {
+    if (index < 0 || static_cast<std::size_t>(index) >= objects_.size()) {
+      if (error != nullptr) *error = "no object at index " + std::to_string(index);
+      return false;
+    }
+    if (named[static_cast<std::size_t>(index)]) {
+      if (error != nullptr) {
+        *error = "the object at index " + std::to_string(index) + " is named twice in one subdivision";
+      }
+      return false;
+    }
+    named[static_cast<std::size_t>(index)] = true;
+  }
+  // Everything is built first: a subdivision whose third object crossed the budget would leave two shapes
+  // in the document and one unchanged, and no undo step could say which was which.
+  std::vector<std::pair<std::size_t, ObjMesh>> subdivided;
+  subdivided.reserve(objects.size());
+  std::uint64_t triangles_after = triangles();
+  std::uint64_t vertices_after = vertices();
+  for (const std::int32_t index : objects) {
+    const std::size_t slot = static_cast<std::size_t>(index);
+    const ObjMesh& current = objects_[slot].mesh;
+    ObjMesh next = render_mesh_of(geometry::catmull_clark(cage_of(current), level));
+    if (next.indices.empty()) {
+      if (error != nullptr) {
+        *error = "object \"" + objects_[slot].name + "\" has no surface to subdivide";
+      }
+      return false;
+    }
+    triangles_after = triangles_after - current.triangles() + next.triangles();
+    vertices_after = vertices_after - current.positions.size() + next.positions.size();
+    subdivided.emplace_back(slot, std::move(next));
+  }
+  if (triangles_after > limits_.max_triangles) {
+    if (error != nullptr) {
+      *error = "the scene would hold " + std::to_string(triangles_after) + " triangles, more than " +
+               std::to_string(limits_.max_triangles);
+    }
+    return false;
+  }
+  if (vertices_after > limits_.max_vertices) {
+    if (error != nullptr) {
+      *error = "the scene would hold " + std::to_string(vertices_after) + " vertices, more than " +
+               std::to_string(limits_.max_vertices);
+    }
+    return false;
+  }
+  for (auto& [slot, mesh] : subdivided) {
+    objects_[slot].mesh = std::move(mesh);
+  }
   ++revision_;
   return true;
 }
